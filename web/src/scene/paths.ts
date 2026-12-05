@@ -77,9 +77,17 @@ class Trail {
 }
 
 export class PathOverlay {
-  /** 기준 경로 선과 허용 범위(띠·원통)는 따로 켜고 끈다 */
+  /** 기준 경로 선과 허용 범위(띠·원통)는 따로 켜고 끈다. 시험 코스용과 회차 데모용을 따로 둔다 */
   private refRoot: TransformNode;
   private zoneRoot: TransformNode;
+  private examRef: TransformNode;
+  private examZone: TransformNode;
+  private examPath: Float32Array = new Float32Array();
+  private lessonRef: TransformNode | null = null;
+  private lessonZone: TransformNode | null = null;
+  private refVisible = true;
+  private zonesVisible = true;
+  private tol = { radius: 1, band: 0.5 };
   private mine: Trail;
   private demo: Trail;
   private analyzed: LinesMesh | null = null;
@@ -91,8 +99,10 @@ export class PathOverlay {
     private scene: Scene,
     private skidHeight: number,
   ) {
-    this.refRoot = new TransformNode("reference", scene);
-    this.zoneRoot = new TransformNode("toleranceZones", scene);
+    this.examRef = new TransformNode("reference", scene);
+    this.examZone = new TransformNode("toleranceZones", scene);
+    this.refRoot = this.examRef;
+    this.zoneRoot = this.examZone;
     this.mine = new Trail(scene, Color3.FromHexString(COLORS.mine));
     this.demo = new Trail(scene, Color3.FromHexString(COLORS.demo));
     this.ghost = CreateSphere("demoTarget", { diameter: 0.35, segments: 12 }, scene);
@@ -105,9 +115,52 @@ export class PathOverlay {
     this.ghost.isPickable = false;
   }
 
-  /** 기준 경로와 허용 범위를 만든다(시작할 때 한 번) */
+  /** 시험 코스 기준 경로와 허용 범위를 만든다(시작할 때 한 번) */
   setReference(path: Float32Array, segments: CourseSegment[], radius: number, band: number) {
+    this.tol = { radius, band };
+    this.examPath = path;
     this.refPath = path;
+    this.build(path, segments, radius, band, this.examRef, this.examZone);
+  }
+
+  /** 회차 데모 중: 그 회차 경로만 보이게 바꾼다 */
+  showLesson(path: Float32Array, segments: CourseSegment[]) {
+    this.clearLesson();
+    this.lessonRef = new TransformNode("lessonReference", this.scene);
+    this.lessonZone = new TransformNode("lessonZones", this.scene);
+    this.build(path, segments, this.tol.radius, this.tol.band, this.lessonRef, this.lessonZone);
+    this.examRef.setEnabled(false);
+    this.examZone.setEnabled(false);
+    this.refRoot = this.lessonRef;
+    this.zoneRoot = this.lessonZone;
+    this.refPath = path;
+    this.applyVisibility();
+  }
+
+  /** 시험 코스 경로로 되돌린다 */
+  clearLesson() {
+    this.lessonRef?.dispose(false, true);
+    this.lessonZone?.dispose(false, true);
+    this.lessonRef = this.lessonZone = null;
+    this.refRoot = this.examRef;
+    this.zoneRoot = this.examZone;
+    this.refPath = this.examPath;
+    this.applyVisibility();
+  }
+
+  private applyVisibility() {
+    this.refRoot.setEnabled(this.refVisible);
+    this.zoneRoot.setEnabled(this.zonesVisible);
+  }
+
+  private build(
+    path: Float32Array,
+    segments: CourseSegment[],
+    radius: number,
+    band: number,
+    refRoot: TransformNode,
+    zoneRoot: TransformNode,
+  ) {
     const n = path.length / REF_STRIDE;
     const at = (i: number) => enu(path[i * REF_STRIDE + 1], path[i * REF_STRIDE + 2], path[i * REF_STRIDE + 3] + this.skidHeight);
     const pts: Vector3[] = [];
@@ -117,7 +170,7 @@ export class PathOverlay {
     }
     const line = CreateLines("refLine", { points: pts }, this.scene);
     line.color = Color3.FromHexString(COLORS.reference);
-    line.parent = this.refRoot;
+    line.parent = refRoot;
     line.isPickable = false;
 
     const corridor = new StandardMaterial("corridorMat", this.scene);
@@ -135,7 +188,7 @@ export class PathOverlay {
       if (left.length >= 2) {
         const r = CreateRibbon("corridor", { pathArray: [left, right], sideOrientation: Mesh.DOUBLESIDE }, this.scene);
         r.material = corridor;
-        r.parent = this.zoneRoot;
+        r.parent = zoneRoot;
         r.isPickable = false;
       }
       left = [];
@@ -180,24 +233,26 @@ export class PathOverlay {
       const c = CreateCylinder("holdZone", { diameter: radius * 2, height: band * 2, tessellation: 32, cap: Mesh.NO_CAP }, this.scene);
       c.position = p;
       c.material = corridor;
-      c.parent = this.zoneRoot;
+      c.parent = zoneRoot;
       c.isPickable = false;
       for (const dz of [-band, band]) {
         const ring = CreateTorus("holdRim", { diameter: radius * 2, thickness: 0.025, tessellation: 40 }, this.scene);
         ring.position = p.add(new Vector3(0, dz, 0));
         ring.material = rim;
-        ring.parent = this.zoneRoot;
+        ring.parent = zoneRoot;
         ring.isPickable = false;
       }
     }
   }
 
   setReferenceVisible(v: boolean) {
+    this.refVisible = v;
     this.refRoot.setEnabled(v);
   }
 
   /** 허용 범위(이동 구간 띠, 정지비행 원통) */
   setZonesVisible(v: boolean) {
+    this.zonesVisible = v;
     this.zoneRoot.setEnabled(v);
   }
 

@@ -5,6 +5,7 @@ import init, {
   compare_log,
   compare_log_samples,
   course_segments,
+  lesson_reference_path,
   reference_path,
   score_log,
   summarize_log,
@@ -102,8 +103,9 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });
         const segments = JSON.parse(sim.start_lesson_demo(rulesJson, msg.opsJson));
+        const refPath = lesson_reference_path(rulesJson, msg.opsJson);
         demoOn = true;
-        post({ type: "demo", on: true, segments });
+        ctx.postMessage({ type: "demo", on: true, segments, refPath } satisfies FromWorker, [refPath.buffer]);
         break;
       }
       case "gpsSignal":

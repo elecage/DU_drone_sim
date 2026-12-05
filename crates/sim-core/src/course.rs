@@ -462,7 +462,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
     }
 }
 
-/// 수업(커리큘럼 주차)용 데모 동작. 커리큘럼 JSON의 `demo` 배열 한 칸.
+/// 수업(커리큘럼 회차)용 데모 동작. 커리큘럼 JSON의 `demo` 배열 한 칸.
 /// 좌표 이름은 규정팩 지점(H, A, B, C, D, E, F_right …), 이동량은 조종자 기준(dx 오른쪽, dy 앞쪽, m).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
