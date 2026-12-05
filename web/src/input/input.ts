@@ -242,3 +242,15 @@ export class KeyboardSticks {
 }
 
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+/**
+ * 보정 마지막 단계: 스틱을 끝까지 돌리며 본 축 값의 최소·최대로 양쪽 끝을 따로 잡는다.
+ * (어댑터는 중립에서 위아래 폭이 다를 수 있다.) 한쪽을 거의 안 움직였으면 그쪽은 반대쪽 폭으로 둔다.
+ */
+export function withRange(m: AxisMap, lo: number, hi: number): AxisMap {
+  const c = m.center;
+  const up = hi - c;
+  const down = c - lo;
+  const fallback = Math.max(m.max - c, c - m.min, up, down);
+  return { ...m, min: down > 0.3 ? lo : c - fallback, max: up > 0.3 ? hi : c + fallback };
+}

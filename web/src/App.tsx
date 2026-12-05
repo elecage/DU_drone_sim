@@ -925,6 +925,7 @@ export default function App() {
           profile={padProfile}
           onChange={setPadProfile}
           stickMode={stickMode}
+          keyboardSticks={hud?.sticks}
           onClose={() => setPadPanel(false)}
         />
       )}

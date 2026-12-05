@@ -48,8 +48,24 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
     await setAxes(page, a);
     await panel.getByRole("button", { name: "다음" }).click();
   }
+  // 범위: 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다
+  for (const a of [
+    [1, 1, 1, 1],
+    [-0.8, -1, -1, -1],
+    [0, 0, 0, 0],
+  ]) {
+    await setAxes(page, a);
+    await page.waitForTimeout(200);
+  }
+  await panel.getByRole("button", { name: "완료" }).click();
   await expect(panel).toContainText("보정을 저장했습니다");
   await expect(panel.getByLabel("내 조종기(보정값)")).toBeChecked();
+  // 막대: 스로틀을 끝까지 내리면(-0.8) -100%, 엘리베이터 앞(축 2 = -1)은 +100%
+  await setAxes(page, [-0.8, 0, -1, 0]);
+  const bars = panel.getByLabel("스틱 동작");
+  await expect(bars.locator('[data-fn="throttle"] .fn-val')).toHaveText("-100%");
+  await expect(bars.locator('[data-fn="pitch"] .fn-val')).toHaveText("+100%");
+  await expect(bars.locator('[data-fn="roll"] .fn-val')).toHaveText("0%");
   // 저장되어 새로 열어도 유지된다
   await page.reload();
   await expect(page.locator(".panel.hud")).toContainText("내 조종기(보정값)", { timeout: 30_000 });
