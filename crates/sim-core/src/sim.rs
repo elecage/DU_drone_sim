@@ -81,6 +81,15 @@ impl Sim {
         self.rth = None;
     }
 
+    /// 시동 켜기·끄기 명령(키보드·화면 버튼). 지상에서만 받는다. 바뀌었으면 true
+    pub fn arm(&mut self, on: bool) -> bool {
+        if !self.state.on_ground || self.controller.armed == on {
+            return false;
+        }
+        self.controller.set_armed(on);
+        true
+    }
+
     pub fn set_sticks(&mut self, sticks: Sticks) {
         self.sticks = sticks.clamped();
     }
@@ -170,10 +179,79 @@ mod tests {
     use super::*;
     use crate::airframe::test_airframe;
 
+    /// 시동을 건 채 이착륙장에 있는 기체
     fn sim() -> Sim {
         let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
         s.gps.warm_start();
+        assert!(s.arm(true));
         s
+    }
+
+    #[test]
+    fn throttle_alone_does_not_start_motors() {
+        let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        s.set_sticks(Sticks {
+            throttle: 1.0,
+            ..Default::default()
+        });
+        s.step_n(2000);
+        assert!(
+            !s.controller.armed && s.state.on_ground,
+            "시동 없이 스로틀만 올리면 뜨지 않는다"
+        );
+    }
+
+    #[test]
+    fn csc_arms_and_disarms_on_ground() {
+        use crate::controller::{CSC_HOLD_S, CSC_STICKS};
+        let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        // 짧게 하면 안 걸린다
+        s.set_sticks(CSC_STICKS);
+        s.step_n((CSC_HOLD_S * 1000.0) as u32 - 100);
+        assert!(!s.controller.armed);
+        s.step_n(200);
+        assert!(s.controller.armed, "CSC 0.5초 유지 → 시동");
+        // 계속 누르고 있어도 다시 꺼지지 않는다(한 번 놓아야 함)
+        s.step_n(3000);
+        assert!(s.controller.armed);
+        assert!(s.state.motor_w[0] > 50.0, "공회전");
+        // 놓았다가 다시 CSC → 정지
+        s.set_sticks(Sticks::default());
+        s.step_n(200);
+        s.set_sticks(CSC_STICKS);
+        s.step_n(700);
+        assert!(!s.controller.armed, "CSC 다시 → 정지");
+    }
+
+    #[test]
+    fn throttle_down_two_seconds_disarms_and_idle_timeout() {
+        use crate::controller::{DISARM_HOLD_S, IDLE_TIMEOUT_S};
+        let mut s = sim();
+        s.set_sticks(Sticks {
+            throttle: -1.0,
+            ..Default::default()
+        });
+        s.step_n((DISARM_HOLD_S * 1000.0) as u32 - 200);
+        assert!(s.controller.armed);
+        s.step_n(400);
+        assert!(!s.controller.armed, "스로틀 끝까지 내리고 2초 → 정지");
+        // 시동 후 이륙하지 않으면 자동 정지
+        let mut s = sim();
+        s.step_n((IDLE_TIMEOUT_S * 1000.0) as u32 + 100);
+        assert!(!s.controller.armed, "이륙 없이 15초 → 자동 정지");
+    }
+
+    #[test]
+    fn arm_command_only_on_ground() {
+        let mut s = sim();
+        s.set_sticks(Sticks {
+            throttle: 0.6,
+            ..Default::default()
+        });
+        s.step_n(2000);
+        assert!(!s.state.on_ground);
+        assert!(!s.arm(false), "공중에서는 시동을 끌 수 없다");
+        assert!(s.controller.armed);
     }
 
     #[test]

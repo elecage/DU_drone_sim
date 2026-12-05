@@ -153,6 +153,7 @@ mod tests {
     #[test]
     fn records_at_50hz_and_summarizes() {
         let mut sim = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        sim.arm(true);
         let mut rec = Recorder::new(DEFAULT_SAMPLE_HZ);
         sim.set_sticks(Sticks {
             throttle: 0.6,

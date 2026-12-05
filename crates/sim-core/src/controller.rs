@@ -7,10 +7,34 @@ use crate::airframe::{rpm_to_rad, AirframeConfig, MotorPos};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{BodyState, GRAVITY, MAX_MOTORS};
 
-/// 스로틀이 이 값을 넘으면 시동·이륙한다.
-const ARM_THROTTLE: f64 = 0.15;
-/// 착지 후 스로틀을 내린 채 이 시간이 지나면 모터가 멈춘다.
-const DISARM_DELAY_S: f64 = 1.0;
+/// 시동이 걸린 상태에서 스로틀이 이 값을 넘으면 이륙한다.
+const TAKEOFF_THROTTLE: f64 = 0.15;
+/// 시동 조작(CSC: 두 스틱을 아래 안쪽 또는 아래 바깥쪽으로)을 이 시간 유지하면 시동이 걸리거나 꺼진다.
+pub const CSC_HOLD_S: f64 = 0.5;
+/// 지상에서 스로틀을 끝까지 내린 채 이 시간이 지나면 모터가 멈춘다.
+pub const DISARM_HOLD_S: f64 = 2.0;
+/// 시동 후 이륙하지 않고 지상에서 이 시간이 지나면 모터가 저절로 멈춘다(안전 기능).
+pub const IDLE_TIMEOUT_S: f64 = 15.0;
+/// 스틱을 끝까지 밀었다고 보는 값
+const STICK_END: f64 = 0.8;
+
+/// 시동 조작(CSC)인지: 두 스틱 모두 아래, 좌우는 서로 반대(안쪽끼리 또는 바깥쪽끼리).
+/// 모드 1·2 모두 왼쪽 스틱 좌우 = 러더, 오른쪽 스틱 좌우 = 에일러론이라 기능 이름으로 같은 조건이 된다.
+pub fn is_csc(k: Sticks) -> bool {
+    k.throttle < -STICK_END
+        && k.pitch < -STICK_END
+        && k.yaw.abs() > STICK_END
+        && k.roll.abs() > STICK_END
+        && k.yaw.signum() != k.roll.signum()
+}
+
+/// 시동 조작 스틱 값(데모 조종사·시험용): 안쪽 아래
+pub const CSC_STICKS: Sticks = Sticks {
+    throttle: -1.0,
+    yaw: 1.0,
+    pitch: -1.0,
+    roll: -1.0,
+};
 /// GPS 모드 스틱 중립 판정
 const STICK_DEADBAND: f64 = 0.02;
 /// GPS 속도 적분(바람 보상) 이득과 한계
@@ -41,7 +65,14 @@ pub struct Controller {
     hold_xy: Option<DVec2>,
     /// 스로틀 중립 시 유지할 고도(기압계 고도 유지)
     hold_z: Option<f64>,
+    /// 지상에서 스로틀을 끝까지 내린 시간
     ground_low_s: f64,
+    /// 시동 조작을 유지한 시간
+    csc_s: f64,
+    /// 시동 조작 직후: 스틱을 한 번 놓기 전까지는 같은 조작으로 다시 끄지 않는다
+    csc_latched: bool,
+    /// 시동 후 지상에 머문 시간
+    armed_ground_s: f64,
 }
 
 /// 제어기 출력: 모터별 회전수 명령과 참고용 내부 값
@@ -53,6 +84,13 @@ pub struct Output {
 }
 
 impl Controller {
+    /// 시동을 켜거나 끈다(지상에서만 부르는 쪽이 확인). 시간 기록을 새로 시작한다.
+    pub fn set_armed(&mut self, on: bool) {
+        self.armed = on;
+        self.ground_low_s = 0.0;
+        self.armed_ground_s = 0.0;
+    }
+
     pub fn reset(&mut self, s: &BodyState) {
         *self = Self {
             heading_target_rad: s.heading_rad(),
@@ -83,7 +121,13 @@ impl Controller {
         let kt = a.k_thrust();
         let w_idle = rpm_to_rad(a.rotors.idle_rpm);
 
-        // ── 시동·정지 ──
+        // ── 시동·정지 (지상에서만) ──
+        // 시동: 두 스틱 CSC 0.5초. 정지: 스로틀 끝까지 내리고 2초, 또는 CSC 다시, 또는 이륙 없이 15초.
+        let csc = is_csc(sticks);
+        if !csc {
+            self.csc_s = 0.0;
+            self.csc_latched = false;
+        }
         if s.on_ground {
             self.heading_target_rad = s.heading_rad();
             self.climb_integral = 0.0;
@@ -92,13 +136,25 @@ impl Controller {
             self.vel_target = DVec2::ZERO;
             self.hold_xy = None;
             self.hold_z = None;
-            if sticks.throttle > ARM_THROTTLE {
-                self.armed = true;
-                self.ground_low_s = 0.0;
-            } else {
-                self.ground_low_s += dt;
-                if self.ground_low_s > DISARM_DELAY_S {
-                    self.armed = false;
+            if csc && !self.csc_latched {
+                self.csc_s += dt;
+                if self.csc_s >= CSC_HOLD_S {
+                    self.set_armed(!self.armed);
+                    self.csc_latched = true;
+                }
+            }
+            let takeoff = self.armed && !csc && sticks.throttle > TAKEOFF_THROTTLE;
+            if !takeoff {
+                if self.armed && !self.csc_latched {
+                    self.armed_ground_s += dt;
+                    if sticks.throttle < -STICK_END {
+                        self.ground_low_s += dt;
+                    } else {
+                        self.ground_low_s = 0.0;
+                    }
+                    if self.ground_low_s >= DISARM_HOLD_S || self.armed_ground_s >= IDLE_TIMEOUT_S {
+                        self.set_armed(false);
+                    }
                 }
                 let mut out = Output::default();
                 if self.armed {
@@ -106,9 +162,9 @@ impl Controller {
                 }
                 return out;
             }
-        } else {
-            self.ground_low_s = 0.0;
         }
+        self.ground_low_s = 0.0;
+        self.armed_ground_s = 0.0;
 
         // ── 기수: 러더 = 요 각속도 명령, 중립이면 방위 유지 ──
         let yaw_rate_cmd = sticks.yaw * lim.max_yaw_rate_dps.to_radians();

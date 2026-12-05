@@ -27,10 +27,14 @@ export const enu = (x: number, y: number, z = 0) => new Vector3(x, z, y);
 /** 교통 콘 치수(국내에서 흔한 70cm급 고무 콘) */
 const CONE_H = 0.7;
 const CONE_BASE = 0.38;
-/** 술: 가닥 수, 마디 수, 마디 길이(m) */
-const TASSEL_STRANDS = 5;
-const TASSEL_NODES = 9;
-const TASSEL_SEG = 0.065;
+/** 술: 가닥 수, 마디 수, 마디 길이(m). 조종자 위치(15~60m)에서 날리는 모습이 보이도록 길고 넓은 형광 띠 */
+const TASSEL_STRANDS = 4;
+const TASSEL_NODES = 11;
+const TASSEL_SEG = 0.075;
+/** 띠 반폭(m) */
+const TASSEL_HALF_WIDTH = 0.05;
+/** 술을 매다는 막대: 콘 꼭대기 위로 이만큼(하늘·잔디를 배경으로 보이게) */
+const TASSEL_POLE = 0.45;
 
 interface Strand {
   mesh: Mesh;
@@ -66,9 +70,14 @@ export class Course {
    * 공기 흐름에 맞춰 술과 풍향계를 움직인다.
    * `airAt(x, y, z)`: ENU 위치의 공기 속도(바람 + 로터 하강풍, m/s, ENU)
    */
-  update(airAt: (x: number, y: number, z: number) => [number, number, number], dt: number) {
+  update(
+    airAt: (x: number, y: number, z: number) => [number, number, number],
+    dt: number,
+    /** 지금 보는 눈의 위치(Babylon 좌표). 띠의 넓은 면이 이쪽을 향해 옆에서 봐도 얇아지지 않는다 */
+    viewer?: Vector3,
+  ) {
     this.time += dt;
-    const width = 0.028;
+    const width = TASSEL_HALF_WIDTH;
     for (const s of this.strands) {
       // 술 위치의 공기 속도(Babylon 좌표로 바꿈: x, 위, 전방)
       const [ax, ay, az] = airAt(s.top.x, s.top.z, s.top.y - 0.2);
@@ -82,6 +91,7 @@ export class Course {
       const flutterF = 2 + 2.2 * speed;
       let p = s.top.clone();
       const [left, right] = s.path;
+      const pts: Vector3[] = new Array(TASSEL_NODES);
       for (let k = 0; k < TASSEL_NODES; k++) {
         if (k > 0) {
           const u = k / (TASSEL_NODES - 1);
@@ -98,9 +108,18 @@ export class Course {
           d.normalize();
           p = p.add(d.scale(TASSEL_SEG));
         }
-        // 띠의 폭은 흐름에 수직인 수평 방향
-        left[k].copyFrom(p.add(side.scale(width)));
-        right[k].copyFrom(p.subtract(side.scale(width)));
+        pts[k] = p;
+      }
+      // 띠의 폭 방향: 띠 방향과 시선에 모두 수직(넓은 면이 보는 사람을 향함). 시선이 없으면 흐름에 수직인 수평 방향
+      for (let k = 0; k < TASSEL_NODES; k++) {
+        let w = side;
+        if (viewer) {
+          const t = pts[Math.min(k + 1, TASSEL_NODES - 1)].subtract(pts[Math.max(k - 1, 0)]);
+          const c = Vector3.Cross(viewer.subtract(pts[k]), t);
+          if (c.lengthSquared() > 1e-8) w = c.normalize();
+        }
+        left[k].copyFrom(pts[k].add(w.scale(width)));
+        right[k].copyFrom(pts[k].subtract(w.scale(width)));
       }
       CreateRibbon("tassel", { pathArray: s.path, instance: s.mesh });
     }
@@ -210,13 +229,13 @@ export class Course {
       seg.material = m;
     }
 
-    // 술: 콘 꼭대기의 짧은 막대 끝에 매단 붉은·흰 띠
-    const stickTop = CONE_H + 0.12;
-    const stick = CreateCylinder(`tasselStick-${name}`, { diameter: 0.012, height: 0.14 }, scene);
-    stick.position.y = CONE_H + 0.05;
+    // 술: 콘 꼭대기에 꽂은 막대 끝에 매단 형광 분홍·노랑 띠(잔디·하늘 어느 쪽을 배경으로도 잘 보이는 색)
+    const stickTop = CONE_H + TASSEL_POLE;
+    const stick = CreateCylinder(`tasselStick-${name}`, { diameter: 0.02, height: TASSEL_POLE + 0.05 }, scene);
+    stick.position.y = CONE_H + TASSEL_POLE / 2 - 0.02;
     stick.parent = root;
     stick.material = black;
-    const colors = [new Color3(0.95, 0.1, 0.1), new Color3(1, 1, 1)];
+    const colors = [new Color3(1, 0.08, 0.55), new Color3(1, 0.92, 0.05)];
     for (let k = 0; k < TASSEL_STRANDS; k++) {
       const a = (k / TASSEL_STRANDS) * Math.PI * 2;
       const top = enu(x + Math.cos(a) * 0.01, y + Math.sin(a) * 0.01, stickTop);
@@ -224,13 +243,13 @@ export class Course {
       const right = Array.from({ length: TASSEL_NODES }, (_, i) => top.add(new Vector3(-0.01, -i * TASSEL_SEG, 0)));
       const path: [Vector3[], Vector3[]] = [left, right];
       const mesh = CreateRibbon(`tassel-${name}-${k}`, { pathArray: path, updatable: true, sideOrientation: Mesh.DOUBLESIDE }, scene);
-      const m = this.mat(`tasselMat-${name}-${k}`, colors[k % 2], 0.35);
+      const m = this.mat(`tasselMat-${name}-${k}`, colors[k % 2], 0.7);
       m.backFaceCulling = false;
       mesh.material = m;
       this.strands.push({ mesh, top, phase: k * 1.3 + x * 0.7 + y * 0.3, gain: 0.85 + 0.3 * ((k * 37) % 7) / 7, path });
     }
 
-    this.label(name, enu(x, y, CONE_H + 0.75));
+    this.label(name, enu(x, y, stickTop + 0.45));
   }
 
   /** 공항식 풍향계: 기둥 + 주황·흰 줄무늬 자루 */

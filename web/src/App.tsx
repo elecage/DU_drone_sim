@@ -3,7 +3,16 @@ import { SimClient } from "./sim/client";
 import { STATE, type CourseSegment, type ExamScore, type WindSetting } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
-import { DEFAULT_PROFILE, KeyboardSticks, readGamepad, toFunctions, type StickMode } from "./input/input";
+import {
+  DEFAULT_PROFILE,
+  KEY_SENSITIVITY,
+  KeyboardSticks,
+  loadKeySensitivity,
+  readGamepad,
+  toFunctions,
+  type KeySensitivity,
+  type StickMode,
+} from "./input/input";
 import { supabase } from "./supabase";
 import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
@@ -12,7 +21,7 @@ import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 import { ExamView } from "./ui/Exam";
-import { DisplayPanel, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
+import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { Replay } from "./replay/replay";
 import { SPLIT_VIEWS } from "./scene/scene";
@@ -42,6 +51,18 @@ interface ReplaySession {
   exam: ExamScore;
   title: string;
 }
+
+interface Toast {
+  id: number;
+  text: string;
+  tone: "ok" | "warn" | "bad" | "info";
+}
+
+/** 스틱이 CSC(양 스틱 안쪽 아래 또는 바깥쪽 아래) 자세인지 */
+const isCsc = (k: { throttle: number; yaw: number; pitch: number; roll: number }) =>
+  k.throttle < -0.8 && k.pitch < -0.8 && Math.abs(k.yaw) > 0.8 && Math.abs(k.roll) > 0.8 && Math.sign(k.yaw) !== Math.sign(k.roll);
+
+const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 const SPLIT_LABEL: Record<string, string> = { pilot: "조종자", chase: "추적", top: "위(위쪽 = 전방)", side: "옆(오른쪽에서)" };
 
@@ -90,6 +111,24 @@ export default function App() {
   const simRef = useRef<SimClient | null>(null);
   const [view, setView] = useState<ViewMode>("pilot");
   const [gps, setGps] = useState(false);
+  const gpsRef = useRef(gps);
+  gpsRef.current = gps;
+  const [keySens, setKeySens] = useState<KeySensitivity>(loadKeySensitivity);
+  const keySensRef = useRef(keySens);
+  keySensRef.current = keySens;
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastRef = useRef<(text: string, tone?: Toast["tone"]) => void>(() => {});
+  /** 모의 평가 진행 중이면 시작 시각 */
+  const [exam, setExam] = useState<{ startedAt: number } | null>(null);
+  const examRef = useRef(exam);
+  examRef.current = exam;
+  const [examConfirm, setExamConfirm] = useState(false);
+  /** 모의 평가 중단: 기록을 버린다 */
+  const discardRef = useRef(false);
+  const recordKindRef = useRef<"practice" | "mock_exam">("practice");
+  /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
+  const armCmdRef = useRef(0);
+  const [disarmedHint, setDisarmedHint] = useState(false);
   const [stickMode, setStickMode] = useState<StickMode>(2);
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
@@ -158,12 +197,17 @@ export default function App() {
     sim.onError = setError;
     sim.onRecording = setRecording;
     sim.onRecorded = (r) => {
+      if (discardRef.current) {
+        discardRef.current = false;
+        return;
+      }
       setRecorded({
         ...r,
         startedAt: recordStartRef.current ?? new Date(),
         wind: windRef.current,
         demo: recordedDemoRef.current,
         checklist: checkRef.current,
+        kind: recordKindRef.current,
       });
       setSaveState({ busy: false });
       scene.overlay?.showAnalyzed(
@@ -180,6 +224,11 @@ export default function App() {
     let lastFrame = performance.now();
     let hudTimer = 0;
     let lastSource = "";
+    // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
+    let lastArmed: boolean | null = null;
+    let lastMode = "";
+    let throttleWhileOff = 0;
+    let sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
     const obs = scene.scene.onBeforeRenderObservable.add(() => {
       const now = performance.now();
       const dt = (now - lastFrame) / 1000;
@@ -195,7 +244,10 @@ export default function App() {
         lastSource = source;
         setInputSource(source);
       }
-      sim.setSticks(toFunctions(raw, stickModeRef.current));
+      keyboard.mode = stickModeRef.current;
+      keyboard.sensitivity = keySensRef.current;
+      sticks = toFunctions(raw, stickModeRef.current);
+      sim.setSticks(sticks);
 
       // 리플레이 중이면 기록에서 보간한 상태를, 아니면 시뮬레이터 상태를 그린다
       const live = rpLive.current;
@@ -213,6 +265,37 @@ export default function App() {
       }
       if (s) {
         scene.applyState(s);
+        if (!live.session && !demoRef.current) {
+          const armed = s[STATE.armed] > 0.5;
+          const onGround = s[STATE.onGround] > 0.5;
+          if (lastArmed !== null && armed !== lastArmed) {
+            if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
+            else if (performance.now() - armCmdRef.current < 1500 || isCsc(sticks)) toastRef.current("시동 꺼짐", "info");
+            else if (sticks.throttle < -0.8) toastRef.current("시동 꺼짐 — 스로틀을 2초 동안 최저로 내렸습니다", "info");
+            else toastRef.current("시동 꺼짐 — 15초 동안 이륙하지 않아 자동으로 꺼졌습니다", "warn");
+          }
+          lastArmed = armed;
+          const mode = gpsRef.current ? (s[STATE.gpsActive] > 0.5 ? "gps" : "gps-none") : "atti";
+          if (lastMode && mode !== lastMode) {
+            if (mode === "gps") toastRef.current("GPS 모드 — 스틱을 놓으면 그 자리에 멈춥니다", "ok");
+            else if (mode === "gps-none")
+              toastRef.current(
+                s[STATE.gpsSignal] > 0.5
+                  ? "GPS 위치 계산 중 — 확정될 때까지 자세모드(ATTI)로 동작합니다"
+                  : "GPS 신호 없음 — 자세모드(ATTI)로 동작합니다",
+                "bad",
+              );
+            else toastRef.current("자세모드(ATTI) — 스틱을 놓아도 바람에 밀립니다", "warn");
+          }
+          lastMode = mode;
+          // 시동이 꺼진 채 스로틀만 올리고 있으면 시동 방법을 알려 준다
+          throttleWhileOff = !armed && onGround && sticks.throttle > 0.2 ? throttleWhileOff + dt : 0;
+          if (throttleWhileOff > 0.8) {
+            throttleWhileOff = -1e9;
+            setDisarmedHint(true);
+          }
+          if (armed) setDisarmedHint(false);
+        } else lastArmed = null;
         hudTimer += dt;
         if (hudTimer > 0.1) {
           hudTimer = 0;
@@ -245,6 +328,11 @@ export default function App() {
         else if (e.code === "Comma") seekBy(-1 / 50);
         else if (e.code === "Period") seekBy(1 / 50);
       }
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+      if (!live.session && !typing && !e.repeat) {
+        if (e.code === "KeyE") toggleArmRef.current();
+        else if (e.code === "KeyG") setGps((g) => !g);
+      }
       if (e.code === "Equal" || e.code === "NumpadAdd") scene.zoom(1.1);
       if (e.code === "Minus" || e.code === "NumpadSubtract") scene.zoom(1 / 1.1);
     };
@@ -265,6 +353,7 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => localStorage.setItem("keySensitivity", keySens), [keySens]);
   useEffect(() => sceneRef.current?.setView(view), [view]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
   useEffect(() => simRef.current?.setWind(wind), [wind]);
@@ -278,13 +367,59 @@ export default function App() {
       airframe: c.airframe || airframe?.name || "",
     }));
   }, [account.profile?.display_name, airframe?.name]);
+  // 모의 평가 중에는 실전처럼 보조 표시를 끈다(사용자 설정은 그대로 둔다)
+  const shown = exam ? EXAM_LIKE : display;
+  useEffect(() => saveDisplay(display), [display]);
   useEffect(() => {
-    saveDisplay(display);
     const o = sceneRef.current?.overlay;
-    o?.setReferenceVisible(display.refLine);
-    o?.setZonesVisible(display.zones);
-    o?.setTrailVisible(display.trail);
-  }, [display, course]);
+    o?.setReferenceVisible(shown.refLine);
+    o?.setZonesVisible(shown.zones);
+    o?.setTrailVisible(shown.trail);
+  }, [shown, course]);
+
+  const toastId = useRef(0);
+  toastRef.current = (text, tone = "info") => {
+    const id = ++toastId.current;
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
+  };
+
+  const toggleArm = () => {
+    const s = simRef.current?.latest;
+    if (!s || demoRef.current || rpLive.current.session) return;
+    if (s[STATE.onGround] < 0.5) {
+      toastRef.current("비행 중에는 시동을 끌 수 없습니다 — 먼저 착륙하세요", "warn");
+      return;
+    }
+    armCmdRef.current = performance.now();
+    simRef.current?.arm(s[STATE.armed] < 0.5);
+  };
+  const toggleArmRef = useRef(toggleArm);
+  toggleArmRef.current = toggleArm;
+
+  // ── 모의 평가 ──
+  const startExam = () => {
+    setExamConfirm(false);
+    if (demo) simRef.current?.demo(false);
+    setOpenPanel(null);
+    setRecorded(null);
+    setSaveState({ busy: false });
+    simRef.current?.rth(false);
+    simRef.current?.reset(coursePoint("H"));
+    sceneRef.current?.overlay?.clearTrails();
+    recordStartRef.current = new Date();
+    recordedDemoRef.current = false;
+    recordKindRef.current = "mock_exam";
+    discardRef.current = false;
+    simRef.current?.record(true);
+    setExam({ startedAt: performance.now() });
+  };
+  const endExam = (abort: boolean) => {
+    if (abort && !window.confirm("모의 평가를 중단할까요? 이번 비행 기록은 남지 않습니다.")) return;
+    discardRef.current = abort;
+    simRef.current?.record(false);
+    setExam(null);
+  };
 
   const toggleDemo = () => {
     if (demo) {
@@ -307,6 +442,8 @@ export default function App() {
     } else {
       recordStartRef.current = new Date();
       recordedDemoRef.current = demoRef.current;
+      recordKindRef.current = "practice";
+      discardRef.current = false;
       setRecorded(null);
       sceneRef.current?.overlay?.clearTrails();
       simRef.current?.record(true);
@@ -397,13 +534,70 @@ export default function App() {
     }
   };
 
+  const session = rp ? "replay" : exam ? "exam" : demo ? "demo" : "practice";
+  const SESSION_LABEL = { replay: "리플레이", exam: "모의 평가", demo: "데모 비행", practice: "연습" } as const;
+  const armed = !!hud?.armed;
+
   return (
     <div className="app">
       <canvas ref={canvasRef} className="view" />
-      <div className="panel top" hidden={!!rp}>
+      <div className="panel top">
         <strong>동서울대학교 드론 시뮬레이터</strong>
-        <span className="muted">1종 실기시험 연습</span>
+        <span className="muted">1종</span>
+        <span className={`mode-badge ${session}`}>
+          {SESSION_LABEL[session]}
+          {exam && hud && ` ${fmtClock((performance.now() - exam.startedAt) / 1000)}`}
+        </span>
+        {!rp && hud && (
+          <>
+            <span className={`state-chip ${armed ? "armed" : ""}`}>{armed ? "시동 켜짐" : "시동 꺼짐"}</span>
+            <span className={`state-chip ${hud.gps.active ? "gps" : "atti"}`}>{hud.gps.active ? "GPS" : "ATTI"}</span>
+          </>
+        )}
       </div>
+      {toasts.length > 0 && (
+        <div className="toasts" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast ${t.tone}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
+      {disarmedHint && !armed && !rp && !demo && (
+        <div className="panel arm-hint">
+          <strong>시동이 꺼져 있습니다</strong>
+          <div>
+            <kbd>E</kbd> 키를 누르거나, 조종기 두 스틱을 아래 안쪽(또는 바깥쪽)으로 0.5초 모으면(CSC) 시동이 걸립니다.
+          </div>
+          <div className="muted small">시동 후 15초 안에 이륙하지 않거나, 착륙 후 스로틀을 2초 내리고 있으면 꺼집니다.</div>
+          <button className="small" onClick={() => setDisarmedHint(false)}>
+            닫기
+          </button>
+        </div>
+      )}
+      {examConfirm && (
+        <div className="checklist-backdrop">
+          <div className="panel exam-confirm" role="dialog" aria-label="모의 평가 시작">
+            <strong>모의 평가를 시작할까요?</strong>
+            <ul>
+              <li>기체를 이착륙장(H)으로 옮기고 시동을 끈 상태에서 시작합니다.</li>
+              <li>실제 시험처럼 기준 경로·허용 범위·궤적·상태 창이 숨겨집니다.</li>
+              <li>비행 기록이 자동으로 시작되고, 끝나면 자동 채점 결과를 보여 줍니다.</li>
+              <li>정상접근 및 착륙은 자세모드(ATTI)로 해야 합니다. <kbd>G</kbd> 키로 바꿀 수 있습니다.</li>
+              <li>
+                현재 바람: {wind.speed > 0 ? `${wind.speed} m/s, ${windFromName(wind.fromDeg)}에서` : "없음"}
+              </li>
+            </ul>
+            <div className="row">
+              <button className="on" onClick={startExam}>
+                시작
+              </button>
+              <button onClick={() => setExamConfirm(false)}>취소</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="panel controls" hidden={!!rp}>
         <div className="group">
           {VIEWS.map((v) => (
@@ -413,16 +607,48 @@ export default function App() {
           ))}
         </div>
         <div className="group">
-          <button className={!gps ? "on" : ""} onClick={() => setGps(false)}>자세모드(ATTI)</button>
-          <button className={gps ? "on" : ""} onClick={() => setGps(true)}>GPS</button>
+          <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
+            자세모드(ATTI)
+          </button>
+          <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
+            GPS
+          </button>
         </div>
+        <button
+          className={armed ? "on" : ""}
+          disabled={!hud || !hud.onGround || demo}
+          onClick={toggleArm}
+          title="E 키, 또는 조종기 CSC(두 스틱 아래 안쪽 0.5초)"
+        >
+          ⏻ {armed ? "시동 끄기" : "시동 걸기"}
+        </button>
         <div className="group">
           <button className={stickMode === 2 ? "on" : ""} onClick={() => setStickMode(2)}>모드 2</button>
           <button className={stickMode === 1 ? "on" : ""} onClick={() => setStickMode(1)}>모드 1</button>
         </div>
+        {exam ? (
+          <>
+            <button className="rec on" onClick={() => endExam(false)} title="비행을 마치고 채점합니다">
+              ■ 평가 종료
+            </button>
+            <button onClick={() => endExam(true)}>평가 중단</button>
+          </>
+        ) : (
+          <>
+        <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
+          {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
+            <button key={k} className={keySens === k ? "on" : ""} onClick={() => setKeySens(k)}>
+              {k === "low" ? "키 감도 " : ""}
+              {KEY_SENSITIVITY[k].label}
+            </button>
+          ))}
+        </div>
         <button onClick={resetToPad}>이착륙장으로 리셋</button>
         <button className={demo ? "on" : ""} onClick={toggleDemo} title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다">
           {demo ? "■ 데모 중지" : "▶ 데모 비행"}
+        </button>
+        <button onClick={() => setExamConfirm(true)} title="실제 시험처럼 보조 표시 없이 코스를 비행하고 채점합니다">
+          📝 모의 평가
         </button>
         <button
           className={openPanel === "display" ? "on" : ""}
@@ -451,6 +677,8 @@ export default function App() {
         <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
           {recording ? "■ 기록 종료" : "● 기록 시작"}
         </button>
+          </>
+        )}
       </div>
       {openPanel === "display" && !rp && (
         <div className="panel wind-panel">
@@ -488,7 +716,7 @@ export default function App() {
           <WindControl value={wind} onChange={setWind} />
         </div>
       )}
-      {demo && !rp && display.demoBanner && hud && hud.demoT >= 0 && course && (
+      {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && course && (
         <div className="panel demo-banner">
           <div className="muted">데모 비행 · {MANEUVER_NAME[course.segments[hud.demoSegment]?.maneuver] ?? ""}</div>
           <strong>{course.segments[hud.demoSegment]?.label}</strong>
@@ -501,7 +729,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <SidePanel account={account} flightsVersion={flightsVersion} onReplay={course ? replaySaved : undefined} />
+      <SidePanel account={account} flightsVersion={flightsVersion} onReplay={course && !exam ? replaySaved : undefined} />
       {rp && course && (
         <ReplayBar
           replay={rp.replay}
@@ -556,7 +784,7 @@ export default function App() {
       )}
       {recorded && !rp && (
         <div className="panel result">
-          <strong>비행 기록{recorded.demo ? " (데모)" : ""}</strong>
+          <strong>{recorded.kind === "mock_exam" ? "모의 평가 결과" : `비행 기록${recorded.demo ? " (데모)" : ""}`}</strong>
           <div>
             시간 {recorded.summary.duration_s.toFixed(1)} s · 최고 고도 {recorded.summary.max_skid_alt_m.toFixed(2)} m
           </div>
@@ -605,7 +833,7 @@ export default function App() {
           )}
         </div>
       )}
-      {!rp && !display.hud && hud && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error) && (
+      {!rp && !shown.hud && hud && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error) && (
         <div className="panel alerts">
           {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
           {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
@@ -613,7 +841,7 @@ export default function App() {
           {error && <div className="error">오류: {error}</div>}
         </div>
       )}
-      <div className="panel hud" hidden={!!rp || !display.hud}>
+      <div className="panel hud" hidden={!!rp || !shown.hud}>
         {hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>
@@ -642,7 +870,7 @@ export default function App() {
         <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
-      {hud && !rp && display.minimap && (
+      {hud && !rp && shown.minimap && (
         <div className="panel map-panel">
           <MiniMap
             x={hud.x}
@@ -658,8 +886,9 @@ export default function App() {
           <div className="muted small">흰 화살표 = 기체, 파란 점 = GPS가 알려 준 위치</div>
         </div>
       )}
-      <div className="panel help muted" hidden={!!rp || !display.help}>
-        왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
+      <div className="panel help muted" hidden={!!rp || !shown.help}>
+        왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동 끔 ·{" "}
+        <kbd>G</kbd> GPS/ATTI · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>
   );

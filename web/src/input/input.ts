@@ -74,6 +74,19 @@ export function readGamepad(profile: GamepadProfile): { raw: RawSticks; id: stri
   };
 }
 
+/** 키보드 감도: 키를 끝까지 눌렀을 때의 스틱 값(스로틀, 러더, 수평 이동) */
+export type KeySensitivity = "low" | "mid" | "high";
+export const KEY_SENSITIVITY: Record<KeySensitivity, { label: string; throttle: number; yaw: number; move: number }> = {
+  // 기체 한계(수평 7m/s, 상승 3m/s, 회전 90°/s)에 곱해진다.
+  low: { label: "낮음", throttle: 0.25, yaw: 0.25, move: 0.15 }, // 약 1.0m/s, 0.75m/s 상승, 23°/s
+  mid: { label: "보통", throttle: 0.35, yaw: 0.35, move: 0.25 }, // 약 1.75m/s, 1.05m/s 상승, 32°/s
+  high: { label: "높음", throttle: 0.6, yaw: 0.6, move: 0.6 }, // 약 4.2m/s(예전 값)
+};
+export const loadKeySensitivity = (): KeySensitivity => {
+  const v = localStorage.getItem("keySensitivity");
+  return v === "low" || v === "mid" || v === "high" ? v : "mid";
+};
+
 /**
  * 키보드: 왼쪽 스틱 = W/A/S/D, 오른쪽 스틱 = 방향키.
  * 키를 누르면 스틱이 서서히 움직이고(급조작 방지), 떼면 중립으로 돌아온다.
@@ -81,10 +94,11 @@ export function readGamepad(profile: GamepadProfile): { raw: RawSticks; id: stri
 export class KeyboardSticks {
   private down = new Set<string>();
   private value: RawSticks = { lx: 0, ly: 0, rx: 0, ry: 0 };
-  /** 초당 스틱 이동량 */
+  /** 초당 스틱 이동량(감도 대비 비율: 약 0.4초에 끝까지) */
   rate = 2.5;
-  /** 키를 끝까지 눌렀을 때의 최대 스틱 값 */
-  maxDeflection = 0.6;
+  /** 스틱 모드(감도를 스로틀·러더·이동 축에 맞게 나눠 주려고) */
+  mode: StickMode = 2;
+  sensitivity: KeySensitivity = "mid";
 
   private onDown = (e: KeyboardEvent) => {
     if (KEYS.has(e.code)) {
@@ -110,13 +124,15 @@ export class KeyboardSticks {
 
   update(dtS: number): RawSticks {
     const dir = (neg: string, pos: string) => (this.down.has(pos) ? 1 : 0) - (this.down.has(neg) ? 1 : 0);
+    const k = KEY_SENSITIVITY[this.sensitivity];
+    // 모드 2: 왼쪽 상하 = 스로틀, 모드 1: 오른쪽 상하 = 스로틀. 좌우 왼쪽 = 러더.
     const target: RawSticks = {
-      lx: dir("KeyA", "KeyD") * this.maxDeflection,
-      ly: dir("KeyS", "KeyW") * this.maxDeflection,
-      rx: dir("ArrowLeft", "ArrowRight") * this.maxDeflection,
-      ry: dir("ArrowDown", "ArrowUp") * this.maxDeflection,
+      lx: dir("KeyA", "KeyD") * k.yaw,
+      ly: dir("KeyS", "KeyW") * (this.mode === 2 ? k.throttle : k.move),
+      rx: dir("ArrowLeft", "ArrowRight") * k.move,
+      ry: dir("ArrowDown", "ArrowUp") * (this.mode === 1 ? k.throttle : k.move),
     };
-    const step = this.rate * dtS;
+    const step = this.rate * Math.max(k.throttle, k.yaw, k.move) * dtS;
     const approach = (v: number, t: number) => (Math.abs(t - v) <= step ? t : v + Math.sign(t - v) * step);
     this.value = {
       lx: approach(this.value.lx, target.lx),

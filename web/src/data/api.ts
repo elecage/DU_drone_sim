@@ -157,6 +157,8 @@ export interface RecordedFlight {
   wind: WindSetting;
   /** 데모 비행을 기록한 것인지 */
   demo: boolean;
+  /** 연습 비행인지 모의 평가인지 */
+  kind: "practice" | "mock_exam";
   /** 기록 시작 시점의 기체 점검표 */
   checklist: ChecklistResult;
 }
@@ -185,7 +187,7 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
         id,
         user_id: userId,
         class_id: classId,
-        kind: "practice",
+        kind: f.kind,
         rules_id: rules.id,
         rules_version: rules.version,
         airframe: f.meta.airframe,
@@ -214,6 +216,7 @@ export interface ExamSummary {
   hesitations: number;
   stops: number;
   heading_faults: number;
+  mode_faults: number;
   hovers: { segment: number; label: string; longest_hold_s: number; pass: boolean; faults: string[] }[];
   moves: { segment: number; label: string; faults: string[] }[];
 }
@@ -225,6 +228,7 @@ function examSummary(e: ExamScore): ExamSummary {
     hesitations: e.hesitations,
     stops: e.stops,
     heading_faults: e.heading_faults,
+    mode_faults: e.mode_faults ?? 0,
     hovers: e.hovers.map((h) => ({
       segment: h.segment,
       label: h.label,

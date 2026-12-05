@@ -150,6 +150,9 @@ pub struct ExamScore {
     pub hesitations: usize,
     pub stops: usize,
     pub heading_faults: usize,
+    /// 자세모드(ATTI)로 해야 하는 기동을 GPS 모드로 한 구간 수
+    #[serde(default)]
+    pub mode_faults: usize,
 }
 
 /// 같은 지점에서 기수만 바꿔 정지할 때 다음 단계로 넘어가는 기수 차(도)
@@ -161,6 +164,8 @@ struct Row {
     y: f64,
     alt: f64,
     heading: f64,
+    /// GPS 모드로 날았는지
+    gps: bool,
 }
 
 fn rows(log: &[f32]) -> Vec<Row> {
@@ -171,6 +176,7 @@ fn rows(log: &[f32]) -> Vec<Row> {
             y: r[2] as f64,
             alt: r[8] as f64,
             heading: r[9] as f64,
+            gps: r[14] > 0.5,
         })
         .collect()
 }
@@ -203,7 +209,16 @@ fn move_endpoints(p: &Path, start: [f64; 3]) -> Option<([f64; 2], [f64; 2])> {
 }
 
 /// 비행 기록 전체를 시험 코스 기준으로 채점한다. `log`는 record.rs 형식.
-pub fn score_exam(course: &Course, log: &[f32], tol: &Tolerances, ref_dt: f64) -> ExamScore {
+/// `atti_maneuvers`: 자세모드로 해야 하는 기동 id(규정팩 maneuvers 중 mode = "atti")
+pub fn score_exam(
+    course: &Course,
+    log: &[f32],
+    tol: &Tolerances,
+    ref_dt: f64,
+    atti_maneuvers: &[&str],
+) -> ExamScore {
+    let needs_atti = |m: &str| atti_maneuvers.contains(&m);
+    const MODE_FAULT: &str = "자세모드(ATTI)가 아님";
     let path: Vec<RefPoint> = course.polyline(ref_dt);
     let cmp = compare(course, log, tol, ref_dt);
     let rows = rows(log);
@@ -300,6 +315,10 @@ pub fn score_exam(course: &Course, log: &[f32], tol: &Tolerances, ref_dt: f64) -
                 let idx: Vec<usize> = (start..end).filter(|&i| phase[i] == pi).collect();
                 let e_point = is_e_point(course, c.segment);
                 judge_hover(c, e_point, &idx, &rows, segs, tol, &near);
+                if needs_atti(&c.maneuver) && idx.iter().any(|&i| rows[i].gps) {
+                    c.faults.push(MODE_FAULT.into());
+                    out.mode_faults += 1;
+                }
             }
         }
         for c in checks {
@@ -442,6 +461,10 @@ pub fn score_exam(course: &Course, log: &[f32], tol: &Tolerances, ref_dt: f64) -
 
         if !m.flown {
             m.faults.push("수행하지 않음".into());
+        }
+        if needs_atti(&s.maneuver) && idx.iter().any(|&i| rows[i].gps) {
+            m.faults.push(MODE_FAULT.into());
+            out.mode_faults += 1;
         }
         if m.hesitations > 0 {
             m.faults.push(format!("머뭇거림 {}회", m.hesitations));
@@ -632,7 +655,13 @@ mod tests {
         fn score(log: &[f32]) -> ExamScore {
             let rules = test_rules();
             let course = crate::course::exam_course(&rules, Default::default());
-            score_exam(&course, log, &rules.tolerances, 0.1)
+            let atti: Vec<&str> = rules
+                .maneuvers
+                .iter()
+                .filter(|m| m.mode == "atti")
+                .map(|m| m.id.as_str())
+                .collect();
+            score_exam(&course, log, &rules.tolerances, 0.1, &atti)
         }
 
         /// A→E 직진 도중(y ≈ 20m) `secs`초 동안 제자리에 멈춘 기록을 만든다
@@ -735,6 +764,27 @@ mod tests {
             let m = s.moves.iter().find(|m| m.segment == 13).unwrap();
             assert!(m.max_heading_deg > 20.0 && m.heading_out_s > 1.5, "{m:?}");
             assert_eq!(s.hover_pass, s.hover_total);
+        }
+
+        #[test]
+        fn gps_mode_in_normal_landing_is_a_fault() {
+            let (_, mut log) = demo_log(0.0);
+            assert_eq!(score(&log).mode_faults, 0);
+            for r in log.chunks_mut(STRIDE) {
+                r[14] = 1.0; // 전체를 GPS 모드로 비행
+            }
+            let s = score(&log);
+            assert!(s.mode_faults >= 1, "정상접근 및 착륙은 자세모드여야 함");
+            assert!(s
+                .hovers
+                .iter()
+                .filter(|h| h.maneuver == "normal_landing")
+                .all(|h| h.faults.iter().any(|f| f.contains("ATTI"))));
+            assert!(s
+                .hovers
+                .iter()
+                .filter(|h| h.maneuver != "normal_landing")
+                .all(|h| !h.faults.iter().any(|f| f.contains("ATTI"))));
         }
 
         #[test]

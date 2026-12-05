@@ -23,7 +23,7 @@ export const ALL_ON: DisplaySettings = {
 };
 
 /** 실제 시험처럼: 화면에 보조 표시 없이 기체만 보고 조종 */
-const EXAM_LIKE: DisplaySettings = {
+export const EXAM_LIKE: DisplaySettings = {
   hud: false,
   minimap: false,
   help: false,

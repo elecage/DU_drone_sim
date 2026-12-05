@@ -151,7 +151,7 @@ export class SimScene {
           if (!wash) return [wx, wy, wz];
           const [a, b, c] = washAt(wash, x, y, z);
           return [wx + a, wy + b, wz + c];
-        }, dt);
+        }, dt, this.scene.activeCamera?.globalPosition);
         this.drone?.update(s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS), s[STATE.armed] > 0.5, dt);
         if (!this.replayMode)
           this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
