@@ -4,6 +4,8 @@ import { STATE } from "./sim/protocol";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { DEFAULT_PROFILE, KeyboardSticks, readGamepad, toFunctions, type StickMode } from "./input/input";
 import { supabase } from "./supabase";
+import { saveFlight, type RecordedFlight } from "./data/api";
+import { SidePanel, useAccount } from "./ui/SidePanel";
 
 interface Hud {
   t: number;
@@ -32,6 +34,12 @@ export default function App() {
   const [inputSource, setInputSource] = useState("키보드");
   const [hud, setHud] = useState<Hud | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const recordStartRef = useRef<Date | null>(null);
+  const [recorded, setRecorded] = useState<RecordedFlight | null>(null);
+  const [saveState, setSaveState] = useState<{ busy: boolean; msg?: string; ok?: boolean }>({ busy: false });
+  const [flightsVersion, setFlightsVersion] = useState(0);
+  const account = useAccount();
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -43,6 +51,11 @@ export default function App() {
 
     sim.onReady = (info) => setAirframe({ name: info.airframeName, provisional: info.provisional });
     sim.onError = setError;
+    sim.onRecording = setRecording;
+    sim.onRecorded = (r) => {
+      setRecorded({ ...r, startedAt: recordStartRef.current ?? new Date() });
+      setSaveState({ busy: false });
+    };
     sim.init(`${import.meta.env.BASE_URL}airframes/generic-1jong.json`, coursePoint("H"));
 
     keyboard.attach();
@@ -111,6 +124,29 @@ export default function App() {
   useEffect(() => sceneRef.current?.setView(view), [view]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
 
+  const toggleRecord = () => {
+    if (recording) {
+      simRef.current?.record(false);
+    } else {
+      recordStartRef.current = new Date();
+      setRecorded(null);
+      simRef.current?.record(true);
+    }
+  };
+
+  const save = async () => {
+    const uid = account.session?.user.id;
+    if (!recorded || !uid) return;
+    setSaveState({ busy: true });
+    try {
+      await saveFlight(uid, account.approvedClassId, recorded);
+      setSaveState({ busy: false, ok: true, msg: "저장했습니다" });
+      setFlightsVersion((v) => v + 1);
+    } catch (e) {
+      setSaveState({ busy: false, ok: false, msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
   return (
     <div className="app">
       <canvas ref={canvasRef} className="view" />
@@ -135,7 +171,38 @@ export default function App() {
           <button className={stickMode === 1 ? "on" : ""} onClick={() => setStickMode(1)}>모드 1</button>
         </div>
         <button onClick={() => simRef.current?.reset(coursePoint("H"))}>이착륙장으로 리셋</button>
+        <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
+          {recording ? "■ 기록 종료" : "● 기록 시작"}
+        </button>
       </div>
+      <SidePanel account={account} flightsVersion={flightsVersion} />
+      {recorded && (
+        <div className="panel result">
+          <strong>비행 기록</strong>
+          <div>
+            시간 {recorded.summary.duration_s.toFixed(1)} s · 최고 고도 {recorded.summary.max_skid_alt_m.toFixed(2)} m
+          </div>
+          <div>
+            이동 거리 {recorded.summary.distance_m.toFixed(1)} m · 최고 속도{" "}
+            {recorded.summary.max_horizontal_speed_mps.toFixed(1)} m/s
+          </div>
+          <div className="muted">
+            표본 {recorded.summary.samples}개 ({recorded.meta.sampleHz}Hz) · 자세모드 비율{" "}
+            {(recorded.summary.atti_ratio * 100).toFixed(0)}%
+          </div>
+          <div className="row">
+            {account.session ? (
+              <button disabled={saveState.busy || saveState.ok} onClick={save}>
+                {saveState.busy ? "저장 중…" : "저장"}
+              </button>
+            ) : (
+              <span className="muted">{supabase ? "로그인하면 저장할 수 있습니다" : "오프라인 모드: 저장 안 됨"}</span>
+            )}
+            <button onClick={() => setRecorded(null)}>닫기</button>
+          </div>
+          {saveState.msg && <div className={saveState.ok ? "ok" : "error"}>{saveState.msg}</div>}
+        </div>
+      )}
       <div className="panel hud">
         {hud ? (
           <>

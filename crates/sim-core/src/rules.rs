@@ -97,4 +97,19 @@ mod tests {
             .iter()
             .any(|m| m.id == "normal_landing" && m.mode == "atti"));
     }
+
+    /// DB에 등록하는 규정팩 사본(마이그레이션)이 저장소 원본과 같아야 한다.
+    #[test]
+    fn migration_seed_matches_rules_file() {
+        let sql = include_str!("../../../supabase/migrations/0002_auth_classes_logs.sql");
+        let start = sql.find("$json$").expect("시작 표시") + "$json$".len();
+        let end = start + sql[start..].find("$json$").expect("끝 표시");
+        let seeded: serde_json::Value = serde_json::from_str(&sql[start..end]).unwrap();
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/ts-1jong.json")).unwrap();
+        assert_eq!(
+            seeded, file,
+            "규정팩을 고쳤으면 마이그레이션 사본도 새 버전으로 추가할 것"
+        );
+    }
 }

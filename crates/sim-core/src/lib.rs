@@ -10,6 +10,7 @@ pub mod airframe;
 pub mod controller;
 pub mod input;
 pub mod physics;
+pub mod record;
 pub mod rules;
 pub mod scoring;
 pub mod sim;

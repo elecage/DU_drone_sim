@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // 비행 물리를 화면과 분리된 스레드에서 1kHz로 돌린다. 화면 프레임이 떨어져도 물리는 일정하다.
-import init, { WasmSim } from "../wasm/sim_wasm.js";
+import init, { WasmSim, summarize_log } from "../wasm/sim_wasm.js";
 import type { FromWorker, ToWorker } from "./protocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -10,6 +10,7 @@ const post = (m: FromWorker) => ctx.postMessage(m);
 const MAX_CATCHUP_STEPS = 50;
 
 let sim: WasmSim | null = null;
+let airframe: unknown = null;
 let paused = false;
 let last = 0;
 let carry = 0;
@@ -40,6 +41,7 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         await init();
         const json = await (await fetch(msg.airframeUrl)).text();
         const meta = JSON.parse(json) as { name: string; provisional: boolean };
+        airframe = meta;
         sim = new WasmSim(json, msg.start[0], msg.start[1], msg.headingDeg);
         last = performance.now();
         setInterval(tick, 4);
@@ -53,7 +55,32 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         sim?.set_gps_mode(msg.gps);
         break;
       case "reset":
+        if (sim?.is_recording()) post({ type: "recording", on: false });
         sim?.reset(msg.start[0], msg.start[1], msg.headingDeg);
+        break;
+      case "record":
+        if (!sim) break;
+        if (msg.on) {
+          sim.start_recording();
+          post({ type: "recording", on: true });
+        } else if (sim.is_recording()) {
+          const data = sim.stop_recording();
+          post({ type: "recording", on: false });
+          ctx.postMessage(
+            {
+              type: "recorded",
+              data,
+              summary: JSON.parse(summarize_log(data)),
+              meta: {
+                formatVersion: WasmSim.log_format_version(),
+                sampleHz: WasmSim.log_sample_hz(),
+                fields: WasmSim.log_fields(),
+                airframe,
+              },
+            } satisfies FromWorker,
+            [data.buffer],
+          );
+        }
         break;
       case "pause":
         paused = msg.paused;
