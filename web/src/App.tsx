@@ -401,7 +401,7 @@ export default function App() {
     <div className="app">
       <canvas ref={canvasRef} className="view" />
       <div className="panel top" hidden={!!rp}>
-        <strong>동서울대학교 드론 1종 시뮬레이터</strong>
+        <strong>동서울대학교 드론 시뮬레이터</strong>
         <span className="muted">1종 실기시험 연습</span>
       </div>
       <div className="panel controls" hidden={!!rp}>
