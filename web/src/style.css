@@ -878,7 +878,7 @@ kbd {
   background: #2b3238;
   color: #f2f4f5;
 }
-/* 주차별 과정 */
+/* 회차별 과정 */
 .curriculum {
   position: relative;
   width: min(1080px, calc(100% - 24px));

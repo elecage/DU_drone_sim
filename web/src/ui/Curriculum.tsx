@@ -1,4 +1,4 @@
-// 주차별 과정: 주차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
+// 회차별 과정: 회차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
 import type { StickMode } from "../input/input";
 import type { Sticks as StickValues } from "../sim/protocol";
 import { curriculum, speak, voiceSupported, type CheckItem, type StickGuideItem, type Week } from "../curriculum/curriculum";
@@ -160,13 +160,13 @@ export function CurriculumPanel({
 }) {
   const done = loadDone();
   const w = curriculum.weeks.find((x) => x.id === selected) ?? curriculum.weeks[0];
-  const readGuide = () => speak(`${w.week}주차, ${w.title}. ${w.guide.join(" ")}`, { force: true });
+  const readGuide = () => speak(`${w.week}회차, ${w.title}. ${w.guide.join(" ")}`, { force: true });
   return (
     <div className="checklist-backdrop" onClick={onClose}>
-      <div className="panel curriculum" role="dialog" aria-label="주차별 과정" onClick={(e) => e.stopPropagation()}>
+      <div className="panel curriculum" role="dialog" aria-label="회차별 과정" onClick={(e) => e.stopPropagation()}>
         <div className="cl-head">
           <div>
-            <h3>주차별 과정</h3>
+            <h3>회차별 과정</h3>
             <div className="muted small">
               {curriculum.title} · {curriculum.version} · 내용은 교수 검수 후 확정됩니다
             </div>
@@ -178,7 +178,7 @@ export function CurriculumPanel({
             {curriculum.weeks.map((x) => (
               <li key={x.id}>
                 <button className={x.id === w.id ? "on" : ""} onClick={() => onSelect(x.id)}>
-                  <span className="wk">{x.week}주</span> {x.title}
+                  <span className="wk">{x.week}회</span> {x.title}
                   {done[x.id] && <span className="ok"> ✓</span>}
                 </button>
               </li>
@@ -186,11 +186,11 @@ export function CurriculumPanel({
           </ol>
           <div className="cur-detail">
             <h3>
-              {w.week}주차 · {w.title}
+              {w.week}회차 · {w.title}
             </h3>
             <p>{w.summary}</p>
             <div className="row cur-actions">
-              <button className="on" onClick={() => onDemo(w)} title="자동 조종으로 이번 주 비행을 보여 줍니다(음성 해설)">
+              <button className="on" onClick={() => onDemo(w)} title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)">
                 ▶ 데모 보기
               </button>
               {w.mock_exam ? (
@@ -302,7 +302,7 @@ export function LessonCoach({
     <div className="panel coach" aria-live="polite">
       <div className="row coach-head">
         <strong>
-          {week.week}주차 · {week.title}
+          {week.week}회차 · {week.title}
         </strong>
         <span className="muted small">{done ? "완료" : `단계 ${step + 1} / ${week.steps.length}`}</span>
       </div>

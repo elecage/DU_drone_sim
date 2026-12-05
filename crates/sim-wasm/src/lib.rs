@@ -116,7 +116,7 @@ impl WasmSim {
         Ok(())
     }
 
-    /// 수업(커리큘럼 주차) 데모 시작. `ops_json`: 커리큘럼의 demo 배열.
+    /// 수업(커리큘럼 회차) 데모 시작. `ops_json`: 커리큘럼의 demo 배열.
     /// 경로 첫 지점(지상)으로 옮긴 뒤 자동 비행하고, 구간 목록(JSON)을 돌려준다.
     pub fn start_lesson_demo(
         &mut self,
@@ -303,7 +303,21 @@ impl WasmSim {
 #[wasm_bindgen]
 pub fn reference_path(rules_json: &str) -> Result<Vec<f32>, JsError> {
     let (_, course) = course_from(rules_json)?;
-    Ok(course
+    Ok(polyline_f32(&course))
+}
+
+/// 수업(커리큘럼 회차) 데모의 기준 경로 점. 형식은 `reference_path`와 같다
+#[wasm_bindgen]
+pub fn lesson_reference_path(rules_json: &str, ops_json: &str) -> Result<Vec<f32>, JsError> {
+    let rules = RulesPack::from_json(rules_json)?;
+    let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
+    let course =
+        lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
+    Ok(polyline_f32(&course))
+}
+
+fn polyline_f32(course: &Course) -> Vec<f32> {
+    course
         .polyline(PATH_DT)
         .iter()
         .flat_map(|p| {
@@ -316,7 +330,7 @@ pub fn reference_path(rules_json: &str) -> Result<Vec<f32>, JsError> {
                 p.segment as f32,
             ]
         })
-        .collect())
+        .collect()
 }
 
 /// 시험 코스 구간 목록(JSON): [{maneuver, label, t0, duration, scored, ...}]

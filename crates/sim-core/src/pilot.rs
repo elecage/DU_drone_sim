@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(landings, 3);
     }
 
-    /// 커리큘럼 주차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지
+    /// 커리큘럼 회차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지
     #[test]
     fn curriculum_demos_fly() {
         use crate::course::{lesson_course, DemoOp};

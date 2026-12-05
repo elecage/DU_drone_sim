@@ -148,7 +148,7 @@ export default function App() {
   /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
   const armCmdRef = useRef(0);
   const [disarmedHint, setDisarmedHint] = useState(false);
-  // ── 주차별 과정 ──
+  // ── 회차별 과정 ──
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [weekId, setWeekId] = useState(() => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id);
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
@@ -219,9 +219,12 @@ export default function App() {
       setCourse({ refPath: info.refPath, segments: info.segments });
       sim.setWind(windRef.current);
     };
-    sim.onDemo = (on, segments) => {
+    sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
       setDemo(on);
+      // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
+      if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
+      else if (!refPath) scene.overlay?.clearLesson();
       if (on) setDemoSegs(segments ?? null);
       else {
         setDemoSegs(null);
@@ -515,7 +518,7 @@ export default function App() {
     }
   };
 
-  // ── 주차별 과정 ──
+  // ── 회차별 과정 ──
   const applySetup = (w: Week) => {
     setGps(w.setup.gps);
     setWind(w.setup.wind);
@@ -532,9 +535,9 @@ export default function App() {
     setLesson(null);
     applySetup(w);
     sceneRef.current?.overlay?.clearTrails();
-    setDemoTitle(`${w.week}주차 데모 · ${w.title}`);
+    setDemoTitle(`${w.week}회차 데모 · ${w.title}`);
     simRef.current?.lessonDemo(JSON.stringify(w.demo));
-    speak(`${w.week}주차 데모를 시작합니다. ${w.summary}`);
+    speak(`${w.week}회차 데모를 시작합니다. ${w.summary}`);
   };
   const startLesson = (w: Week) => {
     setShowCurriculum(false);
@@ -546,7 +549,7 @@ export default function App() {
     const [x, y] = coursePoint(w.setup.start);
     lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0 };
     setLesson({ week: w, step: 0, done: false });
-    if (w.steps[0]) speak(`${w.week}주차 연습. ${w.steps[0].say}`);
+    if (w.steps[0]) speak(`${w.week}회차 연습. ${w.steps[0].say}`);
   };
   const lessonGoto = (step: number) => {
     if (!lesson) return;
@@ -555,7 +558,7 @@ export default function App() {
     if (step >= lesson.week.steps.length) {
       setLesson({ ...lesson, step: lesson.week.steps.length - 1, done: true });
       markDone(lesson.week.id);
-      speak(`${lesson.week.week}주차 연습의 모든 단계를 마쳤습니다. 잘했습니다.`);
+      speak(`${lesson.week.week}회차 연습의 모든 단계를 마쳤습니다. 잘했습니다.`);
     } else {
       setLesson({ ...lesson, step, done: false });
       speak(lesson.week.steps[step].say);
@@ -676,8 +679,8 @@ export default function App() {
   const SESSION_LABEL = {
     replay: "리플레이",
     exam: "모의 평가",
-    demo: demoTitle?.match(/^(\d+주차)/) ? `${demoTitle.match(/^(\d+주차)/)![1]} 데모` : "데모 비행",
-    lesson: lesson ? `${lesson.week.week}주차 연습` : "",
+    demo: demoTitle?.match(/^(\d+회차)/) ? `${demoTitle.match(/^(\d+회차)/)![1]} 데모` : "데모 비행",
+    lesson: lesson ? `${lesson.week.week}회차 연습` : "",
     practice: "자유 연습",
   } as const;
   const armed = !!hud?.armed;
@@ -797,9 +800,9 @@ export default function App() {
         <button
           className={showCurriculum ? "on" : "attn"}
           onClick={() => setShowCurriculum(true)}
-          title="15주 과정: 주차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
+          title="15회차 과정: 회차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
         >
-          📚 주차별 과정
+          📚 회차별 과정
         </button>
         {voiceSupported && (
           <button

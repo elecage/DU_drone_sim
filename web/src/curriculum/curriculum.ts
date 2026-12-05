@@ -1,4 +1,4 @@
-// 주차별 커리큘럼(rules/curriculum-1jong.json): 형식, 연습 단계 확인, 음성 안내.
+// 회차별 커리큘럼(rules/curriculum-1jong.json): 형식, 연습 단계 확인, 음성 안내.
 import data from "../../../rules/curriculum-1jong.json";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
