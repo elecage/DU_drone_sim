@@ -120,6 +120,35 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   return out;
 }
 
+/** 초 세기: 시험에서 정지비행 시간을 소리 내어 센다 */
+export const KO_COUNT = ["하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+
+/**
+ * 데모 구간을 초 세기로 읽을지: 이름에 "N초"가 있는 정지 구간이면 셀 숫자(N), 아니면 0.
+ * "E지점 호버링 3~5초"처럼 범위면 구간 길이 안에서 가장 큰 수까지 센다
+ */
+export function countSeconds(label: string, duration: number): number {
+  const m = label.match(/(\d+)(?:\s*~\s*(\d+))?\s*초/);
+  if (!m) return 0;
+  const nums = [m[1], m[2]].filter(Boolean).map(Number);
+  const fit = nums.filter((n) => n <= Math.floor(duration + 1e-6));
+  const n = fit.length ? Math.max(...fit) : 0;
+  return n >= 3 && n <= KO_COUNT.length ? n : 0;
+}
+
+/**
+ * 데모 구간 이름을 시험 구호로: 괄호 속 설명·경로(A → E, B → C → D…)는 화면에만 보이고 읽지 않는다.
+ * "후진 비행 (E → A)" → "후진 비행", "에일러론 오른쪽 + 스로틀 내림: A 상공 → D" → "에일러론 오른쪽, 스로틀 내림"
+ */
+export function callout(label: string): string {
+  return label
+    .replace(/\([^)]*\)/g, "")
+    .replace(/[:\s]*(?:[A-Z](?:\s*지점)?(?:\s*상공)?|이륙지점|착륙장)\s*→.*$/, "")
+    .replace(/\s*\+\s*/g, ", ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 // ── 음성 안내(브라우저 음성 합성, 한국어) ──
 const VOICE_KEY = "du-drone-sim.voice";
 export const voiceSupported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -129,7 +158,7 @@ export function loadVoiceOn(): boolean {
 }
 export function saveVoiceOn(on: boolean) {
   localStorage.setItem(VOICE_KEY, on ? "on" : "off");
-  if (!on && voiceSupported) speechSynthesis.cancel();
+  if (!on) stopSpeaking();
 }
 
 let voiceOn = loadVoiceOn();
@@ -138,18 +167,88 @@ export function setVoice(on: boolean) {
   saveVoiceOn(on);
 }
 
-/** 읽어 준다. 기본은 앞의 안내를 끊고 바로 말한다 */
-export function speak(text: string, opts: { queue?: boolean; force?: boolean } = {}) {
-  if (!voiceSupported || (!voiceOn && !opts.force)) return;
-  if (!opts.queue) speechSynthesis.cancel();
+/**
+ * 말하는 방식
+ * - `interrupt`: 지금 말을 끊고 바로 말한다(사용자가 누른 버튼, 추락 같은 긴급 안내).
+ *   끝까지 읽으며, 그동안 들어온 자동 안내는 그 뒤에 말한다
+ * - `next`: 지금 말하는 문장은 끝까지 듣고, 아직 말하지 않은 앞 안내는 버린 뒤 말한다(자동 안내의 기본)
+ * - `queue`: 앞 안내를 모두 말한 뒤 이어서 말한다
+ */
+export type SpeakMode = "interrupt" | "next" | "queue";
+
+/** 브라우저에 한 번에 한 문장씩만 넘긴다. 긴 글을 한 번에 넘기면 크롬은 15초쯤에서 끊는다 */
+/** sticky: 뒤에 온 자동 안내(`next`)가 버리지 못하는 문장(버튼으로 들은 설명, 긴급 안내) */
+const pending: { text: string; sticky: boolean }[] = [];
+let current: SpeechSynthesisUtterance | null = null;
+let generation = 0;
+let watchdog = 0;
+
+/** 문장(마침표·물음표·느낌표·줄바꿈) 단위로 자르고, 너무 긴 문장은 쉼표에서 한 번 더 자른다 */
+export function splitSentences(text: string, max = 110): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/(?<=[.!?。])\s+|\n+/)) {
+    let t = raw.trim();
+    while (t.length > max) {
+      const cut = Math.max(t.lastIndexOf(", ", max), t.lastIndexOf(" ", max));
+      const at = cut > max / 3 ? cut + 1 : max;
+      out.push(t.slice(0, at).trim());
+      t = t.slice(at).trim();
+    }
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+function koVoice(): SpeechSynthesisVoice | undefined {
+  return speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith("ko"));
+}
+
+function pump() {
+  if (current || pending.length === 0) return;
+  const { text } = pending.shift()!;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ko-KR";
   u.rate = 1.05;
-  const v = speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith("ko"));
+  const v = koVoice();
   if (v) u.voice = v;
+  const gen = generation;
+  const done = () => {
+    // 취소된 뒤 늦게 온 끝 알림은 무시한다
+    if (gen !== generation || current !== u) return;
+    clearTimeout(watchdog);
+    current = null;
+    pump();
+  };
+  u.onend = done;
+  u.onerror = done;
+  // 참조를 잡아 두지 않으면 일부 브라우저에서 끝 알림이 오지 않는다(가비지 수집)
+  current = u;
   speechSynthesis.speak(u);
+  // 끝 알림이 끝내 오지 않으면 문장 길이로 어림한 시간 뒤 다음으로
+  clearTimeout(watchdog);
+  watchdog = window.setTimeout(done, 4000 + text.length * 180);
+}
+
+/** 읽어 준다. 기본(`next`)은 지금 말하는 문장을 끊지 않는다 */
+export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean } = {}) {
+  if (!voiceSupported || (!voiceOn && !opts.force)) return;
+  const mode = opts.mode ?? "next";
+  if (mode === "interrupt") stopSpeaking();
+  else if (mode === "next") {
+    const keep = pending.filter((p) => p.sticky);
+    pending.length = 0;
+    pending.push(...keep);
+  }
+  const sticky = mode === "interrupt";
+  pending.push(...splitSentences(text).map((t) => ({ text: t, sticky })));
+  pump();
 }
 
 export function stopSpeaking() {
-  if (voiceSupported) speechSynthesis.cancel();
+  if (!voiceSupported) return;
+  generation++;
+  pending.length = 0;
+  current = null;
+  clearTimeout(watchdog);
+  speechSynthesis.cancel();
 }

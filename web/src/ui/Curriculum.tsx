@@ -160,7 +160,7 @@ export function CurriculumPanel({
 }) {
   const done = loadDone();
   const w = curriculum.weeks.find((x) => x.id === selected) ?? curriculum.weeks[0];
-  const readGuide = () => speak(`${w.week}회차, ${w.title}. ${w.guide.join(" ")}`, { force: true });
+  const readGuide = () => speak(`${w.week}회차, ${w.title}. ${w.guide.join(" ")}`, { force: true, mode: "interrupt" });
   return (
     <div className="checklist-backdrop" onClick={onClose}>
       <div className="panel curriculum" role="dialog" aria-label="회차별 과정" onClick={(e) => e.stopPropagation()}>

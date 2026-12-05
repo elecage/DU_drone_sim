@@ -27,7 +27,10 @@ import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, markDone } from "./ui/Curriculum";
 import {
+  callout,
+  countSeconds,
   curriculum,
+  KO_COUNT,
   evaluate,
   loadVoiceOn,
   setVoice,
@@ -166,7 +169,7 @@ export default function App() {
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [weekId, setWeekId] = useState(() => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id);
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
-  const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0 });
+  const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
   const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
   /** 수업 데모 구간(없으면 시험 코스)과 제목 */
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
@@ -267,7 +270,7 @@ export default function App() {
         }
       if (crashed) {
         const cause = crashCause(events) ?? "추락";
-        speak(`추락했습니다. ${cause}`, { queue: false });
+        speak(`추락했습니다. ${cause}`, { mode: "interrupt" });
         if (examRef.current) {
           toastRef.current("모의 평가 실격 — 추락", "bad");
           // 넘어지는 모습을 잠깐 보여 준 뒤 평가를 끝낸다
@@ -277,8 +280,8 @@ export default function App() {
         }
       } else {
         const strike = fresh.find((e) => e.kind === "prop_strike" || e.kind === "collision");
-        if (strike) speak(damageToast(strike)!.text.split(" — ")[0], { queue: false });
-        else if (fresh.some((e) => e.kind === "hard_landing")) speak("경착륙", { queue: false });
+        if (strike) speak(damageToast(strike)!.text.split(" — ")[0], { mode: "interrupt" });
+        else if (fresh.some((e) => e.kind === "hard_landing")) speak("경착륙", { mode: "interrupt" });
       }
     };
     sim.onRecorded = (r) => {
@@ -489,6 +492,10 @@ export default function App() {
     if (!ok) rt.holdStart = -1;
     const need = st.hold_s ?? 0;
     const held = ok ? hud.t - rt.holdStart : 0;
+    // 버텨야 하는 시간이 3초 이상이면 시험처럼 초를 센다(조건이 깨지면 다시 하나부터)
+    const sec = need >= 3 && need <= KO_COUNT.length ? Math.min(Math.floor(need), Math.floor(held)) : 0;
+    if (sec > rt.counted) speak(KO_COUNT[sec - 1]);
+    rt.counted = sec;
     setCoachView({ items, hold: need > 0 ? Math.min(1, held / need) : ok ? 1 : 0 });
     if (ok && held >= need) lessonGoto(lesson.step + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -500,9 +507,26 @@ export default function App() {
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
-    if (seg) speak(seg.label, { queue: false });
+    // 정지비행은 이름 대신 시험처럼 초를 센다(아래 효과)
+    if (seg && !countSeconds(seg.label, seg.duration)) speak(callout(seg.label));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
+  // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
+  const countRef = useRef({ seg: -1, n: 0 });
+  useEffect(() => {
+    if (demoSegIdx < 0 || !demoSegList || !hud) return;
+    const seg = demoSegList[demoSegIdx];
+    const total = seg ? countSeconds(seg.label, seg.duration) : 0;
+    const c = countRef.current;
+    if (c.seg !== demoSegIdx) countRef.current = { seg: demoSegIdx, n: 0 };
+    if (!total) return;
+    const k = Math.min(total, Math.floor(hud.demoT - seg.t0 + 1e-6));
+    if (k > countRef.current.n) {
+      countRef.current.n = k;
+      speak(KO_COUNT[k - 1]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud]);
   useEffect(() => saveDisplay(display), [display]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
@@ -595,7 +619,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     setDemoTitle(`${w.week}회차 데모 · ${w.title}`);
     simRef.current?.lessonDemo(JSON.stringify(w.demo));
-    speak(`${w.week}회차 데모를 시작합니다. ${w.summary}`);
+    speak(`${w.week}회차 데모를 시작합니다. ${w.summary}`, { mode: "interrupt" });
   };
   const startLesson = (w: Week) => {
     setShowCurriculum(false);
@@ -605,14 +629,14 @@ export default function App() {
     simRef.current?.reset(coursePoint(w.setup.start));
     sceneRef.current?.overlay?.clearTrails();
     const [x, y] = coursePoint(w.setup.start);
-    lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0 };
+    lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0, counted: 0 };
     setLesson({ week: w, step: 0, done: false });
-    if (w.steps[0]) speak(`${w.week}회차 연습. ${w.steps[0].say}`);
+    if (w.steps[0]) speak(`${w.week}회차 연습. ${w.steps[0].say}`, { mode: "interrupt" });
   };
   const lessonGoto = (step: number) => {
     if (!lesson) return;
     const h = hudRef.current;
-    lessonRt.current = { ...lessonRt.current, origin: h ? [h.x, h.y] : lessonRt.current.origin, holdStart: -1 };
+    lessonRt.current = { ...lessonRt.current, origin: h ? [h.x, h.y] : lessonRt.current.origin, holdStart: -1, counted: 0 };
     if (step >= lesson.week.steps.length) {
       setLesson({ ...lesson, step: lesson.week.steps.length - 1, done: true });
       markDone(lesson.week.id);
@@ -977,7 +1001,7 @@ export default function App() {
           hold={coachView.hold}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
-          onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true })}
+          onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
           onRestart={() => startLesson(lesson.week)}
           onStop={() => {
