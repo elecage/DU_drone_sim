@@ -26,9 +26,25 @@ export const STATE = {
   demoSegment: 20,
   /** 모터 rpm × MAX_MOTORS (배치 순서는 motorLayout) */
   motorRpm0: 21,
+  /** 0 없음 / 1 3D / 2 RTK */
+  gpsFix: 29,
+  sats: 30,
+  hdop: 31,
+  /** 홈 지점(NaN = 아직 없음) */
+  homeX: 32,
+  homeY: 33,
+  /** 0 없음 / 1 상승 / 2 귀환 / 3 착륙 */
+  rthPhase: 34,
+  /** 실제로 GPS 모드로 동작 중 */
+  gpsActive: 35,
+  gpsSignal: 36,
+  rthAborted: 37,
+  /** GPS 수신기가 알려 준 위치(오차 포함) */
+  gpsX: 38,
+  gpsY: 39,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 21 + MAX_MOTORS;
+export const STATE_LEN = 40;
 
 export interface Sticks {
   throttle: number;
@@ -42,6 +58,9 @@ export type ToWorker =
   | { type: "wind"; wind: WindSetting }
   | { type: "demo"; on: boolean }
   | { type: "sticks"; sticks: Sticks }
+  | { type: "gpsSignal"; on: boolean }
+  | { type: "rtk"; on: boolean }
+  | { type: "rth"; on: boolean }
   | { type: "mode"; gps: boolean }
   | { type: "reset"; start: [number, number]; headingDeg: number }
   | { type: "pause"; paused: boolean }
@@ -117,7 +136,14 @@ export interface AirframeInfo {
   mass_kg: number;
   skid_height_m: number;
   rotor_height_m: number;
-  rotors: { count: number; arm_length_m: number; prop_diameter_m: number; blades: number };
+  rotors: {
+    count: number;
+    arm_length_m: number;
+    prop_diameter_m: number;
+    blades: number;
+    max_thrust_n: number;
+    max_rpm: number;
+  };
 }
 
 export interface LogMeta {

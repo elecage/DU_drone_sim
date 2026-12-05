@@ -8,7 +8,9 @@ import { supabase } from "./supabase";
 import { saveFlight, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
-import { WindControl, WindIndicator } from "./ui/Wind";
+import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
+import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
+import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 
 interface Hud {
   t: number;
@@ -21,6 +23,11 @@ interface Hud {
   windY: number;
   demoT: number;
   demoSegment: number;
+  x: number;
+  y: number;
+  gpsX: number;
+  gpsY: number;
+  gps: GpsHud;
 }
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -54,6 +61,13 @@ export default function App() {
   const windRef = useRef(wind);
   windRef.current = wind;
   const [showWind, setShowWind] = useState(false);
+  const [showGps, setShowGps] = useState(false);
+  const [rtk, setRtk] = useState(false);
+  const [gpsSignal, setGpsSignal] = useState(true);
+  const [showChecklist, setShowChecklist] = useState(false);
+  const [check, setCheck] = useState<ChecklistResult>(() => loadResult("", ""));
+  const checkRef = useRef(check);
+  checkRef.current = check;
   const [demo, setDemo] = useState(false);
   const demoRef = useRef(false);
   const recordedDemoRef = useRef(false);
@@ -88,6 +102,7 @@ export default function App() {
         startedAt: recordStartRef.current ?? new Date(),
         wind: windRef.current,
         demo: recordedDemoRef.current,
+        checklist: checkRef.current,
       });
       setSaveState({ busy: false });
       scene.overlay?.showAnalyzed(
@@ -138,6 +153,21 @@ export default function App() {
             windY: s[STATE.windY],
             demoT: s[STATE.demoT],
             demoSegment: s[STATE.demoSegment],
+            x: s[STATE.x],
+            y: s[STATE.y],
+            gpsX: s[STATE.gpsX],
+            gpsY: s[STATE.gpsY],
+            gps: {
+              fix: s[STATE.gpsFix],
+              sats: s[STATE.sats],
+              hdop: s[STATE.hdop],
+              homeX: s[STATE.homeX],
+              homeY: s[STATE.homeY],
+              rthPhase: s[STATE.rthPhase],
+              active: s[STATE.gpsActive] > 0.5,
+              signal: s[STATE.gpsSignal] > 0.5,
+              rthAborted: s[STATE.rthAborted] > 0.5,
+            },
           });
         }
       }
@@ -171,6 +201,16 @@ export default function App() {
   useEffect(() => sceneRef.current?.setView(view), [view]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
   useEffect(() => simRef.current?.setWind(wind), [wind]);
+  useEffect(() => simRef.current?.rtk(rtk), [rtk]);
+  useEffect(() => simRef.current?.gpsSignal(gpsSignal), [gpsSignal]);
+  // 점검표 기본값: 로그인 이름·기체 이름
+  useEffect(() => {
+    setCheck((c) => ({
+      ...c,
+      inspector: c.inspector || account.profile?.display_name || "",
+      airframe: c.airframe || airframe?.name || "",
+    }));
+  }, [account.profile?.display_name, airframe?.name]);
   useEffect(() => sceneRef.current?.overlay?.setReferenceVisible(showRef), [showRef, course]);
   useEffect(() => sceneRef.current?.overlay?.setTrailVisible(showTrail), [showTrail, course]);
 
@@ -250,6 +290,20 @@ export default function App() {
           </button>
           <button onClick={() => sceneRef.current?.overlay?.clearTrails()}>지우기</button>
         </div>
+        <button className={showGps ? "on" : ""} onClick={() => setShowGps((v) => !v)}>
+          GPS 설정
+        </button>
+        <button
+          disabled={!hud || hud.onGround || hud.gps.fix === 0 || !Number.isFinite(hud.gps.homeX) || demo}
+          className={hud && hud.gps.rthPhase > 0 ? "on" : ""}
+          onClick={() => simRef.current?.rth(!(hud && hud.gps.rthPhase > 0))}
+          title="귀환 고도까지 상승한 뒤 홈 지점으로 돌아와 착륙합니다(GPS 필요)"
+        >
+          {hud && hud.gps.rthPhase > 0 ? "■ 귀환 취소" : "⌂ 자동 귀환"}
+        </button>
+        <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
+          점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
+        </button>
         <button className={showWind ? "on" : ""} onClick={() => setShowWind((v) => !v)}>
           바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
         </button>
@@ -257,6 +311,27 @@ export default function App() {
           {recording ? "■ 기록 종료" : "● 기록 시작"}
         </button>
       </div>
+      {showGps && (
+        <div className={`panel wind-panel ${showWind ? "second" : ""}`}>
+          <GpsControl rtk={rtk} signal={gpsSignal} onRtk={setRtk} onSignal={setGpsSignal} />
+        </div>
+      )}
+      {showChecklist && (
+        <Checklist
+          value={check}
+          onChange={setCheck}
+          onClose={() => setShowChecklist(false)}
+          live={{
+            gps: hud
+              ? `${hud.gps.signal ? (["위치 미확정", "3D 확정", "RTK 확정"][hud.gps.fix] ?? "") : "신호 없음"} · 위성 ${hud.gps.sats}개`
+              : "",
+            wind: hud
+              ? `${Math.hypot(hud.windX, hud.windY).toFixed(1)} m/s, ${windFromName(wind.fromDeg)}에서 (돌풍 ±${wind.gust})`
+              : "",
+            home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
+          }}
+        />
+      )}
       {showWind && (
         <div className="panel wind-panel">
           <WindControl value={wind} onChange={setWind} />
@@ -323,6 +398,10 @@ export default function App() {
               {hud.onGround ? "지상" : "비행 중"} · {hud.armed ? "시동 켜짐" : "시동 꺼짐"}
             </div>
             <WindIndicator wx={hud.windX} wy={hud.windY} />
+            <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
+            {hud.armed && !phaseStatus(check, "pre").done && (
+              <div className="warn">비행 전 점검을 마치지 않고 시동했습니다</div>
+            )}
           </>
         ) : (
           <div>시뮬레이터 준비 중…</div>
@@ -337,6 +416,22 @@ export default function App() {
         <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
+      {hud && (
+        <div className="panel map-panel">
+          <MiniMap
+            x={hud.x}
+            y={hud.y}
+            heading={hud.heading}
+            gx={hud.gpsX}
+            gy={hud.gpsY}
+            hasFix={hud.gps.fix > 0}
+            homeX={hud.gps.homeX}
+            homeY={hud.gps.homeY}
+            refPath={course?.refPath ?? null}
+          />
+          <div className="muted small">흰 화살표 = 기체, 파란 점 = GPS가 알려 준 위치</div>
+        </div>
+      )}
       <div className="panel help muted">
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>

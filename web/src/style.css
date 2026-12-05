@@ -314,3 +314,233 @@ button.link {
 .warn {
   color: #fbb315;
 }
+.bad {
+  color: #ff8a7a;
+}
+button.bad-bg.on {
+  background: #b33a3a;
+  border-color: #b33a3a;
+}
+button.attn {
+  border-color: #fbb315;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.wind-panel.second {
+  top: 420px;
+}
+.gps-status {
+  margin: 4px 0;
+}
+.map-panel {
+  right: 12px;
+  bottom: 56px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 190px;
+}
+.minimap {
+  border-radius: 6px;
+}
+/* 점검표 */
+.checklist-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 40px;
+  z-index: 10;
+}
+.checklist {
+  position: relative;
+  width: min(980px, calc(100% - 24px));
+  max-height: calc(100% - 60px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(20, 24, 28, 0.96);
+}
+.cl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.cl-head h3 {
+  margin: 0 0 2px;
+}
+.cl-head .row,
+.cl-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cl-head button,
+.cl-foot button {
+  border-radius: 6px;
+}
+.cl-foot {
+  justify-content: space-between;
+}
+.cl-meta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cl-meta input,
+.cl-table input.note {
+  font: inherit;
+  color: inherit;
+  background: #1b2024;
+  border: 1px solid #4a535b;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.cl-meta .wide input {
+  width: 340px;
+}
+.cl-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cl-table th,
+.cl-table td {
+  text-align: left;
+  padding: 4px 6px;
+  border-bottom: 1px solid #3a4248;
+  vertical-align: middle;
+}
+.cl-table th {
+  color: #9c9c9c;
+  font-weight: normal;
+}
+.cl-table .mark {
+  text-align: center;
+  width: 64px;
+}
+.cl-table input.note {
+  width: 100%;
+  min-width: 120px;
+}
+.cl-section td {
+  background: #232a30;
+  font-weight: bold;
+}
+.cl-section .link {
+  margin-left: 12px;
+  font-weight: normal;
+}
+.mark-btn {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  color: #6b747b;
+}
+.mark-btn.on.ok {
+  background: #0aac23;
+  border-color: #0aac23;
+  color: #fff;
+}
+.mark-btn.on.bad {
+  background: #dc3c3d;
+  border-color: #dc3c3d;
+  color: #fff;
+}
+.mark-btn.on.na {
+  background: #5b646b;
+  border-color: #5b646b;
+  color: #fff;
+}
+tr.is-bad td {
+  background: rgba(220, 60, 61, 0.12);
+}
+.live {
+  color: #8fc1ff;
+  font-size: 12px;
+}
+.print-only {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  html,
+  body,
+  #root,
+  .app {
+    overflow: visible;
+    height: auto;
+  }
+  .checklist-backdrop {
+    position: static;
+    background: none;
+    padding: 0;
+  }
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 11px;
+  }
+  .print-area .muted,
+  .print-area th {
+    color: #333 !important;
+  }
+  .print-only {
+    display: block;
+  }
+  h4.print-only {
+    margin: 10px 0 4px;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .cl-phase {
+    display: block !important;
+  }
+  .cl-table th,
+  .cl-table td {
+    border: 1px solid #999;
+    padding: 3px 5px;
+  }
+  .cl-section td {
+    background: #eee !important;
+  }
+  .mark-btn,
+  .cl-meta input,
+  .cl-table input.note {
+    background: #fff !important;
+    border: none !important;
+    color: #000 !important;
+  }
+  .mark-btn.on {
+    background: #fff !important;
+    color: #000 !important;
+    font-weight: bold;
+  }
+  .cl-sign {
+    margin-top: 16px;
+  }
+}

@@ -89,6 +89,16 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
           sim.start_demo(rulesJson);
         } else sim.stop_demo();
         break;
+      case "gpsSignal":
+        sim?.set_gps_signal(msg.on);
+        break;
+      case "rtk":
+        sim?.set_rtk(msg.on);
+        break;
+      case "rth":
+        if (msg.on) sim?.start_rth();
+        else sim?.cancel_rth();
+        break;
       case "mode":
         sim?.set_gps_mode(msg.gps);
         break;

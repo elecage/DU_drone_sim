@@ -1,0 +1,105 @@
+{
+  "id": "checklist-1jong",
+  "version": "draft.1",
+  "title": "무인멀티콥터(1종) 기체 점검표",
+  "status": "draft",
+  "notes": [
+    "실기시험표준서의 '비행 전 점검'·'비행 후 점검' 평가 항목과 방제용 멀티콥터 제조사 점검 절차를 참고한 초안입니다.",
+    "항목·순서는 교수 검수 후 확정합니다. 이 파일만 고치면 화면과 인쇄 양식이 함께 바뀝니다."
+  ],
+  "phases": [
+    {
+      "id": "pre",
+      "name": "비행 전 점검",
+      "sections": [
+        {
+          "name": "비행 환경",
+          "items": [
+            { "id": "pre-weather", "text": "기상", "detail": "강수·안개 없음, 시정 양호" },
+            { "id": "pre-wind", "text": "풍속·풍향", "detail": "풍속계로 확인, 기체 운용 한계 이내", "live": "wind" },
+            { "id": "pre-area", "text": "비행 구역", "detail": "장애물·전선·사람 없음, 비상착륙장 확보" }
+          ]
+        },
+        {
+          "name": "기체 외관",
+          "items": [
+            { "id": "pre-frame", "text": "프레임·암", "detail": "균열·변형 없음, 접이식 암 잠금 확인" },
+            { "id": "pre-gear", "text": "착륙장치(스키드)", "detail": "균열·변형 없음, 고정 볼트 체결" },
+            { "id": "pre-wiring", "text": "배선·커넥터", "detail": "피복 손상 없음, 커넥터 체결" },
+            { "id": "pre-tank", "text": "약제 탱크·펌프·노즐", "detail": "누수 없음, 뚜껑 체결, 노즐 막힘 없음" }
+          ]
+        },
+        {
+          "name": "프로펠러·모터",
+          "items": [
+            { "id": "pre-prop", "text": "프로펠러 상태", "detail": "파손·균열·변형 없음, 날 끝 손상 없음" },
+            { "id": "pre-prop-mount", "text": "프로펠러 장착", "detail": "고정 볼트 체결, 회전 방향(CW/CCW)별 위치 확인" },
+            { "id": "pre-motor", "text": "모터", "detail": "이물질·유격 없음, 손으로 돌려 걸림·이상음 없음" }
+          ]
+        },
+        {
+          "name": "배터리",
+          "items": [
+            { "id": "pre-batt", "text": "기체 배터리 외관", "detail": "부풂·파손·누액 없음" },
+            { "id": "pre-batt-volt", "text": "기체 배터리 전압", "detail": "완충, 셀 전압 균형" },
+            { "id": "pre-batt-lock", "text": "배터리 장착", "detail": "슬롯 잠금 확인" },
+            { "id": "pre-rc-batt", "text": "조종기 배터리", "detail": "잔량 충분" }
+          ]
+        },
+        {
+          "name": "조종기·통신",
+          "items": [
+            { "id": "pre-rc-sticks", "text": "조종기 스틱·스위치", "detail": "스로틀 최저, 비행모드 스위치 위치 확인, 트림 중립" },
+            { "id": "pre-link", "text": "송수신 연결", "detail": "기체-조종기 연결 정상, 신호 세기 양호" },
+            { "id": "pre-failsafe", "text": "비상 설정", "detail": "신호 끊김 시 동작(자동 귀환) 설정, 귀환 고도 확인" }
+          ]
+        },
+        {
+          "name": "GPS·센서",
+          "items": [
+            { "id": "pre-gps", "text": "GPS 수신", "detail": "위성 수 충분, 위치 확정(RTK 사용 시 RTK 확정)", "live": "gps" },
+            { "id": "pre-compass", "text": "나침반(컴퍼스)", "detail": "보정 완료, 간섭 경고 없음" },
+            { "id": "pre-imu", "text": "IMU·기압계", "detail": "센서 이상 경고 없음, 기체 수평에서 기수 방향 확인" },
+            { "id": "pre-home", "text": "홈 지점", "detail": "이륙 위치에서 홈 지점 기록 확인", "live": "home" }
+          ]
+        },
+        {
+          "name": "시동 후",
+          "items": [
+            { "id": "pre-spin", "text": "모터 회전", "detail": "시동 후 이상음·진동 없음, 모든 프로펠러 회전" },
+            { "id": "pre-hover", "text": "저고도 점검", "detail": "1~2m 호버링에서 전후좌우·기수 조종 반응 확인" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post",
+      "name": "비행 후 점검",
+      "sections": [
+        {
+          "name": "착륙 후",
+          "items": [
+            { "id": "post-disarm", "text": "모터 정지", "detail": "시동 끔 확인 후 기체 접근" },
+            { "id": "post-batt", "text": "배터리", "detail": "분리, 발열·부풂 확인, 잔량 기록" },
+            { "id": "post-motor", "text": "모터 발열", "detail": "모터별 온도 차이 없음" }
+          ]
+        },
+        {
+          "name": "기체",
+          "items": [
+            { "id": "post-prop", "text": "프로펠러", "detail": "비행 중 손상 없음" },
+            { "id": "post-frame", "text": "프레임·착륙장치", "detail": "충격 흔적·풀린 볼트 없음" },
+            { "id": "post-tank", "text": "약제 계통", "detail": "잔량 처리, 세척, 누수 없음" }
+          ]
+        },
+        {
+          "name": "기록",
+          "items": [
+            { "id": "post-log", "text": "비행 기록 작성", "detail": "비행 시간·특이사항 기록" },
+            { "id": "post-issue", "text": "특이사항", "detail": "이상 현상 있으면 정비 요청" }
+          ]
+        }
+      ]
+    }
+  ]
+}

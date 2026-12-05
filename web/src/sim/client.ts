@@ -34,6 +34,15 @@ export class SimClient {
   setWind(wind: WindSetting) {
     this.send({ type: "wind", wind });
   }
+  gpsSignal(on: boolean) {
+    this.send({ type: "gpsSignal", on });
+  }
+  rtk(on: boolean) {
+    this.send({ type: "rtk", on });
+  }
+  rth(on: boolean) {
+    this.send({ type: "rth", on });
+  }
   demo(on: boolean) {
     this.send({ type: "demo", on });
   }

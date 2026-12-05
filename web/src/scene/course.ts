@@ -30,7 +30,7 @@ const CONE_BASE = 0.38;
 /** 술: 가닥 수, 마디 수, 마디 길이(m) */
 const TASSEL_STRANDS = 5;
 const TASSEL_NODES = 9;
-const TASSEL_SEG = 0.055;
+const TASSEL_SEG = 0.065;
 
 interface Strand {
   mesh: Mesh;
@@ -62,33 +62,43 @@ export class Course {
     this.sock = this.windsock(w / 2 - 2, -12);
   }
 
-  /** 바람(월드 ENU, m/s)에 맞춰 술과 풍향계를 움직인다 */
-  update(windX: number, windY: number, dt: number) {
+  /**
+   * 공기 흐름에 맞춰 술과 풍향계를 움직인다.
+   * `airAt(x, y, z)`: ENU 위치의 공기 속도(바람 + 로터 하강풍, m/s, ENU)
+   */
+  update(airAt: (x: number, y: number, z: number) => [number, number, number], dt: number) {
     this.time += dt;
-    const speed = Math.hypot(windX, windY);
-    const dir = speed > 1e-3 ? new Vector3(windX / speed, 0, windY / speed) : new Vector3(1, 0, 0);
-    const side = new Vector3(dir.z, 0, -dir.x);
-
+    const width = 0.028;
     for (const s of this.strands) {
-      // 각 마디 방향 = 아래(중력) + 바람 쪽(풍속²에 비례) + 펄럭임(바람이 셀수록 빠르고 끝으로 갈수록 크게)
-      const push = 0.07 * speed * speed * s.gain;
+      // 술 위치의 공기 속도(Babylon 좌표로 바꿈: x, 위, 전방)
+      const [ax, ay, az] = airAt(s.top.x, s.top.z, s.top.y - 0.2);
+      const air = new Vector3(ax, az, ay);
+      const hSpeed = Math.hypot(ax, ay);
+      const speed = air.length();
+      const dir = hSpeed > 1e-3 ? new Vector3(ax / hSpeed, 0, ay / hSpeed) : new Vector3(1, 0, 0);
+      const side = new Vector3(dir.z, 0, -dir.x);
+      // 난류 세기: 바람이 셀수록, 하강풍(위아래 흐름)이 섞일수록 크게 펄럭인다
+      const turb = Math.min(1.6, speed / 2) * (1 + 1.5 * Math.min(1, Math.abs(az) / 3));
       const flutterF = 2 + 2.2 * speed;
       let p = s.top.clone();
       const [left, right] = s.path;
-      const width = 0.018;
       for (let k = 0; k < TASSEL_NODES; k++) {
         if (k > 0) {
           const u = k / (TASSEL_NODES - 1);
-          const flutter = Math.min(1, speed / 2) * (0.25 + 0.9 * u);
-          const wob = Math.sin(this.time * flutterF + s.phase + u * 4.5) * flutter;
+          const flutter = turb * (0.25 + 0.9 * u);
+          const ph = s.phase + u * 4.5;
+          const wob = Math.sin(this.time * flutterF + ph) * flutter;
+          const wob2 = Math.sin(this.time * flutterF * 1.7 + ph * 1.3) * flutter * 0.6;
           const lift = Math.cos(this.time * flutterF * 0.8 + s.phase * 1.7 + u * 3) * flutter * 0.4;
+          // 마디 방향 = 중력 + 공기 흐름(속도²에 비례하는 항력) + 펄럭임
           const d = new Vector3(0, -1 + lift, 0)
-            .addInPlace(dir.scale(push))
-            .addInPlace(side.scale(wob * (0.2 + 0.15 * push)));
+            .addInPlace(air.scale(0.07 * speed * s.gain))
+            .addInPlace(side.scale(wob * (0.25 + 0.1 * speed)))
+            .addInPlace(dir.scale(wob2 * 0.2));
           d.normalize();
           p = p.add(d.scale(TASSEL_SEG));
         }
-        // 띠의 폭은 바람에 수직인 수평 방향
+        // 띠의 폭은 흐름에 수직인 수평 방향
         left[k].copyFrom(p.add(side.scale(width)));
         right[k].copyFrom(p.subtract(side.scale(width)));
       }
@@ -96,8 +106,10 @@ export class Course {
     }
 
     // 풍향계: 바람 부는 쪽으로 돌고, 약하면 아래로 처진다(약 7m/s 이상에서 수평)
-    const yaw = Math.atan2(dir.x, dir.z);
-    this.sock.pivot.rotation.y = yaw;
+    const sp = this.sock.pivot.position;
+    const [wx, wy] = airAt(sp.x, sp.z, sp.y);
+    const speed = Math.hypot(wx, wy);
+    if (speed > 0.05) this.sock.pivot.rotation.y = Math.atan2(wx, wy);
     const droop = (1 - Math.min(1, speed / 7)) * 1.25;
     this.sock.segments.forEach((seg, i) => {
       const flap = Math.sin(this.time * (3 + speed) + i) * 0.04 * Math.min(1, speed / 3);

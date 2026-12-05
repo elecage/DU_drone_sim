@@ -1,9 +1,11 @@
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 
 use crate::airframe::{AirframeConfig, MotorPos};
-use crate::controller::Controller;
+use crate::controller::{Controller, Nav};
+use crate::gps::{Gps, GpsConfig};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{self, BodyState};
+use crate::rth::{Rth, RthStep};
 use crate::wind::{Wind, WindConfig};
 
 /// 물리 적분 간격: 1ms (1kHz)
@@ -19,9 +21,19 @@ pub struct Sim {
     pub mode: FlightMode,
     pub wind: Wind,
     pub controller: Controller,
+    pub gps: Gps,
+    /// 이륙(시동) 때 GPS로 기록한 홈 지점
+    pub home: Option<DVec2>,
+    /// 자동 귀환 중이면 Some
+    pub rth: Option<Rth>,
+    /// 마지막 RTH가 GPS 없이 중단됐는지(화면 경고용)
+    pub rth_aborted: bool,
     /// 누적 스텝 수. 시간 = tick * DT
     pub tick: u64,
 }
+
+/// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
+pub const DEFAULT_RTH_ALT_M: f64 = 6.0;
 
 impl Sim {
     /// `start_xy`: 시작 지점(m, ENU), `heading_rad`: 기수 방위(0 = 전방 E지점 방향)
@@ -38,8 +50,35 @@ impl Sim {
             mode: FlightMode::default(),
             wind: Wind::new(WindConfig::default()),
             controller,
+            gps: Gps::new(GpsConfig::default()),
+            home: None,
+            rth: None,
+            rth_aborted: false,
             tick: 0,
         }
+    }
+
+    /// 실제로 동작 중인 비행 모드. GPS 모드를 골라도 위치가 확정되지 않았으면 자세모드다.
+    pub fn effective_mode(&self) -> FlightMode {
+        if (self.mode == FlightMode::Gps || self.rth.is_some()) && self.gps.has_fix() {
+            FlightMode::Gps
+        } else {
+            FlightMode::Atti
+        }
+    }
+
+    /// 자동 귀환 시작. 공중이고 GPS 위치와 홈 지점이 있어야 한다.
+    pub fn start_rth(&mut self, alt_m: f64) -> bool {
+        self.rth_aborted = false;
+        if self.state.on_ground || !self.gps.has_fix() || self.home.is_none() {
+            return false;
+        }
+        self.rth = Some(Rth::new(alt_m, self.skid_altitude_m()));
+        true
+    }
+
+    pub fn cancel_rth(&mut self) {
+        self.rth = None;
     }
 
     pub fn set_sticks(&mut self, sticks: Sticks) {
@@ -52,10 +91,42 @@ impl Sim {
 
     pub fn step(&mut self) {
         self.wind.step(DT);
+        self.gps.step(self.state.position, self.state.velocity, DT);
+        let nav = self.gps.has_fix().then_some(Nav {
+            pos: self.gps.pos,
+            vel: self.gps.vel,
+        });
+
+        let mut sticks = self.sticks;
+        let mut mode = self.mode;
+        if let Some(rth) = self.rth.as_mut() {
+            let skid = self.state.position.z - self.airframe.skid_height_m;
+            match rth.step(
+                &self.state,
+                &self.gps,
+                self.home.unwrap_or_default(),
+                &self.airframe,
+                skid,
+                self.controller.armed,
+            ) {
+                RthStep::Fly(k) => {
+                    sticks = k;
+                    mode = FlightMode::Gps;
+                }
+                RthStep::Done => self.rth = None,
+                RthStep::Abort => {
+                    self.rth = None;
+                    self.rth_aborted = true;
+                }
+            }
+        }
+
+        let was_armed = self.controller.armed;
         let out = self.controller.update(
             &self.state,
-            self.sticks,
-            self.mode,
+            sticks,
+            mode,
+            nav,
             &self.airframe,
             &self.layout,
             DT,
@@ -68,6 +139,13 @@ impl Sim {
             self.wind.velocity(),
             DT,
         );
+        // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)
+        if self.controller.armed && !was_armed {
+            self.home = None;
+        }
+        if self.controller.armed && self.home.is_none() && self.gps.has_fix() {
+            self.home = Some(self.gps.pos);
+        }
         self.tick += 1;
     }
 
@@ -93,7 +171,9 @@ mod tests {
     use crate::airframe::test_airframe;
 
     fn sim() -> Sim {
-        Sim::new(test_airframe(), [0.0, -7.5], 0.0)
+        let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        s.gps.warm_start();
+        s
     }
 
     #[test]
@@ -189,8 +269,77 @@ mod tests {
         });
         s.step_n(3000);
         s.set_sticks(Sticks::default());
-        s.step_n(6000);
+        s.step_n(3000);
+        let stop = s.state.position.truncate();
+        s.step_n(3000);
         assert!(s.state.velocity.truncate().length() < 0.3);
+        // 멈춘 자리에서 그대로 유지(되돌아가지 않음). 일반 GPS 오차만큼은 흔들린다.
+        assert!((s.state.position.truncate() - stop).length() < 1.0);
+    }
+
+    #[test]
+    fn gps_mode_needs_fix_cold_start_is_atti() {
+        let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        s.mode = FlightMode::Gps;
+        assert_eq!(
+            s.effective_mode(),
+            FlightMode::Atti,
+            "냉시동 직후 위치 미확정"
+        );
+        s.step_n(13_000);
+        assert_eq!(s.effective_mode(), FlightMode::Gps);
+    }
+
+    #[test]
+    fn rth_returns_home_and_lands() {
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        takeoff(&mut s, 3.0);
+        let home = s.home.expect("시동 때 홈 기록");
+        assert!((home - DVec2::new(0.0, -7.5)).length() < 2.0);
+        // 앞으로 20m 이동
+        s.set_sticks(Sticks {
+            pitch: 1.0,
+            ..Default::default()
+        });
+        s.step_n(4500);
+        s.set_sticks(Sticks::default());
+        s.step_n(3000);
+        assert!(s.state.position.y > 10.0);
+        assert!(s.start_rth(DEFAULT_RTH_ALT_M));
+        let mut max_alt: f64 = 0.0;
+        for _ in 0..90_000 {
+            s.step();
+            max_alt = max_alt.max(s.skid_altitude_m());
+            if s.rth.is_none() {
+                break;
+            }
+        }
+        assert!(s.rth.is_none() && !s.rth_aborted, "귀환 완료");
+        assert!(
+            s.state.on_ground && !s.controller.armed,
+            "착륙 후 모터 정지"
+        );
+        assert!(
+            max_alt > DEFAULT_RTH_ALT_M - 0.5,
+            "귀환 고도까지 상승: {max_alt}"
+        );
+        let d = (s.state.position.truncate() - home).length();
+        assert!(d < 1.5, "홈에서 {d}m");
+    }
+
+    #[test]
+    fn gps_loss_falls_back_to_atti_and_aborts_rth() {
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        takeoff(&mut s, 3.0);
+        assert!(s.start_rth(DEFAULT_RTH_ALT_M));
+        s.step_n(500);
+        s.gps.signal = false;
+        s.step_n(300);
+        assert!(s.rth.is_none() && s.rth_aborted);
+        assert_eq!(s.effective_mode(), FlightMode::Atti);
+        assert!(!s.state.on_ground, "자세모드로 계속 떠 있음");
     }
 
     fn takeoff(s: &mut Sim, alt: f64) {

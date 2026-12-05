@@ -1,16 +1,18 @@
 use sim_core::airframe::rad_to_rpm;
 use sim_core::compare::compare;
 use sim_core::course::{exam_course, Course, CourseOptions};
+use sim_core::gps::{FixType, GpsConfig};
 use sim_core::physics::MAX_MOTORS;
 use sim_core::pilot::DemoPilot;
 use sim_core::record::{self, Recorder};
 use sim_core::rules::RulesPack;
+use sim_core::sim::DEFAULT_RTH_ALT_M;
 use sim_core::wind::WindConfig;
 use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 11;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -21,6 +23,7 @@ pub struct WasmSim {
     recorder: Option<Recorder>,
     demo: Option<DemoPilot>,
     wind: WindConfig,
+    gps: GpsConfig,
 }
 
 fn course_from(rules_json: &str) -> Result<(RulesPack, Course), JsError> {
@@ -45,6 +48,7 @@ impl WasmSim {
             recorder: None,
             demo: None,
             wind: WindConfig::default(),
+            gps: GpsConfig::default(),
         })
     }
 
@@ -60,6 +64,34 @@ impl WasmSim {
         );
         self.sim.mode = mode;
         self.sim.set_wind(self.wind);
+        // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
+        let signal = self.sim.gps.signal;
+        self.sim.gps.set_config(self.gps);
+        self.sim.gps.warm_start();
+        self.sim.gps.signal = signal;
+    }
+
+    /// GPS 신호(교관용 끊김 훈련). false면 위성을 잃고 자세모드로 바뀐다.
+    pub fn set_gps_signal(&mut self, on: bool) {
+        self.sim.gps.signal = on;
+    }
+
+    /// RTK 보정 사용 여부
+    pub fn set_rtk(&mut self, on: bool) {
+        self.gps.rtk = on;
+        self.sim.gps.set_config(self.gps);
+    }
+
+    /// 자동 귀환 시작. 공중·GPS 확정·홈 기록이 모두 있어야 시작되고, 시작했으면 true
+    pub fn start_rth(&mut self) -> bool {
+        if self.demo.is_some() {
+            return false;
+        }
+        self.sim.start_rth(DEFAULT_RTH_ALT_M)
+    }
+
+    pub fn cancel_rth(&mut self) {
+        self.sim.cancel_rth();
     }
 
     /// 바람 설정. `from_deg`: 불어오는 방향(0 = E지점 쪽, 90 = 오른쪽), `gust_mps`: 돌풍 표준편차
@@ -165,7 +197,9 @@ impl WasmSim {
     }
 
     /// [t, x, y, z, qx, qy, qz, qw, vx, vy, vz, skid_alt, heading_deg, on_ground,
-    ///  wind_x, wind_y, wind_z, armed, gps, demo_t(-1 = 데모 아님), demo_segment, motor_rpm × MAX_MOTORS]
+    ///  wind_x, wind_y, wind_z, armed, gps, demo_t(-1 = 데모 아님), demo_segment, motor_rpm × MAX_MOTORS,
+    ///  gps_fix(0 없음/1 3D/2 RTK), sats, hdop, home_x, home_y(NaN = 없음), rth_phase(0 없음/1 상승/2 귀환/3 착륙),
+    ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치)]
     pub fn state(&self) -> Vec<f64> {
         let s = &self.sim.state;
         let q = s.attitude;
@@ -201,6 +235,29 @@ impl WasmSim {
             demo_seg,
         ];
         v.extend(s.motor_w.iter().map(|w| rad_to_rpm(*w)));
+        let g = &self.sim.gps;
+        let (hx, hy) = self.sim.home.map_or((f64::NAN, f64::NAN), |h| (h.x, h.y));
+        v.extend([
+            match g.fix {
+                FixType::None => 0.0,
+                FixType::Fix3d => 1.0,
+                FixType::Rtk => 2.0,
+            },
+            g.sats as f64,
+            g.hdop,
+            hx,
+            hy,
+            self.sim.rth.as_ref().map_or(0.0, |r| r.phase.code()),
+            if self.sim.effective_mode() == FlightMode::Gps {
+                1.0
+            } else {
+                0.0
+            },
+            if g.signal { 1.0 } else { 0.0 },
+            if self.sim.rth_aborted { 1.0 } else { 0.0 },
+            g.pos.x,
+            g.pos.y,
+        ]);
         v
     }
 
@@ -265,6 +322,15 @@ pub fn summarize_log(data: &[f32]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn state_len_matches_protocol() {
+        let ts = include_str!("../../../web/src/sim/protocol.ts");
+        assert!(
+            ts.contains(&format!("export const STATE_LEN = {};", super::STATE_LEN)),
+            "protocol.ts STATE_LEN"
+        );
+    }
+
     #[test]
     fn state_len_matches() {
         let json = include_str!("../../../web/public/airframes/generic-1jong.json");

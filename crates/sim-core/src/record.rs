@@ -82,7 +82,7 @@ impl Recorder {
             k.yaw as f32,
             k.pitch as f32,
             k.roll as f32,
-            if sim.mode == FlightMode::Gps {
+            if sim.effective_mode() == FlightMode::Gps {
                 1.0
             } else {
                 0.0

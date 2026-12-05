@@ -77,7 +77,7 @@ impl DemoPilot {
         }
         // 자세모드에서는 숙련 조종자처럼 평균 바람만큼 미리 기울여 버틴다(항력 모델로 계산).
         // 돌풍은 모른다고 보고 위치 오차·적분으로 따라간다. GPS 모드는 FC가 바람을 보정한다.
-        let ff = if sim.mode == FlightMode::Atti {
+        let ff = if sim.effective_mode() == FlightMode::Atti {
             let w = sim.wind.config.mean_velocity().truncate();
             let v_air = v - w;
             let cda = 0.5 * (a.aero.drag_area_m2[0] + a.aero.drag_area_m2[1]);
@@ -93,7 +93,7 @@ impl DemoPilot {
         let fwd = DVec2::new(h.sin(), h.cos());
         let right = DVec2::new(h.cos(), -h.sin());
         let max_tilt = a.limits.max_tilt_deg.to_radians();
-        let (pitch, roll) = match sim.mode {
+        let (pitch, roll) = match sim.effective_mode() {
             FlightMode::Atti => (
                 (acc.dot(fwd) / GRAVITY).atan() / max_tilt,
                 (acc.dot(right) / GRAVITY).atan() / max_tilt,

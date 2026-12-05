@@ -2,6 +2,7 @@
 import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
+import type { ChecklistResult } from "../ui/Checklist";
 import type { Comparison, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
 
 export type Role = "student" | "professor" | "admin";
@@ -146,6 +147,8 @@ export interface RecordedFlight {
   wind: WindSetting;
   /** 데모 비행을 기록한 것인지 */
   demo: boolean;
+  /** 기록 시작 시점의 기체 점검표 */
+  checklist: ChecklistResult;
 }
 
 /** gzip 압축. ArrayBuffer로 돌려줘야 업로드가 multipart가 아닌 원본 그대로 전송된다. */
@@ -186,6 +189,7 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
           wind: f.wind,
           demo: f.demo,
           comparison: f.comparison,
+          checklist: f.checklist,
         },
       }),
   );

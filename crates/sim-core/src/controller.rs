@@ -16,8 +16,17 @@ const STICK_DEADBAND: f64 = 0.02;
 /// GPS 속도 적분(바람 보상) 이득과 한계
 const VELOCITY_I: f64 = 0.6;
 const VELOCITY_I_LIMIT: f64 = 3.0;
+/// GPS 모드: 이 속도 아래로 떨어지면 그 자리를 위치 유지 지점으로 잡는다(m/s)
+const HOLD_CAPTURE_MPS: f64 = 0.3;
 /// 고도 유지: 고도 오차 → 상승률(1/s)
 const ALT_HOLD_P: f64 = 1.5;
+
+/// GPS 수신기가 알려 준 수평 위치·속도(GPS 모드 제어에 쓴다)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Nav {
+    pub pos: DVec2,
+    pub vel: DVec2,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Controller {
@@ -51,15 +60,22 @@ impl Controller {
         };
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         s: &BodyState,
         sticks: Sticks,
         mode: FlightMode,
+        nav: Option<Nav>,
         a: &AirframeConfig,
         layout: &[MotorPos],
         dt: f64,
     ) -> Output {
+        // GPS 위치가 없으면 GPS 모드를 쓸 수 없다(자세모드로 동작)
+        let mode = match (mode, nav) {
+            (FlightMode::Gps, Some(_)) => FlightMode::Gps,
+            _ => FlightMode::Atti,
+        };
         let sticks = sticks.clamped();
         let lim = &a.limits;
         let g = &a.gains;
@@ -105,12 +121,12 @@ impl Controller {
         let max_tilt = lim.max_tilt_deg.to_radians();
         let (tilt_fwd, tilt_right) = match mode {
             FlightMode::Atti => (sticks.pitch * max_tilt, sticks.roll * max_tilt),
-            FlightMode::Gps => self.gps_tilt(s, sticks, fwd, right, a, dt),
+            FlightMode::Gps => self.gps_tilt(nav.unwrap_or_default(), sticks, fwd, right, a, dt),
         };
         if mode == FlightMode::Atti {
             self.hold_xy = None;
             self.vel_integral = DVec2::ZERO;
-            self.vel_target = s.velocity.truncate();
+            self.vel_target = nav.map_or(s.velocity.truncate(), |n| n.vel);
         }
 
         let q_des = DQuat::from_rotation_z(-h)
@@ -176,7 +192,7 @@ impl Controller {
     /// GPS 모드: 스틱 = 수평 속도 명령(가속 한계 적용), 중립이면 그 자리 위치 유지
     fn gps_tilt(
         &mut self,
-        s: &BodyState,
+        nav: Nav,
         sticks: Sticks,
         fwd: DVec2,
         right: DVec2,
@@ -185,14 +201,21 @@ impl Controller {
     ) -> (f64, f64) {
         let lim = &a.limits;
         let g = &a.gains;
-        let pos = s.position.truncate();
-        let vel = s.velocity.truncate();
+        let pos = nav.pos;
+        let vel = nav.vel;
         let stick = fwd * sticks.pitch + right * sticks.roll;
         let v_cmd = if stick.length() < STICK_DEADBAND {
-            let hold = *self.hold_xy.get_or_insert_with(|| {
-                pos + vel * vel.length() / (2.0 * lim.max_horizontal_accel_mps2)
-            });
-            ((hold - pos) * g.position_p).clamp_length_max(lim.max_horizontal_mps)
+            // 스틱을 놓으면 먼저 제동하고, 거의 멈춘 자리에서 위치를 잡는다(멈춘 뒤 되돌아가지 않게)
+            match self.hold_xy {
+                Some(hold) => {
+                    ((hold - pos) * g.position_p).clamp_length_max(lim.max_horizontal_mps)
+                }
+                None if vel.length() < HOLD_CAPTURE_MPS => {
+                    self.hold_xy = Some(pos);
+                    DVec2::ZERO
+                }
+                None => DVec2::ZERO,
+            }
         } else {
             self.hold_xy = None;
             stick * lim.max_horizontal_mps

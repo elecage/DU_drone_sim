@@ -16,6 +16,7 @@ import { MAX_MOTORS, STATE, type AirframeInfo, type CourseSegment } from "../sim
 import { Course, coursePoint, enu } from "./course";
 import { DroneModel } from "./drone";
 import { PathOverlay } from "./paths";
+import { washAt, type WashSource } from "./downwash";
 
 export { coursePoint };
 export type ViewMode = "pilot" | "fpv" | "examiner";
@@ -34,6 +35,7 @@ export class SimScene {
   private view: ViewMode = "pilot";
   private lastRender = performance.now();
   private latest: Float64Array | null = null;
+  private airframe: AirframeInfo | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
@@ -84,7 +86,15 @@ export class SimScene {
       this.lastRender = now;
       const s = this.latest;
       if (s) {
-        this.course.update(s[STATE.windX], s[STATE.windY], dt);
+        const wash = this.washSource(s);
+        const wx = s[STATE.windX];
+        const wy = s[STATE.windY];
+        const wz = s[STATE.windZ];
+        this.course.update((x, y, z) => {
+          if (!wash) return [wx, wy, wz];
+          const [a, b, c] = washAt(wash, x, y, z);
+          return [wx + a, wy + b, wz + c];
+        }, dt);
         this.drone?.update(s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS), s[STATE.armed] > 0.5, dt);
         this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
       }
@@ -93,7 +103,28 @@ export class SimScene {
   }
 
   /** 시뮬레이터가 기체 제원·모터 배치·기준 경로를 알려 주면 기체와 경로를 만든다 */
+  /** 현재 모터 회전수로 본 로터 하강풍 원천 */
+  private washSource(s: Float64Array): WashSource | null {
+    const a = this.airframe;
+    if (!a) return null;
+    let thrust = 0;
+    for (let i = 0; i < a.rotors.count; i++) {
+      const r = s[STATE.motorRpm0 + i] / a.rotors.max_rpm;
+      thrust += a.rotors.max_thrust_n * r * r;
+    }
+    const pr = a.rotors.prop_diameter_m / 2;
+    return {
+      x: s[STATE.x],
+      y: s[STATE.y],
+      z: s[STATE.z] + a.rotor_height_m,
+      thrust,
+      diskArea: a.rotors.count * Math.PI * pr * pr,
+      radius: a.rotors.arm_length_m + pr,
+    };
+  }
+
   setup(airframe: AirframeInfo, motorLayout: number[], refPath: Float32Array, segments: CourseSegment[]) {
+    this.airframe = airframe;
     this.drone = new DroneModel(this.scene, airframe, motorLayout);
     this.drone.root.parent = this.anchor;
     this.drone.root.setEnabled(this.view !== "fpv");
