@@ -1,0 +1,54 @@
+// 공통 준비: 음성 합성을 가짜로 바꿔 말한 문장을 모으고, 페이지 오류를 모은다.
+import { test as base, expect, type Page } from "@playwright/test";
+
+declare global {
+  interface Window {
+    __said: string[];
+  }
+}
+
+export const test = base.extend<{ errors: string[] }>({
+  errors: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      window.__said = [];
+      window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+        window.__said.push(u.text);
+        setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);
+      };
+    });
+    await use(errors);
+    expect(errors, "페이지 오류").toEqual([]);
+  },
+});
+export { expect };
+
+/** 앱을 열고 시뮬레이터가 돌기 시작할 때까지 기다린다 */
+export async function open(page: Page) {
+  await page.goto("/");
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
+}
+
+export const said = (page: Page) => page.evaluate(() => window.__said);
+
+/** 시동 → 이륙 */
+export async function takeOff(page: Page) {
+  await page.keyboard.press("KeyE");
+  await expect(page.locator(".panel.hud")).toContainText("시동 켜짐");
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("KeyW");
+  await expect(page.locator(".panel.hud")).toContainText("비행 중");
+}
+
+/** 빠르게 옆으로 가다가 스로틀을 내려 땅에 처박는다 */
+export async function crash(page: Page) {
+  await page.waitForTimeout(800);
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(2500);
+  await page.keyboard.down("KeyS");
+  await page.waitForTimeout(2500);
+  await page.keyboard.up("KeyS");
+  await page.keyboard.up("ArrowRight");
+}

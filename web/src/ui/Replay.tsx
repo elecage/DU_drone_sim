@@ -1,7 +1,16 @@
 // 리플레이 조작 막대: 재생·일시정지, 속도, 타임라인(기동 구간·감점 표시), 시점 선택, 스틱 입력 표시.
 import { useEffect, useMemo, useRef, useState } from "react";
 import rules from "../../../rules/ts-1jong.json";
-import { REF_STRIDE, STATE, STATE_LEN, type CourseSegment, type ExamEvent, type ExamEventKind } from "../sim/protocol";
+import {
+  REF_STRIDE,
+  STATE,
+  STATE_LEN,
+  type CourseSegment,
+  type DamageEvent,
+  type ExamEvent,
+  type ExamEventKind,
+} from "../sim/protocol";
+import { damageLine } from "./damageText";
 import type { Replay, ReplaySticks } from "../replay/replay";
 import type { ViewMode } from "../scene/scene";
 import type { StickMode } from "../input/input";
@@ -61,6 +70,7 @@ export function ReplayBar({
   segOf,
   perSample,
   events,
+  damage,
   title,
   showExam,
   showDisplay,
@@ -82,6 +92,7 @@ export function ReplayBar({
   segOf: Int32Array;
   perSample: Float32Array;
   events: ExamEvent[];
+  damage: DamageEvent[];
   title: string;
   showExam: boolean;
   showDisplay: boolean;
@@ -146,7 +157,7 @@ export function ReplayBar({
           닫기 ✕
         </button>
       </div>
-      <Timeline replay={replay} t={t} spans={spans} events={events} onSeek={onSeek} />
+      <Timeline replay={replay} t={t} spans={spans} events={events} damage={damage} onSeek={onSeek} />
       <div className="rp-row">
         <div className="group">
           <button onClick={() => onSeek(t - 5)} title="5초 뒤로 (←)">
@@ -190,7 +201,8 @@ export function ReplayBar({
             <span className="muted">{seg ? MANEUVER_NAME[seg.maneuver] : "지상"}</span> {seg?.label ?? ""}
           </div>
           <div className="num">
-            고도 {s[STATE.skidAlt].toFixed(2)}m · 기수 {Math.round((s[STATE.headingDeg] + 360) % 360) % 360}° · 속도{" "}
+            고도 {Math.max(0, s[STATE.skidAlt]).toFixed(2)}m · 기수{" "}
+            {Math.round((s[STATE.headingDeg] + 360) % 360) % 360}° · 속도{" "}
             {Math.hypot(s[STATE.vx], s[STATE.vy]).toFixed(1)}m/s
             {seg && (
               <>
@@ -225,12 +237,14 @@ function Timeline({
   t,
   spans,
   events,
+  damage,
   onSeek,
 }: {
   replay: Replay;
   t: number;
   spans: Span[];
   events: ExamEvent[];
+  damage: DamageEvent[];
   onSeek: (t: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -281,6 +295,17 @@ function Timeline({
       ctx.fillStyle = EVENT_COLOR[e.kind];
       ctx.fillRect(x0, 22, x1 - x0, 12);
     }
+    // 충돌·파손: 아래 줄에 세모(추락은 빨강)
+    for (const e of damage) {
+      const x = xOf(e.t);
+      ctx.fillStyle = e.kind === "crash" || e.kind === "tip_over" ? COLORS.critical : COLORS.warning;
+      ctx.beginPath();
+      ctx.moveTo(x, 35);
+      ctx.lineTo(x - 5, H - 1);
+      ctx.lineTo(x + 5, H - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
     // 재생 위치
     const px = xOf(t);
     ctx.fillStyle = "#efefef";
@@ -297,6 +322,7 @@ function Timeline({
   };
   const hoverEvents = hover ? events.filter((e) => hover.t >= e.t - 0.5 && hover.t <= e.t + e.duration_s + 0.5) : [];
   const hoverSpan = hover ? spans.find((s) => hover.t >= s.t0 && hover.t <= s.t1) : undefined;
+  const hoverDamage = hover ? damage.filter((e) => Math.abs(hover.t - e.t) < Math.max(0.5, replay.duration / 150)) : [];
 
   return (
     <div className="rp-timeline">
@@ -324,6 +350,14 @@ function Timeline({
               <span style={{ color: EVENT_COLOR[e.kind] }}>■</span> {EVENT_NAME[e.kind]}: {e.text}
             </div>
           ))}
+          {hoverDamage.map((e, k) => (
+            <div key={`d${k}`}>
+              <span style={{ color: e.kind === "crash" || e.kind === "tip_over" ? COLORS.critical : COLORS.warning }}>
+                ▲
+              </span>{" "}
+              {damageLine(e)}
+            </div>
+          ))}
         </div>
       )}
       <div className="rp-legend muted small">
@@ -333,6 +367,11 @@ function Timeline({
         <span>
           <span style={{ color: COLORS.critical }}>■</span> 멈춤·정지비행 미달
         </span>
+        {damage.length > 0 && (
+          <span>
+            <span style={{ color: COLORS.critical }}>▲</span> 충돌·파손·추락
+          </span>
+        )}
       </div>
     </div>
   );

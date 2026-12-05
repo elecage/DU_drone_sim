@@ -152,11 +152,15 @@ export class SimScene {
         const wx = s[STATE.windX];
         const wy = s[STATE.windY];
         const wz = s[STATE.windZ];
-        this.course.update((x, y, z) => {
-          if (!wash) return [wx, wy, wz];
-          const [a, b, c] = washAt(wash, x, y, z);
-          return [wx + a, wy + b, wz + c];
-        }, dt, this.scene.activeCamera?.globalPosition);
+        this.course.update(
+          (x, y, z) => {
+            if (!wash) return [wx, wy, wz];
+            const [a, b, c] = washAt(wash, x, y, z);
+            return [wx + a, wy + b, wz + c];
+          },
+          dt,
+          this.scene.activeCamera?.globalPosition,
+        );
         this.drone?.update(
           s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
           s[STATE.armed] > 0.5,
@@ -270,7 +274,15 @@ export class SimScene {
       const at = (motor >= 0 && this.drone?.rotorWorld(motor)) || this.anchor.position.clone();
       // 1 경착륙 · 2 프로펠러 파손 · 3 충돌 · 4 전복 · 5 추락
       const [count, heavy] =
-        kind === 5 ? [22, true] : kind === 4 ? [12, true] : kind === 2 ? [7, false] : kind === 3 ? [4, false] : [0, false];
+        kind === 5
+          ? [22, true]
+          : kind === 4
+            ? [12, true]
+            : kind === 2
+              ? [7, false]
+              : kind === 3
+                ? [4, false]
+                : [0, false];
       this.debris.burst(at, vel, count, heavy);
     }
     this.damageSeen = n;

@@ -115,7 +115,9 @@ export function DisplayPanel({
         </button>
       )}
       {!replay && !value.hud && (
-        <div className="muted small">상태 정보를 숨겨도 GPS 끊김·자동 귀환 중단 같은 경고는 화면 위쪽에 표시됩니다.</div>
+        <div className="muted small">
+          상태 정보를 숨겨도 GPS 끊김·자동 귀환 중단 같은 경고는 화면 위쪽에 표시됩니다.
+        </div>
       )}
     </div>
   );

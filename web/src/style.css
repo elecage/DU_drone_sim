@@ -193,6 +193,11 @@ code {
   max-height: calc(100% - 90px);
   overflow-y: auto;
 }
+.panel-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
 .wind-panel {
   top: 108px;
   right: 12px;
@@ -230,6 +235,11 @@ code {
   text-align: center;
   min-width: 300px;
   font-size: 15px;
+}
+.demo-call {
+  margin-top: 2px;
+  color: #ffd479;
+  font-weight: 600;
 }
 .progress {
   margin-top: 6px;
@@ -1059,9 +1069,123 @@ kbd {
   gap: 10px;
   align-items: center;
 }
+.wind-hold {
+  color: #fbd27a;
+  font-size: 13px;
+}
+.hold-ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fbb315;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
 .demo-sticks {
   margin-top: 8px;
   justify-content: center;
   text-align: left;
   font-size: 14px;
+}
+
+/* 조종기 창 */
+.controller {
+  top: 110px;
+  right: 12px;
+  width: 430px;
+  background: rgba(20, 24, 28, 0.94);
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  z-index: 20;
+}
+.controller .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.controller .choice {
+  display: block;
+  margin: 2px 0;
+}
+.controller .section-title {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.controller .fn-row,
+.controller .raw-row {
+  display: grid;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+.controller .fn-row {
+  grid-template-columns: 70px 30px 1fr 40px 44px 62px;
+  white-space: nowrap;
+}
+.controller .fn-row .end:first-of-type {
+  text-align: right;
+}
+.controller .fn-val,
+.controller .raw-val {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: 12px;
+}
+.controller .raw-row {
+  grid-template-columns: 34px 1fr 38px 150px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.controller .raw-row.moving .ax {
+  color: #ffd479;
+  font-weight: 600;
+}
+.cbar {
+  position: relative;
+  height: 10px;
+  background: #3a4248;
+  border-radius: 5px;
+}
+.cbar .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #6cb6ff;
+  border-radius: 5px;
+}
+.cbar.hot .fill {
+  background: #ffd479;
+}
+.cbar .dz {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+.cbar .mid {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: #cfd8dc;
+}
+.cbar .mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: #ff8a65;
+}
+.controller .wizard {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid #2f6fb3;
+  border-radius: 6px;
+}
+.controller ol {
+  padding-left: 18px;
+  margin: 4px 0;
 }

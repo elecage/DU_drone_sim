@@ -7,6 +7,23 @@ export function windFromName(deg: number): string {
   return names[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
 
+/**
+ * 데모 시작 때 읽어 줄 바람 안내(기수 = 전방 기준). 바람이 거의 없으면 null.
+ * 자세모드는 불어오는 쪽으로 스틱을 밀어 버티고, GPS 모드는 FC가 버틴다
+ */
+export function windBriefing(w: WindSetting, gps: boolean): string | null {
+  if (w.speed < 0.5) return null;
+  const from = windFromName(w.fromDeg);
+  const head = `바람이 ${from}에서 초속 ${w.speed}미터로 붑니다.`;
+  if (gps) return `${head} GPS 모드에서는 기체가 스스로 바람을 버티므로, 바람 때문에 스틱을 줄 필요는 없습니다.`;
+  const a = (w.fromDeg * Math.PI) / 180;
+  const sticks = [
+    Math.abs(Math.cos(a)) > 0.38 ? `엘리베이터 ${Math.cos(a) > 0 ? "앞" : "뒤"}` : "",
+    Math.abs(Math.sin(a)) > 0.38 ? `에일러론 ${Math.sin(a) > 0 ? "오른쪽" : "왼쪽"}` : "",
+  ].filter(Boolean);
+  return `${head} 자세모드에서는 바람이 불어오는 쪽으로 ${sticks.join("과 ")}을 살짝 밀고 버텨야 합니다. 화면의 주황 고리가 바람을 버티는 만큼입니다. 기수를 돌리면 버티는 스틱 방향도 바뀝니다.`;
+}
+
 const PRESETS: { label: string; w: Omit<WindSetting, "fromDeg"> }[] = [
   { label: "무풍", w: { speed: 0, gust: 0 } },
   { label: "약풍", w: { speed: 2, gust: 0.4 } },
@@ -54,7 +71,9 @@ export function WindControl({ value, onChange }: { value: WindSetting; onChange:
         />
       </label>
       {value.speed + 2 * value.gust > 9 && (
-        <div className="warn small">순간 풍속이 기체 한계(약 9~10m/s)에 가깝습니다. 데모도 경로를 벗어날 수 있습니다.</div>
+        <div className="warn small">
+          순간 풍속이 기체 한계(약 9~10m/s)에 가깝습니다. 데모도 경로를 벗어날 수 있습니다.
+        </div>
       )}
       <label>
         돌풍 ±{value.gust.toFixed(1)} m/s

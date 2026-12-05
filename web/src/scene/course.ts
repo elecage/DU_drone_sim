@@ -242,11 +242,21 @@ export class Course {
       const left = Array.from({ length: TASSEL_NODES }, (_, i) => top.add(new Vector3(0.01, -i * TASSEL_SEG, 0)));
       const right = Array.from({ length: TASSEL_NODES }, (_, i) => top.add(new Vector3(-0.01, -i * TASSEL_SEG, 0)));
       const path: [Vector3[], Vector3[]] = [left, right];
-      const mesh = CreateRibbon(`tassel-${name}-${k}`, { pathArray: path, updatable: true, sideOrientation: Mesh.DOUBLESIDE }, scene);
+      const mesh = CreateRibbon(
+        `tassel-${name}-${k}`,
+        { pathArray: path, updatable: true, sideOrientation: Mesh.DOUBLESIDE },
+        scene,
+      );
       const m = this.mat(`tasselMat-${name}-${k}`, colors[k % 2], 0.7);
       m.backFaceCulling = false;
       mesh.material = m;
-      this.strands.push({ mesh, top, phase: k * 1.3 + x * 0.7 + y * 0.3, gain: 0.85 + 0.3 * ((k * 37) % 7) / 7, path });
+      this.strands.push({
+        mesh,
+        top,
+        phase: k * 1.3 + x * 0.7 + y * 0.3,
+        gain: 0.85 + (0.3 * ((k * 37) % 7)) / 7,
+        path,
+      });
     }
 
     this.label(name, enu(x, y, stickTop + 0.45));

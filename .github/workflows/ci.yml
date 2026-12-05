@@ -23,8 +23,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: 웹 빌드 (WASM 포함)
+      - name: 웹 의존성 설치
+        working-directory: web
+        run: npm ci
+      - name: 웹 린트·포맷 검사 (oxlint, Prettier)
         working-directory: web
         run: |
-          npm ci
-          npm run build
+          npm run lint
+          npm run format:check
+      - name: 웹 빌드 (WASM 포함)
+        working-directory: web
+        run: npm run build
+      - name: 웹 E2E (헤드리스 Chromium)
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e

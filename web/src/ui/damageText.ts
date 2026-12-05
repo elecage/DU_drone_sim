@@ -42,7 +42,8 @@ export function crashCause(events: DamageEvent[]): string | null {
   if (!crash) return null;
   const same = events.filter((e) => Math.abs(e.t - crash.t) < 1e-6);
   if (crash.what === "person") return "사람과 충돌 — 인명 사고";
-  if (crash.what !== "ground") return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (${crash.speed.toFixed(1)} m/s)`;
+  if (crash.what !== "ground")
+    return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (${crash.speed.toFixed(1)} m/s)`;
   if (same.some((e) => e.kind === "tip_over")) return "착륙하다 전복";
   const before = events.filter((e) => e.kind === "prop_strike" && e.t < crash.t - 1e-6).length;
   if (before >= 2 && !same.some((e) => e.kind === "prop_strike"))
@@ -60,7 +61,9 @@ export function damageLine(e: DamageEvent): string {
 export function crashAdvice(cause: string): string {
   if (cause.startsWith("사람")) return "조종자·감독관 쪽으로는 절대 비행하지 않습니다. 시험에서는 즉시 실격입니다.";
   if (cause.includes("전복")) return "착륙 직전에는 수평 이동을 멈추고 기체를 수평으로 맞춘 뒤 천천히 내리세요.";
-  if (cause.includes("프로펠러")) return "콘·막대와 프로펠러 반경(약 0.4 m)만큼 거리를 두고, 낮게 날 때는 기울기를 작게 하세요.";
-  if (cause.includes("지면")) return "고도를 낮출 때는 스로틀을 조금씩 내리고, 지면 가까이에서는 1 m/s 이하로 내리세요.";
+  if (cause.includes("프로펠러"))
+    return "콘·막대와 프로펠러 반경(약 0.4 m)만큼 거리를 두고, 낮게 날 때는 기울기를 작게 하세요.";
+  if (cause.includes("지면"))
+    return "고도를 낮출 때는 스로틀을 조금씩 내리고, 지면 가까이에서는 1 m/s 이하로 내리세요.";
   return "장애물 주변에서는 속도를 줄이고 거리를 충분히 두세요.";
 }

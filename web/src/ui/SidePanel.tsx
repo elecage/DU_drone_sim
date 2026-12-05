@@ -22,6 +22,7 @@ import {
   type Profile,
 } from "../data/api";
 import { supabase } from "../supabase";
+import { ClassOverview } from "./ClassOverview";
 
 type Tab = "account" | "flights" | "classes";
 
@@ -99,10 +100,16 @@ export function SidePanel({
       {open && (
         <>
           <div className="group tabs">
-            <button className={tab === "account" ? "on" : ""} onClick={() => setTab("account")}>계정</button>
-            <button className={tab === "flights" ? "on" : ""} onClick={() => setTab("flights")}>내 기록</button>
+            <button className={tab === "account" ? "on" : ""} onClick={() => setTab("account")}>
+              계정
+            </button>
+            <button className={tab === "flights" ? "on" : ""} onClick={() => setTab("flights")}>
+              내 기록
+            </button>
             {isProfessor && (
-              <button className={tab === "classes" ? "on" : ""} onClick={() => setTab("classes")}>반 관리</button>
+              <button className={tab === "classes" ? "on" : ""} onClick={() => setTab("classes")}>
+                반 관리
+              </button>
             )}
           </div>
           <div className="side-body">
@@ -151,7 +158,9 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
     return (
       <>
         <p>로그인하면 비행 기록이 저장되고 교수님이 볼 수 있습니다.</p>
-        <button disabled={busy} onClick={() => run(signInWithGoogle)}>Google로 로그인</button>
+        <button disabled={busy} onClick={() => run(signInWithGoogle)}>
+          Google로 로그인
+        </button>
         {view}
       </>
     );
@@ -208,7 +217,9 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
           반 참가 신청
         </button>
       </section>
-      <button disabled={busy} onClick={() => run(signOut)}>로그아웃</button>
+      <button disabled={busy} onClick={() => run(signOut)}>
+        로그아웃
+      </button>
       {view}
     </>
   );
@@ -219,47 +230,52 @@ function FlightList({ rows, showName, onReplay }: { rows: FlightRow[]; showName?
   if (rows.length === 0) return <div className="muted">기록이 없습니다.</div>;
   return (
     <>
-    {view}
-    <table className="list">
-      <thead>
-        <tr>
-          {showName && <th>이름</th>}
-          <th>시작</th>
-          <th>시간</th>
-          <th>최고 고도</th>
-          <th>이동</th>
-          <th>정지비행</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((f) => (
-          <tr key={f.id}>
-            {showName && <td>{f.profiles?.display_name ?? ""}</td>}
-            <td>{fmtTime(f.started_at)}</td>
-            <td>{f.duration_s.toFixed(0)}s</td>
-            <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
-            <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
-            <td title={examTitle(f)}>
-              {f.auto_score?.crashed ? (
-                <span className="bad">추락</span>
-              ) : f.auto_score?.exam ? (
-                `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
-              ) : (
-                "-"
-              )}
-            </td>
-            <td>
-              {onReplay && f.log_path && (
-                <button className="small-btn" disabled={busy} onClick={() => run(() => onReplay(f))} title="다각도 리플레이">
-                  ▶
-                </button>
-              )}
-            </td>
+      {view}
+      <table className="list">
+        <thead>
+          <tr>
+            {showName && <th>이름</th>}
+            <th>시작</th>
+            <th>시간</th>
+            <th>최고 고도</th>
+            <th>이동</th>
+            <th>정지비행</th>
+            <th></th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((f) => (
+            <tr key={f.id}>
+              {showName && <td>{f.profiles?.display_name ?? ""}</td>}
+              <td>{fmtTime(f.started_at)}</td>
+              <td>{f.duration_s.toFixed(0)}s</td>
+              <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
+              <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
+              <td title={examTitle(f)}>
+                {f.auto_score?.crashed ? (
+                  <span className="bad">추락</span>
+                ) : f.auto_score?.exam ? (
+                  `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
+                ) : (
+                  "-"
+                )}
+              </td>
+              <td>
+                {onReplay && f.log_path && (
+                  <button
+                    className="small-btn"
+                    disabled={busy}
+                    onClick={() => run(() => onReplay(f))}
+                    title="다각도 리플레이"
+                  >
+                    ▶
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
@@ -315,7 +331,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
   const loadClass = useCallback(
     (id: string) =>
       run(async () => {
-        const [m, f] = await Promise.all([classMembers(id), classFlights(id)]);
+        const [m, f] = await Promise.all([classMembers(id), classFlights(id, 1000)]);
         setMembers(m);
         setFlights(f);
       }),
@@ -401,8 +417,10 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
               </li>
             ))}
           </ul>
+          <h4>반 현황</h4>
+          <ClassOverview members={members} flights={flights} />
           <h4>최근 비행</h4>
-          <FlightList rows={flights} showName onReplay={onReplay} />
+          <FlightList rows={flights.slice(0, 50)} showName onReplay={onReplay} />
         </section>
       )}
       {view}

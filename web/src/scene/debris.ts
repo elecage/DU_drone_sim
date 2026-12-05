@@ -54,7 +54,9 @@ export class Debris {
       const body = heavy && i % 4 === 0;
       const m = CreateBox(
         "shard",
-        body ? { width: 0.12, height: 0.04, depth: 0.08 } : { width: 0.16 + Math.random() * 0.12, height: 0.01, depth: 0.035 },
+        body
+          ? { width: 0.12, height: 0.04, depth: 0.08 }
+          : { width: 0.16 + Math.random() * 0.12, height: 0.01, depth: 0.035 },
         this.scene,
       );
       m.material = body ? this.bodyMat : this.shardMat;

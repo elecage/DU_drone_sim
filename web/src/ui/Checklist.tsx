@@ -187,9 +187,7 @@ export function Checklist({
           {st.bad > 0 ? (
             <span className="bad">불량 {st.bad}건: 정비 후 다시 점검하세요. 불량 상태로는 비행하지 않습니다.</span>
           ) : st.marked < st.total ? (
-            <span className="muted">
-              {st.total - st.marked}개 항목이 남았습니다
-            </span>
+            <span className="muted">{st.total - st.marked}개 항목이 남았습니다</span>
           ) : st.done ? (
             <span className="ok">✓ {phase.name} 완료</span>
           ) : (

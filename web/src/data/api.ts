@@ -122,7 +122,11 @@ export async function myClasses(userId: string): Promise<ClassRow[]> {
 
 export async function createClass(userId: string, name: string): Promise<ClassRow> {
   return check(
-    await db().from("classes").insert({ name, professor_id: userId }).select("id, name, invite_code, created_at").single(),
+    await db()
+      .from("classes")
+      .insert({ name, professor_id: userId })
+      .select("id, name, invite_code, created_at")
+      .single(),
   ) as ClassRow;
 }
 
@@ -242,7 +246,9 @@ function examSummary(e: ExamScore): ExamSummary {
       pass: h.pass,
       faults: h.faults,
     })),
-    moves: e.moves.filter((m) => m.faults.length > 0).map((m) => ({ segment: m.segment, label: m.label, faults: m.faults })),
+    moves: e.moves
+      .filter((m) => m.faults.length > 0)
+      .map((m) => ({ segment: m.segment, label: m.label, faults: m.faults })),
   };
 }
 

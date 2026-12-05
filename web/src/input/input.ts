@@ -20,37 +20,87 @@ export function toFunctions(raw: RawSticks, mode: StickMode): Sticks {
     : { throttle: raw.ry, yaw: raw.lx, pitch: raw.ly, roll: raw.rx };
 }
 
-/** 조종기 축 배치. 공식 지원 2종(D6)은 기종별 기본값을 넣고, 그 외는 보정 마법사가 채운다. */
+/** 조종기 축 하나. 보정값(최소·중립·최대)은 Gamepad API 원시값(-1..1) 기준 */
 export interface AxisMap {
   index: number;
   invert: boolean;
-  /** 보정값: 최소·중립·최대 원시값 */
   min: number;
   center: number;
   max: number;
 }
-export interface GamepadProfile {
-  name: string;
-  lx: AxisMap;
-  ly: AxisMap;
-  rx: AxisMap;
-  ry: AxisMap;
-  deadzone: number;
-}
+
+/**
+ * 조종기 프로필.
+ * - `sticks`: 축이 물리 스틱 위치(게임패드). 조종 모드(1/2)에 따라 기능으로 바꾼다.
+ * - `functions`: 축이 이미 기능 채널(송신기·수신기가 모드를 적용한 AETR 채널). 모드와 관계없이 그대로 쓴다.
+ */
+export type GamepadProfile =
+  | { id: string; name: string; kind: "sticks"; axes: Record<keyof RawSticks, AxisMap>; deadzone: number }
+  | { id: string; name: string; kind: "functions"; axes: Record<keyof Sticks, AxisMap>; deadzone: number };
 
 const axis = (index: number, invert = false): AxisMap => ({ index, invert, min: -1, center: 0, max: 1 });
 
-/** 표준 게임패드 배치. 실제 송신기는 보정 마법사(추후)로 맞춘다. */
-export const DEFAULT_PROFILE: GamepadProfile = {
-  name: "표준 배치(보정 전)",
-  lx: axis(0),
-  ly: axis(1, true),
-  rx: axis(2),
-  ry: axis(3, true),
+/**
+ * Skydroid T12/H12: 조종기 자체는 PC 조이스틱으로 잡히지 않는다. R12 수신기의 SBUS 출력을
+ * SBUS→USB 조이스틱 어댑터로 PC에 꽂으면 채널 1~4(에일러론·엘리베이터·스로틀·러더)가 축 0~3이 된다.
+ * Skydroid 기본 채널 방향(ArduPilot 기준)은 엘리베이터를 밀면 값이 작아지므로 엘리베이터만 뒤집는다.
+ * 어댑터마다 축 순서·방향이 다를 수 있어 보정 마법사로 확인한다.
+ */
+export const SKYDROID_PROFILE: GamepadProfile = {
+  id: "skydroid",
+  name: "Skydroid T12/H12 (R12 수신기 SBUS→USB)",
+  kind: "functions",
+  axes: { roll: axis(0), pitch: axis(1, true), throttle: axis(2), yaw: axis(3) },
   deadzone: 0.03,
 };
 
-function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
+/** EdgeTX/OpenTX 송신기의 USB 조이스틱 모드(기본 채널 순서 AETR) */
+export const EDGETX_PROFILE: GamepadProfile = {
+  id: "edgetx",
+  name: "EdgeTX·OpenTX 송신기 (USB 조이스틱, AETR)",
+  kind: "functions",
+  axes: { roll: axis(0), pitch: axis(1), throttle: axis(2), yaw: axis(3) },
+  deadzone: 0.03,
+};
+
+/** 일반 게임패드(엑스박스 배치): 축이 물리 스틱 */
+export const GAMEPAD_PROFILE: GamepadProfile = {
+  id: "gamepad",
+  name: "일반 게임패드",
+  kind: "sticks",
+  axes: { lx: axis(0), ly: axis(1, true), rx: axis(2), ry: axis(3, true) },
+  deadzone: 0.05,
+};
+
+export const BUILTIN_PROFILES = [SKYDROID_PROFILE, EDGETX_PROFILE, GAMEPAD_PROFILE];
+/** 기본 조종기: 학교 실습 조종기(Skydroid T12/H12) */
+export const DEFAULT_PROFILE = SKYDROID_PROFILE;
+
+const PROFILE_KEY = "du-drone-sim.gamepad-profile";
+const CUSTOM_KEY = "du-drone-sim.gamepad-custom";
+
+export function loadCustomProfile(): GamepadProfile | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "null");
+    return p && p.kind === "functions" && p.axes?.throttle ? (p as GamepadProfile) : null;
+  } catch {
+    return null;
+  }
+}
+export function saveCustomProfile(p: GamepadProfile) {
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify(p));
+}
+export function loadProfile(): GamepadProfile {
+  const id = localStorage.getItem(PROFILE_KEY);
+  const custom = loadCustomProfile();
+  if (id === "custom" && custom) return custom;
+  return BUILTIN_PROFILES.find((p) => p.id === id) ?? DEFAULT_PROFILE;
+}
+export function saveProfileChoice(id: string) {
+  localStorage.setItem(PROFILE_KEY, id);
+}
+
+export function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
   const v = gp.axes[m.index] ?? 0;
   let n = v >= m.center ? (v - m.center) / (m.max - m.center || 1) : (v - m.center) / (m.center - m.min || 1);
   n = Math.max(-1, Math.min(1, n));
@@ -58,20 +108,61 @@ function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
   return m.invert ? -n : n;
 }
 
-export function readGamepad(profile: GamepadProfile): { raw: RawSticks; id: string } | null {
+/** 연결된 첫 조종기(축 4개 이상) */
+export function firstGamepad(): Gamepad | null {
   const pads = navigator.getGamepads?.() ?? [];
-  const gp = pads.find((p): p is Gamepad => !!p && p.connected && p.axes.length >= 4);
+  return pads.find((p): p is Gamepad => !!p && p.connected && p.axes.length >= 4) ?? null;
+}
+
+/** 조종기 입력. 축이 물리 스틱이면 `raw`, 기능 채널이면 `sticks`를 준다 */
+export function readGamepad(
+  profile: GamepadProfile,
+): { id: string; raw: RawSticks; sticks?: undefined } | { id: string; sticks: Sticks; raw?: undefined } | null {
+  const gp = firstGamepad();
   if (!gp) return null;
   const d = profile.deadzone;
+  if (profile.kind === "functions") {
+    const a = profile.axes;
+    return {
+      id: gp.id,
+      sticks: {
+        throttle: readAxis(gp, a.throttle, d),
+        yaw: readAxis(gp, a.yaw, d),
+        pitch: readAxis(gp, a.pitch, d),
+        roll: readAxis(gp, a.roll, d),
+      },
+    };
+  }
+  const a = profile.axes;
   return {
     id: gp.id,
-    raw: {
-      lx: readAxis(gp, profile.lx, d),
-      ly: readAxis(gp, profile.ly, d),
-      rx: readAxis(gp, profile.rx, d),
-      ry: readAxis(gp, profile.ry, d),
-    },
+    raw: { lx: readAxis(gp, a.lx, d), ly: readAxis(gp, a.ly, d), rx: readAxis(gp, a.rx, d), ry: readAxis(gp, a.ry, d) },
   };
+}
+
+/**
+ * 보정: 중립에서 잰 축 값과, 한 기능을 끝까지(스로틀 위·러더 오른쪽·엘리베이터 앞·에일러론 오른쪽) 민 축 값으로
+ * 그 기능의 축 번호·방향·범위를 찾는다. 이미 쓴 축은 건너뛴다.
+ */
+export function detectAxis(
+  center: readonly number[],
+  pushed: readonly number[],
+  used: readonly number[],
+): AxisMap | null {
+  let best = -1;
+  let bestD = 0.3; // 이보다 작게 움직였으면 못 찾은 것
+  for (let i = 0; i < pushed.length; i++) {
+    if (used.includes(i)) continue;
+    const d = Math.abs(pushed[i] - (center[i] ?? 0));
+    if (d > bestD) {
+      best = i;
+      bestD = d;
+    }
+  }
+  if (best < 0) return null;
+  const c = center[best] ?? 0;
+  const span = Math.abs(pushed[best] - c);
+  return { index: best, invert: pushed[best] < c, min: c - span, center: c, max: c + span };
 }
 
 /** 키보드 감도: 키를 끝까지 눌렀을 때의 스틱 값(스로틀, 러더, 수평 이동) */
@@ -151,3 +242,15 @@ export class KeyboardSticks {
 }
 
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+/**
+ * 보정 마지막 단계: 스틱을 끝까지 돌리며 본 축 값의 최소·최대로 양쪽 끝을 따로 잡는다.
+ * (어댑터는 중립에서 위아래 폭이 다를 수 있다.) 한쪽을 거의 안 움직였으면 그쪽은 반대쪽 폭으로 둔다.
+ */
+export function withRange(m: AxisMap, lo: number, hi: number): AxisMap {
+  const c = m.center;
+  const up = hi - c;
+  const down = c - lo;
+  const fallback = Math.max(m.max - c, c - m.min, up, down);
+  return { ...m, min: down > 0.3 ? lo : c - fallback, max: up > 0.3 ? hi : c + fallback };
+}

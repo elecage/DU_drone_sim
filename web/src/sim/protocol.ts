@@ -58,9 +58,12 @@ export const STATE = {
   lastDamageMotor: 49,
   /** 프로펠러 상태 1 = 정상, 0 = 부러짐 × MAX_MOTORS */
   propHealth0: 50,
+  /** 데모 조종사 스틱 중 바람을 버티는 몫(엘리베이터, 에일러론). 데모가 아니면 0 */
+  windHoldPitch: 58,
+  windHoldRoll: 59,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 58;
+export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person";
@@ -113,7 +116,12 @@ export type FromWorker =
     }
   /** 충돌·추락·파손 기록이 바뀜(리셋하면 빈 목록) */
   | { type: "damage"; events: DamageEvent[] }
-  | { type: "demo"; on: boolean; /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[]; /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array }
+  | {
+      type: "demo";
+      on: boolean;
+      /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[];
+      /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
+    }
   | { type: "state"; state: Float64Array }
   | { type: "error"; message: string }
   /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */
@@ -207,6 +215,10 @@ export interface CourseSegment {
   t0: number;
   duration: number;
   scored: boolean;
+  /** 구간을 시작할 때 외치는 시험 구호("정지", "기수 정렬" …) */
+  call?: string;
+  /** 수업 데모에서 회차가 붙인 설명 */
+  note?: string;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */

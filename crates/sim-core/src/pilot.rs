@@ -1,5 +1,13 @@
 //! 데모 조종사: 기준 경로를 따라가도록 스틱을 움직인다.
 //! 사람 조종자처럼 FC에 스틱 입력만 넣으므로, 학생이 같은 모드·같은 바람에서 어떻게 조작해야 하는지 보여준다.
+//!
+//! 자세모드(ATTI)의 수평 조작은 사람처럼 한다.
+//! - 눈으로 본 기체 위치·속도는 0.25초 늦게 들어오고, 작은 흘러감(0.12m, 0.12m/s)은 고치지 않는다.
+//! - 스틱은 1초에 다섯 번쯤 고쳐 잡는다(그 사이에는 그대로 둔다).
+//! - 바람은 풍향계를 보고 80%쯤 미리 버티고(바람 버팀), 나머지는 밀리는 것을 보고 찾아 간다(적분).
+//! - 비행 계획(기준 경로)은 알고 있으므로 계획대로 움직이는 부분은 늦지 않는다. 늦는 것은 돌풍 대응뿐이다.
+
+use std::collections::VecDeque;
 
 use glam::{DVec2, DVec3};
 
@@ -15,12 +23,33 @@ const KD: f64 = 2.4;
 const KI: f64 = 0.4;
 const KZ: f64 = 1.5;
 const KYAW: f64 = 2.0;
+/// 사람의 반응 시간(s)
+const REACT_S: f64 = 0.25;
+/// 스틱을 고쳐 잡는 간격(s)
+const UPDATE_S: f64 = 0.2;
+/// 알아채는 최소 위치·속도 오차
+const SEE_POS_M: f64 = 0.12;
+const SEE_VEL_MPS: f64 = 0.12;
+/// 풍향계로 어림한 평균 바람 중 미리 버티는 몫
+const WINDSOCK_TRUST: f64 = 0.8;
+/// 손이 스틱을 옮기는 시간 상수(s)
+const HAND_TAU_S: f64 = 0.06;
+/// 눈에 띈 위치 오차를 고치는 세기(1/s²)
+const HAND_KP: f64 = 2.2;
 
 #[derive(Debug, Clone)]
 pub struct DemoPilot {
     pub course: Course,
     pub t: f64,
     integral: DVec2,
+    /// 눈에 보인 위치·속도(반응 시간만큼 늦게 쓴다)
+    seen: VecDeque<(DVec2, DVec2)>,
+    /// 다음에 스틱을 고쳐 잡을 시각, 고쳐 잡은 목표와 지금 손 위치 (pitch, roll)
+    next_update: f64,
+    target: (f64, f64),
+    hand: (f64, f64),
+    /// 지금 스틱 중 바람을 버티는 몫 (pitch, roll). 화면 안내용
+    pub wind_hold: (f64, f64),
 }
 
 impl DemoPilot {
@@ -29,6 +58,11 @@ impl DemoPilot {
             course,
             t: 0.0,
             integral: DVec2::ZERO,
+            seen: VecDeque::new(),
+            next_update: 0.0,
+            target: (0.0, 0.0),
+            hand: (0.0, 0.0),
+            wind_hold: (0.0, 0.0),
         }
     }
 
@@ -56,6 +90,9 @@ impl DemoPilot {
             vz_des / a.limits.max_descent_mps
         };
         if s.on_ground {
+            // 땅에 있는 동안은 바람을 버티지 않는다. 눈에 보인 기록도 다시 뜰 때 새로 쌓는다
+            self.wind_hold = (0.0, 0.0);
+            self.seen.clear();
             // 곧(1초 안에) 이륙해야 하는지. 착륙 중 먼저 닿은 경우는 다시 뜨지 않는다.
             let ahead = self.course.sample(self.t + 1.0);
             let climb_now = r.pos[2] > 0.05 && r.vel[2] >= 0.0;
@@ -84,41 +121,25 @@ impl DemoPilot {
         }
 
         // 수평: 원하는 가속도 → 기울기 → 스틱
-        let p = s.position.truncate();
-        let v = s.velocity.truncate();
-        let pr = DVec2::new(r.pos[0], r.pos[1]);
-        let vr = DVec2::new(r.vel[0], r.vel[1]);
-        let e = pr - p;
-        if skid_alt > 0.3 {
-            self.integral = (self.integral + e * dt).clamp_length_max(6.0);
-        } else {
-            self.integral = DVec2::ZERO;
-        }
-        // 자세모드에서는 숙련 조종자처럼 평균 바람만큼 미리 기울여 버틴다(항력 모델로 계산).
-        // 돌풍은 모른다고 보고 위치 오차·적분으로 따라간다. GPS 모드는 FC가 바람을 보정한다.
-        let ff = if sim.effective_mode() == FlightMode::Atti {
-            let w = sim.wind.config.mean_velocity().truncate();
-            let v_air = v - w;
-            let cda = 0.5 * (a.aero.drag_area_m2[0] + a.aero.drag_area_m2[1]);
-            let drag = v_air * (0.5 * AIR_DENSITY * cda * v_air.length())
-                + v_air * (a.aero.rotor_drag_coeff * a.mass_kg * GRAVITY);
-            drag / a.mass_kg
-        } else {
-            DVec2::ZERO
-        };
-        let acc =
-            (e * KP + (vr - v) * KD + self.integral * KI + ff).clamp_length_max(0.45 * GRAVITY);
         let h = s.heading_rad();
         let fwd = DVec2::new(h.sin(), h.cos());
         let right = DVec2::new(h.cos(), -h.sin());
         let max_tilt = a.limits.max_tilt_deg.to_radians();
-        let (pitch, roll) = match sim.effective_mode() {
-            FlightMode::Atti => (
+        let tilt_stick = |acc: DVec2| {
+            (
                 (acc.dot(fwd) / GRAVITY).atan() / max_tilt,
                 (acc.dot(right) / GRAVITY).atan() / max_tilt,
-            ),
+            )
+        };
+        let (pitch, roll) = match sim.effective_mode() {
+            FlightMode::Atti => self.atti_hand(sim, &r, dt, skid_alt, tilt_stick),
             FlightMode::Gps => {
-                let vcmd = vr + e * KP;
+                // GPS 모드: FC가 바람을 버티므로 스틱은 원하는 속도만 준다
+                self.seen.clear();
+                self.integral = DVec2::ZERO;
+                self.wind_hold = (0.0, 0.0);
+                let e = DVec2::new(r.pos[0], r.pos[1]) - s.position.truncate();
+                let vcmd = DVec2::new(r.vel[0], r.vel[1]) + e * KP;
                 let vmax = a.limits.max_horizontal_mps;
                 (vcmd.dot(fwd) / vmax, vcmd.dot(right) / vmax)
             }
@@ -135,6 +156,78 @@ impl DemoPilot {
             roll,
         }
         .clamped()
+    }
+
+    /// 자세모드 수평 조작(사람처럼): 늦게 보고, 눈에 띄는 흘러감만, 띄엄띄엄 고친다
+    fn atti_hand(
+        &mut self,
+        sim: &Sim,
+        r: &RefPoint,
+        dt: f64,
+        skid_alt: f64,
+        tilt_stick: impl Fn(DVec2) -> (f64, f64),
+    ) -> (f64, f64) {
+        let a = &sim.airframe;
+        let s = &sim.state;
+        // 눈에 보인 위치·속도: 반응 시간만큼 지난 것
+        let delay = (REACT_S / dt).round() as usize;
+        self.seen
+            .push_back((s.position.truncate(), s.velocity.truncate()));
+        while self.seen.len() > delay + 1 {
+            self.seen.pop_front();
+        }
+        let (p, v) = self.seen[0];
+        let lag = (self.seen.len() - 1) as f64 * dt;
+        // 그때 있어야 했던 곳과 비교한다(계획은 알고 있으므로 같은 시각끼리)
+        let then = self.course.sample((r.t - lag).max(0.0));
+        let e = DVec2::new(then.pos[0], then.pos[1]) - p;
+        let ev = DVec2::new(then.vel[0], then.vel[1]) - v;
+        if skid_alt > 0.3 {
+            self.integral = (self.integral + e * dt).clamp_length_max(6.0);
+        } else {
+            self.integral = DVec2::ZERO;
+        }
+
+        // 계획대로 움직이는 데 드는 가속도(속도 변화 + 항력)
+        let vel_at = |t: f64| {
+            let q = self.course.sample(t.max(0.0));
+            DVec2::new(q.vel[0], q.vel[1])
+        };
+        let vplan = DVec2::new(r.vel[0], r.vel[1]);
+        let acc_plan = (vel_at(r.t + 0.05) - vel_at(r.t - 0.05)) / 0.1;
+        let cda = 0.5 * (a.aero.drag_area_m2[0] + a.aero.drag_area_m2[1]);
+        let drag = |v_air: DVec2| {
+            (v_air * (0.5 * AIR_DENSITY * cda * v_air.length())
+                + v_air * (a.aero.rotor_drag_coeff * a.mass_kg * GRAVITY))
+                / a.mass_kg
+        };
+        // 바람 버팀: 풍향계로 본 바람(80%)을 거스르는 몫 + 밀리는 것을 보고 찾은 몫(적분)
+        let w = sim.wind.config.mean_velocity().truncate() * WINDSOCK_TRUST;
+        let hold = drag(vplan - w) - drag(vplan) + self.integral * KI;
+
+        if r.t >= self.next_update {
+            self.next_update = r.t + UPDATE_S;
+            let notice = |x: DVec2, th: f64| {
+                let l = x.length();
+                if l <= th {
+                    DVec2::ZERO
+                } else {
+                    x * ((l - th) / l)
+                }
+            };
+            let acc = (notice(e, SEE_POS_M) * HAND_KP
+                + notice(ev, SEE_VEL_MPS) * KD
+                + acc_plan
+                + drag(vplan)
+                + hold)
+                .clamp_length_max(0.45 * GRAVITY);
+            self.target = tilt_stick(acc);
+        }
+        let k = (dt / HAND_TAU_S).min(1.0);
+        self.hand.0 += (self.target.0 - self.hand.0) * k;
+        self.hand.1 += (self.target.1 - self.hand.1) * k;
+        self.wind_hold = tilt_stick(hold);
+        self.hand
     }
 }
 
@@ -154,6 +247,41 @@ mod tests {
     use crate::sim::DT;
     use crate::wind::WindConfig;
 
+    #[test]
+    fn rudder_follows_the_turn_direction() {
+        // 기수 우측 180°(-90° → +90°)는 시계 방향으로 돈다: 러더는 오른쪽(+)이어야 한다
+        let rules = test_rules();
+        let course = exam_course(&rules, CourseOptions::default());
+        let start = rules.point("H").unwrap();
+        let mut sim = Sim::new(test_airframe(), start, 0.0);
+        let mut pilot = DemoPilot::new(course);
+        let (mut right, mut left) = (0usize, 0usize);
+        while !pilot.finished() {
+            let sticks = pilot.step(&sim, DT);
+            sim.set_sticks(sticks);
+            sim.step();
+            let r = pilot.reference();
+            let seg = &pilot.course.segments[r.segment];
+            if seg.label.starts_with("기수 우측 180")
+                && r.t - seg.t0 > 0.5
+                && r.t < seg.t0 + seg.duration - 1.5
+            {
+                if sticks.yaw > 0.05 {
+                    right += 1;
+                } else if sticks.yaw < -0.05 {
+                    left += 1;
+                }
+            }
+            if r.segment > 12 {
+                break;
+            }
+        }
+        assert!(
+            right > 100 && left * 10 < right,
+            "오른쪽 {right} 왼쪽 {left}"
+        );
+    }
+
     fn fly(wind: WindConfig) -> (f64, f64, f64, usize) {
         let rules = test_rules();
         let course = exam_course(&rules, CourseOptions::default());
@@ -165,6 +293,7 @@ mod tests {
         let (mut max_h, mut max_v, mut max_yaw) = (0.0f64, 0.0f64, 0.0f64);
         let mut landings = 0;
         let mut was_ground = true;
+        let mut max_at = String::new();
         while !pilot.finished() {
             let sticks = pilot.step(&sim, DT);
             sim.set_sticks(sticks);
@@ -185,6 +314,9 @@ mod tests {
             let seg = &pilot.course.segments[r.segment];
             if seg.scored && r.t - seg.t0 > 1.5 && !matches!(seg.path, Path::Yaw { .. }) {
                 let (eh, ev) = tracking_error(&sim, &r);
+                if eh > max_h && std::env::var("DEMO_DEBUG").is_ok() {
+                    max_at = format!("{} t={:.1}", seg.label, r.t - seg.t0);
+                }
                 max_h = max_h.max(eh);
                 max_v = max_v.max(ev);
                 max_yaw = max_yaw
@@ -192,7 +324,7 @@ mod tests {
             }
         }
         if std::env::var("DEMO_DEBUG").is_ok() {
-            eprintln!("demo: 최대 수평 오차 {max_h:.2}m, 고도 오차 {max_v:.2}m, 기수 오차 {max_yaw:.1}도, 착륙 {landings}회");
+            eprintln!("demo: 최대 수평 오차 {max_h:.2}m ({max_at}), 고도 오차 {max_v:.2}m, 기수 오차 {max_yaw:.1}도, 착륙 {landings}회");
         }
         assert!(
             sim.damage.events.is_empty(),
@@ -214,8 +346,8 @@ mod tests {
     #[test]
     #[ignore]
     fn demo_strong_wind_report() {
-        // 9m/s + 돌풍 2m/s 는 순간 풍속이 15m/s를 넘어 최대 기울기(25°)로도 버티지 못한다(기체 한계)
-        for (speed, gust) in [(5.0, 1.0), (7.0, 1.5), (9.0, 2.0)] {
+        // 9m/s + 돌풍 2m/s 는 순간 풍속이 15m/s를 넘어 최대 기울기(25°)로도 버티지 못하고 추락한다(기체 한계)
+        for (speed, gust) in [(5.0, 1.0), (7.0, 1.5)] {
             let r = fly(WindConfig {
                 speed_mps: speed,
                 from_deg: 90.0,
@@ -304,5 +436,82 @@ mod tests {
             );
             assert!(sim.state.on_ground, "{id}: 데모가 끝났는데 착지하지 않음");
         }
+    }
+
+    /// 바람에 따라 데모 스틱이 어떻게 달라지는지(A지점 호버링 중 에일러론) 보고
+    #[test]
+    #[ignore]
+    fn wind_stick_report() {
+        for (mode, speed, gust) in [
+            (FlightMode::Atti, 0.0, 0.0),
+            (FlightMode::Atti, 2.0, 0.5),
+            (FlightMode::Atti, 5.0, 1.5),
+            (FlightMode::Gps, 5.0, 1.5),
+        ] {
+            let (m, sd, travel, hold) = hover_roll(mode, speed, gust);
+            eprintln!(
+                "{mode:?} 바람 {speed}/{gust}: 에일러론 평균 {m:.3} 흔들림 {sd:.3} 초당 움직임 {travel:.2} 바람 버팀 {hold:.3}"
+            );
+        }
+    }
+
+    /// A지점 호버링 중 에일러론 (평균, 표준편차, 초당 움직인 양, 바람 버팀 평균)
+    fn hover_roll(mode: FlightMode, speed: f64, gust: f64) -> (f64, f64, f64, f64) {
+        let rules = test_rules();
+        let course = exam_course(&rules, CourseOptions::default());
+        let mut sim = Sim::new(test_airframe(), rules.point("H").unwrap(), 0.0);
+        sim.mode = mode;
+        sim.set_wind(WindConfig {
+            speed_mps: speed,
+            from_deg: 90.0,
+            gust_mps: gust,
+            ..Default::default()
+        });
+        let mut pilot = DemoPilot::new(course);
+        let (mut sum, mut sq, mut n, mut travel, mut hold) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        let mut last = 0.0;
+        while !pilot.finished() {
+            let k = pilot.step(&sim, DT);
+            sim.set_sticks(k);
+            sim.step();
+            let r = pilot.reference();
+            let seg = &pilot.course.segments[r.segment];
+            if seg.label.starts_with("A지점 호버링") && r.t - seg.t0 > 1.0 {
+                sum += k.roll;
+                sq += k.roll * k.roll;
+                n += 1.0;
+                travel += (k.roll - last).abs();
+                hold += pilot.wind_hold.1;
+            }
+            last = k.roll;
+        }
+        let m = sum / n;
+        (
+            m,
+            (sq / n - m * m).max(0.0).sqrt(),
+            travel / (n * DT),
+            hold / n,
+        )
+    }
+
+    #[test]
+    fn atti_demo_holds_into_the_wind_and_keeps_correcting() {
+        let (calm_m, calm_sd, _, _) = hover_roll(FlightMode::Atti, 0.0, 0.0);
+        let (m, sd, travel, hold) = hover_roll(FlightMode::Atti, 2.0, 0.5);
+        // 오른쪽(동쪽)에서 부는 바람: 에일러론을 오른쪽으로 버틴다
+        assert!(
+            calm_m.abs() < 0.03 && calm_sd < 0.06,
+            "무풍 {calm_m} {calm_sd}"
+        );
+        assert!(m > 0.08, "바람 2m/s 버팀 {m}");
+        assert!(hold > 0.06, "바람 버팀 몫 {hold}");
+        // 돌풍에 밀릴 때마다 눈에 띄게 고친다
+        assert!(
+            sd > 0.05 && sd > calm_sd * 1.4 && travel > 0.08,
+            "흔들림 {sd}(무풍 {calm_sd}) 움직임 {travel}"
+        );
+        // GPS 모드는 FC가 버티므로 스틱이 거의 중립
+        let (g, _, _, ghold) = hover_roll(FlightMode::Gps, 2.0, 0.5);
+        assert!(g.abs() < 0.05 && ghold == 0.0, "GPS {g}");
     }
 }
