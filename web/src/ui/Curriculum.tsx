@@ -44,7 +44,21 @@ export function stickPlace(fn: string, mode: StickMode): string {
 const ARROW = "#f2c230";
 
 /** 스틱 한 개 그림. arrows: 중심에서 뻗는 방향 [x, y](위 +) 목록, dot: 스틱 위치 */
-function Gimbal({ arrows, dot, label }: { arrows: [number, number][]; dot?: [number, number]; label: string }) {
+/** 바람 버팀 표시 색 */
+const HOLD = "#fbb315";
+
+function Gimbal({
+  arrows,
+  dot,
+  hold,
+  label,
+}: {
+  arrows: [number, number][];
+  dot?: [number, number];
+  /** 바람을 버티는 몫(주황 고리) */
+  hold?: [number, number];
+  label: string;
+}) {
   // 가로 c = 44(그림 폭 88: 라벨 공간), 세로 중심 32
   const c = 44;
   const cy = 32;
@@ -68,6 +82,12 @@ function Gimbal({ arrows, dot, label }: { arrows: [number, number][]; dot?: [num
           </g>
         );
       })}
+      {hold && Math.hypot(hold[0], hold[1]) > 0.02 && (
+        <g>
+          <line x1={c} y1={cy} x2={c + hold[0] * k} y2={cy - hold[1] * k} stroke={HOLD} strokeWidth="2" strokeDasharray="3 2" />
+          <circle cx={c + hold[0] * k} cy={cy - hold[1] * k} r="7" fill="none" stroke={HOLD} strokeWidth="2" />
+        </g>
+      )}
       <circle cx={c + (dot?.[0] ?? 0) * k} cy={cy - (dot?.[1] ?? 0) * k} r="5" fill="#338ced" stroke="#191919" strokeWidth="2" />
       <text x={c} y="73" textAnchor="middle" fontSize="9.5" fill="#9c9c9c">
         {label}
@@ -117,16 +137,36 @@ export function StickGuide({ item, mode }: { item: StickGuideItem; mode: StickMo
 }
 
 /** 실시간 스틱 위치(FC에 들어간 입력). 데모 조종사의 조작도 보인다 */
-export function LiveSticks({ sticks, mode }: { sticks: StickValues; mode: StickMode }) {
+export function LiveSticks({
+  sticks,
+  mode,
+  hold,
+}: {
+  sticks: StickValues;
+  mode: StickMode;
+  /** 바람을 버티는 몫(엘리베이터·에일러론) */
+  hold?: { pitch: number; roll: number };
+}) {
   const left: [number, number] = mode === 2 ? [sticks.yaw, sticks.throttle] : [sticks.yaw, sticks.pitch];
   const right: [number, number] = mode === 2 ? [sticks.roll, sticks.pitch] : [sticks.roll, sticks.throttle];
+  const holdL: [number, number] | undefined = hold && mode === 1 ? [0, hold.pitch] : undefined;
+  const holdR: [number, number] | undefined = hold ? (mode === 2 ? [hold.roll, hold.pitch] : [hold.roll, 0]) : undefined;
   const arrow = (v: [number, number]): [number, number][] => (Math.hypot(v[0], v[1]) > 0.08 ? [v] : []);
   return (
     <div className="pair live-sticks" title={`조종기 입력(모드 ${mode})`}>
-      <Gimbal arrows={arrow(left)} dot={left} label={mode === 2 ? "스로틀·러더" : "엘리베이터·러더"} />
-      <Gimbal arrows={arrow(right)} dot={right} label={mode === 2 ? "엘리베이터·에일러론" : "스로틀·에일러론"} />
+      <Gimbal arrows={arrow(left)} dot={left} hold={holdL} label={mode === 2 ? "스로틀·러더" : "엘리베이터·러더"} />
+      <Gimbal arrows={arrow(right)} dot={right} hold={holdR} label={mode === 2 ? "엘리베이터·에일러론" : "스로틀·에일러론"} />
     </div>
   );
+}
+
+/** 데모 조종사가 바람을 버티는 몫을 말로. 없으면 null */
+export function describeWindHold(hold: { pitch: number; roll: number }): string | null {
+  const parts: string[] = [];
+  const pct = (v: number) => `${Math.round(Math.abs(v) * 100)}%`;
+  if (Math.abs(hold.roll) >= 0.02) parts.push(`에일러론 ${hold.roll > 0 ? "오른쪽" : "왼쪽"} ${pct(hold.roll)}`);
+  if (Math.abs(hold.pitch) >= 0.02) parts.push(`엘리베이터 ${hold.pitch > 0 ? "앞" : "뒤"} ${pct(hold.pitch)}`);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /** 지금 스틱 입력을 말로(가장 큰 조작 두 가지) */

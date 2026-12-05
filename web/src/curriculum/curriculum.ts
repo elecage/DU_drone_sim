@@ -173,8 +173,9 @@ export function setVoice(on: boolean) {
  *   끝까지 읽으며, 그동안 들어온 자동 안내는 그 뒤에 말한다
  * - `next`: 지금 말하는 문장은 끝까지 듣고, 아직 말하지 않은 앞 안내는 버린 뒤 말한다(자동 안내의 기본)
  * - `queue`: 앞 안내를 모두 말한 뒤 이어서 말한다
+ * - `idle`: 아무 말도 하고 있지 않을 때만 말한다(초 세기처럼 늦으면 의미 없는 말)
  */
-export type SpeakMode = "interrupt" | "next" | "queue";
+export type SpeakMode = "interrupt" | "next" | "queue" | "idle";
 
 /** 브라우저에 한 번에 한 문장씩만 넘긴다. 긴 글을 한 번에 넘기면 크롬은 15초쯤에서 끊는다 */
 /** sticky: 뒤에 온 자동 안내(`next`)가 버리지 못하는 문장(버튼으로 들은 설명, 긴급 안내) */
@@ -233,6 +234,7 @@ function pump() {
 export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean } = {}) {
   if (!voiceSupported || (!voiceOn && !opts.force)) return;
   const mode = opts.mode ?? "next";
+  if (mode === "idle" && (current || pending.length)) return;
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
     const keep = pending.filter((p) => p.sticky);

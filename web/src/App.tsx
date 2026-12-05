@@ -17,7 +17,7 @@ import { supabase } from "./supabase";
 import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
-import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
+import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 import { ExamView } from "./ui/Exam";
@@ -25,7 +25,7 @@ import { CrashPanel, DamageSummary } from "./ui/Damage";
 import { crashCause, damageToast } from "./ui/damageText";
 import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
-import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, markDone } from "./ui/Curriculum";
+import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
 import {
   callout,
   countSeconds,
@@ -61,6 +61,8 @@ interface Hud {
   gps: GpsHud;
   sticks: { throttle: number; yaw: number; pitch: number; roll: number };
   crashed: boolean;
+  /** 데모 조종사가 바람을 버티는 몫 */
+  windHold: { pitch: number; roll: number };
   /** 부러진 프로펠러 번호(0부터) */
   brokenProps: number[];
 }
@@ -71,6 +73,7 @@ interface ReplaySession {
   segOf: Int32Array;
   exam: ExamScore;
   title: string;
+  damage: DamageEvent[];
 }
 
 interface Toast {
@@ -105,6 +108,7 @@ function hudFrom(s: Float64Array): Hud {
     gpsX: s[STATE.gpsX],
     gpsY: s[STATE.gpsY],
     crashed: s[STATE.crashed] > 0.5,
+    windHold: { pitch: s[STATE.windHoldPitch], roll: s[STATE.windHoldRoll] },
     brokenProps: Array.from({ length: MAX_MOTORS }, (_, i) => i).filter((i) => s[STATE.propHealth0 + i] < 0.5),
     sticks: {
       throttle: s[STATE.stickThrottle],
@@ -494,7 +498,7 @@ export default function App() {
     const held = ok ? hud.t - rt.holdStart : 0;
     // 버텨야 하는 시간이 3초 이상이면 시험처럼 초를 센다(조건이 깨지면 다시 하나부터)
     const sec = need >= 3 && need <= KO_COUNT.length ? Math.min(Math.floor(need), Math.floor(held)) : 0;
-    if (sec > rt.counted) speak(KO_COUNT[sec - 1]);
+    if (sec > rt.counted) speak(KO_COUNT[sec - 1], { mode: "idle" });
     rt.counted = sec;
     setCoachView({ items, hold: need > 0 ? Math.min(1, held / need) : ok ? 1 : 0 });
     if (ok && held >= need) lessonGoto(lesson.step + 1);
@@ -523,7 +527,7 @@ export default function App() {
     const k = Math.min(total, Math.floor(hud.demoT - seg.t0 + 1e-6));
     if (k > countRef.current.n) {
       countRef.current.n = k;
-      speak(KO_COUNT[k - 1]);
+      speak(KO_COUNT[k - 1], { mode: "idle" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
@@ -597,6 +601,8 @@ export default function App() {
       setLesson(null);
       setDemoTitle("시험 코스 전체");
       simRef.current?.demo(true);
+      const brief = windBriefing(wind, gps);
+      if (brief) speak(brief, { mode: "interrupt" });
     }
   };
 
@@ -619,12 +625,15 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     setDemoTitle(`${w.week}회차 데모 · ${w.title}`);
     simRef.current?.lessonDemo(JSON.stringify(w.demo));
-    speak(`${w.week}회차 데모를 시작합니다. ${w.summary}`, { mode: "interrupt" });
+    speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
+      mode: "interrupt",
+    });
   };
   const startLesson = (w: Week) => {
     setShowCurriculum(false);
     if (demo) simRef.current?.demo(false);
     applySetup(w);
+    finishRecordingFirst(false);
     simRef.current?.rth(false);
     simRef.current?.reset(coursePoint(w.setup.start));
     sceneRef.current?.overlay?.clearTrails();
@@ -654,7 +663,30 @@ export default function App() {
     setExamConfirm(true);
   };
 
-  const resetToPad = () => {
+  /**
+   * 기록을 끝내고 결과를 남긴다(리셋하면 시뮬레이터가 진행 중 기록을 버리므로 먼저 끝낸다).
+   * `ask`면 물어본다. 취소하면 false
+   */
+  const finishRecordingFirst = (ask: boolean): boolean => {
+    if (!recordingRef.current) return true;
+    if (
+      ask &&
+      !window.confirm(
+        exam
+          ? "모의 평가 중입니다. 평가를 끝내고(채점) 이착륙장으로 옮길까요?"
+          : "기록 중입니다. 기록을 끝내고 이착륙장으로 옮길까요? 지금까지의 비행은 결과 창에 남습니다.",
+      )
+    )
+      return false;
+    if (exam) endExam(false);
+    else simRef.current?.record(false);
+    recordingRef.current = false;
+    return true;
+  };
+
+  /** 이착륙장으로 리셋. 추락 안내 창에서 누르면 묻지 않고 기록을 끝낸다 */
+  const resetToPad = (opts: { ask?: boolean } = {}) => {
+    if (!finishRecordingFirst(opts.ask ?? true)) return;
     simRef.current?.reset(coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
   };
@@ -676,12 +708,20 @@ export default function App() {
   };
 
   // ── 리플레이 ──
-  const openReplay = (data: Float32Array, stride: number, perSample: Float32Array, exam: ExamScore, wind: WindSetting | null, title: string) => {
+  const openReplay = (
+    data: Float32Array,
+    stride: number,
+    perSample: Float32Array,
+    exam: ExamScore,
+    wind: WindSetting | null,
+    title: string,
+    damage: DamageEvent[] = [],
+  ) => {
     const scene = sceneRef.current;
     if (!scene || !course) return;
-    const replay = new Replay(data, stride, airframeInfoRef.current, wind);
+    const replay = new Replay(data, stride, airframeInfoRef.current, wind, damage);
     const segOf = sampleSegments(perSample, course.refPath);
-    const session: ReplaySession = { replay, perSample, segOf, exam, title };
+    const session: ReplaySession = { replay, perSample, segOf, exam, title, damage };
     simRef.current?.pause(true);
     scene.replayMode = true;
     scene.overlay?.showAnalyzed(data, stride, perSample, rules.tolerances.position_radius_m, rules.tolerances.altitude_band_m);
@@ -743,6 +783,7 @@ export default function App() {
       analysis.exam,
       row.auto_score?.wind ?? null,
       `${who}${new Date(row.started_at).toLocaleString("ko-KR")}`,
+      row.auto_score?.damage ?? [],
     );
   };
 
@@ -808,7 +849,7 @@ export default function App() {
         </div>
       )}
       {hud?.crashed && !rp && !demo && (
-        <CrashPanel events={damage} onReset={resetToPad} />
+        <CrashPanel events={damage} onReset={() => resetToPad({ ask: false })} />
       )}
       {examConfirm && (
         <div className="checklist-backdrop">
@@ -877,7 +918,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        <button onClick={resetToPad}>이착륙장으로 리셋</button>
+        <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
         <button className={demo ? "on" : ""} onClick={toggleDemo} title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다">
           {demo ? "■ 데모 중지" : "▶ 데모 비행"}
         </button>
@@ -984,10 +1025,21 @@ export default function App() {
             />
           </div>
           <div className="demo-sticks">
-            <LiveSticks sticks={hud.sticks} mode={stickMode} />
+            <LiveSticks sticks={hud.sticks} mode={stickMode} hold={hud.gps.active ? undefined : hud.windHold} />
             <div>
               <div className="muted small">조종기 조작</div>
               <div>{describeSticks(hud.sticks)}</div>
+              {hud.gps.active ? (
+                Math.hypot(hud.windX, hud.windY) > 0.3 && (
+                  <div className="muted small">GPS 모드: 바람은 FC가 버팀 — 바람 때문에 스틱을 줄 필요 없음</div>
+                )
+              ) : (
+                describeWindHold(hud.windHold) && (
+                  <div className="wind-hold">
+                    <span className="hold-ring" aria-hidden /> 바람 버팀: {describeWindHold(hud.windHold)}
+                  </div>
+                )
+              )}
             </div>
           </div>
         </div>
@@ -1038,6 +1090,7 @@ export default function App() {
           segOf={rp.segOf}
           perSample={rp.perSample}
           events={rp.exam.events}
+          damage={rp.damage}
           title={rp.title}
           showExam={showExam}
           showDisplay={openPanel === "display"}
@@ -1110,6 +1163,7 @@ export default function App() {
                   recorded.exam,
                   recorded.wind,
                   `방금 기록한 비행${recorded.demo ? " (데모)" : ""}`,
+                  recorded.damage,
                 )
               }
             >

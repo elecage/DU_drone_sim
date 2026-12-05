@@ -13,7 +13,7 @@ use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS + 2;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -241,7 +241,8 @@ impl WasmSim {
     ///  gps_fix(0 없음/1 3D/2 RTK), sats, hdop, home_x, home_y(NaN = 없음), rth_phase(0 없음/1 상승/2 귀환/3 착륙),
     ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치),
     ///  스틱 throttle, yaw, pitch, roll(데모 조종사 입력 포함),
-    ///  crashed, damage_count, last_kind, last_what, last_speed, last_motor, prop_health × MAX_MOTORS]
+    ///  crashed, damage_count, last_kind, last_what, last_speed, last_motor, prop_health × MAX_MOTORS,
+    ///  데모 조종사가 바람을 버티는 몫(pitch, roll; 데모가 아니면 0)]
     pub fn state(&self) -> Vec<f64> {
         let s = &self.sim.state;
         let q = s.attitude;
@@ -316,6 +317,8 @@ impl WasmSim {
             last.map_or(-1.0, |e| e.motor as f64),
         ]);
         v.extend(s.prop_health.iter().copied());
+        let hold = self.demo.as_ref().map_or((0.0, 0.0), |p| p.wind_hold);
+        v.extend([hold.0, hold.1]);
         v
     }
 

@@ -1059,6 +1059,18 @@ kbd {
   gap: 10px;
   align-items: center;
 }
+.wind-hold {
+  color: #fbd27a;
+  font-size: 13px;
+}
+.hold-ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fbb315;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
 .demo-sticks {
   margin-top: 8px;
   justify-content: center;

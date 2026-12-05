@@ -1,6 +1,10 @@
 // 리플레이: 저장된 비행 기록(50Hz 표본)을 시간에 맞춰 보간해 시뮬레이터와 같은 STATE 배열을 만든다.
 // 화면(SimScene)은 실시간 비행과 똑같이 그리므로, 리플레이 중에는 물리 계산을 멈추고 이 배열만 넘긴다.
-import { MAX_MOTORS, STATE, STATE_LEN, type AirframeInfo, type WindSetting } from "../sim/protocol";
+import { MAX_MOTORS, STATE, STATE_LEN, type AirframeInfo, type DamageEvent, type WindSetting } from "../sim/protocol";
+
+/** STATE.lastDamageKind·lastDamageWhat 번호(crates/sim-core/src/damage.rs) */
+const KIND_NO = { hard_landing: 1, prop_strike: 2, collision: 3, tip_over: 4, crash: 5 } as const;
+const WHAT_NO = { ground: 0, cone: 1, pole: 2, windsock: 3, person: 4 } as const;
 
 /** 기록 칸 번호(crates/sim-core/src/record.rs FIELDS) */
 const F = { t: 0, x: 1, y: 2, z: 3, qx: 4, qy: 5, qz: 6, qw: 7, skid: 8, heading: 9, thr: 10, yaw: 11, pitch: 12, roll: 13, gps: 14 };
@@ -23,12 +27,12 @@ export class Replay {
     readonly stride: number,
     private airframe: AirframeInfo | null,
     private wind: WindSetting | null,
+    /** 기록 중 충돌·파손 사건(비행 기록과 같은 시각 기준) */
+    private damage: DamageEvent[] = [],
   ) {
     this.n = Math.floor(data.length / stride);
     this.t0 = this.n ? data[0] : 0;
     this.t1 = this.n ? data[(this.n - 1) * stride] : 0;
-    // 기록에는 파손 정보가 없다: 프로펠러는 모두 정상으로 그린다
-    this.state.fill(1, STATE.propHealth0, STATE.propHealth0 + MAX_MOTORS);
   }
 
   get duration() {
@@ -130,8 +134,35 @@ export class Replay {
     s[STATE.rthAborted] = 0;
     s[STATE.gpsX] = s[STATE.x];
     s[STATE.gpsY] = s[STATE.y];
+    this.applyDamage(t, s);
     return s;
   }
+
+  /** 그 시각까지 일어난 충돌·파손: 부러진 프로펠러, 추락(모터 정지), 파편 표시용 사건 수 */
+  private applyDamage(t: number, s: Float64Array) {
+    const d = damageAt(this.damage, t);
+    for (let k = 0; k < MAX_MOTORS; k++) s[STATE.propHealth0 + k] = d.broken.has(k) ? 0 : 1;
+    s[STATE.crashed] = d.crashed ? 1 : 0;
+    if (d.crashed) {
+      s[STATE.armed] = 0;
+      for (let k = 0; k < MAX_MOTORS; k++) s[STATE.motorRpm0 + k] = 0;
+    }
+    s[STATE.damageCount] = d.past.length;
+    const last = d.past.at(-1);
+    s[STATE.lastDamageKind] = last ? KIND_NO[last.kind] : 0;
+    s[STATE.lastDamageWhat] = last ? WHAT_NO[last.what] : 0;
+    s[STATE.lastDamageSpeed] = last?.speed ?? 0;
+    s[STATE.lastDamageMotor] = last?.motor ?? -1;
+  }
+}
+
+export function damageAt(events: DamageEvent[], t: number) {
+  const past = events.filter((e) => e.t <= t);
+  return {
+    past,
+    crashed: past.some((e) => e.kind === "crash"),
+    broken: new Set(past.filter((e) => e.kind === "prop_strike").map((e) => e.motor)),
+  };
 }
 
 function slerp(

@@ -1,0 +1,52 @@
+// 교수용 반 현황: 학생별 비행 횟수·시간, 모의 평가 결과, 추락 횟수, 최근 비행.
+// 반 비행 기록(flights)만으로 계산한다(원본 로그는 받지 않는다).
+import type { FlightRow, MemberRow } from "../data/api";
+import { classStats } from "./classStats";
+
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
+
+export function ClassOverview({ members, flights }: { members: MemberRow[]; flights: FlightRow[] }) {
+  const stats = classStats(members, flights);
+  if (stats.length === 0) return <div className="muted">아직 승인된 학생이 없습니다.</div>;
+  const total = stats.reduce((n, s) => n + s.flights, 0);
+  const crashes = stats.reduce((n, s) => n + s.crashes, 0);
+  return (
+    <>
+      <div className="muted small">
+        학생 {stats.length}명 · 비행 {total}회 · 추락 {crashes}회 (데모 기록 제외, 최근 {flights.length}건 기준)
+      </div>
+      <table className="list class-overview">
+        <thead>
+          <tr>
+            <th>학생</th>
+            <th title="비행 횟수 · 총 비행 시간">비행</th>
+            <th title="모의 평가 통과 / 응시 (자동 채점 기준: 추락 없음, 정지비행 모두 통과, 멈춤·모드 위반 없음)">모의 평가</th>
+            <th title="가장 잘한 모의 평가의 정지비행 통과 수">정지비행</th>
+            <th title="추락한 비행 수 (충돌·파손만 있었던 비행 수)">추락</th>
+            <th>최근</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.map((s) => (
+            <tr key={s.userId}>
+              <td>
+                {s.name}
+                {s.studentNo && <span className="muted small"> {s.studentNo}</span>}
+              </td>
+              <td>
+                {s.flights}회 · {Math.round(s.minutes)}분
+              </td>
+              <td className={s.mockPassed ? "ok" : ""}>{s.mockExams ? `${s.mockPassed}/${s.mockExams}` : "-"}</td>
+              <td>{s.bestHover ? `${s.bestHover[0]}/${s.bestHover[1]}` : "-"}</td>
+              <td className={s.crashes ? "bad" : ""}>
+                {s.crashes}
+                {s.damaged > 0 && <span className="muted small"> ({s.damaged})</span>}
+              </td>
+              <td>{s.last ? fmtDate(s.last) : "-"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

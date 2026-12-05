@@ -58,9 +58,12 @@ export const STATE = {
   lastDamageMotor: 49,
   /** 프로펠러 상태 1 = 정상, 0 = 부러짐 × MAX_MOTORS */
   propHealth0: 50,
+  /** 데모 조종사 스틱 중 바람을 버티는 몫(엘리베이터, 에일러론). 데모가 아니면 0 */
+  windHoldPitch: 58,
+  windHoldRoll: 59,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 58;
+export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person";

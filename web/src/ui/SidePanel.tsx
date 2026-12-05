@@ -22,6 +22,7 @@ import {
   type Profile,
 } from "../data/api";
 import { supabase } from "../supabase";
+import { ClassOverview } from "./ClassOverview";
 
 type Tab = "account" | "flights" | "classes";
 
@@ -315,7 +316,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
   const loadClass = useCallback(
     (id: string) =>
       run(async () => {
-        const [m, f] = await Promise.all([classMembers(id), classFlights(id)]);
+        const [m, f] = await Promise.all([classMembers(id), classFlights(id, 1000)]);
         setMembers(m);
         setFlights(f);
       }),
@@ -401,8 +402,10 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
               </li>
             ))}
           </ul>
+          <h4>반 현황</h4>
+          <ClassOverview members={members} flights={flights} />
           <h4>최근 비행</h4>
-          <FlightList rows={flights} showName onReplay={onReplay} />
+          <FlightList rows={flights.slice(0, 50)} showName onReplay={onReplay} />
         </section>
       )}
       {view}
