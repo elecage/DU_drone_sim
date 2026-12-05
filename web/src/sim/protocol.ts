@@ -31,9 +31,34 @@ export type ToWorker =
   | { type: "sticks"; sticks: Sticks }
   | { type: "mode"; gps: boolean }
   | { type: "reset"; start: [number, number]; headingDeg: number }
-  | { type: "pause"; paused: boolean };
+  | { type: "pause"; paused: boolean }
+  | { type: "record"; on: boolean };
 
 export type FromWorker =
   | { type: "ready"; airframeName: string; provisional: boolean }
   | { type: "state"; state: Float64Array }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */
+  | { type: "recording"; on: boolean }
+  /** 기록 종료 결과. data는 f32 평면 배열(칸 순서는 meta.fields), summary는 sim-core 요약 JSON */
+  | { type: "recorded"; data: Float32Array; summary: FlightSummary; meta: LogMeta };
+
+export interface LogMeta {
+  formatVersion: number;
+  sampleHz: number;
+  fields: string[];
+  airframe: unknown;
+}
+
+/** crates/sim-core/src/record.rs 의 FlightSummary */
+export interface FlightSummary {
+  kind: "summary";
+  format_version: number;
+  samples: number;
+  duration_s: number;
+  airborne_s: number;
+  max_skid_alt_m: number;
+  max_horizontal_speed_mps: number;
+  distance_m: number;
+  atti_ratio: number;
+}

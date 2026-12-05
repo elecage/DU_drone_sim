@@ -1,0 +1,370 @@
+// 왼쪽 패널: 계정(로그인·반 참가), 내 비행 기록, 반 관리(교수).
+import { useCallback, useEffect, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import {
+  classFlights,
+  classMembers,
+  createClass,
+  decideMember,
+  getProfile,
+  joinClass,
+  myClasses,
+  myFlights,
+  myMemberships,
+  onSession,
+  signInWithGoogle,
+  signOut,
+  updateMyProfile,
+  type ClassRow,
+  type FlightRow,
+  type MemberRow,
+  type Membership,
+  type Profile,
+} from "../data/api";
+import { supabase } from "../supabase";
+
+type Tab = "account" | "flights" | "classes";
+
+export interface Account {
+  session: Session | null;
+  profile: Profile | null;
+  /** 승인된 반(비행 기록에 붙는다). 여러 개면 첫 번째 */
+  approvedClassId: string | null;
+}
+
+const STATUS_LABEL = { pending: "승인 대기", approved: "승인됨", rejected: "거절됨" } as const;
+
+const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** 로그인 상태와 프로필·반 정보를 한곳에서 관리한다. */
+export function useAccount(): Account & { reload: () => void; memberships: Membership[] } {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => onSession(setSession), []);
+  const uid = session?.user.id;
+  useEffect(() => {
+    if (!uid) {
+      setProfile(null);
+      setMemberships([]);
+      return;
+    }
+    let live = true;
+    Promise.all([getProfile(uid), myMemberships(uid)])
+      .then(([p, m]) => {
+        if (!live) return;
+        setProfile(p);
+        setMemberships(m);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [uid, tick]);
+
+  return {
+    session,
+    profile,
+    memberships,
+    approvedClassId: memberships.find((m) => m.status === "approved")?.class_id ?? null,
+    reload: () => setTick((t) => t + 1),
+  };
+}
+
+export function SidePanel({
+  account,
+  flightsVersion,
+}: {
+  account: ReturnType<typeof useAccount>;
+  /** 기록을 저장할 때마다 올라가 목록을 새로 읽게 한다 */
+  flightsVersion: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("account");
+  const isProfessor = account.profile?.role === "professor" || account.profile?.role === "admin";
+
+  return (
+    <div className={`panel side ${open ? "open" : ""}`}>
+      <button className="side-toggle" onClick={() => setOpen((o) => !o)}>
+        {open ? "닫기" : account.profile ? `${account.profile.display_name} ▸` : "로그인 · 기록 ▸"}
+      </button>
+      {open && (
+        <>
+          <div className="group tabs">
+            <button className={tab === "account" ? "on" : ""} onClick={() => setTab("account")}>계정</button>
+            <button className={tab === "flights" ? "on" : ""} onClick={() => setTab("flights")}>내 기록</button>
+            {isProfessor && (
+              <button className={tab === "classes" ? "on" : ""} onClick={() => setTab("classes")}>반 관리</button>
+            )}
+          </div>
+          <div className="side-body">
+            {tab === "account" && <AccountTab account={account} />}
+            {tab === "flights" && <FlightsTab account={account} version={flightsVersion} />}
+            {tab === "classes" && isProfessor && <ClassesTab account={account} />}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function useAsync() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = useCallback(async (fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const text = await fn();
+      if (text) setMsg({ ok: true, text });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  const view = msg && <div className={msg.ok ? "ok" : "error"}>{msg.text}</div>;
+  return { busy, run, view };
+}
+
+function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
+  const { busy, run, view } = useAsync();
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [studentNo, setStudentNo] = useState("");
+  const p = account.profile;
+  useEffect(() => {
+    setName(p?.display_name ?? "");
+    setStudentNo(p?.student_no ?? "");
+  }, [p?.id, p?.display_name, p?.student_no]);
+
+  if (!supabase) return <p className="muted">서버 설정이 없어 오프라인 연습만 할 수 있습니다.</p>;
+  if (!account.session)
+    return (
+      <>
+        <p>로그인하면 비행 기록이 저장되고 교수님이 볼 수 있습니다.</p>
+        <button disabled={busy} onClick={() => run(signInWithGoogle)}>Google로 로그인</button>
+        {view}
+      </>
+    );
+
+  return (
+    <>
+      <section>
+        <h4>내 정보</h4>
+        <div className="muted">{account.session.user.email}</div>
+        <div className="muted">역할: {p?.role === "professor" ? "교수" : p?.role === "admin" ? "관리자" : "학생"}</div>
+        <label>
+          이름 <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          학번 <input value={studentNo} onChange={(e) => setStudentNo(e.target.value)} />
+        </label>
+        <button
+          disabled={busy || !p || !name.trim()}
+          onClick={() =>
+            run(async () => {
+              await updateMyProfile(p!.id, { display_name: name.trim(), student_no: studentNo.trim() || null });
+              account.reload();
+              return "저장했습니다";
+            })
+          }
+        >
+          저장
+        </button>
+      </section>
+      <section>
+        <h4>내 반</h4>
+        {account.memberships.length === 0 && <div className="muted">참가한 반이 없습니다.</div>}
+        <ul>
+          {account.memberships.map((m) => (
+            <li key={m.class_id}>
+              {m.classes?.name ?? "(이름 없음)"} — {STATUS_LABEL[m.status]}
+            </li>
+          ))}
+        </ul>
+        <label>
+          초대 코드 <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="교수님께 받은 코드" />
+        </label>
+        <button
+          disabled={busy || !code.trim()}
+          onClick={() =>
+            run(async () => {
+              const r = await joinClass(code);
+              setCode("");
+              account.reload();
+              return `${r.class_name}: ${STATUS_LABEL[r.status]}`;
+            })
+          }
+        >
+          반 참가 신청
+        </button>
+      </section>
+      <button disabled={busy} onClick={() => run(signOut)}>로그아웃</button>
+      {view}
+    </>
+  );
+}
+
+function FlightList({ rows, showName }: { rows: FlightRow[]; showName?: boolean }) {
+  if (rows.length === 0) return <div className="muted">기록이 없습니다.</div>;
+  return (
+    <table className="list">
+      <thead>
+        <tr>
+          {showName && <th>이름</th>}
+          <th>시작</th>
+          <th>시간</th>
+          <th>최고 고도</th>
+          <th>이동</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((f) => (
+          <tr key={f.id}>
+            {showName && <td>{f.profiles?.display_name ?? ""}</td>}
+            <td>{fmtTime(f.started_at)}</td>
+            <td>{f.duration_s.toFixed(0)}s</td>
+            <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
+            <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function FlightsTab({ account, version }: { account: ReturnType<typeof useAccount>; version: number }) {
+  const [rows, setRows] = useState<FlightRow[]>([]);
+  const { run, view } = useAsync();
+  const uid = account.session?.user.id;
+  useEffect(() => {
+    if (uid) run(async () => setRows(await myFlights(uid)));
+  }, [uid, version, run]);
+  if (!uid) return <p className="muted">로그인하면 저장된 기록을 볼 수 있습니다.</p>;
+  return (
+    <>
+      <FlightList rows={rows} />
+      {view}
+    </>
+  );
+}
+
+function ClassesTab({ account }: { account: ReturnType<typeof useAccount> }) {
+  const uid = account.session!.user.id;
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [flights, setFlights] = useState<FlightRow[]>([]);
+  const [newName, setNewName] = useState("");
+  const { busy, run, view } = useAsync();
+
+  const loadClasses = useCallback(
+    () =>
+      run(async () => {
+        const c = await myClasses(uid);
+        setClasses(c);
+        setSelected((s) => s ?? c[0]?.id ?? null);
+      }),
+    [uid, run],
+  );
+  const loadClass = useCallback(
+    (id: string) =>
+      run(async () => {
+        const [m, f] = await Promise.all([classMembers(id), classFlights(id)]);
+        setMembers(m);
+        setFlights(f);
+      }),
+    [run],
+  );
+  useEffect(() => void loadClasses(), [loadClasses]);
+  useEffect(() => {
+    if (selected) void loadClass(selected);
+  }, [selected, loadClass]);
+
+  const cls = classes.find((c) => c.id === selected);
+  return (
+    <>
+      <section>
+        <h4>반 만들기</h4>
+        <label>
+          이름 <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="예: 2027-1 1종 A반" />
+        </label>
+        <button
+          disabled={busy || !newName.trim()}
+          onClick={() =>
+            run(async () => {
+              const c = await createClass(uid, newName.trim());
+              setNewName("");
+              setClasses((cs) => [...cs, c]);
+              setSelected(c.id);
+              return `만들었습니다. 초대 코드: ${c.invite_code}`;
+            })
+          }
+        >
+          만들기
+        </button>
+      </section>
+      {classes.length > 0 && (
+        <section>
+          <select value={selected ?? ""} onChange={(e) => setSelected(e.target.value)}>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {cls && (
+            <div>
+              초대 코드: <code>{cls.invite_code}</code>
+            </div>
+          )}
+          <h4>학생</h4>
+          {members.length === 0 && <div className="muted">아직 신청한 학생이 없습니다.</div>}
+          <ul>
+            {members.map((m) => (
+              <li key={m.user_id}>
+                {m.profiles?.display_name ?? "?"} {m.profiles?.student_no && `(${m.profiles.student_no})`} —{" "}
+                {STATUS_LABEL[m.status]}
+                {m.status !== "approved" && (
+                  <button
+                    className="small"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await decideMember(m.class_id, m.user_id, "approved");
+                        await loadClass(m.class_id);
+                      })
+                    }
+                  >
+                    승인
+                  </button>
+                )}
+                {m.status === "pending" && (
+                  <button
+                    className="small"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await decideMember(m.class_id, m.user_id, "rejected");
+                        await loadClass(m.class_id);
+                      })
+                    }
+                  >
+                    거절
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <h4>최근 비행</h4>
+          <FlightList rows={flights} showName />
+        </section>
+      )}
+      {view}
+    </>
+  );
+}

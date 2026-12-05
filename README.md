@@ -54,6 +54,22 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
 2. Settings > Secrets and variables > Actions > **Variables**에 `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등록
 3. `service_role` 키는 저장소 어디에도 넣지 않습니다. Supabase 대시보드의 Edge Function 비밀값으로만 둡니다.
 
+## 로그인·기록 저장 설정 (Supabase)
+
+1. Supabase SQL Editor에서 `supabase/migrations/`의 SQL을 번호 순서대로 한 번씩 실행합니다.
+2. **Authentication → URL Configuration**
+   - Site URL: `https://elecage.github.io/DU_drone_sim/`
+   - Redirect URLs에 위 주소와 로컬 개발 주소 `http://localhost:5173/` 추가
+3. **Google 로그인**: Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<프로젝트>.supabase.co/auth/v1/callback`을 넣습니다. 받은 Client ID와 Secret을 Supabase **Authentication → Sign In / Providers → Google**에 입력합니다.
+4. 처음 로그인하면 모두 학생 역할입니다. 교수 계정은 SQL Editor에서 지정합니다.
+
+```sql
+update public.profiles set role = 'professor'
+where id = (select id from auth.users where email = '교수 이메일');
+```
+
+비행 기록 원본은 `flight-logs` 버킷에 `{사용자 id}/{비행 id}.f32.gz`로 저장됩니다. 50Hz, 15칸(f32) 평면 배열이며 칸 순서는 `crates/sim-core/src/record.rs`의 `FIELDS`입니다.
+
 ## 개발 중 확정 예외
 
 요구사항 정의서에 따라 D6(공식 지원 조종기)과 D8(기준 기체)은 개발 중에 확정합니다.
