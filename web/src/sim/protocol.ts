@@ -16,8 +16,35 @@ export const STATE = {
   skidAlt: 11,
   headingDeg: 12,
   onGround: 13,
+  windX: 14,
+  windY: 15,
+  windZ: 16,
+  armed: 17,
+  gps: 18,
+  /** 데모 기준 시각(s). 데모가 아니면 -1 */
+  demoT: 19,
+  demoSegment: 20,
+  /** 모터 rpm × MAX_MOTORS (배치 순서는 motorLayout) */
+  motorRpm0: 21,
+  /** 0 없음 / 1 3D / 2 RTK */
+  gpsFix: 29,
+  sats: 30,
+  hdop: 31,
+  /** 홈 지점(NaN = 아직 없음) */
+  homeX: 32,
+  homeY: 33,
+  /** 0 없음 / 1 상승 / 2 귀환 / 3 착륙 */
+  rthPhase: 34,
+  /** 실제로 GPS 모드로 동작 중 */
+  gpsActive: 35,
+  gpsSignal: 36,
+  rthAborted: 37,
+  /** GPS 수신기가 알려 준 위치(오차 포함) */
+  gpsX: 38,
+  gpsY: 39,
 } as const;
-export const STATE_LEN = 14;
+export const MAX_MOTORS = 8;
+export const STATE_LEN = 40;
 
 export interface Sticks {
   throttle: number;
@@ -27,21 +54,97 @@ export interface Sticks {
 }
 
 export type ToWorker =
-  | { type: "init"; airframeUrl: string; start: [number, number]; headingDeg: number }
+  | { type: "init"; airframeUrl: string; rulesJson: string; start: [number, number]; headingDeg: number }
+  | { type: "wind"; wind: WindSetting }
+  | { type: "demo"; on: boolean }
   | { type: "sticks"; sticks: Sticks }
+  | { type: "gpsSignal"; on: boolean }
+  | { type: "rtk"; on: boolean }
+  | { type: "rth"; on: boolean }
   | { type: "mode"; gps: boolean }
   | { type: "reset"; start: [number, number]; headingDeg: number }
   | { type: "pause"; paused: boolean }
   | { type: "record"; on: boolean };
 
 export type FromWorker =
-  | { type: "ready"; airframeName: string; provisional: boolean }
+  | {
+      type: "ready";
+      airframeName: string;
+      provisional: boolean;
+      airframe: AirframeInfo;
+      /** [x, y, cw] × 모터 수 (기체 좌표: x 오른쪽, y 앞) */
+      motorLayout: number[];
+      /** 기준 경로 [t, x, y, 스키드 고도, 기수, 구간] × N */
+      refPath: Float32Array;
+      segments: CourseSegment[];
+    }
+  | { type: "demo"; on: boolean }
   | { type: "state"; state: Float64Array }
   | { type: "error"; message: string }
   /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */
   | { type: "recording"; on: boolean }
   /** 기록 종료 결과. data는 f32 평면 배열(칸 순서는 meta.fields), summary는 sim-core 요약 JSON */
-  | { type: "recorded"; data: Float32Array; summary: FlightSummary; meta: LogMeta };
+  | {
+      type: "recorded";
+      data: Float32Array;
+      summary: FlightSummary;
+      meta: LogMeta;
+      comparison: Comparison;
+      /** [기준 경로 점 번호(-1 = 지상), 수평 편차, 고도 편차] × 표본 수 */
+      perSample: Float32Array;
+    };
+
+export interface WindSetting {
+  speed: number;
+  /** 불어오는 방향(도): 0 = E지점 쪽(전방), 90 = 오른쪽 */
+  fromDeg: number;
+  gust: number;
+}
+
+/** 기준 경로 점 한 개의 칸 수 */
+export const REF_STRIDE = 6;
+
+/** crates/sim-core/src/course.rs 의 Segment */
+export interface CourseSegment {
+  maneuver: string;
+  label: string;
+  t0: number;
+  duration: number;
+  scored: boolean;
+}
+
+/** crates/sim-core/src/compare.rs 의 Comparison */
+export interface ManeuverStats {
+  maneuver: string;
+  samples: number;
+  mean_h_m: number;
+  max_h_m: number;
+  mean_v_m: number;
+  max_v_m: number;
+  within_ratio: number;
+}
+export interface Comparison {
+  airborne_samples: number;
+  progress: number;
+  maneuvers: ManeuverStats[];
+}
+
+/** 화면에 필요한 기체 제원(web/public/airframes/*.json 의 일부) */
+export interface AirframeInfo {
+  name: string;
+  provisional: boolean;
+  mass_kg: number;
+  skid_height_m: number;
+  rotor_height_m: number;
+  rotors: {
+    count: number;
+    arm_length_m: number;
+    prop_diameter_m: number;
+    blades: number;
+    max_thrust_n: number;
+    max_rpm: number;
+  };
+}
 
 export interface LogMeta {
   formatVersion: number;

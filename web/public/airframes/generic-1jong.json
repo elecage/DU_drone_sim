@@ -1,27 +1,47 @@
 {
-  "name": "임시 1종 방제기 (헥사콥터, 공개 자료 기반 가정값)",
+  "name": "임시 1종 방제기 (헥사콥터 10L급, 공개 자료 기반 가정값)",
   "provisional": true,
   "mass_kg": 28.0,
-  "motor_count": 6,
-  "arm_length_m": 0.75,
-  "max_thrust_per_motor_n": 92.0,
-  "motor_time_constant_s": 0.06,
-  "yaw_torque_per_thrust_m": 0.05,
-  "inertia_kg_m2": [2.5, 2.5, 4.5],
-  "linear_drag": [0.8, 0.8, 1.5],
-  "skid_height_m": 0.5,
+  "inertia_kg_m2": [3.0, 3.0, 5.5],
+  "skid_height_m": 0.55,
+  "rotor_height_m": 0.12,
+  "rotors": {
+    "count": 6,
+    "arm_length_m": 0.78,
+    "prop_diameter_m": 0.762,
+    "blades": 2,
+    "first_motor_azimuth_deg": 30.0,
+    "first_motor_cw": true,
+    "max_thrust_n": 88.0,
+    "max_rpm": 4600.0,
+    "idle_rpm": 900.0,
+    "spin_up_tau_s": 0.07,
+    "spin_down_tau_s": 0.11,
+    "torque_per_thrust_m": 0.022,
+    "motor_cant_deg": 3.0
+  },
+  "aero": {
+    "drag_area_m2": [0.9, 1.0, 2.2],
+    "rotor_drag_coeff": 0.02,
+    "angular_damping": [0.6, 0.6, 0.9],
+    "ground_effect": true
+  },
   "limits": {
     "max_tilt_deg": 25.0,
     "max_climb_mps": 3.0,
     "max_descent_mps": 2.0,
     "max_yaw_rate_dps": 90.0,
-    "max_horizontal_mps": 7.0
+    "max_tilt_rate_dps": 150.0,
+    "max_horizontal_mps": 7.0,
+    "max_horizontal_accel_mps2": 3.0
   },
   "gains": {
-    "angle_p": 6.0,
-    "rate_p": 14.0,
+    "angle_p": 5.0,
+    "rate_p": 18.0,
+    "rate_i": 3.0,
     "climb_p": 3.0,
-    "climb_i": 0.6,
-    "velocity_p": 0.12
+    "climb_i": 0.8,
+    "velocity_p": 1.6,
+    "position_p": 0.9
   }
 }

@@ -1,14 +1,35 @@
+use sim_core::airframe::rad_to_rpm;
+use sim_core::compare::compare;
+use sim_core::course::{exam_course, Course, CourseOptions};
+use sim_core::gps::{FixType, GpsConfig};
+use sim_core::physics::MAX_MOTORS;
+use sim_core::pilot::DemoPilot;
 use sim_core::record::{self, Recorder};
+use sim_core::rules::RulesPack;
+use sim_core::sim::DEFAULT_RTH_ALT_M;
+use sim_core::wind::WindConfig;
 use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 14;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 11;
+
+/// 기준 경로 점 간격(s): 표시·비교 공통
+pub const PATH_DT: f64 = 0.1;
 
 #[wasm_bindgen]
 pub struct WasmSim {
     sim: Sim,
     recorder: Option<Recorder>,
+    demo: Option<DemoPilot>,
+    wind: WindConfig,
+    gps: GpsConfig,
+}
+
+fn course_from(rules_json: &str) -> Result<(RulesPack, Course), JsError> {
+    let rules = RulesPack::from_json(rules_json)?;
+    let course = exam_course(&rules, CourseOptions::default());
+    Ok((rules, course))
 }
 
 #[wasm_bindgen]
@@ -25,12 +46,16 @@ impl WasmSim {
         Ok(Self {
             sim: Sim::new(airframe, [start_x, start_y], heading_deg.to_radians()),
             recorder: None,
+            demo: None,
+            wind: WindConfig::default(),
+            gps: GpsConfig::default(),
         })
     }
 
     /// 기체를 시작 위치로 되돌린다. 진행 중인 기록은 버린다(시간축이 0으로 돌아가므로).
     pub fn reset(&mut self, start_x: f64, start_y: f64, heading_deg: f64) {
         self.recorder = None;
+        self.demo = None;
         let mode = self.sim.mode;
         self.sim = Sim::new(
             self.sim.airframe.clone(),
@@ -38,9 +63,74 @@ impl WasmSim {
             heading_deg.to_radians(),
         );
         self.sim.mode = mode;
+        self.sim.set_wind(self.wind);
+        // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
+        let signal = self.sim.gps.signal;
+        self.sim.gps.set_config(self.gps);
+        self.sim.gps.warm_start();
+        self.sim.gps.signal = signal;
     }
 
+    /// GPS 신호(교관용 끊김 훈련). false면 위성을 잃고 자세모드로 바뀐다.
+    pub fn set_gps_signal(&mut self, on: bool) {
+        self.sim.gps.signal = on;
+    }
+
+    /// RTK 보정 사용 여부
+    pub fn set_rtk(&mut self, on: bool) {
+        self.gps.rtk = on;
+        self.sim.gps.set_config(self.gps);
+    }
+
+    /// 자동 귀환 시작. 공중·GPS 확정·홈 기록이 모두 있어야 시작되고, 시작했으면 true
+    pub fn start_rth(&mut self) -> bool {
+        if self.demo.is_some() {
+            return false;
+        }
+        self.sim.start_rth(DEFAULT_RTH_ALT_M)
+    }
+
+    pub fn cancel_rth(&mut self) {
+        self.sim.cancel_rth();
+    }
+
+    /// 바람 설정. `from_deg`: 불어오는 방향(0 = E지점 쪽, 90 = 오른쪽), `gust_mps`: 돌풍 표준편차
+    pub fn set_wind(&mut self, speed_mps: f64, from_deg: f64, gust_mps: f64) {
+        self.wind = WindConfig {
+            speed_mps: speed_mps.max(0.0),
+            from_deg,
+            gust_mps: gust_mps.max(0.0),
+            ..WindConfig::default()
+        };
+        self.sim.set_wind(self.wind);
+    }
+
+    /// 데모 비행 시작: 이륙지점(H)으로 되돌린 뒤 시험 코스를 자동으로 비행한다. 진행 중인 기록은 버린다.
+    pub fn start_demo(&mut self, rules_json: &str) -> Result<(), JsError> {
+        let (rules, course) = course_from(rules_json)?;
+        let h = rules
+            .point("H")
+            .ok_or_else(|| JsError::new("규정팩에 H지점이 없습니다"))?;
+        self.reset(h[0], h[1], course.segments[0].start_heading_deg);
+        self.demo = Some(DemoPilot::new(course));
+        Ok(())
+    }
+
+    pub fn stop_demo(&mut self) {
+        if self.demo.take().is_some() {
+            self.sim.set_sticks(Sticks::default());
+        }
+    }
+
+    pub fn demo_active(&self) -> bool {
+        self.demo.is_some()
+    }
+
+    /// 데모 중에는 무시한다(조종은 데모 조종사가 한다)
     pub fn set_sticks(&mut self, throttle: f64, yaw: f64, pitch: f64, roll: f64) {
+        if self.demo.is_some() {
+            return;
+        }
         self.sim.set_sticks(Sticks {
             throttle,
             yaw,
@@ -59,14 +149,20 @@ impl WasmSim {
 
     /// 1ms 스텝을 n번 진행
     pub fn step(&mut self, n: u32) {
-        match self.recorder.as_mut() {
-            Some(rec) => {
-                for _ in 0..n {
-                    self.sim.step();
-                    rec.on_step(&self.sim);
+        for _ in 0..n {
+            if let Some(pilot) = self.demo.as_mut() {
+                if pilot.finished() {
+                    self.demo = None;
+                    self.sim.set_sticks(Sticks::default());
+                } else {
+                    let k = pilot.step(&self.sim, DT);
+                    self.sim.set_sticks(k);
                 }
             }
-            None => self.sim.step_n(n),
+            self.sim.step();
+            if let Some(rec) = self.recorder.as_mut() {
+                rec.on_step(&self.sim);
+            }
         }
     }
 
@@ -100,11 +196,18 @@ impl WasmSim {
         DT
     }
 
-    /// [t, x, y, z, qx, qy, qz, qw, vx, vy, vz, skid_alt, heading_deg, on_ground]
+    /// [t, x, y, z, qx, qy, qz, qw, vx, vy, vz, skid_alt, heading_deg, on_ground,
+    ///  wind_x, wind_y, wind_z, armed, gps, demo_t(-1 = 데모 아님), demo_segment, motor_rpm × MAX_MOTORS,
+    ///  gps_fix(0 없음/1 3D/2 RTK), sats, hdop, home_x, home_y(NaN = 없음), rth_phase(0 없음/1 상승/2 귀환/3 착륙),
+    ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치)]
     pub fn state(&self) -> Vec<f64> {
         let s = &self.sim.state;
         let q = s.attitude;
-        vec![
+        let (demo_t, demo_seg) = match &self.demo {
+            Some(p) => (p.t, p.course.segment_at(p.t) as f64),
+            None => (-1.0, -1.0),
+        };
+        let mut v = vec![
             self.sim.time_s(),
             s.position.x,
             s.position.y,
@@ -119,8 +222,96 @@ impl WasmSim {
             self.sim.skid_altitude_m(),
             s.heading_rad().to_degrees(),
             if s.on_ground { 1.0 } else { 0.0 },
-        ]
+            s.wind.x,
+            s.wind.y,
+            s.wind.z,
+            if self.sim.controller.armed { 1.0 } else { 0.0 },
+            if self.sim.mode == FlightMode::Gps {
+                1.0
+            } else {
+                0.0
+            },
+            demo_t,
+            demo_seg,
+        ];
+        v.extend(s.motor_w.iter().map(|w| rad_to_rpm(*w)));
+        let g = &self.sim.gps;
+        let (hx, hy) = self.sim.home.map_or((f64::NAN, f64::NAN), |h| (h.x, h.y));
+        v.extend([
+            match g.fix {
+                FixType::None => 0.0,
+                FixType::Fix3d => 1.0,
+                FixType::Rtk => 2.0,
+            },
+            g.sats as f64,
+            g.hdop,
+            hx,
+            hy,
+            self.sim.rth.as_ref().map_or(0.0, |r| r.phase.code()),
+            if self.sim.effective_mode() == FlightMode::Gps {
+                1.0
+            } else {
+                0.0
+            },
+            if g.signal { 1.0 } else { 0.0 },
+            if self.sim.rth_aborted { 1.0 } else { 0.0 },
+            g.pos.x,
+            g.pos.y,
+        ]);
+        v
     }
+
+    /// 기체 프로펠러 배치: [x, y, cw(1/0)] × 모터 수 (기체 좌표, x = 오른쪽, y = 앞)
+    pub fn motor_layout(&self) -> Vec<f64> {
+        self.sim
+            .layout
+            .iter()
+            .flat_map(|m| [m.x, m.y, if m.cw { 1.0 } else { 0.0 }])
+            .collect()
+    }
+}
+
+/// 시험 코스 기준 경로 점: [t, x, y, 스키드 고도, 기수(도), 구간 번호] × N (간격 `PATH_DT`)
+#[wasm_bindgen]
+pub fn reference_path(rules_json: &str) -> Result<Vec<f32>, JsError> {
+    let (_, course) = course_from(rules_json)?;
+    Ok(course
+        .polyline(PATH_DT)
+        .iter()
+        .flat_map(|p| {
+            [
+                p.t as f32,
+                p.pos[0] as f32,
+                p.pos[1] as f32,
+                p.pos[2] as f32,
+                p.heading_deg as f32,
+                p.segment as f32,
+            ]
+        })
+        .collect())
+}
+
+/// 시험 코스 구간 목록(JSON): [{maneuver, label, t0, duration, scored, ...}]
+#[wasm_bindgen]
+pub fn course_segments(rules_json: &str) -> Result<String, JsError> {
+    let (_, course) = course_from(rules_json)?;
+    Ok(serde_json::to_string(&course.segments)?)
+}
+
+/// 비행 기록을 기준 경로와 비교한 결과(JSON, 기동별 편차)
+#[wasm_bindgen]
+pub fn compare_log(rules_json: &str, data: &[f32]) -> Result<String, JsError> {
+    let (rules, course) = course_from(rules_json)?;
+    let c = compare(&course, data, &rules.tolerances, PATH_DT);
+    Ok(serde_json::to_string(&c)?)
+}
+
+/// 비교의 표본별 결과: [기준 경로 점 번호(-1 = 지상), 수평 편차, 고도 편차] × 표본 수
+#[wasm_bindgen]
+pub fn compare_log_samples(rules_json: &str, data: &[f32]) -> Result<Vec<f32>, JsError> {
+    let (rules, course) = course_from(rules_json)?;
+    let c = compare(&course, data, &rules.tolerances, PATH_DT);
+    Ok(c.per_sample.into_iter().flatten().collect())
 }
 
 /// 기록 배열의 요약(JSON 문자열). 브라우저와 서버 채점 함수가 같은 계산을 쓴다.
@@ -131,6 +322,15 @@ pub fn summarize_log(data: &[f32]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn state_len_matches_protocol() {
+        let ts = include_str!("../../../web/src/sim/protocol.ts");
+        assert!(
+            ts.contains(&format!("export const STATE_LEN = {};", super::STATE_LEN)),
+            "protocol.ts STATE_LEN"
+        );
+    }
+
     #[test]
     fn state_len_matches() {
         let json = include_str!("../../../web/public/airframes/generic-1jong.json");
@@ -148,8 +348,35 @@ mod tests {
         let data = s.stop_recording();
         assert_eq!(data.len(), 100 * sim_core::record::STRIDE);
         assert!(!s.is_recording());
+        assert_eq!(s.motor_layout().len(), 18);
         let summary: serde_json::Value =
             serde_json::from_str(&super::summarize_log(&data)).unwrap();
         assert_eq!(summary["samples"], 100);
+    }
+
+    #[test]
+    fn demo_runs_and_compares() {
+        let json = include_str!("../../../web/public/airframes/generic-1jong.json");
+        let rules = include_str!("../../../rules/ts-1jong.json");
+        let mut s = super::WasmSim::new(json, 0.0, 0.0, 0.0).ok().unwrap();
+        s.set_wind(2.0, 90.0, 0.3);
+        assert!(s.start_demo(rules).is_ok());
+        s.start_recording();
+        s.set_sticks(-1.0, 0.0, 0.0, 0.0); // 데모 중 무시
+        s.step(60_000);
+        let st = s.state();
+        assert!(s.demo_active());
+        assert!(st[11] > 3.0, "데모 1분 뒤 기준고도 근처 {}", st[11]);
+        assert!(st[19] > 59.0 && st[20] >= 1.0);
+        assert!(st[21] > 1000.0, "모터 rpm {}", st[21]);
+        let data = s.stop_recording();
+        let c: serde_json::Value =
+            serde_json::from_str(&super::compare_log(rules, &data).ok().unwrap()).unwrap();
+        assert!(c["maneuvers"].as_array().unwrap().len() >= 2, "{c}");
+        let path = super::reference_path(rules).ok().unwrap();
+        assert_eq!(path.len() % 6, 0);
+        let segs: serde_json::Value =
+            serde_json::from_str(&super::course_segments(rules).ok().unwrap()).unwrap();
+        assert!(segs.as_array().unwrap().len() > 20);
     }
 }
