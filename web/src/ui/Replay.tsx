@@ -63,6 +63,8 @@ export function ReplayBar({
   events,
   title,
   showExam,
+  showDisplay,
+  onToggleDisplay,
   onPlay,
   onSeek,
   onSpeed,
@@ -82,6 +84,8 @@ export function ReplayBar({
   events: ExamEvent[];
   title: string;
   showExam: boolean;
+  showDisplay: boolean;
+  onToggleDisplay: () => void;
   onPlay: (on: boolean) => void;
   onSeek: (t: number) => void;
   onSpeed: (s: number) => void;
@@ -104,6 +108,19 @@ export function ReplayBar({
     return out;
   }, [replay, segOf, segments]);
 
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty("--rp-bar-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--rp-bar-h");
+    };
+  }, []);
+
   const i = replay.index(t);
   const s = replay.stateAt(t, new Float64Array(STATE_LEN));
   const seg = segOf[i] >= 0 ? segments[segOf[i]] : null;
@@ -114,11 +131,14 @@ export function ReplayBar({
   const frame = 1 / 50;
 
   return (
-    <div className="panel replay-bar" role="region" aria-label="리플레이">
+    <div ref={barRef} className="panel replay-bar" role="region" aria-label="리플레이">
       <div className="rp-row">
         <strong>리플레이</strong>
         <span className="muted">{title}</span>
         <span className="spacer" />
+        <button className={showDisplay ? "on" : ""} onClick={onToggleDisplay} title="기준 경로·허용 범위·궤적 표시">
+          ⚙ 표시
+        </button>
         <button className={showExam ? "on" : ""} onClick={onToggleExam}>
           채점표
         </button>

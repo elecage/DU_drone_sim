@@ -197,6 +197,7 @@ code {
   top: 108px;
   right: 12px;
   width: 280px;
+  z-index: 4;
 }
 .wind-ctl {
   display: flex;
@@ -327,9 +328,6 @@ button.attn {
 button:disabled {
   opacity: 0.45;
   cursor: default;
-}
-.wind-panel.second {
-  top: 420px;
 }
 .gps-status {
   margin: 4px 0;
@@ -582,12 +580,14 @@ tr.is-bad td {
   top: 12px;
   right: 12px;
   width: 480px;
-  max-height: calc(100% - 340px);
+  /* 리플레이 막대(높이는 --rp-bar-h) 위에서 끝나게 */
+  max-height: calc(100% - var(--rp-bar-h, 240px) - 36px);
   overflow-y: auto;
 }
 
 /* ── 리플레이 ── */
 .replay-bar {
+  z-index: 5;
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
@@ -747,4 +747,25 @@ tr.is-bad td {
 }
 [hidden] {
   display: none !important;
+}
+
+.display-replay {
+  right: 12px;
+  bottom: calc(var(--rp-bar-h, 240px) + 24px);
+  width: 300px;
+  z-index: 6;
+}
+.wind-ctl label.disp-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.disp-row input {
+  margin-top: 3px;
+}
+.alerts {
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
 }

@@ -12,6 +12,7 @@ import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 import { ExamView } from "./ui/Exam";
+import { DisplayPanel, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { Replay } from "./replay/replay";
 import { SPLIT_VIEWS } from "./scene/scene";
@@ -104,8 +105,10 @@ export default function App() {
   const [wind, setWind] = useState<WindSetting>({ speed: 0, fromDeg: 90, gust: 0 });
   const windRef = useRef(wind);
   windRef.current = wind;
-  const [showWind, setShowWind] = useState(false);
-  const [showGps, setShowGps] = useState(false);
+  // 오른쪽 위 설정 창은 한 번에 하나만 연다
+  const [openPanel, setOpenPanel] = useState<"wind" | "gps" | "display" | null>(null);
+  const togglePanel = (p: "wind" | "gps" | "display") => setOpenPanel((o) => (o === p ? null : p));
+  const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
   const [showChecklist, setShowChecklist] = useState(false);
@@ -115,8 +118,6 @@ export default function App() {
   const [demo, setDemo] = useState(false);
   const demoRef = useRef(false);
   const recordedDemoRef = useRef(false);
-  const [showRef, setShowRef] = useState(true);
-  const [showTrail, setShowTrail] = useState(true);
   const [course, setCourse] = useState<{ refPath: Float32Array; segments: CourseSegment[] } | null>(null);
   const account = useAccount();
   const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
@@ -277,8 +278,13 @@ export default function App() {
       airframe: c.airframe || airframe?.name || "",
     }));
   }, [account.profile?.display_name, airframe?.name]);
-  useEffect(() => sceneRef.current?.overlay?.setReferenceVisible(showRef), [showRef, course]);
-  useEffect(() => sceneRef.current?.overlay?.setTrailVisible(showTrail), [showTrail, course]);
+  useEffect(() => {
+    saveDisplay(display);
+    const o = sceneRef.current?.overlay;
+    o?.setReferenceVisible(display.refLine);
+    o?.setZonesVisible(display.zones);
+    o?.setTrailVisible(display.trail);
+  }, [display, course]);
 
   const toggleDemo = () => {
     if (demo) {
@@ -396,7 +402,7 @@ export default function App() {
       <canvas ref={canvasRef} className="view" />
       <div className="panel top" hidden={!!rp}>
         <strong>동서울대학교 드론 1종 시뮬레이터</strong>
-        <span className="muted">개발 뼈대 v0.1</span>
+        <span className="muted">1종 실기시험 연습</span>
       </div>
       <div className="panel controls" hidden={!!rp}>
         <div className="group">
@@ -418,16 +424,14 @@ export default function App() {
         <button className={demo ? "on" : ""} onClick={toggleDemo} title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다">
           {demo ? "■ 데모 중지" : "▶ 데모 비행"}
         </button>
-        <div className="group">
-          <button className={showRef ? "on" : ""} onClick={() => setShowRef((v) => !v)}>
-            기준 경로
-          </button>
-          <button className={showTrail ? "on" : ""} onClick={() => setShowTrail((v) => !v)}>
-            내 궤적
-          </button>
-          <button onClick={() => sceneRef.current?.overlay?.clearTrails()}>지우기</button>
-        </div>
-        <button className={showGps ? "on" : ""} onClick={() => setShowGps((v) => !v)}>
+        <button
+          className={openPanel === "display" ? "on" : ""}
+          onClick={() => togglePanel("display")}
+          title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
+        >
+          ⚙ 화면 표시
+        </button>
+        <button className={openPanel === "gps" ? "on" : ""} onClick={() => togglePanel("gps")}>
           GPS 설정
         </button>
         <button
@@ -441,15 +445,25 @@ export default function App() {
         <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
           점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
         </button>
-        <button className={showWind ? "on" : ""} onClick={() => setShowWind((v) => !v)}>
+        <button className={openPanel === "wind" ? "on" : ""} onClick={() => togglePanel("wind")}>
           바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
         </button>
         <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
           {recording ? "■ 기록 종료" : "● 기록 시작"}
         </button>
       </div>
-      {showGps && !rp && (
-        <div className={`panel wind-panel ${showWind ? "second" : ""}`}>
+      {openPanel === "display" && !rp && (
+        <div className="panel wind-panel">
+          <DisplayPanel
+            value={display}
+            onChange={setDisplay}
+            onClearTrail={() => sceneRef.current?.overlay?.clearTrails()}
+            onClose={() => setOpenPanel(null)}
+          />
+        </div>
+      )}
+      {openPanel === "gps" && !rp && (
+        <div className="panel wind-panel">
           <GpsControl rtk={rtk} signal={gpsSignal} onRtk={setRtk} onSignal={setGpsSignal} />
         </div>
       )}
@@ -469,12 +483,12 @@ export default function App() {
           }}
         />
       )}
-      {showWind && !rp && (
+      {openPanel === "wind" && !rp && (
         <div className="panel wind-panel">
           <WindControl value={wind} onChange={setWind} />
         </div>
       )}
-      {demo && !rp && hud && hud.demoT >= 0 && course && (
+      {demo && !rp && display.demoBanner && hud && hud.demoT >= 0 && course && (
         <div className="panel demo-banner">
           <div className="muted">데모 비행 · {MANEUVER_NAME[course.segments[hud.demoSegment]?.maneuver] ?? ""}</div>
           <strong>{course.segments[hud.demoSegment]?.label}</strong>
@@ -502,6 +516,8 @@ export default function App() {
           events={rp.exam.events}
           title={rp.title}
           showExam={showExam}
+          showDisplay={openPanel === "display"}
+          onToggleDisplay={() => togglePanel("display")}
           onPlay={(on) => {
             const live = rpLive.current;
             if (on && live.session && live.t >= live.session.replay.t1) live.t = live.session.replay.t0;
@@ -517,6 +533,11 @@ export default function App() {
           onToggleExam={() => setShowExam((v) => !v)}
           onClose={closeReplay}
         />
+      )}
+      {rp && openPanel === "display" && (
+        <div className="panel display-replay">
+          <DisplayPanel value={display} onChange={setDisplay} replay onClose={() => setOpenPanel(null)} />
+        </div>
       )}
       {rp && showExam && (
         <div className="panel exam-panel">
@@ -584,7 +605,15 @@ export default function App() {
           )}
         </div>
       )}
-      <div className="panel hud" hidden={!!rp}>
+      {!rp && !display.hud && hud && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error) && (
+        <div className="panel alerts">
+          {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
+          {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
+          {hud.gps.rthAborted && <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>}
+          {error && <div className="error">오류: {error}</div>}
+        </div>
+      )}
+      <div className="panel hud" hidden={!!rp || !display.hud}>
         {hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>
@@ -613,7 +642,7 @@ export default function App() {
         <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
-      {hud && !rp && (
+      {hud && !rp && display.minimap && (
         <div className="panel map-panel">
           <MiniMap
             x={hud.x}
@@ -629,7 +658,7 @@ export default function App() {
           <div className="muted small">흰 화살표 = 기체, 파란 점 = GPS가 알려 준 위치</div>
         </div>
       )}
-      <div className="panel help muted" hidden={!!rp}>
+      <div className="panel help muted" hidden={!!rp || !display.help}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>

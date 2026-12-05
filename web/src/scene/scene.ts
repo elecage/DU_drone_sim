@@ -33,7 +33,40 @@ const SPLIT_PORTS = [
 ];
 const FULL = new Viewport(0, 0, 1, 1);
 
-const EYE_HEIGHT = 1.6;
+/** 조종자·감독관 키(m). 눈높이는 정수리보다 약 11cm 아래 */
+const PERSON_HEIGHT = 1.75;
+const EYE_HEIGHT = PERSON_HEIGHT - 0.11;
+/** 평소 시선: 수평보다 약간 아래(지평선과 이착륙장이 함께 보이게) */
+const HEAD_REST_PITCH = (-4 * Math.PI) / 180;
+/** 기체가 화면 세로 시야의 이 비율보다 위·아래로 벗어나면 고개를 든다(눈으로 먼저 따라가는 범위) */
+const HEAD_EYE_MARGIN = 0.15;
+/** 고개가 따라가는 시간 상수(s) */
+const HEAD_TAU = 0.3;
+
+/** 사람이 서서 기체를 보는 시점: 좌우는 기체 쪽으로 돌리고, 위아래는 기체가 시야 위쪽에 닿을 때만 고개를 든다 */
+class Head {
+  yaw = 0;
+  pitch = HEAD_REST_PITCH;
+  private ready = false;
+
+  update(cam: UniversalCamera, target: Vector3, dt: number) {
+    const d = target.subtract(cam.position);
+    const yawT = Math.atan2(d.x, d.z);
+    const elev = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    const m = HEAD_EYE_MARGIN * cam.fov;
+    const pitchT = Math.min(elev + m, Math.max(elev - m, HEAD_REST_PITCH));
+    if (!this.ready) {
+      this.yaw = yawT;
+      this.pitch = pitchT;
+      this.ready = true;
+    }
+    const k = 1 - Math.exp(-dt / HEAD_TAU);
+    this.yaw += Math.atan2(Math.sin(yawT - this.yaw), Math.cos(yawT - this.yaw)) * k;
+    this.pitch += (pitchT - this.pitch) * k;
+    // Babylon: rotation.x 가 +이면 아래를 본다
+    cam.rotation.set(-this.pitch, this.yaw, 0);
+  }
+}
 
 export class SimScene {
   readonly engine: Engine;
@@ -49,6 +82,7 @@ export class SimScene {
   /** 리플레이 중에는 실시간 궤적을 쌓지 않는다 */
   replayMode = false;
   private chaseHeading = 0;
+  private heads = { pilot: new Head(), examiner: new Head() };
   private lastRender = performance.now();
   private latest: Float64Array | null = null;
   private airframe: AirframeInfo | null = null;
@@ -87,7 +121,7 @@ export class SimScene {
     fpv.fov = 1.2;
     // 외부 시험감독관: 조종자 옆 1m 이내(표준서), 조금 뒤에서 넓게 본다
     const off = rules.course.examiner_offset_from_p_m;
-    const examiner = new UniversalCamera("examiner", enu(px + off, py - 0.8, 1.7), this.scene);
+    const examiner = new UniversalCamera("examiner", enu(px + off, py - 0.8, EYE_HEIGHT), this.scene);
     examiner.fov = 1.1;
     // 분석용: 기체 뒤를 따라가는 추적, 바로 위에서 내려다보기(위 = 전방), 오른쪽 옆에서 보기(고도 변화)
     const chase = new UniversalCamera("chase", new Vector3(0, 3, -10), this.scene);
@@ -165,8 +199,8 @@ export class SimScene {
   private updateCameras(s: Float64Array | null, dt: number) {
     const p = this.anchor.position;
     const c = this.cameras;
-    c.pilot.setTarget(p);
-    c.examiner.setTarget(p);
+    this.heads.pilot.update(c.pilot, p, dt);
+    this.heads.examiner.update(c.examiner, p, dt);
     const h = s ? (s[STATE.headingDeg] * Math.PI) / 180 : 0;
     // 기수 변화를 조금 늦게 따라가 화면이 흔들리지 않게
     let d = h - this.chaseHeading;
