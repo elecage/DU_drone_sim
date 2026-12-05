@@ -83,6 +83,7 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
 
 1. 저장소 Settings > Pages > Source를 **GitHub Actions**로 설정
 2. Settings > Secrets and variables > Actions > **Variables**에 `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등록
+   - `SUPABASE_URL`은 프로젝트 주소 `https://<프로젝트>.supabase.co`입니다(뒤에 `/rest/v1` 없이).
 3. `service_role` 키는 저장소 어디에도 넣지 않습니다. Supabase 대시보드의 Edge Function 비밀값으로만 둡니다.
 
 ## 로그인·기록 저장 설정 (Supabase)
