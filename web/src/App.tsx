@@ -222,6 +222,19 @@ export default function App() {
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
   const [openPanel, setOpenPanel] = useState<"wind" | "gps" | "display" | null>(null);
   const togglePanel = (p: "wind" | "gps" | "display") => setOpenPanel((o) => (o === p ? null : p));
+  // 설정 창은 닫기 버튼 말고도 Esc 키나 3D 화면을 누르면 닫힌다
+  useEffect(() => {
+    if (!openPanel) return;
+    const close = () => setOpenPanel(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const canvas = document.querySelector("canvas.view");
+    window.addEventListener("keydown", onKey);
+    canvas?.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      canvas?.removeEventListener("pointerdown", close);
+    };
+  }, [openPanel]);
   const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
@@ -1077,8 +1090,11 @@ export default function App() {
         </div>
       )}
       {openPanel === "gps" && !rp && (
-        <div className="panel wind-panel">
+        <div className="panel wind-panel" role="dialog" aria-label="GPS 설정">
           <GpsControl rtk={rtk} signal={gpsSignal} onRtk={setRtk} onSignal={setGpsSignal} />
+          <div className="panel-foot">
+            <button onClick={() => setOpenPanel(null)}>닫기</button>
+          </div>
         </div>
       )}
       {showChecklist && (
@@ -1098,8 +1114,11 @@ export default function App() {
         />
       )}
       {openPanel === "wind" && !rp && (
-        <div className="panel wind-panel">
+        <div className="panel wind-panel" role="dialog" aria-label="바람 설정">
           <WindControl value={wind} onChange={setWind} />
+          <div className="panel-foot">
+            <button onClick={() => setOpenPanel(null)}>닫기</button>
+          </div>
         </div>
       )}
       {briefing && !demo && (
