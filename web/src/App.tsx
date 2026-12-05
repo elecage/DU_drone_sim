@@ -23,6 +23,18 @@ import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/C
 import { ExamView } from "./ui/Exam";
 import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
+import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, markDone } from "./ui/Curriculum";
+import {
+  curriculum,
+  evaluate,
+  loadVoiceOn,
+  setVoice,
+  speak,
+  stopSpeaking,
+  voiceSupported,
+  type CheckItem,
+  type Week,
+} from "./curriculum/curriculum";
 import { Replay } from "./replay/replay";
 import { SPLIT_VIEWS } from "./scene/scene";
 
@@ -42,6 +54,7 @@ interface Hud {
   gpsX: number;
   gpsY: number;
   gps: GpsHud;
+  sticks: { throttle: number; yaw: number; pitch: number; roll: number };
 }
 
 interface ReplaySession {
@@ -82,6 +95,12 @@ function hudFrom(s: Float64Array): Hud {
     y: s[STATE.y],
     gpsX: s[STATE.gpsX],
     gpsY: s[STATE.gpsY],
+    sticks: {
+      throttle: s[STATE.stickThrottle],
+      yaw: s[STATE.stickYaw],
+      pitch: s[STATE.stickPitch],
+      roll: s[STATE.stickRoll],
+    },
     gps: {
       fix: s[STATE.gpsFix],
       sats: s[STATE.sats],
@@ -129,6 +148,16 @@ export default function App() {
   /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
   const armCmdRef = useRef(0);
   const [disarmedHint, setDisarmedHint] = useState(false);
+  // ── 주차별 과정 ──
+  const [showCurriculum, setShowCurriculum] = useState(false);
+  const [weekId, setWeekId] = useState(() => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id);
+  const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
+  const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0 });
+  const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
+  /** 수업 데모 구간(없으면 시험 코스)과 제목 */
+  const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
+  const [demoTitle, setDemoTitle] = useState<string | null>(null);
+  const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   const [stickMode, setStickMode] = useState<StickMode>(2);
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
@@ -190,9 +219,14 @@ export default function App() {
       setCourse({ refPath: info.refPath, segments: info.segments });
       sim.setWind(windRef.current);
     };
-    sim.onDemo = (on) => {
+    sim.onDemo = (on, segments) => {
       demoRef.current = on;
       setDemo(on);
+      if (on) setDemoSegs(segments ?? null);
+      else {
+        setDemoSegs(null);
+        setDemoTitle(null);
+      }
     };
     sim.onError = setError;
     sim.onRecording = setRecording;
@@ -246,6 +280,7 @@ export default function App() {
       }
       keyboard.mode = stickModeRef.current;
       keyboard.sensitivity = keySensRef.current;
+      keyboard.onGround = !!sim.latest && sim.latest[STATE.onGround] > 0.5;
       sticks = toFunctions(raw, stickModeRef.current);
       sim.setSticks(sticks);
 
@@ -369,6 +404,51 @@ export default function App() {
   }, [account.profile?.display_name, airframe?.name]);
   // 모의 평가 중에는 실전처럼 보조 표시를 끈다(사용자 설정은 그대로 둔다)
   const shown = exam ? EXAM_LIKE : display;
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
+
+  // 단계 안내: 조건을 정해진 시간 동안 지키면 다음 단계로
+  useEffect(() => {
+    if (!lesson || lesson.done || !hud || rp || demo || exam) return;
+    const st = lesson.week.steps[lesson.step];
+    if (!st) return;
+    const rt = lessonRt.current;
+    if (hud.t < rt.lastT) rt.holdStart = -1; // 리셋됨
+    rt.lastT = hud.t;
+    const items = evaluate(
+      st.check,
+      {
+        armed: hud.armed,
+        airborne: !hud.onGround,
+        alt: hud.alt,
+        x: hud.x,
+        y: hud.y,
+        heading: hud.heading > 180 ? hud.heading - 360 : hud.heading,
+        gpsActive: hud.gps.active,
+        speed: hud.speed,
+        checklistDone: phaseStatus(check, "pre").done,
+      },
+      rt.origin,
+    );
+    const ok = items.every((i) => i.ok);
+    if (ok && rt.holdStart < 0) rt.holdStart = hud.t;
+    if (!ok) rt.holdStart = -1;
+    const need = st.hold_s ?? 0;
+    const held = ok ? hud.t - rt.holdStart : 0;
+    setCoachView({ items, hold: need > 0 ? Math.min(1, held / need) : ok ? 1 : 0 });
+    if (ok && held >= need) lessonGoto(lesson.step + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud]);
+
+  // 데모 해설: 구간이 바뀔 때마다 읽어 준다
+  const demoSegList = demoSegs ?? course?.segments ?? null;
+  const demoSegIdx = demo && hud && hud.demoT >= 0 ? hud.demoSegment : -1;
+  useEffect(() => {
+    if (demoSegIdx < 0 || !demoSegList) return;
+    const seg = demoSegList[demoSegIdx];
+    if (seg) speak(seg.label, { queue: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoSegIdx]);
   useEffect(() => saveDisplay(display), [display]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
@@ -400,6 +480,7 @@ export default function App() {
   // ── 모의 평가 ──
   const startExam = () => {
     setExamConfirm(false);
+    setLesson(null);
     if (demo) simRef.current?.demo(false);
     setOpenPanel(null);
     setRecorded(null);
@@ -424,11 +505,68 @@ export default function App() {
   const toggleDemo = () => {
     if (demo) {
       simRef.current?.demo(false);
+      stopSpeaking();
     } else {
       sceneRef.current?.overlay?.clearTrails();
       setRecorded(null);
+      setLesson(null);
+      setDemoTitle("시험 코스 전체");
       simRef.current?.demo(true);
     }
+  };
+
+  // ── 주차별 과정 ──
+  const applySetup = (w: Week) => {
+    setGps(w.setup.gps);
+    setWind(w.setup.wind);
+    if (w.setup.display === "all") setDisplay((d) => ({ ...d, hud: true, refLine: true, zones: true, help: true }));
+    setOpenPanel(null);
+    setRecorded(null);
+  };
+  const selectWeek = (id: string) => {
+    setWeekId(id);
+    localStorage.setItem("du-drone-sim.curriculum.week", id);
+  };
+  const lessonDemo = (w: Week) => {
+    setShowCurriculum(false);
+    setLesson(null);
+    applySetup(w);
+    sceneRef.current?.overlay?.clearTrails();
+    setDemoTitle(`${w.week}주차 데모 · ${w.title}`);
+    simRef.current?.lessonDemo(JSON.stringify(w.demo));
+    speak(`${w.week}주차 데모를 시작합니다. ${w.summary}`);
+  };
+  const startLesson = (w: Week) => {
+    setShowCurriculum(false);
+    if (demo) simRef.current?.demo(false);
+    applySetup(w);
+    simRef.current?.rth(false);
+    simRef.current?.reset(coursePoint(w.setup.start));
+    sceneRef.current?.overlay?.clearTrails();
+    const [x, y] = coursePoint(w.setup.start);
+    lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0 };
+    setLesson({ week: w, step: 0, done: false });
+    if (w.steps[0]) speak(`${w.week}주차 연습. ${w.steps[0].say}`);
+  };
+  const lessonGoto = (step: number) => {
+    if (!lesson) return;
+    const h = hudRef.current;
+    lessonRt.current = { ...lessonRt.current, origin: h ? [h.x, h.y] : lessonRt.current.origin, holdStart: -1 };
+    if (step >= lesson.week.steps.length) {
+      setLesson({ ...lesson, step: lesson.week.steps.length - 1, done: true });
+      markDone(lesson.week.id);
+      speak(`${lesson.week.week}주차 연습의 모든 단계를 마쳤습니다. 잘했습니다.`);
+    } else {
+      setLesson({ ...lesson, step, done: false });
+      speak(lesson.week.steps[step].say);
+    }
+  };
+  const mockExamFromWeek = (w: Week) => {
+    setShowCurriculum(false);
+    setLesson(null);
+    setGps(w.setup.gps);
+    setWind(w.setup.wind);
+    setExamConfirm(true);
   };
 
   const resetToPad = () => {
@@ -534,8 +672,14 @@ export default function App() {
     }
   };
 
-  const session = rp ? "replay" : exam ? "exam" : demo ? "demo" : "practice";
-  const SESSION_LABEL = { replay: "리플레이", exam: "모의 평가", demo: "데모 비행", practice: "연습" } as const;
+  const session = rp ? "replay" : exam ? "exam" : demo ? "demo" : lesson ? "lesson" : "practice";
+  const SESSION_LABEL = {
+    replay: "리플레이",
+    exam: "모의 평가",
+    demo: demoTitle?.match(/^(\d+주차)/) ? `${demoTitle.match(/^(\d+주차)/)![1]} 데모` : "데모 비행",
+    lesson: lesson ? `${lesson.week.week}주차 연습` : "",
+    practice: "자유 연습",
+  } as const;
   const armed = !!hud?.armed;
 
   return (
@@ -651,6 +795,25 @@ export default function App() {
           📝 모의 평가
         </button>
         <button
+          className={showCurriculum ? "on" : "attn"}
+          onClick={() => setShowCurriculum(true)}
+          title="15주 과정: 주차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
+        >
+          📚 주차별 과정
+        </button>
+        {voiceSupported && (
+          <button
+            className={voiceOn ? "on" : ""}
+            onClick={() => {
+              setVoice(!voiceOn);
+              setVoiceOn(!voiceOn);
+            }}
+            title="데모 해설과 단계 안내를 음성으로 읽어 줍니다"
+          >
+            {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
+          </button>
+        )}
+        <button
           className={openPanel === "display" ? "on" : ""}
           onClick={() => togglePanel("display")}
           title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
@@ -716,18 +879,61 @@ export default function App() {
           <WindControl value={wind} onChange={setWind} />
         </div>
       )}
-      {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && course && (
+      {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && demoSegList && (
         <div className="panel demo-banner">
-          <div className="muted">데모 비행 · {MANEUVER_NAME[course.segments[hud.demoSegment]?.maneuver] ?? ""}</div>
-          <strong>{course.segments[hud.demoSegment]?.label}</strong>
+          <div className="muted">
+            {demoTitle ?? "데모 비행"}
+            {MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver] && ` · ${MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver]}`}
+          </div>
+          <strong>{demoSegList[hud.demoSegment]?.label}</strong>
           <div className="progress">
             <div
               style={{
-                width: `${(100 * hud.demoT) / (course.segments.at(-1)!.t0 + course.segments.at(-1)!.duration)}%`,
+                width: `${(100 * hud.demoT) / (demoSegList.at(-1)!.t0 + demoSegList.at(-1)!.duration)}%`,
               }}
             />
           </div>
+          <div className="demo-sticks">
+            <LiveSticks sticks={hud.sticks} mode={stickMode} />
+            <div>
+              <div className="muted small">조종기 조작</div>
+              <div>{describeSticks(hud.sticks)}</div>
+            </div>
+          </div>
         </div>
+      )}
+      {lesson && !rp && !exam && !demo && (
+        <LessonCoach
+          week={lesson.week}
+          step={lesson.step}
+          done={lesson.done}
+          items={coachView.items}
+          hold={coachView.hold}
+          sticks={hud?.sticks ?? null}
+          mode={stickMode}
+          onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true })}
+          onSkip={() => lessonGoto(lesson.step + 1)}
+          onRestart={() => startLesson(lesson.week)}
+          onStop={() => {
+            setLesson(null);
+            stopSpeaking();
+          }}
+          onOpen={() => {
+            selectWeek(lesson.week.id);
+            setShowCurriculum(true);
+          }}
+        />
+      )}
+      {showCurriculum && (
+        <CurriculumPanel
+          selected={weekId}
+          onSelect={selectWeek}
+          mode={stickMode}
+          onDemo={lessonDemo}
+          onPractice={startLesson}
+          onMockExam={mockExamFromWeek}
+          onClose={() => setShowCurriculum(false)}
+        />
       )}
       <SidePanel account={account} flightsVersion={flightsVersion} onReplay={course && !exam ? replaySaved : undefined} />
       {rp && course && (

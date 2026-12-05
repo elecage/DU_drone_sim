@@ -218,111 +218,415 @@ impl Builder {
     }
 }
 
+/// 코스 좌표와 기준값(기동 생성용)
+struct Ctx {
+    h_pt: [f64; 2],
+    a: [f64; 2],
+    b: [f64; 2],
+    d: [f64; 2],
+    e: [f64; 2],
+    f: [f64; 2],
+    /// 기준고도
+    h: f64,
+    rise: f64,
+    r: f64,
+    climb: f64,
+    pause_alt: f64,
+    emergency_factor: f64,
+    v: f64,
+    hs: f64,
+    circle_mps: f64,
+}
+
+impl Ctx {
+    fn new(rules: &RulesPack, o: &CourseOptions) -> Self {
+        let p = |n: &str| rules.point(n).unwrap_or([0.0, 0.0]);
+        let tol = &rules.tolerances;
+        Self {
+            h_pt: p("H"),
+            a: p("A"),
+            b: p("B"),
+            d: p("D"),
+            e: p("E"),
+            f: p("F_right"),
+            h: o.base_alt_m,
+            rise: tol.triangle_rise_m,
+            r: tol.circle_radius_m,
+            climb: tol.emergency_climb_m,
+            pause_alt: tol.emergency_pause_altitude_m,
+            emergency_factor: tol.emergency_speed_factor,
+            v: o.cruise_mps,
+            hs: o.hover_s,
+            circle_mps: o.circle_mps,
+        }
+    }
+}
+
+const NEAR_M: f64 = 0.05;
+
+impl Builder {
+    fn near_xy(&self, xy: [f64; 2]) -> bool {
+        (self.pos[0] - xy[0]).hypot(self.pos[1] - xy[1]) < NEAR_M
+    }
+    fn on_ground(&self) -> bool {
+        self.pos[2] < NEAR_M
+    }
+
+    /// 이착륙장에서 시동 → 기준고도까지 상승 → 호버링
+    fn takeoff_to(&mut self, alt: f64, hover_s: f64) {
+        self.maneuver = "takeoff".into();
+        self.hover(2.0, "이착륙장에서 시동");
+        self.up(alt, "이륙: 기준고도까지 수직 상승");
+        self.hover(hover_s, "이륙 후 호버링, 조종면 점검");
+    }
+
+    /// 공중이 아니면 이륙, 그다음 지점 상공(고도 z)으로
+    fn ensure_air_at(&mut self, c: &Ctx, xy: [f64; 2], z: f64, label: &str) {
+        if self.on_ground() {
+            let m = std::mem::take(&mut self.maneuver);
+            self.takeoff_to(c.h, 3.0);
+            self.maneuver = m;
+        }
+        if !self.near_xy(xy) || (self.pos[2] - z).abs() > NEAR_M {
+            self.xy(xy, z, c.v, label);
+        }
+    }
+
+    /// 지점에 착지해 있지 않으면 그 지점으로 가서 착륙
+    fn ensure_ground_at(&mut self, c: &Ctx, xy: [f64; 2], label: &str) {
+        if self.on_ground() && self.near_xy(xy) {
+            return;
+        }
+        self.ensure_air_at(c, xy, c.h, label);
+        self.up(0.0, "착륙");
+        self.hover(2.0, "착지");
+    }
+
+    fn face(&mut self, deg: f64, label: &str) {
+        if wrap_deg(self.heading - deg).abs() > 1.0 {
+            self.yaw(deg, label);
+        }
+    }
+
+    fn m_hover(&mut self, c: &Ctx) {
+        self.maneuver = "hover".into();
+        let (h, hs) = (c.h, c.hs);
+        self.ensure_air_at(c, c.a, h, "A지점으로 이동");
+        self.face(0.0, "기수 전방");
+        self.hover(hs, "A지점 호버링 5초");
+        self.yaw(-90.0, "기수 좌측 90°");
+        self.hover(hs, "좌측 호버링 5초");
+        self.yaw(90.0, "기수 우측 180°");
+        self.hover(hs, "우측 호버링 5초");
+        self.yaw(0.0, "기수 전방(좌측 90°)");
+        self.hover(hs, "전방 호버링 5초");
+    }
+
+    fn m_straight(&mut self, c: &Ctx) {
+        self.maneuver = "straight".into();
+        let (h, hs, v) = (c.h, c.hs, c.v);
+        self.ensure_air_at(c, c.a, h, "A지점으로 이동");
+        self.face(0.0, "기수 전방");
+        self.xy(c.e, h, v, "전진 40m (A → E)");
+        self.hover(4.0, "E지점 호버링 3~5초");
+        self.xy(c.a, h, v, "후진 비행 (E → A)");
+        self.hover(hs, "A지점 호버링 5초");
+    }
+
+    fn m_triangle(&mut self, c: &Ctx) {
+        self.maneuver = "triangle".into();
+        let (h, hs, v) = (c.h, c.hs, c.v);
+        self.ensure_air_at(c, c.a, h, "A지점으로 이동");
+        self.face(0.0, "기수 전방");
+        self.xy(c.b, h, v, "수평 비행 A → B");
+        self.hover(hs, "B지점 호버링 5초");
+        self.xy(c.a, h + c.rise, v, "45° 대각선 상승 B → A(+7.5m)");
+        self.hover(hs, "A지점 상공 호버링 5초");
+        self.xy(c.d, h, v, "45° 대각선 하강 A → D");
+        self.hover(hs, "D지점 호버링 5초");
+        self.xy(c.a, h, v, "수평 비행 D → A");
+        self.hover(hs, "A지점 호버링 5초");
+    }
+
+    fn m_circle(&mut self, c: &Ctx) {
+        self.maneuver = "circle".into();
+        let (h, hs) = (c.h, c.hs);
+        self.ensure_air_at(c, c.h_pt, h, "이륙지점 상공으로 이동");
+        self.face(-90.0, "기수 좌측 90°");
+        self.hover(hs, "이륙지점 호버링 5초");
+        // 이륙지점은 A 기준 방위 180°. 180 → 270(B) → 360(C) → 450(D) → 540(이륙지점)
+        let phi_h = azimuth(c.a, c.h_pt);
+        self.arc(
+            c.a,
+            c.r,
+            phi_h,
+            phi_h + 360.0,
+            c.circle_mps,
+            "원주비행(러더턴) B → C → D → 이륙지점",
+        );
+        self.heading = -90.0;
+        self.hover(hs, "이륙지점 호버링 5초");
+        self.yaw(0.0, "기수 전방");
+        self.hover(hs, "전방 호버링 5초");
+    }
+
+    fn m_emergency(&mut self, c: &Ctx) {
+        self.maneuver = "emergency".into();
+        let (h, v) = (c.h, c.v);
+        self.ensure_air_at(c, c.h_pt, h, "이륙지점 상공으로 이동");
+        self.face(0.0, "기수 전방");
+        self.up(h + c.climb, "기준고도에서 2m 상승");
+        self.hover(3.0, "호버링, \"비상\" 구호 대기");
+        self.xy(
+            c.f,
+            c.pause_alt * 0.7,
+            v * c.emergency_factor,
+            "비상: 1.5배 속도로 비상착륙장 직선 하강",
+        );
+        self.hover(1.5, "착륙장 1m 이내 일시 정지·위치 수정");
+        self.up(0.0, "즉시 착륙");
+        self.hover(2.0, "착지");
+    }
+
+    fn m_normal_landing(&mut self, c: &Ctx) {
+        self.maneuver = "normal_landing".into();
+        let (h, hs, v) = (c.h, c.hs, c.v);
+        self.ensure_ground_at(c, c.f, "비상착륙장으로 이동");
+        self.up(h, "비상착륙장에서 이륙(자세모드)");
+        self.hover(hs, "호버링 5초");
+        self.xy(c.h_pt, h, v, "이륙지점까지 수평 비행");
+        self.hover(hs, "이륙지점 호버링 5초");
+        self.up(0.0, "정상 착륙");
+        self.hover(2.0, "착지");
+    }
+
+    fn m_crosswind(&mut self, c: &Ctx) {
+        self.maneuver = "crosswind_landing".into();
+        let (h, hs, v) = (c.h, c.hs, c.v);
+        self.ensure_ground_at(c, c.h_pt, "이륙지점으로 이동");
+        self.face(0.0, "기수 전방");
+        self.up(h, "이륙");
+        self.xy(c.d, h, v, "기수 유지한 채 D지점으로 직선 이동");
+        self.yaw(90.0, "기수를 바람 방향(우측)으로 90°");
+        self.hover(hs, "D지점 호버링 5초");
+        self.xy(c.h_pt, h, v, "기수 유지한 채 이륙지점으로 직선 비행");
+        self.hover(hs, "이륙지점 호버링 5초");
+        self.up(0.0, "착륙");
+        self.hover(2.0, "종료");
+    }
+
+    fn maneuver_by_id(&mut self, c: &Ctx, id: &str) -> bool {
+        match id {
+            "takeoff" => self.takeoff_to(c.h, c.hs),
+            "hover" => self.m_hover(c),
+            "straight" => self.m_straight(c),
+            "triangle" => self.m_triangle(c),
+            "circle" => self.m_circle(c),
+            "emergency" => self.m_emergency(c),
+            "normal_landing" => self.m_normal_landing(c),
+            "crosswind_landing" => self.m_crosswind(c),
+            _ => return false,
+        }
+        true
+    }
+}
+
+const EXAM_ORDER: [&str; 8] = [
+    "takeoff",
+    "hover",
+    "straight",
+    "triangle",
+    "circle",
+    "emergency",
+    "normal_landing",
+    "crosswind_landing",
+];
+
 /// 규정팩으로 1종 실기시험 전체 기동 순서를 만든다(좌측 기동 기준: 원주비행 B→C→D, 측풍 D지점).
 pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
-    let p = |n: &str| rules.point(n).unwrap_or([0.0, 0.0]);
-    let (h_pt, a, b, d, e) = (p("H"), p("A"), p("B"), p("D"), p("E"));
-    let f = p("F_right");
-    let h = o.base_alt_m;
-    let tol = &rules.tolerances;
-    let rise = tol.triangle_rise_m;
-    let r = tol.circle_radius_m;
-    let v = o.cruise_mps;
-    let hs = o.hover_s;
-
+    let c = Ctx::new(rules, &o);
     let mut bd = Builder {
         o,
         segs: vec![],
-        pos: [h_pt[0], h_pt[1], 0.0],
+        pos: [c.h_pt[0], c.h_pt[1], 0.0],
         heading: 0.0,
         t: 0.0,
         maneuver: String::new(),
     };
-    bd.maneuver = "takeoff".into();
-    bd.hover(2.0, "이착륙장에서 시동");
-    bd.up(h, "이륙: 기준고도까지 수직 상승");
-    bd.hover(hs, "이륙 후 호버링, 조종면 점검");
-
-    bd.maneuver = "hover".into();
-    bd.xy(a, h, v, "A지점으로 이동");
-    bd.hover(hs, "A지점 호버링 5초");
-    bd.yaw(-90.0, "기수 좌측 90°");
-    bd.hover(hs, "좌측 호버링 5초");
-    bd.yaw(90.0, "기수 우측 180°");
-    bd.hover(hs, "우측 호버링 5초");
-    bd.yaw(0.0, "기수 전방(좌측 90°)");
-    bd.hover(hs, "전방 호버링 5초");
-
-    bd.maneuver = "straight".into();
-    bd.xy(e, h, v, "전진 40m (A → E)");
-    bd.hover(4.0, "E지점 호버링 3~5초");
-    bd.xy(a, h, v, "후진 비행 (E → A)");
-    bd.hover(hs, "A지점 호버링 5초");
-
-    bd.maneuver = "triangle".into();
-    bd.xy(b, h, v, "수평 비행 A → B");
-    bd.hover(hs, "B지점 호버링 5초");
-    bd.xy(a, h + rise, v, "45° 대각선 상승 B → A(+7.5m)");
-    bd.hover(hs, "A지점 상공 호버링 5초");
-    bd.xy(d, h, v, "45° 대각선 하강 A → D");
-    bd.hover(hs, "D지점 호버링 5초");
-    bd.xy(a, h, v, "수평 비행 D → A");
-    bd.hover(hs, "A지점 호버링 5초");
-
-    bd.maneuver = "circle".into();
-    bd.xy(h_pt, h, v, "이륙지점 상공으로 이동");
-    bd.yaw(-90.0, "기수 좌측 90°");
-    bd.hover(hs, "이륙지점 호버링 5초");
-    // 이륙지점은 A 기준 방위 180°. 180 → 270(B) → 360(C) → 450(D) → 540(이륙지점)
-    let phi_h = azimuth(a, h_pt);
-    bd.arc(
-        a,
-        r,
-        phi_h,
-        phi_h + 360.0,
-        o.circle_mps,
-        "원주비행(러더턴) B → C → D → 이륙지점",
-    );
-    bd.heading = -90.0;
-    bd.hover(hs, "이륙지점 호버링 5초");
-    bd.yaw(0.0, "기수 전방");
-    bd.hover(hs, "전방 호버링 5초");
-
-    bd.maneuver = "emergency".into();
-    bd.up(h + tol.emergency_climb_m, "기준고도에서 2m 상승");
-    bd.hover(3.0, "호버링, \"비상\" 구호 대기");
-    bd.xy(
-        f,
-        tol.emergency_pause_altitude_m * 0.7,
-        v * tol.emergency_speed_factor,
-        "비상: 1.5배 속도로 비상착륙장 직선 하강",
-    );
-    bd.hover(1.5, "착륙장 1m 이내 일시 정지·위치 수정");
-    bd.up(0.0, "즉시 착륙");
-    bd.hover(2.0, "착지");
-
-    bd.maneuver = "normal_landing".into();
-    bd.up(h, "비상착륙장에서 이륙(자세모드)");
-    bd.hover(hs, "호버링 5초");
-    bd.xy(h_pt, h, v, "이륙지점까지 수평 비행");
-    bd.hover(hs, "이륙지점 호버링 5초");
-    bd.up(0.0, "정상 착륙");
-    bd.hover(2.0, "착지");
-
-    bd.maneuver = "crosswind_landing".into();
-    bd.up(h, "이륙");
-    bd.xy(d, h, v, "기수 유지한 채 D지점으로 직선 이동");
-    bd.yaw(90.0, "기수를 바람 방향(우측)으로 90°");
-    bd.hover(hs, "D지점 호버링 5초");
-    bd.xy(h_pt, h, v, "기수 유지한 채 이륙지점으로 직선 비행");
-    bd.hover(hs, "이륙지점 호버링 5초");
-    bd.up(0.0, "착륙");
-    bd.hover(2.0, "종료");
-
+    for id in EXAM_ORDER {
+        bd.maneuver_by_id(&c, id);
+    }
     Course {
-        base_alt_m: h,
+        base_alt_m: c.h,
         segments: bd.segs,
     }
+}
+
+/// 수업(커리큘럼 주차)용 데모 동작. 커리큘럼 JSON의 `demo` 배열 한 칸.
+/// 좌표 이름은 규정팩 지점(H, A, B, C, D, E, F_right …), 이동량은 조종자 기준(dx 오른쪽, dy 앞쪽, m).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum DemoOp {
+    /// 시작 위치(지상). 첫 동작일 때만 의미가 있다. 기본은 H, 기수 0
+    Start {
+        at: String,
+        #[serde(default)]
+        heading: f64,
+    },
+    /// 시동 → 고도까지 상승 → 잠시 호버링
+    Takeoff {
+        alt: f64,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    Hover {
+        s: f64,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 제자리 상승·하강
+    Alt {
+        z: f64,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 지점 상공으로(고도 생략 시 지금 고도)
+    Goto {
+        to: String,
+        #[serde(default)]
+        z: Option<f64>,
+        #[serde(default)]
+        speed: Option<f64>,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 지금 위치에서 조종자 기준으로 이동
+    Move {
+        #[serde(default)]
+        dx: f64,
+        #[serde(default)]
+        dy: f64,
+        #[serde(default)]
+        speed: Option<f64>,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 기수 방위(도, 0 = 전방, 오른쪽 +)
+    Yaw {
+        deg: f64,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 제자리 착륙
+    Land {
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 시험 기동 전체(takeoff, hover, straight, triangle, circle, emergency, normal_landing, crosswind_landing)
+    Maneuver { id: String },
+}
+
+/// 수업 데모 경로. 첫 동작이 `start`가 아니면 H지점 지상에서 시작한다.
+pub fn lesson_course(
+    rules: &RulesPack,
+    ops: &[DemoOp],
+    o: CourseOptions,
+) -> Result<Course, String> {
+    let c = Ctx::new(rules, &o);
+    let point = |n: &str| {
+        rules
+            .point(n)
+            .ok_or_else(|| format!("규정팩에 {n}지점이 없습니다"))
+    };
+    let (start, heading) = match ops.first() {
+        Some(DemoOp::Start { at, heading }) => (point(at)?, *heading),
+        _ => (c.h_pt, 0.0),
+    };
+    let mut bd = Builder {
+        o,
+        segs: vec![],
+        pos: [start[0], start[1], 0.0],
+        heading,
+        t: 0.0,
+        maneuver: String::new(),
+    };
+    let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
+    // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
+    let first = ops.iter().find(|op| !matches!(op, DemoOp::Start { .. }));
+    let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
+        || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
+    if !has_takeoff {
+        bd.maneuver = "takeoff".into();
+        bd.hover(2.0, "이착륙장에서 시동");
+    }
+    for op in ops {
+        match op {
+            DemoOp::Start { .. } => {}
+            DemoOp::Takeoff { alt, label } => {
+                bd.maneuver = "takeoff".into();
+                bd.hover(2.0, "시동(CSC)");
+                bd.up(*alt, &txt(label, "수직 상승"));
+                bd.hover(2.0, "호버링");
+            }
+            DemoOp::Hover { s, label } => {
+                bd.maneuver = "lesson".into();
+                bd.hover(*s, &txt(label, "호버링"));
+            }
+            DemoOp::Alt { z, label } => {
+                bd.maneuver = "lesson".into();
+                let d = if *z > bd.pos[2] { "상승" } else { "하강" };
+                bd.up(*z, &txt(label, d));
+            }
+            DemoOp::Goto {
+                to,
+                z,
+                speed,
+                label,
+            } => {
+                bd.maneuver = "lesson".into();
+                let p = point(to)?;
+                let z = z.unwrap_or(bd.pos[2]);
+                bd.xy(
+                    p,
+                    z,
+                    speed.unwrap_or(c.v),
+                    &txt(label, &format!("{to}지점으로 이동")),
+                );
+            }
+            DemoOp::Move {
+                dx,
+                dy,
+                speed,
+                label,
+            } => {
+                bd.maneuver = "lesson".into();
+                let p = [bd.pos[0] + dx, bd.pos[1] + dy];
+                let z = bd.pos[2];
+                bd.xy(p, z, speed.unwrap_or(c.v), &txt(label, "이동"));
+            }
+            DemoOp::Yaw { deg, label } => {
+                bd.maneuver = "lesson".into();
+                bd.yaw(*deg, &txt(label, "기수 전환"));
+            }
+            DemoOp::Land { label } => {
+                bd.maneuver = "lesson".into();
+                bd.up(0.0, &txt(label, "착륙"));
+                bd.hover(2.0, "착지 후 스로틀 내려 시동 끄기");
+            }
+            DemoOp::Maneuver { id } => {
+                if !bd.maneuver_by_id(&c, id) {
+                    return Err(format!("알 수 없는 기동: {id}"));
+                }
+            }
+        }
+    }
+    if bd.segs.is_empty() {
+        return Err("데모 동작이 없습니다".into());
+    }
+    Ok(Course {
+        base_alt_m: c.h,
+        segments: bd.segs,
+    })
 }
 
 impl Course {

@@ -249,4 +249,48 @@ mod tests {
         assert!(v < 0.5, "바람 3m/s 고도 오차 {v}m");
         assert_eq!(landings, 3);
     }
+
+    /// 커리큘럼 주차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지
+    #[test]
+    fn curriculum_demos_fly() {
+        use crate::course::{lesson_course, DemoOp};
+        let rules = test_rules();
+        let cur: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/curriculum-1jong.json")).unwrap();
+        for w in cur["weeks"].as_array().unwrap() {
+            let id = w["id"].as_str().unwrap();
+            let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).expect(id);
+            let course = lesson_course(&rules, &ops, CourseOptions::default()).expect(id);
+            let s0 = &course.segments[0];
+            let mut sim = Sim::new(
+                test_airframe(),
+                [s0.start[0], s0.start[1]],
+                s0.start_heading_deg.to_radians(),
+            );
+            let wind = &w["setup"]["wind"];
+            sim.set_wind(WindConfig {
+                speed_mps: wind["speed"].as_f64().unwrap(),
+                from_deg: wind["fromDeg"].as_f64().unwrap(),
+                gust_mps: wind["gust"].as_f64().unwrap(),
+                ..WindConfig::default()
+            });
+            if w["setup"]["gps"].as_bool().unwrap() {
+                sim.mode = FlightMode::Gps;
+            }
+            let mut pilot = DemoPilot::new(course);
+            let mut max_h = 0.0f64;
+            while !pilot.finished() {
+                let k = pilot.step(&sim, DT);
+                sim.set_sticks(k);
+                sim.step();
+                let r = pilot.reference();
+                let seg = &pilot.course.segments[r.segment];
+                if seg.scored && r.t - seg.t0 > 1.5 && !matches!(seg.path, Path::Yaw { .. }) {
+                    max_h = max_h.max(tracking_error(&sim, &r).0);
+                }
+            }
+            assert!(max_h < 1.5, "{id}: 수평 오차 {max_h:.2}m");
+            assert!(sim.state.on_ground, "{id}: 데모가 끝났는데 착지하지 않음");
+        }
+    }
 }

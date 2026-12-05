@@ -99,6 +99,8 @@ export class KeyboardSticks {
   /** 스틱 모드(감도를 스로틀·러더·이동 축에 맞게 나눠 주려고) */
   mode: StickMode = 2;
   sensitivity: KeySensitivity = "mid";
+  /** 지상에서는 스로틀 내림 키를 끝까지(-1)로: 착륙 후 시동 끄기(스로틀 최저 2초)를 키보드로도 할 수 있게 */
+  onGround = false;
 
   private onDown = (e: KeyboardEvent) => {
     if (KEYS.has(e.code)) {
@@ -126,13 +128,17 @@ export class KeyboardSticks {
     const dir = (neg: string, pos: string) => (this.down.has(pos) ? 1 : 0) - (this.down.has(neg) ? 1 : 0);
     const k = KEY_SENSITIVITY[this.sensitivity];
     // 모드 2: 왼쪽 상하 = 스로틀, 모드 1: 오른쪽 상하 = 스로틀. 좌우 왼쪽 = 러더.
+    const thr = (neg: string, pos: string) => {
+      const d = dir(neg, pos);
+      return d < 0 && this.onGround ? -1 : d * k.throttle;
+    };
     const target: RawSticks = {
       lx: dir("KeyA", "KeyD") * k.yaw,
-      ly: dir("KeyS", "KeyW") * (this.mode === 2 ? k.throttle : k.move),
+      ly: this.mode === 2 ? thr("KeyS", "KeyW") : dir("KeyS", "KeyW") * k.move,
       rx: dir("ArrowLeft", "ArrowRight") * k.move,
-      ry: dir("ArrowDown", "ArrowUp") * (this.mode === 1 ? k.throttle : k.move),
+      ry: this.mode === 1 ? thr("ArrowDown", "ArrowUp") : dir("ArrowDown", "ArrowUp") * k.move,
     };
-    const step = this.rate * Math.max(k.throttle, k.yaw, k.move) * dtS;
+    const step = this.rate * (this.onGround ? 1 : Math.max(k.throttle, k.yaw, k.move)) * dtS;
     const approach = (v: number, t: number) => (Math.abs(t - v) <= step ? t : v + Math.sign(t - v) * step);
     this.value = {
       lx: approach(this.value.lx, target.lx),
