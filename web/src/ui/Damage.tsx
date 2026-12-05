@@ -3,7 +3,15 @@ import type { DamageEvent } from "../sim/protocol";
 import { crashAdvice, crashCause, damageLine } from "./damageText";
 
 /** 추락하면 화면 가운데에 원인과 사건 목록, 리셋 버튼을 보여 준다 */
-export function CrashPanel({ events, onReset }: { events: DamageEvent[]; onReset: () => void }) {
+export function CrashPanel({
+  events,
+  onReset,
+  onClose,
+}: {
+  events: DamageEvent[];
+  onReset: () => void;
+  onClose: () => void;
+}) {
   const cause = crashCause(events) ?? "추락";
   return (
     <div className="panel crash" role="alertdialog" aria-label="추락">
@@ -19,9 +27,12 @@ export function CrashPanel({ events, onReset }: { events: DamageEvent[]; onReset
         </ol>
       )}
       <div className="muted small">모터가 멈췄습니다. 파손된 기체는 시동할 수 없습니다.</div>
-      <button className="on" onClick={onReset}>
-        이착륙장으로 리셋
-      </button>
+      <div className="row">
+        <button className="on" onClick={onReset}>
+          이착륙장으로 리셋
+        </button>
+        <button onClick={onClose}>닫기</button>
+      </div>
     </div>
   );
 }

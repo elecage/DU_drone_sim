@@ -182,6 +182,8 @@ export default function App() {
   /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
   const armCmdRef = useRef(0);
   const [disarmedHint, setDisarmedHint] = useState(false);
+  /** 추락 안내 창을 닫았는지(리셋하거나 다시 추락하면 다시 보인다) */
+  const [crashHidden, setCrashHidden] = useState(false);
   /** 지금 비행(리셋 이후)의 충돌·파손 사건 */
   const [damage, setDamage] = useState<DamageEvent[]>([]);
   /** 기록 중에 일어난 사건(기록 결과·저장용) */
@@ -222,18 +224,13 @@ export default function App() {
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
   const [openPanel, setOpenPanel] = useState<"wind" | "gps" | "display" | null>(null);
   const togglePanel = (p: "wind" | "gps" | "display") => setOpenPanel((o) => (o === p ? null : p));
-  // 설정 창은 닫기 버튼 말고도 Esc 키나 3D 화면을 누르면 닫힌다
+  // 설정 창은 닫기 버튼 말고도 3D 화면을 누르면 닫힌다(Esc는 아래 공통 처리)
   useEffect(() => {
     if (!openPanel) return;
     const close = () => setOpenPanel(null);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     const canvas = document.querySelector("canvas.view");
-    window.addEventListener("keydown", onKey);
     canvas?.addEventListener("pointerdown", close);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      canvas?.removeEventListener("pointerdown", close);
-    };
+    return () => canvas?.removeEventListener("pointerdown", close);
   }, [openPanel]);
   const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
   const [rtk, setRtk] = useState(false);
@@ -311,6 +308,7 @@ export default function App() {
           if (t) toastRef.current(t.text, t.tone);
         }
       if (crashed) {
+        setCrashHidden(false); // 새로 추락하면 닫아 둔 안내 창을 다시 보인다
         const cause = crashCause(events) ?? "추락";
         speak(`추락했습니다. ${cause}`, { mode: "interrupt" });
         if (examRef.current) {
@@ -790,6 +788,29 @@ export default function App() {
     }
   };
 
+  // Esc: 맨 위에 떠 있는 창부터 하나씩 닫는다(리플레이 중에는 리플레이가 따로 처리)
+  const escRef = useRef<() => boolean>(() => false);
+  escRef.current = () => {
+    if (rp) return false;
+    if (examConfirm) setExamConfirm(false);
+    else if (showChecklist) setShowChecklist(false);
+    else if (showCurriculum) setShowCurriculum(false);
+    else if (padPanel) setPadPanel(false);
+    else if (openPanel) setOpenPanel(null);
+    else if (recorded) setRecorded(null);
+    else if (hud?.crashed && !crashHidden) setCrashHidden(true);
+    else if (disarmedHint) setDisarmedHint(false);
+    else return false;
+    return true;
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && escRef.current()) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // ── 리플레이 ──
   const openReplay = (
     data: Float32Array,
@@ -941,7 +962,9 @@ export default function App() {
           </button>
         </div>
       )}
-      {hud?.crashed && !rp && !demo && <CrashPanel events={damage} onReset={() => resetToPad({ ask: false })} />}
+      {hud?.crashed && !rp && !demo && !crashHidden && (
+        <CrashPanel events={damage} onReset={() => resetToPad({ ask: false })} onClose={() => setCrashHidden(true)} />
+      )}
       {padPanel && (
         <ControllerPanel
           profile={padProfile}
@@ -1138,15 +1161,18 @@ export default function App() {
       )}
       {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && demoSegList && (
         <div className="panel demo-banner">
-          <div className="muted">
+          {/* 창 크기가 구간마다 바뀌지 않게 줄 수·폭을 고정한다(긴 글은 말줄임, 마우스를 올리면 전체) */}
+          <div className="muted db-line">
             {demoTitle ?? "데모 비행"}
             {MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver] &&
               ` · ${MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver]}`}
           </div>
-          <strong>{demoSegList[hud.demoSegment]?.label}</strong>
-          {demoSegList[hud.demoSegment]?.call && (
-            <div className="demo-call">구호: “{demoSegList[hud.demoSegment].call}”</div>
-          )}
+          <strong className="db-line" title={demoSegList[hud.demoSegment]?.label}>
+            {demoSegList[hud.demoSegment]?.label}
+          </strong>
+          <div className="demo-call db-line" title={demoSegList[hud.demoSegment]?.call}>
+            {demoSegList[hud.demoSegment]?.call ? `구호: “${demoSegList[hud.demoSegment].call}”` : "\u00a0"}
+          </div>
           <div className="progress">
             <div
               style={{
@@ -1156,18 +1182,20 @@ export default function App() {
           </div>
           <div className="demo-sticks">
             <LiveSticks sticks={hud.sticks} mode={stickMode} hold={hud.gps.active ? undefined : hud.windHold} />
-            <div>
+            <div className="db-text">
               <div className="muted small">조종기 조작</div>
-              <div>{describeSticks(hud.sticks)}</div>
-              {hud.gps.active
-                ? Math.hypot(hud.windX, hud.windY) > 0.3 && (
-                    <div className="muted small">GPS 모드: 바람은 FC가 버팀 — 바람 때문에 스틱을 줄 필요 없음</div>
-                  )
-                : describeWindHold(hud.windHold) && (
-                    <div className="wind-hold">
-                      <span className="hold-ring" aria-hidden /> 바람 버팀: {describeWindHold(hud.windHold)}
-                    </div>
-                  )}
+              <div className="db-action">{describeSticks(hud.sticks)}</div>
+              <div className="db-wind">
+                {hud.gps.active
+                  ? Math.hypot(hud.windX, hud.windY) > 0.3 && (
+                      <span className="muted small">GPS 모드: 바람은 FC가 버팀 — 바람 때문에 스틱을 줄 필요 없음</span>
+                    )
+                  : describeWindHold(hud.windHold) && (
+                      <span className="wind-hold">
+                        <span className="hold-ring" aria-hidden /> 바람 버팀: {describeWindHold(hud.windHold)}
+                      </span>
+                    )}
+              </div>
             </div>
           </div>
         </div>
@@ -1264,10 +1292,15 @@ export default function App() {
         </div>
       )}
       {recorded && !rp && (
-        <div className="panel result">
-          <strong>
-            {recorded.kind === "mock_exam" ? "모의 평가 결과" : `비행 기록${recorded.demo ? " (데모)" : ""}`}
-          </strong>
+        <div className="panel result" role="dialog" aria-label="비행 기록 결과">
+          <div className="panel-head">
+            <strong>
+              {recorded.kind === "mock_exam" ? "모의 평가 결과" : `비행 기록${recorded.demo ? " (데모)" : ""}`}
+            </strong>
+            <button className="x" aria-label="닫기" title="닫기 (Esc)" onClick={() => setRecorded(null)}>
+              ✕
+            </button>
+          </div>
           <div>
             시간 {recorded.summary.duration_s.toFixed(1)} s · 최고 고도 {recorded.summary.max_skid_alt_m.toFixed(2)} m
           </div>

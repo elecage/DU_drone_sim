@@ -23,6 +23,7 @@ export const test = base.extend<{ errors: string[] }>({
   },
 });
 export { expect };
+export type { Page };
 
 /** 앱을 열고 시뮬레이터가 돌기 시작할 때까지 기다린다 */
 export async function open(page: Page) {

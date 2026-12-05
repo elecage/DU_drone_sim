@@ -17,8 +17,10 @@ test("추락하면 시동이 막히고, 리셋하면 다시 날 수 있다", asy
   await page.keyboard.press("KeyE");
   await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐");
   expect((await said(page)).join(" ")).toContain("추락");
-  await panel.locator("button").click();
+  // 안내 창은 닫을 수 있고, 리셋은 오른쪽 위 조작 버튼으로도 된다
+  await panel.getByRole("button", { name: "닫기" }).click();
   await expect(panel).toHaveCount(0);
+  await page.locator(".panel.controls").getByRole("button", { name: "이착륙장으로 리셋" }).click();
   await takeOff(page);
 });
 
