@@ -19,6 +19,7 @@ import { DroneModel } from "./drone";
 import { PathOverlay } from "./paths";
 import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
+import { DroneSound } from "./sound";
 
 export { coursePoint };
 /** 비행 중 시점: 일반 조종·FPV·시험감독관. 리플레이 분석에는 추적·위·옆 시점이 더 있다 */
@@ -88,6 +89,8 @@ export class SimScene {
   private latest: Float64Array | null = null;
   private airframe: AirframeInfo | null = null;
   private debris: Debris;
+  /** 기체 소리 */
+  readonly sound = new DroneSound(MAX_MOTORS);
   /** 마지막으로 본 충돌·파손 사건 수(늘어나면 파편을 뿌린다, 줄면 리셋) */
   private damageSeen = 0;
 
@@ -167,6 +170,14 @@ export class SimScene {
           dt,
           s.subarray(STATE.propHealth0, STATE.propHealth0 + MAX_MOTORS),
         );
+        if (this.airframe)
+          this.sound.update(
+            s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
+            this.airframe.rotors,
+            s[STATE.armed] > 0.5,
+            this.anchor.position,
+            this.scene.activeCamera,
+          );
         if (!this.replayMode)
           this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
       }
@@ -297,6 +308,7 @@ export class SimScene {
   }
 
   dispose() {
+    this.sound.dispose();
     this.engine.dispose();
   }
 }

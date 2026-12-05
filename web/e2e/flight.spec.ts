@@ -54,3 +54,39 @@ test("바람 설정 창은 닫기 버튼, Esc, 3D 화면 클릭으로 닫힌다"
   await page.locator("canvas.view").click({ position: { x: 300, y: 400 } });
   await expect(panel).toHaveCount(0);
 });
+
+test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 끄면 멈추며 설정이 유지된다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => {
+    const AC = window.AudioContext;
+    const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[] };
+    w.__oscs = [];
+    window.AudioContext = class extends AC {
+      constructor(o?: AudioContextOptions) {
+        super(o);
+        w.__ctx = this;
+      }
+      createOscillator() {
+        const n = super.createOscillator();
+        w.__oscs.push(n);
+        return n;
+      }
+    };
+  });
+  await open(page);
+  await takeOff(page);
+  const audio = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[] };
+      return { state: w.__ctx?.state, hz: w.__oscs[0]?.frequency.value ?? 0 };
+    });
+  // 6축 2엽 프로펠러, 호버링 약 3,000rpm → 날개 지나가는 소리 약 100Hz
+  await expect.poll(async () => (await audio()).hz, { timeout: 5000 }).toBeGreaterThan(60);
+  expect((await audio()).state).toBe("running");
+  const btn = page.getByRole("button", { name: /기체 소리/ });
+  await btn.click();
+  await expect(btn).toHaveText(/끔/);
+  await expect.poll(async () => (await audio()).state).toBe("suspended");
+  await page.reload();
+  await expect(page.getByRole("button", { name: /기체 소리/ })).toHaveText(/끔/);
+});

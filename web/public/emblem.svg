@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512">
+  <!-- 시험장 바닥 엠블럼(원본을 보고 그린 근사본). 녹색 부분이 바닥에 흰색으로 칠해진다.
+       원본 그림 파일로 바꾸려면 같은 이름(emblem.svg) 또는 emblem.png로 이 폴더에 넣으면 된다. -->
+  <g transform="rotate(-18 100 100)">
+    <ellipse cx="100" cy="100" rx="94" ry="80" fill="#14907f"/>
+  </g>
+  <g fill="#ffffff">
+    <!-- 왼쪽: 가운데 가로획이 있는 C -->
+    <path d="M100 58 A44 44 0 1 0 100 142 L100 128 A30 30 0 1 1 100 72 Z"/>
+    <rect x="58" y="93" width="56" height="14"/>
+    <!-- 오른쪽: E -->
+    <rect x="108" y="58" width="14" height="84"/>
+    <rect x="108" y="58" width="42" height="14"/>
+    <rect x="108" y="93" width="34" height="14"/>
+    <rect x="108" y="128" width="42" height="14"/>
+  </g>
+</svg>

@@ -158,6 +158,9 @@ const VIEWS: { id: ViewMode; label: string }[] = [
   { id: "examiner", label: "시험감독관" },
 ];
 
+/** 기체 소리 켬/끔 저장 키 */
+const SOUND_KEY = "du-drone-sim.sound";
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<SimScene | null>(null);
@@ -202,6 +205,8 @@ export default function App() {
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
+  /** 기체 소리(모터·프로펠러) */
+  const [soundOn, setSoundOn] = useState(() => localStorage.getItem(SOUND_KEY) !== "off");
   const [stickMode, setStickMode] = useState<StickMode>(2);
   const [padProfile, setPadProfile] = useState<GamepadProfile>(loadProfile);
   const padProfileRef = useRef(padProfile);
@@ -266,6 +271,7 @@ export default function App() {
     const sim = new SimClient();
     const keyboard = new KeyboardSticks();
     sceneRef.current = scene;
+    scene.sound.setEnabled(localStorage.getItem(SOUND_KEY) !== "off");
     simRef.current = sim;
 
     sim.onReady = (info) => {
@@ -493,6 +499,10 @@ export default function App() {
   }, []);
 
   useEffect(() => localStorage.setItem("keySensitivity", keySens), [keySens]);
+  useEffect(() => {
+    localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off");
+    sceneRef.current?.sound.setEnabled(soundOn);
+  }, [soundOn]);
   useEffect(() => sceneRef.current?.setView(view), [view]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
   useEffect(() => simRef.current?.setWind(wind), [wind]);
@@ -1081,6 +1091,13 @@ export default function App() {
                 {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
               </button>
             )}
+            <button
+              className={soundOn ? "on" : ""}
+              onClick={() => setSoundOn(!soundOn)}
+              title="모터·프로펠러 소리. 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
+            >
+              {soundOn ? "🔉 기체 소리 켬" : "🔈 기체 소리 끔"}
+            </button>
             <button
               className={openPanel === "display" ? "on" : ""}
               onClick={() => togglePanel("display")}
