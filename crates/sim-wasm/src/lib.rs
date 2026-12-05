@@ -314,6 +314,14 @@ pub fn compare_log_samples(rules_json: &str, data: &[f32]) -> Result<Vec<f32>, J
     Ok(c.per_sample.into_iter().flatten().collect())
 }
 
+/// 실기시험 채점(JSON): 정지비행(위치·고도·기수·시간), 이동 구간 머뭇거림·멈춤·기수 이탈
+#[wasm_bindgen]
+pub fn score_log(rules_json: &str, data: &[f32]) -> Result<String, JsError> {
+    let (rules, course) = course_from(rules_json)?;
+    let s = sim_core::scoring::score_exam(&course, data, &rules.tolerances, PATH_DT);
+    Ok(serde_json::to_string(&s)?)
+}
+
 /// 기록 배열의 요약(JSON 문자열). 브라우저와 서버 채점 함수가 같은 계산을 쓴다.
 #[wasm_bindgen]
 pub fn summarize_log(data: &[f32]) -> String {

@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
 import type { ChecklistResult } from "../ui/Checklist";
-import type { Comparison, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
+import type { Comparison, ExamScore, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
 
 export type Role = "student" | "professor" | "admin";
 export type MemberStatus = "pending" | "approved" | "rejected";
@@ -38,7 +38,16 @@ export interface FlightRow {
   kind: "practice" | "mock_exam";
   started_at: string;
   duration_s: number;
-  auto_score: (FlightSummary & { sample_hz?: number }) | null;
+  log_path: string | null;
+  auto_score:
+    | (FlightSummary & {
+        sample_hz?: number;
+        fields?: string[];
+        wind?: WindSetting;
+        demo?: boolean;
+        exam?: ExamSummary;
+      })
+    | null;
   final_score: unknown;
   profiles?: { display_name: string } | null;
 }
@@ -144,6 +153,7 @@ export interface RecordedFlight {
   startedAt: Date;
   comparison: Comparison;
   perSample: Float32Array;
+  exam: ExamScore;
   wind: WindSetting;
   /** 데모 비행을 기록한 것인지 */
   demo: boolean;
@@ -189,6 +199,7 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
           wind: f.wind,
           demo: f.demo,
           comparison: f.comparison,
+          exam: examSummary(f.exam),
           checklist: f.checklist,
         },
       }),
@@ -196,11 +207,49 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
   return id;
 }
 
+/** DB에 남길 채점 요약(타임라인용 사건 목록은 다시 분석하면 나오므로 개수만) */
+export interface ExamSummary {
+  hover_pass: number;
+  hover_total: number;
+  hesitations: number;
+  stops: number;
+  heading_faults: number;
+  hovers: { segment: number; label: string; longest_hold_s: number; pass: boolean; faults: string[] }[];
+  moves: { segment: number; label: string; faults: string[] }[];
+}
+
+function examSummary(e: ExamScore): ExamSummary {
+  return {
+    hover_pass: e.hover_pass,
+    hover_total: e.hover_total,
+    hesitations: e.hesitations,
+    stops: e.stops,
+    heading_faults: e.heading_faults,
+    hovers: e.hovers.map((h) => ({
+      segment: h.segment,
+      label: h.label,
+      longest_hold_s: Math.round(h.longest_hold_s * 10) / 10,
+      pass: h.pass,
+      faults: h.faults,
+    })),
+    moves: e.moves.filter((m) => m.faults.length > 0).map((m) => ({ segment: m.segment, label: m.label, faults: m.faults })),
+  };
+}
+
+/** 저장된 원본 로그를 내려받아 압축을 푼다(본인 기록, 교수는 반 학생 기록) */
+export async function downloadFlightLog(path: string): Promise<Float32Array> {
+  const r = await db().storage.from("flight-logs").download(path);
+  if (r.error || !r.data) throw new Error(`로그를 받지 못했습니다: ${r.error?.message ?? ""}`);
+  const stream = r.data.stream().pipeThrough(new DecompressionStream("gzip"));
+  const buf = await new Response(stream).arrayBuffer();
+  return new Float32Array(buf);
+}
+
 export async function myFlights(userId: string, limit = 20): Promise<FlightRow[]> {
   return check(
     await db()
       .from("flights")
-      .select("id, user_id, kind, started_at, duration_s, auto_score, final_score")
+      .select("id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score")
       .eq("user_id", userId)
       .order("started_at", { ascending: false })
       .limit(limit),
@@ -211,7 +260,7 @@ export async function classFlights(classId: string, limit = 50): Promise<FlightR
   return check(
     await db()
       .from("flights")
-      .select("id, user_id, kind, started_at, duration_s, auto_score, final_score, profiles(display_name)")
+      .select("id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score, profiles(display_name)")
       .eq("class_id", classId)
       .order("started_at", { ascending: false })
       .limit(limit),

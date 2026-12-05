@@ -1,8 +1,16 @@
-//! 자동 채점. 지금은 호버링 판정 하나만 있다. 나머지 기동은 단계별로 추가한다.
-//! 같은 코드가 브라우저(즉시 채점)와 Edge Function(공식 채점)에서 실행된다.
+//! 자동 채점. 같은 코드가 브라우저(즉시 채점)와 Edge Function(공식 채점)에서 실행된다.
+//!
+//! [`score_exam`]은 비행 기록 전체를 시험 코스와 맞춰 본다.
+//! - 정지비행(호버링): 정해진 지점에서 위치 반경 1m, 고도 ±0.5m, 기수 ±15° 안에 정해진 시간(5초, E지점 3초) 이상 연속으로 머물렀는지
+//! - 이동 구간: 도중에 멈칫한 곳(머뭇거림 / 멈춤), 기수 방향 이탈, 경로·고도 이탈
+//!
+//! 허용오차는 모두 규정팩(rules/*.json)에서 읽는다.
 
 use serde::{Deserialize, Serialize};
 
+use crate::compare::compare;
+use crate::course::{wrap_deg, Course, Path, RefPoint};
+use crate::record::STRIDE;
 use crate::rules::Tolerances;
 
 /// 비행 기록 표본. 기록 주기는 기록기에서 정한다(예: 50Hz).
@@ -77,6 +85,502 @@ pub fn evaluate_hover(
     best
 }
 
+/// 정지비행 한 번의 판정
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HoverCheck {
+    pub segment: usize,
+    pub maneuver: String,
+    pub label: String,
+    pub target_heading_deg: f64,
+    /// 연속으로 버텨야 하는 시간(s)
+    pub required_s: f64,
+    /// 그 지점 근처에 간 기록이 있는지
+    pub attempted: bool,
+    /// 허용 범위 안에서 연속으로 머문 가장 긴 시간(s)
+    pub longest_hold_s: f64,
+    /// 가장 길게 머문 구간의 시작 시각(s)
+    pub hold_t0: f64,
+    /// 처음 허용 범위에 들어간 때부터 마지막으로 나간 때까지의 최대 편차
+    pub max_pos_m: f64,
+    pub max_alt_m: f64,
+    pub max_heading_deg: f64,
+    /// 정지 시간을 채웠는지
+    pub pass: bool,
+    /// 감점 사유(화면 표시용)
+    pub faults: Vec<String>,
+}
+
+/// 이동 구간 한 개의 판정
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MoveCheck {
+    pub segment: usize,
+    pub maneuver: String,
+    pub label: String,
+    pub flown: bool,
+    pub t0: f64,
+    pub t1: f64,
+    pub max_lateral_m: f64,
+    pub max_alt_m: f64,
+    pub max_heading_deg: f64,
+    /// 기수가 허용오차를 벗어나 있던 시간(s)
+    pub heading_out_s: f64,
+    pub hesitations: usize,
+    pub stops: usize,
+    pub faults: Vec<String>,
+}
+
+/// 타임라인에 표시할 감점 사건
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExamEvent {
+    pub t: f64,
+    pub duration_s: f64,
+    /// "hesitation" | "stop" | "heading" | "hover_fail"
+    pub kind: String,
+    pub segment: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExamScore {
+    pub hovers: Vec<HoverCheck>,
+    pub moves: Vec<MoveCheck>,
+    pub events: Vec<ExamEvent>,
+    pub hover_pass: usize,
+    pub hover_total: usize,
+    pub hesitations: usize,
+    pub stops: usize,
+    pub heading_faults: usize,
+}
+
+/// 같은 지점에서 기수만 바꿔 정지할 때 다음 단계로 넘어가는 기수 차(도)
+const PHASE_SWITCH_DEG: f64 = 45.0;
+
+struct Row {
+    t: f64,
+    x: f64,
+    y: f64,
+    alt: f64,
+    heading: f64,
+}
+
+fn rows(log: &[f32]) -> Vec<Row> {
+    log.chunks_exact(STRIDE)
+        .map(|r| Row {
+            t: r[0] as f64,
+            x: r[1] as f64,
+            y: r[2] as f64,
+            alt: r[8] as f64,
+            heading: r[9] as f64,
+        })
+        .collect()
+}
+
+fn is_move(p: &Path) -> bool {
+    matches!(p, Path::Line { .. } | Path::Arc { .. })
+}
+
+/// 수평으로 1m 이상 움직이는 구간(수직 이착륙은 제외)
+fn move_endpoints(p: &Path, start: [f64; 3]) -> Option<([f64; 2], [f64; 2])> {
+    match p {
+        Path::Line { from, to } => {
+            let d = dist([from[0], from[1]], [to[0], to[1]]);
+            (d > 1.0).then_some(([from[0], from[1]], [to[0], to[1]]))
+        }
+        Path::Arc {
+            center,
+            radius,
+            phi1_deg,
+            ..
+        } => {
+            let e = phi1_deg.to_radians();
+            Some((
+                [start[0], start[1]],
+                [center[0] + radius * e.sin(), center[1] + radius * e.cos()],
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// 비행 기록 전체를 시험 코스 기준으로 채점한다. `log`는 record.rs 형식.
+pub fn score_exam(course: &Course, log: &[f32], tol: &Tolerances, ref_dt: f64) -> ExamScore {
+    let path: Vec<RefPoint> = course.polyline(ref_dt);
+    let cmp = compare(course, log, tol, ref_dt);
+    let rows = rows(log);
+    let n = rows.len();
+    let seg_of: Vec<Option<usize>> = cmp
+        .per_sample
+        .iter()
+        .map(|p| (p[0] >= 0.0).then(|| path[p[0] as usize].segment))
+        .collect();
+    let dt_s = if n > 1 {
+        (rows[n - 1].t - rows[0].t) / (n - 1) as f64
+    } else {
+        0.02
+    };
+    let mut out = ExamScore::default();
+
+    // ── 정지비행: 이동 구간 사이에 있는 정지 구간 묶음(체인)별로 본다 ──
+    let segs = &course.segments;
+    let mut k = 0;
+    while k < segs.len() {
+        if is_move(&segs[k].path) {
+            k += 1;
+            continue;
+        }
+        let first = k;
+        while k < segs.len() && !is_move(&segs[k].path) {
+            k += 1;
+        }
+        let prev_move = first.checked_sub(1);
+        let next_move = (k < segs.len()).then_some(k);
+        let holds: Vec<usize> = (first..k)
+            .filter(|&i| {
+                let s = &segs[i];
+                // 비상조작의 정지는 "비상" 구호 대기·착륙장 위 일시 정지라 호버링 판정을 하지 않는다
+                matches!(s.path, Path::Hold) && s.scored && s.maneuver != "emergency"
+            })
+            .collect();
+        if holds.is_empty() {
+            continue;
+        }
+        let lo_seg = prev_move.unwrap_or(first);
+        let hi_seg = next_move.unwrap_or(segs.len() - 1);
+        let center = segs[holds[0]].start;
+        let near = |r: &Row| {
+            dist([r.x, r.y], [center[0], center[1]]) <= 2.0 * tol.position_radius_m
+                && (r.alt - center[2]).abs() <= 2.0 * tol.altitude_band_m
+        };
+        // 창: 앞 이동 구간을 마치고 지점에 다가온 때부터, 다음 이동 구간으로 떠날 때까지
+        let s_first = (0..n).find(|&i| seg_of[i].is_some_and(|s| s >= lo_seg));
+        let mut checks: Vec<HoverCheck> = holds
+            .iter()
+            .map(|&h| {
+                let s = &segs[h];
+                HoverCheck {
+                    segment: h,
+                    maneuver: s.maneuver.clone(),
+                    label: s.label.clone(),
+                    target_heading_deg: s.start_heading_deg,
+                    required_s: required_hold(course, h, tol),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        if let Some(s_first) = s_first {
+            let end = (s_first..n)
+                .find(|&i| {
+                    seg_of[i].is_some_and(|s| s >= hi_seg && next_move.is_some()) && !near(&rows[i])
+                })
+                .unwrap_or(n);
+            let start = (s_first..end)
+                .rev()
+                .find(|&i| {
+                    seg_of[i].is_some_and(|s| s <= lo_seg && prev_move.is_some()) && !near(&rows[i])
+                })
+                .map(|i| i + 1)
+                .unwrap_or(s_first);
+            // 기수로 단계를 나눈다(같은 지점에서 기수만 바꿔 가며 여러 번 정지하는 경우)
+            let mut phase = vec![usize::MAX; n];
+            let mut p = 0usize;
+            for i in start..end {
+                if seg_of[i].is_none() {
+                    continue;
+                }
+                // 다음 정지 기수 쪽으로 45° 안까지 돌렸으면 다음 단계(기수 전환 도중 지나가는 방향에 걸리지 않게 한 단계씩)
+                let h = rows[i].heading;
+                if p + 1 < holds.len()
+                    && ang(h, checks[p + 1].target_heading_deg) <= PHASE_SWITCH_DEG
+                {
+                    p += 1;
+                }
+                phase[i] = p;
+            }
+            for (pi, c) in checks.iter_mut().enumerate() {
+                let idx: Vec<usize> = (start..end).filter(|&i| phase[i] == pi).collect();
+                let e_point = is_e_point(course, c.segment);
+                judge_hover(c, e_point, &idx, &rows, segs, tol, &near);
+            }
+        }
+        for c in checks {
+            out.hover_total += 1;
+            if c.pass {
+                out.hover_pass += 1;
+            } else if c.attempted {
+                out.events.push(ExamEvent {
+                    t: c.hold_t0,
+                    duration_s: c.longest_hold_s.max(1.0),
+                    kind: "hover_fail".into(),
+                    segment: c.segment,
+                    text: format!("{}: {}", c.label, c.faults.join(", ")),
+                });
+            }
+            out.hovers.push(c);
+        }
+    }
+
+    // ── 이동 구간: 머뭇거림·멈춤, 기수, 경로 이탈 ──
+    let speed = |i: usize| {
+        let a = i.saturating_sub(5);
+        let b = (i + 5).min(n - 1);
+        let dt = rows[b].t - rows[a].t;
+        if dt <= 0.0 {
+            return 0.0;
+        }
+        dist([rows[a].x, rows[a].y], [rows[b].x, rows[b].y]) / dt
+    };
+    for (si, s) in segs.iter().enumerate() {
+        let Some((p0, p1)) = move_endpoints(&s.path, s.start) else {
+            continue;
+        };
+        let idx: Vec<usize> = (0..n).filter(|&i| seg_of[i] == Some(si)).collect();
+        let mut m = MoveCheck {
+            segment: si,
+            maneuver: s.maneuver.clone(),
+            label: s.label.clone(),
+            flown: !idx.is_empty(),
+            ..Default::default()
+        };
+        if let (Some(&a), Some(&b)) = (idx.first(), idx.last()) {
+            m.t0 = rows[a].t;
+            m.t1 = rows[b].t;
+        }
+        // 시작·끝 지점 1m 안(가속·감속 구간)은 멈춤·기수를 보지 않는다
+        let mid = |i: usize| {
+            let q = [rows[i].x, rows[i].y];
+            dist(q, p0) > tol.position_radius_m && dist(q, p1) > tol.position_radius_m
+        };
+        let mut slow: Option<(usize, usize)> = None;
+        let mut head: Option<(usize, usize, f64)> = None;
+        let flush_slow =
+            |run: Option<(usize, usize)>, m: &mut MoveCheck, ev: &mut Vec<ExamEvent>| {
+                if let Some((a, b)) = run {
+                    let d = rows[b].t - rows[a].t + dt_s;
+                    if d >= tol.hesitation_min_s {
+                        let stop = d >= tol.stop_fault_s;
+                        if stop {
+                            m.stops += 1;
+                        } else {
+                            m.hesitations += 1;
+                        }
+                        ev.push(ExamEvent {
+                            t: rows[a].t,
+                            duration_s: d,
+                            kind: if stop { "stop" } else { "hesitation" }.into(),
+                            segment: si,
+                            text: format!(
+                                "{}: {} {:.1}초",
+                                s.label,
+                                if stop { "멈춤" } else { "머뭇거림" },
+                                d
+                            ),
+                        });
+                    }
+                }
+            };
+        let flush_head = |run: Option<(usize, usize, f64)>, ev: &mut Vec<ExamEvent>| -> bool {
+            if let Some((a, b, worst)) = run {
+                let d = rows[b].t - rows[a].t + dt_s;
+                if d >= tol.hesitation_min_s {
+                    ev.push(ExamEvent {
+                        t: rows[a].t,
+                        duration_s: d,
+                        kind: "heading".into(),
+                        segment: si,
+                        text: format!("{}: 기수 {:.0}° 벗어남 ({:.1}초)", s.label, worst, d),
+                    });
+                    return true;
+                }
+            }
+            false
+        };
+        let mut heading_events = 0usize;
+        let mut prev: Option<usize> = None;
+        for &i in &idx {
+            // 표본이 끊기면(다른 구간에 붙었다가 돌아오면) 연속 구간도 끊는다
+            let contiguous = prev.is_some_and(|q| i == q + 1);
+            prev = Some(i);
+            if !contiguous {
+                flush_slow(slow.take(), &mut m, &mut out.events);
+                if flush_head(head.take(), &mut out.events) {
+                    heading_events += 1;
+                }
+            }
+            let ps = &cmp.per_sample[i];
+            m.max_lateral_m = m.max_lateral_m.max(ps[1] as f64);
+            m.max_alt_m = m.max_alt_m.max(ps[2] as f64);
+            // 시작·끝 지점 1m 안은 그 지점의 정지비행·기수 전환과 겹치므로 이동 구간의 기수 판정에서 뺀다
+            let in_mid = mid(i);
+            let herr = if in_mid {
+                ang(rows[i].heading, path[ps[0] as usize].heading_deg)
+            } else {
+                0.0
+            };
+            m.max_heading_deg = m.max_heading_deg.max(herr);
+            if herr > tol.heading_tolerance_deg {
+                m.heading_out_s += dt_s;
+                head = Some(match head {
+                    Some((a, _, w)) => (a, i, w.max(herr)),
+                    None => (i, i, herr),
+                });
+            } else if flush_head(head.take(), &mut out.events) {
+                heading_events += 1;
+            }
+            if in_mid && speed(i) < tol.stop_speed_mps {
+                slow = Some(match slow {
+                    Some((a, _)) => (a, i),
+                    None => (i, i),
+                });
+            } else {
+                flush_slow(slow.take(), &mut m, &mut out.events);
+            }
+        }
+        flush_slow(slow.take(), &mut m, &mut out.events);
+        if flush_head(head.take(), &mut out.events) {
+            heading_events += 1;
+        }
+
+        if !m.flown {
+            m.faults.push("수행하지 않음".into());
+        }
+        if m.hesitations > 0 {
+            m.faults.push(format!("머뭇거림 {}회", m.hesitations));
+        }
+        if m.stops > 0 {
+            m.faults.push(format!("멈춤 {}회", m.stops));
+        }
+        if heading_events > 0 {
+            m.faults
+                .push(format!("기수 이탈 최대 {:.0}°", m.max_heading_deg));
+        }
+        if s.scored && m.max_lateral_m > tol.path_lateral_m {
+            m.faults
+                .push(format!("경로 이탈 최대 {:.1}m", m.max_lateral_m));
+        }
+        if s.scored && m.max_alt_m > tol.altitude_band_m {
+            m.faults.push(format!("고도 이탈 최대 {:.1}m", m.max_alt_m));
+        }
+        out.hesitations += m.hesitations;
+        out.stops += m.stops;
+        out.heading_faults += heading_events;
+        out.moves.push(m);
+    }
+    out.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    out
+}
+
+/// 정지비행 지점이 E지점이면 전후 허용 범위가 넓다
+fn is_e_point(course: &Course, h: usize) -> bool {
+    course.segments[h].maneuver == "straight" && {
+        // 직진 비행에서 가장 먼 정지 지점
+        let far = course
+            .segments
+            .iter()
+            .filter(|s| s.maneuver == "straight" && matches!(s.path, Path::Hold))
+            .map(|s| s.start[1])
+            .fold(f64::MIN, f64::max);
+        (course.segments[h].start[1] - far).abs() < 1e-6
+    }
+}
+
+fn required_hold(course: &Course, h: usize, tol: &Tolerances) -> f64 {
+    if is_e_point(course, h) {
+        tol.e_point_hover_s[0]
+    } else {
+        tol.hover_min_s
+    }
+}
+
+fn judge_hover(
+    c: &mut HoverCheck,
+    e_point: bool,
+    idx: &[usize],
+    rows: &[Row],
+    segs: &[crate::course::Segment],
+    tol: &Tolerances,
+    near: &dyn Fn(&Row) -> bool,
+) {
+    let seg = &segs[c.segment];
+    let center = seg.start;
+    // E지점은 전후 e_point_longitudinal_m, 좌우 path_lateral_m
+    let pos_ok = |r: &Row| {
+        if e_point {
+            (r.x - center[0]).abs() <= tol.path_lateral_m
+                && (r.y - center[1]).abs() <= tol.e_point_longitudinal_m
+        } else {
+            dist([r.x, r.y], [center[0], center[1]]) <= tol.position_radius_m
+        }
+    };
+    let alt_ok = |r: &Row| (r.alt - center[2]).abs() <= tol.altitude_band_m;
+    let head_ok = |r: &Row| ang(r.heading, c.target_heading_deg) <= tol.heading_tolerance_deg;
+    let strict = |r: &Row| pos_ok(r) && alt_ok(r) && head_ok(r);
+
+    c.attempted = idx.iter().any(|&i| near(&rows[i]));
+    let mut run: Option<usize> = None;
+    let mut prev: Option<usize> = None;
+    let (mut first_in, mut last_out) = (None, None);
+    for &i in idx {
+        let r = &rows[i];
+        // 표본이 끊기면(지상, 다른 단계) 연속 구간도 끊는다
+        if prev.is_some_and(|q| i != q + 1) {
+            run = None;
+        }
+        prev = Some(i);
+        if strict(r) {
+            first_in.get_or_insert(i);
+            last_out = Some(i);
+            let a = *run.get_or_insert(i);
+            let held = r.t - rows[a].t;
+            if held > c.longest_hold_s {
+                c.longest_hold_s = held;
+                c.hold_t0 = rows[a].t;
+            }
+        } else {
+            run = None;
+        }
+    }
+    let (mut pos_fault, mut alt_fault, mut head_fault) = (false, false, false);
+    if let (Some(a), Some(b)) = (first_in, last_out) {
+        for &i in idx.iter().filter(|&&i| i >= a && i <= b) {
+            let r = &rows[i];
+            c.max_pos_m = c.max_pos_m.max(dist([r.x, r.y], [center[0], center[1]]));
+            c.max_alt_m = c.max_alt_m.max((r.alt - center[2]).abs());
+            c.max_heading_deg = c.max_heading_deg.max(ang(r.heading, c.target_heading_deg));
+            pos_fault |= !pos_ok(r);
+            alt_fault |= !alt_ok(r);
+            head_fault |= !head_ok(r);
+        }
+    } else if let Some(&a) = idx.first() {
+        c.hold_t0 = rows[a].t;
+    }
+    c.pass = c.longest_hold_s >= c.required_s;
+    if !c.attempted {
+        c.faults.push("수행하지 않음".into());
+    } else if first_in.is_none() {
+        c.faults.push("허용 범위에 들어가지 못함".into());
+    } else if !c.pass {
+        c.faults.push(format!(
+            "정지 시간 부족 {:.1}초 / {:.0}초",
+            c.longest_hold_s, c.required_s
+        ));
+    }
+    if pos_fault {
+        c.faults.push(format!("위치 이탈 최대 {:.1}m", c.max_pos_m));
+    }
+    if alt_fault {
+        c.faults.push(format!("고도 이탈 ±{:.1}m", c.max_alt_m));
+    }
+    if head_fault {
+        c.faults
+            .push(format!("기수 이탈 {:.0}°", c.max_heading_deg));
+    }
+}
+
+/// 두 방위(도) 사이의 각도 차(0~180)
+fn ang(a: f64, b: f64) -> f64 {
+    wrap_deg(a - b).abs()
+}
+
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
@@ -118,6 +622,147 @@ mod tests {
         let r = evaluate_hover(&s, [0.0, 0.0], 4.0, &tol);
         assert!(!r.pass, "{r:?}");
         assert!(r.longest_hold_s < 3.5);
+    }
+
+    mod exam {
+        use super::super::*;
+        use crate::compare::tests::demo_log;
+        use crate::rules::test_rules;
+
+        fn score(log: &[f32]) -> ExamScore {
+            let rules = test_rules();
+            let course = crate::course::exam_course(&rules, Default::default());
+            score_exam(&course, log, &rules.tolerances, 0.1)
+        }
+
+        /// A→E 직진 도중(y ≈ 20m) `secs`초 동안 제자리에 멈춘 기록을 만든다
+        fn with_pause(log: &[f32], secs: f64) -> Vec<f32> {
+            let n = log.len() / STRIDE;
+            let at = (0..n)
+                .find(|&i| log[i * STRIDE + 2] > 20.0)
+                .expect("직진 구간");
+            let dt = log[STRIDE] - log[0];
+            let extra = (secs / dt as f64).round() as usize;
+            let mut out = log[..at * STRIDE].to_vec();
+            let row = &log[at * STRIDE..(at + 1) * STRIDE];
+            for k in 0..extra {
+                let mut r = row.to_vec();
+                r[0] += k as f32 * dt;
+                out.extend_from_slice(&r);
+            }
+            for r in log[at * STRIDE..].chunks(STRIDE) {
+                let mut r = r.to_vec();
+                r[0] += extra as f32 * dt;
+                out.extend_from_slice(&r);
+            }
+            out
+        }
+
+        #[test]
+        fn demo_flight_scores_clean() {
+            let (_, log) = demo_log(0.0);
+            let s = score(&log);
+            for h in &s.hovers {
+                assert!(h.pass && h.faults.is_empty(), "{h:?}");
+                assert!(h.longest_hold_s >= h.required_s);
+            }
+            assert_eq!(s.hover_total, 18, "판정하는 정지비행 수");
+            assert_eq!(s.hover_pass, 18);
+            assert_eq!(
+                (s.hesitations, s.stops, s.heading_faults),
+                (0, 0, 0),
+                "{:?}",
+                s.events
+            );
+            for m in &s.moves {
+                assert!(m.flown && m.faults.is_empty(), "{m:?}");
+            }
+            let e = s.hovers.iter().find(|h| h.required_s < 5.0).expect("E지점");
+            assert_eq!(e.maneuver, "straight");
+        }
+
+        #[test]
+        fn short_pause_is_hesitation_long_pause_is_stop() {
+            let (_, log) = demo_log(0.0);
+            let s = score(&with_pause(&log, 2.0));
+            assert_eq!((s.hesitations, s.stops), (1, 0), "{:?}", s.events);
+            let ev = s.events.iter().find(|e| e.kind == "hesitation").unwrap();
+            assert!((ev.duration_s - 2.0).abs() < 0.4, "{ev:?}");
+            let s = score(&with_pause(&log, 4.0));
+            assert_eq!((s.hesitations, s.stops), (0, 1), "{:?}", s.events);
+            // 전체 정지비행 판정은 그대로
+            assert_eq!(s.hover_pass, s.hover_total);
+        }
+
+        #[test]
+        fn heading_off_by_20_degrees_fails_hover() {
+            let rules = test_rules();
+            let course = crate::course::exam_course(&rules, Default::default());
+            let (_, mut log) = demo_log(0.0);
+            // A지점 첫 정지비행(구간 4) 동안 기수를 20° 돌려 둔다
+            let seg = &course.segments[4];
+            for r in log.chunks_mut(STRIDE) {
+                let t = r[0] as f64;
+                if t > seg.t0 + 0.5 && t < seg.t0 + seg.duration - 0.5 {
+                    r[9] += 20.0;
+                }
+            }
+            let s = score(&log);
+            let h = s.hovers.iter().find(|h| h.segment == 4).unwrap();
+            assert!(!h.pass, "{h:?}");
+            assert!(h.faults.iter().any(|f| f.contains("기수")), "{h:?}");
+            assert!(h.max_heading_deg > 15.0);
+            // 다른 정지비행은 영향을 받지 않는다
+            assert_eq!(s.hover_pass, s.hover_total - 1);
+        }
+
+        #[test]
+        fn heading_drift_while_flying_backward_is_reported() {
+            let rules = test_rules();
+            let course = crate::course::exam_course(&rules, Default::default());
+            let (_, mut log) = demo_log(0.0);
+            // 후진 비행(E → A) 중간 2초 동안 기수가 25° 돌아감
+            let seg = &course.segments[13];
+            let mid = seg.t0 + seg.duration / 2.0;
+            for r in log.chunks_mut(STRIDE) {
+                let t = r[0] as f64;
+                if (t - mid).abs() < 1.0 {
+                    r[9] -= 25.0;
+                }
+            }
+            let s = score(&log);
+            assert_eq!(s.heading_faults, 1, "{:?}", s.events);
+            let m = s.moves.iter().find(|m| m.segment == 13).unwrap();
+            assert!(m.max_heading_deg > 20.0 && m.heading_out_s > 1.5, "{m:?}");
+            assert_eq!(s.hover_pass, s.hover_total);
+        }
+
+        #[test]
+        fn altitude_bump_is_reported() {
+            let rules = test_rules();
+            let course = crate::course::exam_course(&rules, Default::default());
+            let (_, mut log) = demo_log(0.0);
+            // B지점 정지비행 도중 2초 동안 0.8m 높게
+            let i = course
+                .segments
+                .iter()
+                .position(|s| s.maneuver == "triangle" && matches!(s.path, Path::Hold))
+                .unwrap();
+            let seg = &course.segments[i];
+            for r in log.chunks_mut(STRIDE) {
+                let t = r[0] as f64;
+                if t > seg.t0 + 1.5 && t < seg.t0 + 3.5 {
+                    r[8] += 0.8;
+                }
+            }
+            let h = score(&log)
+                .hovers
+                .into_iter()
+                .find(|h| h.segment == i)
+                .unwrap();
+            assert!(!h.pass, "{h:?}");
+            assert!(h.faults.iter().any(|f| f.contains("고도")), "{h:?}");
+        }
     }
 
     #[test]

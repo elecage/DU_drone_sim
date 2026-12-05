@@ -1,13 +1,14 @@
 {
   "id": "ts-1jong",
-  "version": "2021.03.04-draft.1",
+  "version": "2021.03.04-draft.2",
   "title": "무인멀티콥터(1종) 실기시험 규정팩 초안",
   "source": "한국교통안전공단 초경량비행장치 조종자 실기시험표준서(2021.3.4 제정), 1종 실기시험 세부 평가기준",
   "status": "draft",
   "notes": [
     "좌표는 ENU(m), 원점 = A지점(호버링 위치) 지면, +y = E지점 방향, +x = 조종자 기준 오른쪽.",
     "course.verified=false 인 좌표는 표준서 도면(시험장 규격) 판독값이므로 교수 검수 후 확정한다.",
-    "정성 항목(속도 일정성, 과도한 에일러론 등)의 수치 기준은 교관 합의 전까지 비워 둔다."
+    "정성 항목(속도 일정성, 과도한 에일러론 등)의 수치 기준은 교관 합의 전까지 비워 둔다.",
+    "draft.2: 기수 방향 ±15°, 이동 중 멈춤 판정(속도 0.3m/s 미만이 0.5초 이상이면 머뭇거림, 3초 이상이면 멈춤) 추가. 수치는 교수 검수 후 확정."
   ],
   "course": {
     "verified": false,
@@ -39,7 +40,11 @@
     "emergency_climb_m": 2.0,
     "emergency_speed_factor": 1.5,
     "emergency_pause_altitude_m": 1.0,
-    "landing_corrections_max": 1
+    "landing_corrections_max": 1,
+    "heading_tolerance_deg": 15.0,
+    "stop_speed_mps": 0.3,
+    "hesitation_min_s": 0.5,
+    "stop_fault_s": 3.0
   },
   "maneuvers": [
     { "id": "takeoff", "name": "이륙비행", "mode": "any" },

@@ -134,7 +134,7 @@ pub fn compare(course: &Course, log: &[f32], tol: &Tolerances, ref_dt: f64) -> C
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::airframe::test_airframe;
     use crate::course::{exam_course, CourseOptions};
@@ -143,7 +143,7 @@ mod tests {
     use crate::rules::test_rules;
     use crate::sim::{Sim, DT};
 
-    fn demo_log(offset_x: f64) -> (Course, Vec<f32>) {
+    pub(crate) fn demo_log(offset_x: f64) -> (Course, Vec<f32>) {
         let rules = test_rules();
         let course = exam_course(&rules, CourseOptions::default());
         let mut sim = Sim::new(test_airframe(), rules.point("H").unwrap(), 0.0);

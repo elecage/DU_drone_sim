@@ -11,6 +11,7 @@ import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator"
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import rules from "../../../rules/ts-1jong.json";
 import { MAX_MOTORS, STATE, type AirframeInfo, type CourseSegment } from "../sim/protocol";
 import { Course, coursePoint, enu } from "./course";
@@ -19,7 +20,18 @@ import { PathOverlay } from "./paths";
 import { washAt, type WashSource } from "./downwash";
 
 export { coursePoint };
-export type ViewMode = "pilot" | "fpv" | "examiner";
+/** 비행 중 시점: 일반 조종·FPV·시험감독관. 리플레이 분석에는 추적·위·옆 시점이 더 있다 */
+export type ViewMode = "pilot" | "fpv" | "examiner" | "chase" | "top" | "side";
+
+/** 4분할 화면의 배치(왼쪽 위, 오른쪽 위, 왼쪽 아래, 오른쪽 아래) */
+export const SPLIT_VIEWS: ViewMode[] = ["pilot", "chase", "top", "side"];
+const SPLIT_PORTS = [
+  new Viewport(0, 0.5, 0.5, 0.5),
+  new Viewport(0.5, 0.5, 0.5, 0.5),
+  new Viewport(0, 0, 0.5, 0.5),
+  new Viewport(0.5, 0, 0.5, 0.5),
+];
+const FULL = new Viewport(0, 0, 1, 1);
 
 const EYE_HEIGHT = 1.6;
 
@@ -33,6 +45,10 @@ export class SimScene {
   private shadows: ShadowGenerator;
   private cameras: Record<ViewMode, UniversalCamera>;
   private view: ViewMode = "pilot";
+  private split = false;
+  /** 리플레이 중에는 실시간 궤적을 쌓지 않는다 */
+  replayMode = false;
+  private chaseHeading = 0;
   private lastRender = performance.now();
   private latest: Float64Array | null = null;
   private airframe: AirframeInfo | null = null;
@@ -73,7 +89,14 @@ export class SimScene {
     const off = rules.course.examiner_offset_from_p_m;
     const examiner = new UniversalCamera("examiner", enu(px + off, py - 0.8, 1.7), this.scene);
     examiner.fov = 1.1;
-    this.cameras = { pilot, fpv, examiner };
+    // 분석용: 기체 뒤를 따라가는 추적, 바로 위에서 내려다보기(위 = 전방), 오른쪽 옆에서 보기(고도 변화)
+    const chase = new UniversalCamera("chase", new Vector3(0, 3, -10), this.scene);
+    chase.fov = 0.9;
+    const top = new UniversalCamera("top", new Vector3(0, 25, 0), this.scene);
+    top.fov = 0.8;
+    const side = new UniversalCamera("side", new Vector3(14, 3, 0), this.scene);
+    side.fov = 0.8;
+    this.cameras = { pilot, fpv, examiner, chase, top, side };
     for (const c of Object.values(this.cameras)) {
       c.minZ = 0.05;
       c.inputs.clear(); // 마우스로 시점이 흔들리지 않게 한다. 줌은 setZoom으로만.
@@ -96,9 +119,10 @@ export class SimScene {
           return [wx + a, wy + b, wz + c];
         }, dt);
         this.drone?.update(s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS), s[STATE.armed] > 0.5, dt);
-        this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
+        if (!this.replayMode)
+          this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
       }
-      if (this.view !== "fpv") this.cameras[this.view].setTarget(this.anchor.position);
+      this.updateCameras(s, dt);
     });
   }
 
@@ -137,17 +161,48 @@ export class SimScene {
     return this.paths;
   }
 
-  setView(v: ViewMode) {
-    this.view = v;
-    this.scene.activeCamera = this.cameras[v];
-    // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
-    this.drone?.root.setEnabled(v !== "fpv");
+  /** 고정 시점은 기체를 바라보게, 따라가는 시점은 기체 위치로 옮긴다 */
+  private updateCameras(s: Float64Array | null, dt: number) {
+    const p = this.anchor.position;
+    const c = this.cameras;
+    c.pilot.setTarget(p);
+    c.examiner.setTarget(p);
+    const h = s ? (s[STATE.headingDeg] * Math.PI) / 180 : 0;
+    // 기수 변화를 조금 늦게 따라가 화면이 흔들리지 않게
+    let d = h - this.chaseHeading;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.chaseHeading += d * Math.min(1, dt * 3);
+    const fx = Math.sin(this.chaseHeading);
+    const fz = Math.cos(this.chaseHeading);
+    c.chase.position.set(p.x - fx * 8, p.y + 2.5, p.z - fz * 8);
+    c.chase.setTarget(p);
+    // 바로 위: 화면 위쪽이 전방(E지점)이 되도록 아주 조금 뒤에서 내려다본다
+    c.top.position.set(p.x, p.y + 22, p.z - 0.01);
+    c.top.setTarget(p);
+    c.side.position.set(p.x + 14, p.y + 0.3, p.z);
+    c.side.setTarget(p);
   }
 
-  /** 줌: 시야각을 바꾼다. factor > 1 이면 확대 */
+  setView(v: ViewMode) {
+    this.view = v;
+    if (!this.split) this.scene.activeCamera = this.cameras[v];
+    // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
+    this.drone?.root.setEnabled(this.split || v !== "fpv");
+  }
+
+  /** 4분할 화면(리플레이 분석용) */
+  setSplit(on: boolean) {
+    this.split = on;
+    this.scene.activeCameras = on ? SPLIT_VIEWS.map((v) => this.cameras[v]) : [];
+    SPLIT_VIEWS.forEach((v, i) => (this.cameras[v].viewport = on ? SPLIT_PORTS[i] : FULL));
+    if (on) this.scene.activeCamera = this.cameras[SPLIT_VIEWS[0]];
+    this.setView(this.view);
+  }
+
+  /** 줌: 시야각을 바꾼다. factor > 1 이면 확대. 4분할에서는 네 화면 모두 */
   zoom(factor: number) {
-    const c = this.cameras[this.view];
-    c.fov = Math.min(1.4, Math.max(0.15, c.fov / factor));
+    const cams = this.split ? SPLIT_VIEWS.map((v) => this.cameras[v]) : [this.cameras[this.view]];
+    for (const c of cams) c.fov = Math.min(1.4, Math.max(0.15, c.fov / factor));
   }
 
   applyState(s: Float64Array) {

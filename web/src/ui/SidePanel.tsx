@@ -74,13 +74,18 @@ export function useAccount(): Account & { reload: () => void; memberships: Membe
   };
 }
 
+type OnReplay = (row: FlightRow) => Promise<void>;
+
 export function SidePanel({
   account,
   flightsVersion,
+  onReplay,
 }: {
   account: ReturnType<typeof useAccount>;
   /** 기록을 저장할 때마다 올라가 목록을 새로 읽게 한다 */
   flightsVersion: number;
+  /** 저장된 기록 리플레이(시뮬레이터 준비 후에만) */
+  onReplay?: OnReplay;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("account");
@@ -102,8 +107,8 @@ export function SidePanel({
           </div>
           <div className="side-body">
             {tab === "account" && <AccountTab account={account} />}
-            {tab === "flights" && <FlightsTab account={account} version={flightsVersion} />}
-            {tab === "classes" && isProfessor && <ClassesTab account={account} />}
+            {tab === "flights" && <FlightsTab account={account} version={flightsVersion} onReplay={onReplay} />}
+            {tab === "classes" && isProfessor && <ClassesTab account={account} onReplay={onReplay} />}
           </div>
         </>
       )}
@@ -209,9 +214,12 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
   );
 }
 
-function FlightList({ rows, showName }: { rows: FlightRow[]; showName?: boolean }) {
+function FlightList({ rows, showName, onReplay }: { rows: FlightRow[]; showName?: boolean; onReplay?: OnReplay }) {
+  const { busy, run, view } = useAsync();
   if (rows.length === 0) return <div className="muted">기록이 없습니다.</div>;
   return (
+    <>
+    {view}
     <table className="list">
       <thead>
         <tr>
@@ -220,6 +228,8 @@ function FlightList({ rows, showName }: { rows: FlightRow[]; showName?: boolean 
           <th>시간</th>
           <th>최고 고도</th>
           <th>이동</th>
+          <th>정지비행</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -230,14 +240,39 @@ function FlightList({ rows, showName }: { rows: FlightRow[]; showName?: boolean 
             <td>{f.duration_s.toFixed(0)}s</td>
             <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
             <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
+            <td title={examTitle(f)}>
+              {f.auto_score?.exam ? `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}` : "-"}
+            </td>
+            <td>
+              {onReplay && f.log_path && (
+                <button className="small-btn" disabled={busy} onClick={() => run(() => onReplay(f))} title="다각도 리플레이">
+                  ▶
+                </button>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+    </>
   );
 }
 
-function FlightsTab({ account, version }: { account: ReturnType<typeof useAccount>; version: number }) {
+function examTitle(f: FlightRow) {
+  const e = f.auto_score?.exam;
+  if (!e) return "";
+  return `정지비행 ${e.hover_pass}/${e.hover_total} 통과 · 머뭇거림 ${e.hesitations} · 멈춤 ${e.stops} · 기수 이탈 ${e.heading_faults}`;
+}
+
+function FlightsTab({
+  account,
+  version,
+  onReplay,
+}: {
+  account: ReturnType<typeof useAccount>;
+  version: number;
+  onReplay?: OnReplay;
+}) {
   const [rows, setRows] = useState<FlightRow[]>([]);
   const { run, view } = useAsync();
   const uid = account.session?.user.id;
@@ -247,13 +282,13 @@ function FlightsTab({ account, version }: { account: ReturnType<typeof useAccoun
   if (!uid) return <p className="muted">로그인하면 저장된 기록을 볼 수 있습니다.</p>;
   return (
     <>
-      <FlightList rows={rows} />
+      <FlightList rows={rows} onReplay={onReplay} />
       {view}
     </>
   );
 }
 
-function ClassesTab({ account }: { account: ReturnType<typeof useAccount> }) {
+function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccount>; onReplay?: OnReplay }) {
   const uid = account.session!.user.id;
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -361,7 +396,7 @@ function ClassesTab({ account }: { account: ReturnType<typeof useAccount> }) {
             ))}
           </ul>
           <h4>최근 비행</h4>
-          <FlightList rows={flights} showName />
+          <FlightList rows={flights} showName onReplay={onReplay} />
         </section>
       )}
       {view}

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { SimClient } from "./sim/client";
-import { STATE, type CourseSegment, type WindSetting } from "./sim/protocol";
+import { STATE, type CourseSegment, type ExamScore, type WindSetting } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { DEFAULT_PROFILE, KeyboardSticks, readGamepad, toFunctions, type StickMode } from "./input/input";
 import { supabase } from "./supabase";
-import { saveFlight, type RecordedFlight } from "./data/api";
+import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
+import { ExamView } from "./ui/Exam";
+import { ReplayBar, sampleSegments } from "./ui/Replay";
+import { Replay } from "./replay/replay";
+import { SPLIT_VIEWS } from "./scene/scene";
 
 interface Hud {
   t: number;
@@ -28,6 +32,46 @@ interface Hud {
   gpsX: number;
   gpsY: number;
   gps: GpsHud;
+}
+
+interface ReplaySession {
+  replay: Replay;
+  perSample: Float32Array;
+  segOf: Int32Array;
+  exam: ExamScore;
+  title: string;
+}
+
+const SPLIT_LABEL: Record<string, string> = { pilot: "조종자", chase: "추적", top: "위(위쪽 = 전방)", side: "옆(오른쪽에서)" };
+
+function hudFrom(s: Float64Array): Hud {
+  return {
+    t: s[STATE.t],
+    alt: s[STATE.skidAlt],
+    heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
+    speed: Math.hypot(s[STATE.vx], s[STATE.vy]),
+    onGround: s[STATE.onGround] > 0.5,
+    armed: s[STATE.armed] > 0.5,
+    windX: s[STATE.windX],
+    windY: s[STATE.windY],
+    demoT: s[STATE.demoT],
+    demoSegment: s[STATE.demoSegment],
+    x: s[STATE.x],
+    y: s[STATE.y],
+    gpsX: s[STATE.gpsX],
+    gpsY: s[STATE.gpsY],
+    gps: {
+      fix: s[STATE.gpsFix],
+      sats: s[STATE.sats],
+      hdop: s[STATE.hdop],
+      homeX: s[STATE.homeX],
+      homeY: s[STATE.homeY],
+      rthPhase: s[STATE.rthPhase],
+      active: s[STATE.gpsActive] > 0.5,
+      signal: s[STATE.gpsSignal] > 0.5,
+      rthAborted: s[STATE.rthAborted] > 0.5,
+    },
+  };
 }
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -75,6 +119,20 @@ export default function App() {
   const [showTrail, setShowTrail] = useState(true);
   const [course, setCourse] = useState<{ refPath: Float32Array; segments: CourseSegment[] } | null>(null);
   const account = useAccount();
+  const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
+  // 리플레이: 화면 루프가 읽는 값은 ref, 화면 표시는 state(10Hz로 갱신)
+  const [rp, setRp] = useState<ReplaySession | null>(null);
+  const rpLive = useRef<{ session: ReplaySession | null; t: number; playing: boolean; speed: number }>({
+    session: null,
+    t: 0,
+    playing: false,
+    speed: 1,
+  });
+  const [rpT, setRpT] = useState(0);
+  const [rpPlaying, setRpPlaying] = useState(false);
+  const [rpSpeed, setRpSpeed] = useState(1);
+  const [rpView, setRpView] = useState<ViewMode | "split">("chase");
+  const [showExam, setShowExam] = useState(true);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -86,6 +144,7 @@ export default function App() {
 
     sim.onReady = (info) => {
       setAirframe({ name: info.airframeName, provisional: info.provisional });
+      airframeInfoRef.current = info.airframe;
       scene.setup(info.airframe, info.motorLayout, info.refPath, info.segments);
       setCourse({ refPath: info.refPath, segments: info.segments });
       sim.setWind(windRef.current);
@@ -136,39 +195,27 @@ export default function App() {
       }
       sim.setSticks(toFunctions(raw, stickModeRef.current));
 
-      const s = sim.latest;
+      // 리플레이 중이면 기록에서 보간한 상태를, 아니면 시뮬레이터 상태를 그린다
+      const live = rpLive.current;
+      let s = sim.latest;
+      if (live.session) {
+        const r = live.session.replay;
+        if (live.playing) {
+          live.t = Math.min(r.t1, live.t + dt * live.speed);
+          if (live.t >= r.t1) {
+            live.playing = false;
+            setRpPlaying(false);
+          }
+        }
+        s = r.stateAt(live.t);
+      }
       if (s) {
         scene.applyState(s);
         hudTimer += dt;
         if (hudTimer > 0.1) {
           hudTimer = 0;
-          setHud({
-            t: s[STATE.t],
-            alt: s[STATE.skidAlt],
-            heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
-            speed: Math.hypot(s[STATE.vx], s[STATE.vy]),
-            onGround: s[STATE.onGround] > 0.5,
-            armed: s[STATE.armed] > 0.5,
-            windX: s[STATE.windX],
-            windY: s[STATE.windY],
-            demoT: s[STATE.demoT],
-            demoSegment: s[STATE.demoSegment],
-            x: s[STATE.x],
-            y: s[STATE.y],
-            gpsX: s[STATE.gpsX],
-            gpsY: s[STATE.gpsY],
-            gps: {
-              fix: s[STATE.gpsFix],
-              sats: s[STATE.sats],
-              hdop: s[STATE.hdop],
-              homeX: s[STATE.homeX],
-              homeY: s[STATE.homeY],
-              rthPhase: s[STATE.rthPhase],
-              active: s[STATE.gpsActive] > 0.5,
-              signal: s[STATE.gpsSignal] > 0.5,
-              rthAborted: s[STATE.rthAborted] > 0.5,
-            },
-          });
+          setHud(hudFrom(s));
+          if (live.session) setRpT(live.t);
         }
       }
     });
@@ -178,6 +225,23 @@ export default function App() {
       scene.zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
     };
     const onKey = (e: KeyboardEvent) => {
+      const live = rpLive.current;
+      if (live.session && !(e.target instanceof HTMLInputElement)) {
+        const r = live.session.replay;
+        const seekBy = (d: number) => {
+          live.t = Math.min(r.t1, Math.max(r.t0, live.t + d));
+          setRpT(live.t);
+        };
+        if (e.code === "Space") {
+          e.preventDefault();
+          live.playing = !live.playing;
+          if (live.playing && live.t >= r.t1) live.t = r.t0;
+          setRpPlaying(live.playing);
+        } else if (e.code === "ArrowLeft") seekBy(-5);
+        else if (e.code === "ArrowRight") seekBy(5);
+        else if (e.code === "Comma") seekBy(-1 / 50);
+        else if (e.code === "Period") seekBy(1 / 50);
+      }
       if (e.code === "Equal" || e.code === "NumpadAdd") scene.zoom(1.1);
       if (e.code === "Minus" || e.code === "NumpadSubtract") scene.zoom(1 / 1.1);
     };
@@ -241,6 +305,75 @@ export default function App() {
     }
   };
 
+  // ── 리플레이 ──
+  const openReplay = (data: Float32Array, stride: number, perSample: Float32Array, exam: ExamScore, wind: WindSetting | null, title: string) => {
+    const scene = sceneRef.current;
+    if (!scene || !course) return;
+    const replay = new Replay(data, stride, airframeInfoRef.current, wind);
+    const segOf = sampleSegments(perSample, course.refPath);
+    const session: ReplaySession = { replay, perSample, segOf, exam, title };
+    simRef.current?.pause(true);
+    scene.replayMode = true;
+    scene.overlay?.showAnalyzed(data, stride, perSample, rules.tolerances.position_radius_m, rules.tolerances.altitude_band_m);
+    // 이륙 1초 전부터
+    let first = 0;
+    while (first < replay.n && data[first * stride + 8] < 0.05) first++;
+    const t0 = Math.max(replay.t0, (first < replay.n ? data[first * stride] : replay.t0) - 1);
+    rpLive.current = { session, t: t0, playing: true, speed: rpLive.current.speed };
+    setRp(session);
+    setRpT(t0);
+    setRpPlaying(true);
+    setRpSpeed(rpLive.current.speed);
+    applyRpView(rpView);
+  };
+
+  const closeReplay = () => {
+    const scene = sceneRef.current;
+    rpLive.current = { ...rpLive.current, session: null, playing: false };
+    setRp(null);
+    if (scene) {
+      scene.replayMode = false;
+      scene.setSplit(false);
+      scene.setView(view);
+    }
+    simRef.current?.pause(false);
+  };
+
+  const applyRpView = (v: ViewMode | "split") => {
+    const scene = sceneRef.current;
+    setRpView(v);
+    if (!scene) return;
+    if (v === "split") scene.setSplit(true);
+    else {
+      scene.setSplit(false);
+      scene.setView(v);
+    }
+  };
+
+  const rpSeek = (t: number) => {
+    const r = rpLive.current.session?.replay;
+    if (!r) return;
+    rpLive.current.t = Math.min(r.t1, Math.max(r.t0, t));
+    setRpT(rpLive.current.t);
+  };
+
+  const replaySaved = async (row: FlightRow) => {
+    if (!row.log_path) throw new Error("이 기록에는 원본 로그가 없습니다");
+    if (!simRef.current) return;
+    const raw = await downloadFlightLog(row.log_path);
+    const { data, analysis } = await simRef.current.analyze(raw);
+    const who = row.profiles?.display_name ? `${row.profiles.display_name} · ` : "";
+    setRecorded(null);
+    openReplay(
+      data,
+      row.auto_score?.fields?.length ?? 15,
+      analysis.perSample,
+      analysis.exam,
+      row.auto_score?.wind ?? null,
+      `${who}${new Date(row.started_at).toLocaleString("ko-KR")}`,
+    );
+  };
+
   const save = async () => {
     const uid = account.session?.user.id;
     if (!recorded || !uid) return;
@@ -257,11 +390,11 @@ export default function App() {
   return (
     <div className="app">
       <canvas ref={canvasRef} className="view" />
-      <div className="panel top">
+      <div className="panel top" hidden={!!rp}>
         <strong>동서울대학교 드론 1종 시뮬레이터</strong>
         <span className="muted">개발 뼈대 v0.1</span>
       </div>
-      <div className="panel controls">
+      <div className="panel controls" hidden={!!rp}>
         <div className="group">
           {VIEWS.map((v) => (
             <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
@@ -311,7 +444,7 @@ export default function App() {
           {recording ? "■ 기록 종료" : "● 기록 시작"}
         </button>
       </div>
-      {showGps && (
+      {showGps && !rp && (
         <div className={`panel wind-panel ${showWind ? "second" : ""}`}>
           <GpsControl rtk={rtk} signal={gpsSignal} onRtk={setRtk} onSignal={setGpsSignal} />
         </div>
@@ -332,12 +465,12 @@ export default function App() {
           }}
         />
       )}
-      {showWind && (
+      {showWind && !rp && (
         <div className="panel wind-panel">
           <WindControl value={wind} onChange={setWind} />
         </div>
       )}
-      {demo && hud && hud.demoT >= 0 && course && (
+      {demo && !rp && hud && hud.demoT >= 0 && course && (
         <div className="panel demo-banner">
           <div className="muted">데모 비행 · {MANEUVER_NAME[course.segments[hud.demoSegment]?.maneuver] ?? ""}</div>
           <strong>{course.segments[hud.demoSegment]?.label}</strong>
@@ -350,8 +483,53 @@ export default function App() {
           </div>
         </div>
       )}
-      <SidePanel account={account} flightsVersion={flightsVersion} />
-      {recorded && (
+      <SidePanel account={account} flightsVersion={flightsVersion} onReplay={course ? replaySaved : undefined} />
+      {rp && course && (
+        <ReplayBar
+          replay={rp.replay}
+          t={rpT}
+          playing={rpPlaying}
+          speed={rpSpeed}
+          view={rpView}
+          stickMode={stickMode}
+          segments={course.segments}
+          segOf={rp.segOf}
+          perSample={rp.perSample}
+          events={rp.exam.events}
+          title={rp.title}
+          showExam={showExam}
+          onPlay={(on) => {
+            const live = rpLive.current;
+            if (on && live.session && live.t >= live.session.replay.t1) live.t = live.session.replay.t0;
+            live.playing = on;
+            setRpPlaying(on);
+          }}
+          onSeek={rpSeek}
+          onSpeed={(v) => {
+            rpLive.current.speed = v;
+            setRpSpeed(v);
+          }}
+          onView={applyRpView}
+          onToggleExam={() => setShowExam((v) => !v)}
+          onClose={closeReplay}
+        />
+      )}
+      {rp && showExam && (
+        <div className="panel exam-panel">
+          <strong>자동 채점</strong>
+          <ExamView exam={rp.exam} onSeek={rpSeek} />
+        </div>
+      )}
+      {rp && rpView === "split" && (
+        <div className="split-labels" aria-hidden>
+          {SPLIT_VIEWS.map((v, i) => (
+            <span key={v} className={`split-label q${i}`}>
+              {SPLIT_LABEL[v]}
+            </span>
+          ))}
+        </div>
+      )}
+      {recorded && !rp && (
         <div className="panel result">
           <strong>비행 기록{recorded.demo ? " (데모)" : ""}</strong>
           <div>
@@ -373,9 +551,24 @@ export default function App() {
             ) : (
               <span className="muted">{supabase ? "로그인하면 저장할 수 있습니다" : "오프라인 모드: 저장 안 됨"}</span>
             )}
+            <button
+              onClick={() =>
+                openReplay(
+                  recorded.data,
+                  recorded.meta.fields.length,
+                  recorded.perSample,
+                  recorded.exam,
+                  recorded.wind,
+                  `방금 기록한 비행${recorded.demo ? " (데모)" : ""}`,
+                )
+              }
+            >
+              ▶ 리플레이
+            </button>
             <button onClick={() => setRecorded(null)}>닫기</button>
           </div>
           {saveState.msg && <div className={saveState.ok ? "ok" : "error"}>{saveState.msg}</div>}
+          <ExamView exam={recorded.exam} />
           {course && (
             <ComparisonView
               data={recorded.data}
@@ -387,7 +580,7 @@ export default function App() {
           )}
         </div>
       )}
-      <div className="panel hud">
+      <div className="panel hud" hidden={!!rp}>
         {hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>
@@ -432,7 +625,7 @@ export default function App() {
           <div className="muted small">흰 화살표 = 기체, 파란 점 = GPS가 알려 준 위치</div>
         </div>
       )}
-      <div className="panel help muted">
+      <div className="panel help muted" hidden={!!rp}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>
