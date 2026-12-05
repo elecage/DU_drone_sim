@@ -52,7 +52,9 @@ export function classStats(members: MemberRow[], flights: FlightRow[]): StudentS
     if (m.status === "approved") ensure(m.user_id, m.profiles?.display_name ?? "?", m.profiles?.student_no ?? null);
   for (const f of flights) {
     if (f.auto_score?.demo) continue; // 데모 비행 기록은 학생 실력이 아니다
-    const s = ensure(f.user_id, f.profiles?.display_name ?? "?", null);
+    // 승인된 학생만 센다(교수 본인, 거절·대기 중인 사람의 기록은 빼고)
+    const s = by.get(f.user_id);
+    if (!s) continue;
     s.flights++;
     s.minutes += f.duration_s / 60;
     if (!s.last || f.started_at > s.last) s.last = f.started_at;

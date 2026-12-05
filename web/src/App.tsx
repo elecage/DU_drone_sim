@@ -690,13 +690,20 @@ export default function App() {
   const lessonDemo = (w: Week) => {
     setShowCurriculum(false);
     setLesson(null);
+    // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
+    if (demo) simRef.current?.demo(false);
     applySetup(w);
     sceneRef.current?.overlay?.clearTrails();
-    setDemoTitle(`${w.week}회차 데모 · ${w.title}`);
+    const title = `${w.week}회차 데모 · ${w.title}`;
+    setDemoTitle(title);
     speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
       mode: "interrupt",
     });
-    startAfterBriefing(() => simRef.current?.lessonDemo(JSON.stringify(w.demo)));
+    startAfterBriefing(() => {
+      // 앞 데모가 끝나며 제목이 지워졌을 수 있다
+      setDemoTitle(title);
+      simRef.current?.lessonDemo(JSON.stringify(w.demo));
+    });
   };
   const startLesson = (w: Week) => {
     cancelBriefing();
@@ -795,6 +802,8 @@ export default function App() {
   ) => {
     const scene = sceneRef.current;
     if (!scene || !course) return;
+    // 데모 안내 중에 리플레이를 열면 데모를 시작하지 않는다
+    cancelBriefing();
     const replay = new Replay(data, stride, airframeInfoRef.current, wind, damage);
     const segOf = sampleSegments(perSample, course.refPath);
     const session: ReplaySession = { replay, perSample, segOf, exam, title, damage };
