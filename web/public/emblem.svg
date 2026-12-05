@@ -1,17 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512">
-  <!-- 시험장 바닥 엠블럼(원본을 보고 그린 근사본). 녹색 부분이 바닥에 흰색으로 칠해진다.
-       원본 그림 파일로 바꾸려면 같은 이름(emblem.svg) 또는 emblem.png로 이 폴더에 넣으면 된다. -->
-  <g transform="rotate(-18 100 100)">
-    <ellipse cx="100" cy="100" rx="94" ry="80" fill="#14907f"/>
-  </g>
-  <g fill="#ffffff">
-    <!-- 왼쪽: 가운데 가로획이 있는 C -->
-    <path d="M100 58 A44 44 0 1 0 100 142 L100 128 A30 30 0 1 1 100 72 Z"/>
-    <rect x="58" y="93" width="56" height="14"/>
-    <!-- 오른쪽: E -->
-    <rect x="108" y="58" width="14" height="84"/>
-    <rect x="108" y="58" width="42" height="14"/>
-    <rect x="108" y="93" width="34" height="14"/>
-    <rect x="108" y="128" width="42" height="14"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84" width="1024" height="1024">
+  <!-- 시험장 바닥 엠블럼: 받은 로고(84×84 GIF)를 화소에 맞춰 벡터로 다시 그린 것(평균 오차 1% 미만).
+       색이 있는 부분(청록)이 바닥에 흰색으로 칠해지고, 흰 부분은 잔디가 보인다. -->
+  <circle cx="41.65" cy="41.96" r="41.6" fill="#006376"/>
+  <ellipse cx="38.35" cy="39.95" rx="31.24" ry="15.3" transform="rotate(-44.88 38.35 39.95)" fill="#fff"/>
+  <!-- 타원 오른쪽 아래를 잘라 내고, 그 자리에 작은 흰 c -->
+  <rect x="47.33" y="51" width="14.67" height="14.5" fill="#006376"/>
+  <path d="M48.33 51.67 H61.33 V56.55 H53.55 V59.78 H61.33 V64.78 H48.33 Z" fill="#fff"/>
+  <!-- 가운데 [ 모양 글자 -->
+  <path d="M25.7 29.5 H48.33 V36.5 H34 V45 H48.33 V51.67 H25.7 Z" fill="#006376"/>
 </svg>

@@ -202,14 +202,14 @@ export class Course {
 
   /**
    * 바닥 엠블럼: 시험장 가운데(원주비행 원과 E지점 사이 빈 잔디)에 흰 페인트로 칠한다.
-   * 그림의 녹색 부분만 흰색으로, 나머지는 잔디가 보이게 한다. 시험에 방해되지 않도록
+   * 그림의 색칠된(녹색·청록) 부분만 흰색으로, 흰 부분은 잔디가 보이게 한다. 시험에 방해되지 않도록
    * 반투명하게 칠하고, A–E 경로선은 그 위에 그대로 보이게 한다.
    */
   private emblem(fieldWidth: number) {
     const [, cy] = coursePoint("C");
     const [, ey] = coursePoint("E");
     const size = Math.min(10, fieldWidth * 0.28);
-    const res = 512;
+    const res = 1024;
     const tex = new DynamicTexture("emblemTex", { width: res, height: res }, this.scene, true);
     tex.hasAlpha = true;
     const mesh = CreateGround("emblem", { width: size, height: size }, this.scene);
@@ -231,17 +231,17 @@ export class Course {
       ctx.drawImage(img, 0, 0, res, res);
       const data = ctx.getImageData(0, 0, res, res);
       const px = data.data;
-      // 녹색 정도 = 채도(최대 - 최소, 녹색이 가장 큰 화소만). 가장 진한 녹색을 1로 맞춘다
+      // 색칠된 정도 = 흰색에서 먼 정도(255 - 가장 어두운 채널). 로고의 청록(녹색) 부분이 1, 흰 바탕이 0.
+      // 가장 진한 색을 1로 맞춰 경계의 부드러운 화소는 반쯤 칠한다
       let top = 1;
       for (let i = 0; i < px.length; i += 4) {
-        const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
-        if (g >= r && g >= b * 0.9) top = Math.max(top, g - Math.min(r, b));
+        if (px[i + 3] > 0) top = Math.max(top, 255 - Math.min(px[i], px[i + 1], px[i + 2]));
       }
       for (let i = 0; i < px.length; i += 4) {
-        const [r, g, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
-        const green = g >= r && g >= b * 0.9 ? (g - Math.min(r, b)) / top : 0;
+        const ink = (255 - Math.min(px[i], px[i + 1], px[i + 2])) / top;
+        const a = px[i + 3] / 255;
         px[i] = px[i + 1] = px[i + 2] = 255;
-        px[i + 3] = Math.round(255 * EMBLEM_PAINT * Math.min(1, green * 1.15) * (a / 255));
+        px[i + 3] = Math.round(255 * EMBLEM_PAINT * Math.min(1, ink) * a);
       }
       ctx.putImageData(data, 0, 0);
       tex.update();
