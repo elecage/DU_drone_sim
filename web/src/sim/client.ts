@@ -1,4 +1,4 @@
-import type { FromWorker, Sticks, ToWorker, WindSetting } from "./protocol";
+import type { Analysis, FlightSummary, FromWorker, Sticks, ToWorker, WindSetting } from "./protocol";
 
 type Msg<T extends FromWorker["type"]> = Extract<FromWorker, { type: T }>;
 
@@ -10,6 +10,11 @@ export class SimClient {
   onRecording?: (on: boolean) => void;
   onRecorded?: (r: Msg<"recorded">) => void;
   onDemo?: (on: boolean) => void;
+  private nextId = 1;
+  private pending = new Map<
+    number,
+    { resolve: (r: { data: Float32Array; summary: FlightSummary; analysis: Analysis }) => void; reject: (e: Error) => void }
+  >();
 
   constructor() {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -17,10 +22,19 @@ export class SimClient {
       const m = ev.data;
       if (m.type === "state") this.latest = m.state;
       else if (m.type === "ready") this.onReady?.(m);
-      else if (m.type === "error") this.onError?.(m.message);
+      else if (m.type === "error") {
+        // 분석 중 오류면 기다리던 요청을 끝낸다
+        for (const p of this.pending.values()) p.reject(new Error(m.message));
+        this.pending.clear();
+        this.onError?.(m.message);
+      }
       else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
       else if (m.type === "demo") this.onDemo?.(m.on);
+      else if (m.type === "analyzed") {
+        this.pending.get(m.id)?.resolve(m);
+        this.pending.delete(m.id);
+      }
     };
   }
 
@@ -55,8 +69,20 @@ export class SimClient {
   reset(start: [number, number], headingDeg = 0) {
     this.send({ type: "reset", start, headingDeg });
   }
+  /** 물리 계산 멈춤(리플레이 중) */
+  pause(paused: boolean) {
+    this.send({ type: "pause", paused });
+  }
   record(on: boolean) {
     this.send({ type: "record", on });
+  }
+  /** 저장된 기록을 비교·채점한다(배열은 Worker로 넘어갔다가 돌아온다) */
+  analyze(data: Float32Array): Promise<{ data: Float32Array; summary: FlightSummary; analysis: Analysis }> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker.postMessage({ type: "analyze", id, data } satisfies ToWorker, [data.buffer]);
+    });
   }
   dispose() {
     this.worker.terminate();

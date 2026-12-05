@@ -544,3 +544,207 @@ tr.is-bad td {
     margin-top: 16px;
   }
 }
+
+/* ── 채점표 ── */
+.exam {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.exam-sum {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.exam-table td,
+.exam-table th {
+  padding: 3px 6px;
+  vertical-align: top;
+}
+.exam-table td.num,
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.exam-table th,
+.exam-table .nowrap {
+  white-space: nowrap;
+}
+.exam-table tr.clickable {
+  cursor: pointer;
+}
+.exam-table tr.clickable:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.exam-panel {
+  top: 12px;
+  right: 12px;
+  width: 480px;
+  max-height: calc(100% - 340px);
+  overflow-y: auto;
+}
+
+/* ── 리플레이 ── */
+.replay-bar {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1040px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(20, 24, 28, 0.86);
+}
+.rp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rp-row .spacer {
+  flex: 1;
+}
+.rp-row > button {
+  border-radius: 6px;
+}
+.rp-row .play {
+  min-width: 44px;
+}
+.rp-timeline {
+  position: relative;
+}
+.rp-timeline canvas {
+  display: block;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+.rp-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  width: 220px;
+  background: #191919;
+  border: 1px solid #474747;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.rp-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 2px;
+}
+.rp-info {
+  align-items: flex-start;
+}
+.rp-now {
+  flex: 1;
+  min-width: 260px;
+  line-height: 1.5;
+}
+.sticks {
+  display: flex;
+  gap: 8px;
+}
+.stick {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #474747;
+  border-radius: 8px;
+  background: #191919;
+}
+.stick::before,
+.stick::after {
+  content: "";
+  position: absolute;
+  background: #303030;
+}
+.stick::before {
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+}
+.stick::after {
+  top: 50%;
+  left: 4px;
+  right: 4px;
+  height: 1px;
+}
+.stick-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #338ced;
+  box-shadow: 0 0 0 2px #191919;
+  z-index: 1;
+}
+.stick-label {
+  position: absolute;
+  bottom: -15px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10px;
+  color: #9c9c9c;
+}
+.split-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.split-label {
+  position: absolute;
+  background: rgba(20, 24, 28, 0.72);
+  color: #efefef;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.split-label.q0 {
+  left: 8px;
+  top: 8px;
+}
+.split-label.q1 {
+  left: calc(50% + 8px);
+  top: 8px;
+}
+.split-label.q2 {
+  left: 8px;
+  top: calc(50% + 8px);
+}
+.split-label.q3 {
+  left: calc(50% + 8px);
+  top: calc(50% + 8px);
+}
+.split-labels::before,
+.split-labels::after {
+  content: "";
+  position: absolute;
+  background: #191919;
+}
+.split-labels::before {
+  left: calc(50% - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+.split-labels::after {
+  top: calc(50% - 1px);
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+.small-btn {
+  padding: 1px 8px;
+  border-radius: 4px;
+}
+[hidden] {
+  display: none !important;
+}

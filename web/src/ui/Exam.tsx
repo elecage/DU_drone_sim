@@ -1,0 +1,98 @@
+// 실기시험 자동 채점표: 정지비행(위치·고도·기수·시간)과 이동 구간(머뭇거림·멈춤·기수 이탈).
+// 행을 누르면 리플레이가 그 시각으로 이동한다.
+import rules from "../../../rules/ts-1jong.json";
+import type { ExamScore } from "../sim/protocol";
+
+const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
+const tol = rules.tolerances;
+
+export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: number) => void }) {
+  const faultsMoves = exam.moves.filter((m) => m.faults.length > 0);
+  const allPass = exam.hover_pass === exam.hover_total;
+  return (
+    <div className="exam">
+      <div className="exam-sum">
+        <span className={allPass ? "ok" : "bad"}>
+          {allPass ? "✓" : "✗"} 정지비행 {exam.hover_pass}/{exam.hover_total} 통과
+        </span>
+        <span className={exam.hesitations ? "warn" : "muted"}>머뭇거림 {exam.hesitations}</span>
+        <span className={exam.stops ? "bad" : "muted"}>멈춤 {exam.stops}</span>
+        <span className={exam.heading_faults ? "warn" : "muted"}>기수 이탈 {exam.heading_faults}</span>
+      </div>
+      <div className="muted small">
+        기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}
+        {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중 {tol.stop_speed_mps}m/s 미만으로{" "}
+        {tol.hesitation_min_s}초 이상 느려지면 머뭇거림, {tol.stop_fault_s}초 이상이면 멈춤.
+      </div>
+      <table className="list exam-table">
+        <thead>
+          <tr>
+            <th>정지비행</th>
+            <th>버틴 시간</th>
+            <th>위치</th>
+            <th>고도</th>
+            <th>기수</th>
+            <th>판정</th>
+          </tr>
+        </thead>
+        <tbody>
+          {exam.hovers.map((h) => (
+            <tr
+              key={h.segment}
+              className={onSeek ? "clickable" : ""}
+              onClick={() => onSeek?.(h.hold_t0)}
+              title={h.faults.join(", ")}
+            >
+              <td>
+                <span className="muted small">{MANEUVER_NAME[h.maneuver]}</span>
+                <br />
+                {h.label}
+              </td>
+              <td className="num">
+                {h.longest_hold_s.toFixed(1)} / {h.required_s.toFixed(0)}s
+              </td>
+              <td className={`num ${h.max_pos_m > tol.position_radius_m ? "warn" : ""}`}>
+                {h.longest_hold_s > 0 ? `${h.max_pos_m.toFixed(2)}m` : "-"}
+              </td>
+              <td className={`num ${h.max_alt_m > tol.altitude_band_m ? "warn" : ""}`}>
+                {h.longest_hold_s > 0 ? `±${h.max_alt_m.toFixed(2)}m` : "-"}
+              </td>
+              <td className={`num ${h.max_heading_deg > tol.heading_tolerance_deg ? "warn" : ""}`}>
+                {h.longest_hold_s > 0 ? `${h.max_heading_deg.toFixed(0)}°` : "-"}
+              </td>
+              <td className={`nowrap ${h.pass ? "ok" : "bad"}`}>
+                {h.pass ? "✓ 통과" : h.attempted ? "✗ 미달" : "✗ 안 함"}
+                {h.pass && h.faults.length > 0 && <span className="warn"> · 이탈</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {faultsMoves.length > 0 ? (
+        <table className="list exam-table">
+          <thead>
+            <tr>
+              <th>이동 구간</th>
+              <th>감점 사유</th>
+            </tr>
+          </thead>
+          <tbody>
+            {faultsMoves.map((m) => (
+              <tr key={m.segment} className={onSeek ? "clickable" : ""} onClick={() => onSeek?.(m.t0)}>
+                <td>
+                  <span className="muted small">{MANEUVER_NAME[m.maneuver]}</span>
+                  <br />
+                  {m.label}
+                </td>
+                <td className="warn">{m.faults.join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="ok small">✓ 이동 구간: 머뭇거림·멈춤·기수 이탈 없음</div>
+      )}
+      <div className="muted small">자동 채점은 참고용이며, 최종 판정은 교수가 확인합니다. 기준값은 규정팩 초안({rules.version})입니다.</div>
+    </div>
+  );
+}

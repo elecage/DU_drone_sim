@@ -6,9 +6,10 @@ import init, {
   compare_log_samples,
   course_segments,
   reference_path,
+  score_log,
   summarize_log,
 } from "../wasm/sim_wasm.js";
-import type { AirframeInfo, FromWorker, ToWorker } from "./protocol";
+import type { AirframeInfo, Analysis, FromWorker, ToWorker } from "./protocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: FromWorker) => ctx.postMessage(m);
@@ -23,6 +24,14 @@ let demoOn = false;
 let paused = false;
 let last = 0;
 let carry = 0;
+
+function analyze(data: Float32Array): Analysis {
+  return {
+    comparison: JSON.parse(compare_log(rulesJson, data)),
+    perSample: compare_log_samples(rulesJson, data),
+    exam: JSON.parse(score_log(rulesJson, data)),
+  };
+}
 
 function tick() {
   const now = performance.now();
@@ -114,14 +123,13 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         } else if (sim.is_recording()) {
           const data = sim.stop_recording();
           post({ type: "recording", on: false });
-          const perSample = compare_log_samples(rulesJson, data);
+          const a = analyze(data);
           ctx.postMessage(
             {
               type: "recorded",
               data,
               summary: JSON.parse(summarize_log(data)),
-              comparison: JSON.parse(compare_log(rulesJson, data)),
-              perSample,
+              ...a,
               meta: {
                 formatVersion: WasmSim.log_format_version(),
                 sampleHz: WasmSim.log_sample_hz(),
@@ -129,10 +137,25 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
                 airframe,
               },
             } satisfies FromWorker,
-            [data.buffer, perSample.buffer],
+            [data.buffer, a.perSample.buffer],
           );
         }
         break;
+      case "analyze": {
+        if (!rulesJson) throw new Error("시뮬레이터 준비 전");
+        const a = analyze(msg.data);
+        ctx.postMessage(
+          {
+            type: "analyzed",
+            id: msg.id,
+            data: msg.data,
+            summary: JSON.parse(summarize_log(msg.data)),
+            analysis: a,
+          } satisfies FromWorker,
+          [msg.data.buffer, a.perSample.buffer],
+        );
+        break;
+      }
       case "pause":
         paused = msg.paused;
         break;

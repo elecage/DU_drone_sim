@@ -64,7 +64,9 @@ export type ToWorker =
   | { type: "mode"; gps: boolean }
   | { type: "reset"; start: [number, number]; headingDeg: number }
   | { type: "pause"; paused: boolean }
-  | { type: "record"; on: boolean };
+  | { type: "record"; on: boolean }
+  /** 저장된 비행 기록을 다시 분석(리플레이용) */
+  | { type: "analyze"; id: number; data: Float32Array };
 
 export type FromWorker =
   | {
@@ -92,7 +94,66 @@ export type FromWorker =
       comparison: Comparison;
       /** [기준 경로 점 번호(-1 = 지상), 수평 편차, 고도 편차] × 표본 수 */
       perSample: Float32Array;
-    };
+      exam: ExamScore;
+    }
+  | { type: "analyzed"; id: number; data: Float32Array; summary: FlightSummary; analysis: Analysis };
+
+/** 기록 한 개의 분석 결과(비교·채점) */
+export interface Analysis {
+  comparison: Comparison;
+  perSample: Float32Array;
+  exam: ExamScore;
+}
+
+/** crates/sim-core/src/scoring.rs 의 ExamScore */
+export interface HoverCheck {
+  segment: number;
+  maneuver: string;
+  label: string;
+  target_heading_deg: number;
+  required_s: number;
+  attempted: boolean;
+  longest_hold_s: number;
+  hold_t0: number;
+  max_pos_m: number;
+  max_alt_m: number;
+  max_heading_deg: number;
+  pass: boolean;
+  faults: string[];
+}
+export interface MoveCheck {
+  segment: number;
+  maneuver: string;
+  label: string;
+  flown: boolean;
+  t0: number;
+  t1: number;
+  max_lateral_m: number;
+  max_alt_m: number;
+  max_heading_deg: number;
+  heading_out_s: number;
+  hesitations: number;
+  stops: number;
+  faults: string[];
+}
+export type ExamEventKind = "hesitation" | "stop" | "heading" | "hover_fail";
+export interface ExamEvent {
+  t: number;
+  duration_s: number;
+  kind: ExamEventKind;
+  segment: number;
+  text: string;
+}
+export interface ExamScore {
+  hovers: HoverCheck[];
+  moves: MoveCheck[];
+  events: ExamEvent[];
+  hover_pass: number;
+  hover_total: number;
+  hesitations: number;
+  stops: number;
+  heading_faults: number;
+}
 
 export interface WindSetting {
   speed: number;
