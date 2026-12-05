@@ -1,12 +1,15 @@
-import type { FlightSummary, FromWorker, LogMeta, Sticks, ToWorker } from "./protocol";
+import type { FromWorker, Sticks, ToWorker, WindSetting } from "./protocol";
+
+type Msg<T extends FromWorker["type"]> = Extract<FromWorker, { type: T }>;
 
 export class SimClient {
   private worker: Worker;
   latest: Float64Array | null = null;
-  onReady?: (info: { airframeName: string; provisional: boolean }) => void;
+  onReady?: (info: Msg<"ready">) => void;
   onError?: (message: string) => void;
   onRecording?: (on: boolean) => void;
-  onRecorded?: (r: { data: Float32Array; summary: FlightSummary; meta: LogMeta }) => void;
+  onRecorded?: (r: Msg<"recorded">) => void;
+  onDemo?: (on: boolean) => void;
 
   constructor() {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -17,6 +20,7 @@ export class SimClient {
       else if (m.type === "error") this.onError?.(m.message);
       else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
+      else if (m.type === "demo") this.onDemo?.(m.on);
     };
   }
 
@@ -24,8 +28,14 @@ export class SimClient {
     this.worker.postMessage(m);
   }
 
-  init(airframeUrl: string, start: [number, number], headingDeg = 0) {
-    this.send({ type: "init", airframeUrl, start, headingDeg });
+  init(airframeUrl: string, rulesJson: string, start: [number, number], headingDeg = 0) {
+    this.send({ type: "init", airframeUrl, rulesJson, start, headingDeg });
+  }
+  setWind(wind: WindSetting) {
+    this.send({ type: "wind", wind });
+  }
+  demo(on: boolean) {
+    this.send({ type: "demo", on });
   }
   setSticks(sticks: Sticks) {
     this.send({ type: "sticks", sticks });

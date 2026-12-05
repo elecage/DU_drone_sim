@@ -163,7 +163,7 @@ table.list td {
   border-bottom: 1px solid #3a4248;
 }
 .result {
-  top: 72px;
+  top: 120px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -188,4 +188,129 @@ code {
   background: #1b2024;
   padding: 1px 6px;
   border-radius: 4px;
+}
+.result {
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
+}
+.wind-panel {
+  top: 108px;
+  right: 12px;
+  width: 280px;
+}
+.wind-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wind-ctl .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.wind-ctl label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wind-ctl input[type="range"] {
+  width: 100%;
+}
+.wind-ind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.demo-banner {
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  min-width: 300px;
+  font-size: 15px;
+}
+.progress {
+  margin-top: 6px;
+  height: 4px;
+  background: #3a4248;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress > div {
+  height: 100%;
+  background: #f2c230;
+}
+.cmp {
+  margin-top: 8px;
+  border-top: 1px solid #3a4248;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cmp-head {
+  display: flex;
+  flex-direction: column;
+}
+.cmp-charts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cmp-charts figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmp-charts canvas {
+  border-radius: 6px;
+  cursor: crosshair;
+}
+.cmp .tip {
+  min-height: 2.6em;
+  max-width: 360px;
+  font-variant-numeric: tabular-nums;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #b7c0c7;
+}
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.cmp-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-table th,
+.cmp-table td {
+  text-align: left;
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid #3a4248;
+}
+.cmp-table th {
+  color: #9c9c9c;
+  font-weight: normal;
+}
+button.link {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #8fc1ff;
+}
+.small {
+  font-size: 12px;
+}
+.warn {
+  color: #fbb315;
 }

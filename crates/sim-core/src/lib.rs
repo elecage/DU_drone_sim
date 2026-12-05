@@ -7,13 +7,17 @@
 //!   (요구사항 D8: 학교 주력 기체 제원을 받으면 설정 파일만 교체)
 
 pub mod airframe;
+pub mod compare;
 pub mod controller;
+pub mod course;
 pub mod input;
 pub mod physics;
+pub mod pilot;
 pub mod record;
 pub mod rules;
 pub mod scoring;
 pub mod sim;
+pub mod wind;
 
 pub use airframe::AirframeConfig;
 pub use input::{FlightMode, Sticks};

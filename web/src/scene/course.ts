@@ -1,0 +1,311 @@
+// 실기시험장: 잔디·경로 표시·이착륙장, 지점 표지 콘(주황+흰 반사띠)과 꼭대기의 술(바람 표시), 풍향계.
+import type { Scene } from "@babylonjs/core/scene";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
+import rules from "../../../rules/ts-1jong.json";
+
+type CoursePoints = Record<string, { xy: [number, number]; label: string }>;
+const points = rules.course.points as unknown as CoursePoints;
+
+export function coursePoint(name: string): [number, number] {
+  return points[name].xy;
+}
+
+/** ENU(x 오른쪽, y 전방, z 위) → Babylon(x, y 위, z 전방) */
+export const enu = (x: number, y: number, z = 0) => new Vector3(x, z, y);
+
+/** 교통 콘 치수(국내에서 흔한 70cm급 고무 콘) */
+const CONE_H = 0.7;
+const CONE_BASE = 0.38;
+/** 술: 가닥 수, 마디 수, 마디 길이(m) */
+const TASSEL_STRANDS = 5;
+const TASSEL_NODES = 9;
+const TASSEL_SEG = 0.055;
+
+interface Strand {
+  mesh: Mesh;
+  top: Vector3;
+  phase: number;
+  /** 가닥마다 바람 받는 정도가 조금씩 다르다 */
+  gain: number;
+  path: [Vector3[], Vector3[]];
+}
+
+interface Sock {
+  pivot: TransformNode;
+  segments: TransformNode[];
+}
+
+export class Course {
+  private strands: Strand[] = [];
+  private sock: Sock;
+  private time = 0;
+
+  constructor(private scene: Scene) {
+    this.buildField();
+    for (const name of ["A", "B", "C", "D", "E"]) {
+      const [x, y] = coursePoint(name);
+      this.cone(name, x, y);
+    }
+    // 풍향계: 시험장 오른쪽 앞(조종자에게 잘 보이는 곳)
+    const [w] = rules.course.field_m;
+    this.sock = this.windsock(w / 2 - 2, -12);
+  }
+
+  /** 바람(월드 ENU, m/s)에 맞춰 술과 풍향계를 움직인다 */
+  update(windX: number, windY: number, dt: number) {
+    this.time += dt;
+    const speed = Math.hypot(windX, windY);
+    const dir = speed > 1e-3 ? new Vector3(windX / speed, 0, windY / speed) : new Vector3(1, 0, 0);
+    const side = new Vector3(dir.z, 0, -dir.x);
+
+    for (const s of this.strands) {
+      // 각 마디 방향 = 아래(중력) + 바람 쪽(풍속²에 비례) + 펄럭임(바람이 셀수록 빠르고 끝으로 갈수록 크게)
+      const push = 0.07 * speed * speed * s.gain;
+      const flutterF = 2 + 2.2 * speed;
+      let p = s.top.clone();
+      const [left, right] = s.path;
+      const width = 0.018;
+      for (let k = 0; k < TASSEL_NODES; k++) {
+        if (k > 0) {
+          const u = k / (TASSEL_NODES - 1);
+          const flutter = Math.min(1, speed / 2) * (0.25 + 0.9 * u);
+          const wob = Math.sin(this.time * flutterF + s.phase + u * 4.5) * flutter;
+          const lift = Math.cos(this.time * flutterF * 0.8 + s.phase * 1.7 + u * 3) * flutter * 0.4;
+          const d = new Vector3(0, -1 + lift, 0)
+            .addInPlace(dir.scale(push))
+            .addInPlace(side.scale(wob * (0.2 + 0.15 * push)));
+          d.normalize();
+          p = p.add(d.scale(TASSEL_SEG));
+        }
+        // 띠의 폭은 바람에 수직인 수평 방향
+        left[k].copyFrom(p.add(side.scale(width)));
+        right[k].copyFrom(p.subtract(side.scale(width)));
+      }
+      CreateRibbon("tassel", { pathArray: s.path, instance: s.mesh });
+    }
+
+    // 풍향계: 바람 부는 쪽으로 돌고, 약하면 아래로 처진다(약 7m/s 이상에서 수평)
+    const yaw = Math.atan2(dir.x, dir.z);
+    this.sock.pivot.rotation.y = yaw;
+    const droop = (1 - Math.min(1, speed / 7)) * 1.25;
+    this.sock.segments.forEach((seg, i) => {
+      const flap = Math.sin(this.time * (3 + speed) + i) * 0.04 * Math.min(1, speed / 3);
+      seg.rotation.x = droop / this.sock.segments.length + flap;
+    });
+  }
+
+  private mat(name: string, color: Color3, emissive = 0) {
+    const m = new StandardMaterial(name, this.scene);
+    m.diffuseColor = color;
+    m.specularColor = Color3.Black();
+    if (emissive > 0) m.emissiveColor = color.scale(emissive);
+    return m;
+  }
+
+  private buildField() {
+    const scene = this.scene;
+    const [w, l] = rules.course.field_m;
+    // 실기시험장 35m × 80m. 조종자(P) 뒤 7.5m부터 시작한다고 가정(도면 판독, 검수 필요)
+    const [, py] = coursePoint("P");
+    const fieldStartY = py - 7.5;
+    const field = CreateGround("field", { width: w, height: l }, scene);
+    field.position = enu(0, fieldStartY + l / 2, 0);
+    field.material = this.grassMaterial();
+    field.receiveShadows = true;
+
+    const around = CreateGround("around", { width: 400, height: 400 }, scene);
+    around.position = enu(0, 10, -0.02);
+    around.material = this.mat("ground", new Color3(0.47, 0.5, 0.36));
+    around.receiveShadows = true;
+
+    const line = this.mat("line", new Color3(0.95, 0.95, 0.95), 0.3);
+    // A–E 직선 경로
+    const [ax, ay] = coursePoint("A");
+    const [, ey] = coursePoint("E");
+    const path = CreateGround("pathAE", { width: 0.1, height: ey - ay }, scene);
+    path.position = enu(ax, (ay + ey) / 2, 0.01);
+    path.material = line;
+    // 원주비행 반경 7.5m
+    const r = rules.tolerances.circle_radius_m;
+    const ring = CreateTorus("ring", { diameter: 2 * r, thickness: 0.08, tessellation: 96 }, scene);
+    ring.position = enu(ax, ay, 0.01);
+    ring.scaling.y = 0.05;
+    ring.material = line;
+
+    // 이착륙장(H)·비상착륙장(F): 2m × 2m
+    const pad = rules.course.landing_pad_m;
+    for (const [name, color, text] of [
+      ["H", new Color3(0.92, 0.92, 0.92), "H"],
+      ["F_right", new Color3(0.95, 0.75, 0.2), "F"],
+      ["F_left", new Color3(0.95, 0.75, 0.2), "F"],
+    ] as const) {
+      const [x, y] = coursePoint(name);
+      const p = CreateGround(`pad-${name}`, { width: pad, height: pad }, scene);
+      p.position = enu(x, y, 0.02);
+      p.material = this.padMaterial(name, color, text);
+      p.receiveShadows = true;
+    }
+
+    // 조종자 위치(P): 사람이 서는 자리라 표지 대신 바닥 표시만 둔다
+    const [ppx, ppy] = coursePoint("P");
+    const pMark = CreateGround("pad-P", { width: 1, height: 1 }, scene);
+    pMark.position = enu(ppx, ppy, 0.02);
+    pMark.material = this.mat("pad-P", new Color3(0.2, 0.4, 0.85));
+  }
+
+  /** 교통 콘: 검은 사각 받침 + 주황 몸체 + 흰 반사띠 2줄, 꼭대기에 술 */
+  private cone(name: string, x: number, y: number) {
+    const scene = this.scene;
+    const root = new TransformNode(`cone-${name}`, scene);
+    root.position = enu(x, y, 0);
+    const orange = this.mat("coneOrange", new Color3(1, 0.36, 0.05), 0.15);
+    const white = this.mat("coneWhite", new Color3(0.97, 0.97, 0.97), 0.25);
+    const black = this.mat("coneBase", new Color3(0.1, 0.1, 0.1));
+
+    const base = CreateBox(`coneBase-${name}`, { width: CONE_BASE, height: 0.03, depth: CONE_BASE }, scene);
+    base.position.y = 0.015;
+    base.parent = root;
+    base.material = black;
+
+    // 몸체를 높이 구간으로 나눠 색을 바꾼다: 주황 / 흰 / 주황 / 흰 / 주황
+    const bands: [number, number, StandardMaterial][] = [
+      [0.03, 0.3, orange],
+      [0.3, 0.4, white],
+      [0.4, 0.48, orange],
+      [0.48, 0.56, white],
+      [0.56, CONE_H, orange],
+    ];
+    const rAt = (h: number) => 0.15 - (0.15 - 0.025) * ((h - 0.03) / (CONE_H - 0.03));
+    for (const [h0, h1, m] of bands) {
+      const seg = CreateCylinder(
+        `cone-${name}-${h0}`,
+        { diameterBottom: 2 * rAt(h0), diameterTop: 2 * rAt(h1), height: h1 - h0, tessellation: 28 },
+        scene,
+      );
+      seg.position.y = (h0 + h1) / 2;
+      seg.parent = root;
+      seg.material = m;
+    }
+
+    // 술: 콘 꼭대기의 짧은 막대 끝에 매단 붉은·흰 띠
+    const stickTop = CONE_H + 0.12;
+    const stick = CreateCylinder(`tasselStick-${name}`, { diameter: 0.012, height: 0.14 }, scene);
+    stick.position.y = CONE_H + 0.05;
+    stick.parent = root;
+    stick.material = black;
+    const colors = [new Color3(0.95, 0.1, 0.1), new Color3(1, 1, 1)];
+    for (let k = 0; k < TASSEL_STRANDS; k++) {
+      const a = (k / TASSEL_STRANDS) * Math.PI * 2;
+      const top = enu(x + Math.cos(a) * 0.01, y + Math.sin(a) * 0.01, stickTop);
+      const left = Array.from({ length: TASSEL_NODES }, (_, i) => top.add(new Vector3(0.01, -i * TASSEL_SEG, 0)));
+      const right = Array.from({ length: TASSEL_NODES }, (_, i) => top.add(new Vector3(-0.01, -i * TASSEL_SEG, 0)));
+      const path: [Vector3[], Vector3[]] = [left, right];
+      const mesh = CreateRibbon(`tassel-${name}-${k}`, { pathArray: path, updatable: true, sideOrientation: Mesh.DOUBLESIDE }, scene);
+      const m = this.mat(`tasselMat-${name}-${k}`, colors[k % 2], 0.35);
+      m.backFaceCulling = false;
+      mesh.material = m;
+      this.strands.push({ mesh, top, phase: k * 1.3 + x * 0.7 + y * 0.3, gain: 0.85 + 0.3 * ((k * 37) % 7) / 7, path });
+    }
+
+    this.label(name, enu(x, y, CONE_H + 0.75));
+  }
+
+  /** 공항식 풍향계: 기둥 + 주황·흰 줄무늬 자루 */
+  private windsock(x: number, y: number): Sock {
+    const scene = this.scene;
+    const poleH = 4;
+    const pole = CreateCylinder("sockPole", { diameter: 0.06, height: poleH }, scene);
+    pole.position = enu(x, y, poleH / 2);
+    pole.material = this.mat("sockPoleMat", new Color3(0.75, 0.75, 0.78));
+    const pivot = new TransformNode("sockPivot", scene);
+    pivot.position = enu(x, y, poleH - 0.1);
+    const ring = CreateTorus("sockRing", { diameter: 0.4, thickness: 0.02, tessellation: 24 }, scene);
+    ring.rotation.x = Math.PI / 2;
+    ring.parent = pivot;
+    ring.material = this.mat("sockRingMat", new Color3(0.3, 0.3, 0.3));
+
+    const orange = this.mat("sockOrange", new Color3(1, 0.38, 0.05), 0.2);
+    const white = this.mat("sockWhite", new Color3(0.97, 0.97, 0.97), 0.2);
+    const segments: TransformNode[] = [];
+    let parent: TransformNode = pivot;
+    const n = 5;
+    const segLen = 0.3;
+    for (let i = 0; i < n; i++) {
+      const joint = new TransformNode(`sockJoint${i}`, scene);
+      joint.parent = parent;
+      joint.position.z = i === 0 ? 0 : segLen;
+      const d0 = 0.4 - i * 0.045;
+      const d1 = 0.4 - (i + 1) * 0.045;
+      const cone = CreateCylinder(
+        `sockSeg${i}`,
+        { diameterTop: d1, diameterBottom: d0, height: segLen, tessellation: 20, sideOrientation: Mesh.DOUBLESIDE },
+        scene,
+      );
+      cone.rotation.x = Math.PI / 2;
+      cone.position.z = segLen / 2;
+      cone.parent = joint;
+      cone.material = i % 2 === 0 ? orange : white;
+      segments.push(joint);
+      parent = joint;
+    }
+    this.label("풍향", enu(x, y, poleH + 0.6), 1.0);
+    return { pivot, segments };
+  }
+
+  private label(text: string, at: Vector3, size = 0.8) {
+    const tex = new DynamicTexture(`lbl-${text}`, { width: 256, height: 128 }, this.scene);
+    tex.hasAlpha = true;
+    tex.drawText(text, null, 96, "bold 80px sans-serif", "#ffffff", "transparent", true);
+    const m = new StandardMaterial(`lblm-${text}`, this.scene);
+    m.diffuseTexture = tex;
+    m.emissiveColor = Color3.White();
+    m.disableLighting = true;
+    m.useAlphaFromDiffuseTexture = true;
+    const plane = CreatePlane(`lblp-${text}`, { width: size * 2, height: size }, this.scene);
+    plane.position = at;
+    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    plane.material = m;
+  }
+
+  private grassMaterial() {
+    // 잔디 깎은 줄무늬: 높이를 가늠하는 데 도움이 된다
+    const tex = new DynamicTexture("grassTex", { width: 64, height: 512 }, this.scene);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i % 2 === 0 ? "#5d8c45" : "#557f3f";
+      ctx.fillRect(0, i * 32, 64, 32);
+    }
+    tex.update();
+    const m = new StandardMaterial("grass", this.scene);
+    m.diffuseTexture = tex;
+    m.specularColor = Color3.Black();
+    return m;
+  }
+
+  private padMaterial(name: string, color: Color3, text: string) {
+    const tex = new DynamicTexture(`padTex-${name}`, { width: 256, height: 256 }, this.scene);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.fillStyle = color.toHexString();
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 246, 246);
+    tex.update();
+    tex.drawText(text, null, 190, "bold 170px sans-serif", "#2a2a2a", null, true);
+    const m = new StandardMaterial(`padMat-${name}`, this.scene);
+    m.diffuseTexture = tex;
+    m.specularColor = Color3.Black();
+    return m;
+  }
+}

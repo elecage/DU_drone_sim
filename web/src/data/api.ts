@@ -2,7 +2,7 @@
 import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
-import type { FlightSummary, LogMeta } from "../sim/protocol";
+import type { Comparison, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
 
 export type Role = "student" | "professor" | "admin";
 export type MemberStatus = "pending" | "approved" | "rejected";
@@ -141,6 +141,11 @@ export interface RecordedFlight {
   summary: FlightSummary;
   meta: LogMeta;
   startedAt: Date;
+  comparison: Comparison;
+  perSample: Float32Array;
+  wind: WindSetting;
+  /** 데모 비행을 기록한 것인지 */
+  demo: boolean;
 }
 
 /** gzip 압축. ArrayBuffer로 돌려줘야 업로드가 multipart가 아닌 원본 그대로 전송된다. */
@@ -174,7 +179,14 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
         started_at: f.startedAt.toISOString(),
         duration_s: f.summary.duration_s,
         log_path: path,
-        auto_score: { ...f.summary, sample_hz: f.meta.sampleHz, fields: f.meta.fields },
+        auto_score: {
+          ...f.summary,
+          sample_hz: f.meta.sampleHz,
+          fields: f.meta.fields,
+          wind: f.wind,
+          demo: f.demo,
+          comparison: f.comparison,
+        },
       }),
   );
   return id;

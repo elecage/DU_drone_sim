@@ -1,26 +1,54 @@
+//! 비행제어기(FC) 모델. 실제 방제기 FC처럼 다단 제어를 한다.
+//! 스틱 → (GPS: 속도·위치 → 가속도) → 목표 자세 → 각속도 PI → 토크 → 모터 믹서 → 모터별 회전수 명령.
+
 use glam::{DQuat, DVec2, DVec3};
 
-use crate::airframe::AirframeConfig;
+use crate::airframe::{rpm_to_rad, AirframeConfig, MotorPos};
 use crate::input::{FlightMode, Sticks};
-use crate::physics::{BodyState, Command, GRAVITY};
+use crate::physics::{BodyState, GRAVITY, MAX_MOTORS};
 
-/// 스로틀이 이 값을 넘어야 지면에서 이륙한다.
-const TAKEOFF_THROTTLE: f64 = 0.15;
+/// 스로틀이 이 값을 넘으면 시동·이륙한다.
+const ARM_THROTTLE: f64 = 0.15;
+/// 착지 후 스로틀을 내린 채 이 시간이 지나면 모터가 멈춘다.
+const DISARM_DELAY_S: f64 = 1.0;
+/// GPS 모드 스틱 중립 판정
+const STICK_DEADBAND: f64 = 0.02;
+/// GPS 속도 적분(바람 보상) 이득과 한계
+const VELOCITY_I: f64 = 0.6;
+const VELOCITY_I_LIMIT: f64 = 3.0;
+/// 고도 유지: 고도 오차 → 상승률(1/s)
+const ALT_HOLD_P: f64 = 1.5;
 
-/// 비행제어기(FC) 모델: 스틱 → 목표 자세·상승률 → 추력·토크.
-/// 실제 1종 방제기 FC의 자세모드/GPS 모드 동작을 단순화했다.
 #[derive(Debug, Clone, Default)]
 pub struct Controller {
+    pub armed: bool,
     heading_target_rad: f64,
     climb_integral: f64,
-    armed_airborne: bool,
+    rate_integral: DVec3,
+    vel_integral: DVec2,
+    /// GPS 모드 목표 속도(가속 한계 적용 후)
+    vel_target: DVec2,
+    /// GPS 모드 위치 유지 지점
+    hold_xy: Option<DVec2>,
+    /// 스로틀 중립 시 유지할 고도(기압계 고도 유지)
+    hold_z: Option<f64>,
+    ground_low_s: f64,
+}
+
+/// 제어기 출력: 모터별 회전수 명령과 참고용 내부 값
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Output {
+    pub w_cmd: [f64; MAX_MOTORS],
+    pub collective_n: f64,
+    pub torque_nm: DVec3,
 }
 
 impl Controller {
     pub fn reset(&mut self, s: &BodyState) {
-        self.heading_target_rad = s.heading_rad();
-        self.climb_integral = 0.0;
-        self.armed_airborne = false;
+        *self = Self {
+            heading_target_rad: s.heading_rad(),
+            ..Default::default()
+        };
     }
 
     pub fn update(
@@ -29,78 +57,230 @@ impl Controller {
         sticks: Sticks,
         mode: FlightMode,
         a: &AirframeConfig,
+        layout: &[MotorPos],
         dt: f64,
-    ) -> Command {
+    ) -> Output {
         let sticks = sticks.clamped();
         let lim = &a.limits;
         let g = &a.gains;
+        let n = layout.len();
+        let kt = a.k_thrust();
+        let w_idle = rpm_to_rad(a.rotors.idle_rpm);
 
+        // ── 시동·정지 ──
         if s.on_ground {
             self.heading_target_rad = s.heading_rad();
             self.climb_integral = 0.0;
-            if sticks.throttle <= TAKEOFF_THROTTLE {
-                self.armed_airborne = false;
-                return Command::default();
+            self.rate_integral = DVec3::ZERO;
+            self.vel_integral = DVec2::ZERO;
+            self.vel_target = DVec2::ZERO;
+            self.hold_xy = None;
+            self.hold_z = None;
+            if sticks.throttle > ARM_THROTTLE {
+                self.armed = true;
+                self.ground_low_s = 0.0;
+            } else {
+                self.ground_low_s += dt;
+                if self.ground_low_s > DISARM_DELAY_S {
+                    self.armed = false;
+                }
+                let mut out = Output::default();
+                if self.armed {
+                    out.w_cmd[..n].fill(w_idle);
+                }
+                return out;
             }
-            self.armed_airborne = true;
+        } else {
+            self.ground_low_s = 0.0;
         }
 
-        // 기수: 러더는 각속도 명령, 중립이면 현재 방위 유지
-        let yaw_rate = sticks.yaw * lim.max_yaw_rate_dps.to_radians();
-        self.heading_target_rad = wrap_pi(self.heading_target_rad + yaw_rate * dt);
+        // ── 기수: 러더 = 요 각속도 명령, 중립이면 방위 유지 ──
+        let yaw_rate_cmd = sticks.yaw * lim.max_yaw_rate_dps.to_radians();
+        self.heading_target_rad = wrap_pi(self.heading_target_rad + yaw_rate_cmd * dt);
         let h = self.heading_target_rad;
         let fwd = DVec2::new(h.sin(), h.cos());
         let right = DVec2::new(h.cos(), -h.sin());
 
-        // 목표 기울기(rad): 전방 기울기(+ = 전진), 우측 기울기(+ = 오른쪽)
+        // ── 수평: 목표 기울기(전방 +, 우측 +) ──
         let max_tilt = lim.max_tilt_deg.to_radians();
         let (tilt_fwd, tilt_right) = match mode {
             FlightMode::Atti => (sticks.pitch * max_tilt, sticks.roll * max_tilt),
-            FlightMode::Gps => {
-                let v_des = (fwd * sticks.pitch + right * sticks.roll) * lim.max_horizontal_mps;
-                let dv = v_des - s.velocity.truncate();
-                let t = dv * g.velocity_p;
-                (
-                    t.dot(fwd).clamp(-max_tilt, max_tilt),
-                    t.dot(right).clamp(-max_tilt, max_tilt),
-                )
-            }
+            FlightMode::Gps => self.gps_tilt(s, sticks, fwd, right, a, dt),
         };
+        if mode == FlightMode::Atti {
+            self.hold_xy = None;
+            self.vel_integral = DVec2::ZERO;
+            self.vel_target = s.velocity.truncate();
+        }
 
-        // 목표 자세 = 방위 회전 · (전방 기울기: x축 음의 회전) · (우측 기울기: y축 양의 회전)
         let q_des = DQuat::from_rotation_z(-h)
             * DQuat::from_rotation_x(-tilt_fwd)
             * DQuat::from_rotation_y(tilt_right);
 
-        // 자세 루프 → 목표 각속도(기체 좌표계)
+        // ── 자세 루프 → 목표 각속도(기체 좌표계) ──
         let mut q_err = s.attitude.inverse() * q_des;
         if q_err.w < 0.0 {
             q_err = -q_err;
         }
-        let err_vec = DVec3::new(q_err.x, q_err.y, q_err.z) * 2.0;
-        let rate_target = err_vec * g.angle_p + DVec3::new(0.0, 0.0, -yaw_rate);
+        let err = DVec3::new(q_err.x, q_err.y, q_err.z) * 2.0;
+        let max_rate = lim.max_tilt_rate_dps.to_radians();
+        let max_yaw = lim.max_yaw_rate_dps.to_radians();
+        let rate_target = DVec3::new(
+            (err.x * g.angle_p).clamp(-max_rate, max_rate),
+            (err.y * g.angle_p).clamp(-max_rate, max_rate),
+            (err.z * g.angle_p * 0.5 - yaw_rate_cmd).clamp(-max_yaw * 1.2, max_yaw * 1.2),
+        );
 
-        // 각속도 루프 → 토크
+        // ── 각속도 루프(PI) → 토크 ──
         let inertia = DVec3::from(a.inertia_kg_m2);
-        let torque = inertia * (rate_target - s.angular_velocity) * g.rate_p;
+        let w = s.angular_velocity;
+        let rate_err = rate_target - w;
+        self.rate_integral =
+            (self.rate_integral + rate_err * dt).clamp(DVec3::splat(-0.5), DVec3::splat(0.5));
+        let alpha = rate_err * g.rate_p + self.rate_integral * g.rate_i;
+        let torque =
+            inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
 
-        // 고도: 스로틀 = 상승률 명령, 중립이면 고도 유지(기압계 고도 유지 모델)
-        let vz_des = if sticks.throttle >= 0.0 {
-            sticks.throttle * lim.max_climb_mps
+        // ── 고도: 스로틀 = 상승률 명령, 중립이면 고도 유지 ──
+        let vz_des = if sticks.throttle.abs() < STICK_DEADBAND {
+            // 스로틀 중립: 현재 고도를 잡아 유지(멈출 때 넘침을 줄이려 제동 거리만큼 앞을 잡는다)
+            let hold = *self.hold_z.get_or_insert(s.position.z + s.velocity.z * 0.3);
+            ((hold - s.position.z) * ALT_HOLD_P).clamp(-lim.max_descent_mps, lim.max_climb_mps)
         } else {
-            sticks.throttle * lim.max_descent_mps
+            self.hold_z = None;
+            if sticks.throttle > 0.0 {
+                sticks.throttle * lim.max_climb_mps
+            } else {
+                sticks.throttle * lim.max_descent_mps
+            }
         };
         let vz_err = vz_des - s.velocity.z;
-        self.climb_integral = (self.climb_integral + vz_err * dt).clamp(-2.0, 2.0);
-        let az_des = vz_err * g.climb_p + self.climb_integral * g.climb_i;
+        self.climb_integral = (self.climb_integral + vz_err * dt).clamp(-3.0, 3.0);
+        let az = (vz_err * g.climb_p + self.climb_integral * g.climb_i)
+            .clamp(-0.6 * GRAVITY, 0.8 * GRAVITY);
         let cos_tilt = (s.attitude * DVec3::Z).z.max(0.5);
-        let thrust = a.mass_kg * (GRAVITY + az_des) / cos_tilt;
+        let collective = a.mass_kg * (GRAVITY + az) / cos_tilt;
 
-        Command {
-            thrust_n: thrust,
+        let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
+        let mut out = Output {
+            collective_n: collective,
             torque_nm: torque,
+            ..Default::default()
+        };
+        for (w, t) in out.w_cmd.iter_mut().zip(&thrusts).take(n) {
+            *w = (t / kt).sqrt();
+        }
+        out
+    }
+
+    /// GPS 모드: 스틱 = 수평 속도 명령(가속 한계 적용), 중립이면 그 자리 위치 유지
+    fn gps_tilt(
+        &mut self,
+        s: &BodyState,
+        sticks: Sticks,
+        fwd: DVec2,
+        right: DVec2,
+        a: &AirframeConfig,
+        dt: f64,
+    ) -> (f64, f64) {
+        let lim = &a.limits;
+        let g = &a.gains;
+        let pos = s.position.truncate();
+        let vel = s.velocity.truncate();
+        let stick = fwd * sticks.pitch + right * sticks.roll;
+        let v_cmd = if stick.length() < STICK_DEADBAND {
+            let hold = *self.hold_xy.get_or_insert_with(|| {
+                pos + vel * vel.length() / (2.0 * lim.max_horizontal_accel_mps2)
+            });
+            ((hold - pos) * g.position_p).clamp_length_max(lim.max_horizontal_mps)
+        } else {
+            self.hold_xy = None;
+            stick * lim.max_horizontal_mps
+        };
+        // 목표 속도를 가속 한계로 천천히 바꾼다(급정지·급출발 방지)
+        let dv = v_cmd - self.vel_target;
+        self.vel_target += dv.clamp_length_max(lim.max_horizontal_accel_mps2 * dt);
+
+        let err = self.vel_target - vel;
+        self.vel_integral = (self.vel_integral + err * dt).clamp_length_max(VELOCITY_I_LIMIT);
+        let acc = (err * g.velocity_p + self.vel_integral * VELOCITY_I).clamp_length_max(GRAVITY);
+        let max_tilt = lim.max_tilt_deg.to_radians();
+        (
+            (acc.dot(fwd) / GRAVITY).atan().clamp(-max_tilt, max_tilt),
+            (acc.dot(right) / GRAVITY).atan().clamp(-max_tilt, max_tilt),
+        )
+    }
+}
+
+/// 믹서: 전체 추력과 토크를 모터별 추력으로 나눈다.
+/// 모터 한계를 넘으면 요 → 전체 추력 → 롤·피치 순으로 양보한다(자세 유지가 최우선).
+pub fn mix(
+    collective: f64,
+    torque: DVec3,
+    layout: &[MotorPos],
+    a: &AirframeConfig,
+    t_min: f64,
+) -> [f64; MAX_MOTORS] {
+    let n = layout.len();
+    let t_max = a.rotors.max_thrust_n;
+    let sxx: f64 = layout.iter().map(|m| m.x * m.x).sum();
+    let syy: f64 = layout.iter().map(|m| m.y * m.y).sum();
+    let km = a.yaw_torque_per_thrust();
+
+    let mut rp = [0.0; MAX_MOTORS];
+    let mut yaw = [0.0; MAX_MOTORS];
+    for (i, m) in layout.iter().enumerate() {
+        rp[i] = torque.x * m.y / syy - torque.y * m.x / sxx;
+        yaw[i] = torque.z * m.yaw_sign / (n as f64 * km);
+    }
+    let mut base = (collective / n as f64).clamp(t_min, t_max);
+
+    // 1) 롤·피치가 한계 폭을 넘으면 비율로 줄인다
+    let (rp_lo, rp_hi) = min_max(&rp[..n]);
+    let span = t_max - t_min;
+    let rp_scale = if rp_hi - rp_lo > span {
+        span / (rp_hi - rp_lo)
+    } else {
+        1.0
+    };
+    for v in rp.iter_mut().take(n) {
+        *v *= rp_scale;
+    }
+    // 2) 요는 남는 여유 안에서만
+    let mut yaw_scale: f64 = 1.0;
+    for i in 0..n {
+        let room_hi = t_max - (base + rp[i]);
+        let room_lo = t_min - (base + rp[i]);
+        if yaw[i] > 0.0 && yaw[i] > room_hi {
+            yaw_scale = yaw_scale.min((room_hi / yaw[i]).max(0.0));
+        } else if yaw[i] < 0.0 && yaw[i] < room_lo {
+            yaw_scale = yaw_scale.min((room_lo / yaw[i]).max(0.0));
         }
     }
+    // 3) 그래도 넘치면 전체 추력을 옮긴다
+    let mut diff = [0.0; MAX_MOTORS];
+    for i in 0..n {
+        diff[i] = rp[i] + yaw[i] * yaw_scale;
+    }
+    let (lo, hi) = min_max(&diff[..n]);
+    if base + hi > t_max {
+        base = t_max - hi;
+    }
+    if base + lo < t_min {
+        base = t_min - lo;
+    }
+    let mut out = [0.0; MAX_MOTORS];
+    for i in 0..n {
+        out[i] = (base + diff[i]).clamp(t_min, t_max);
+    }
+    out
+}
+
+fn min_max(v: &[f64]) -> (f64, f64) {
+    v.iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &x| {
+            (lo.min(x), hi.max(x))
+        })
 }
 
 pub fn wrap_pi(x: f64) -> f64 {
@@ -110,4 +290,37 @@ pub fn wrap_pi(x: f64) -> f64 {
         y += 2.0 * PI;
     }
     y - PI
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::airframe::test_airframe;
+
+    #[test]
+    fn mixer_reproduces_torque_when_unsaturated() {
+        let a = test_airframe();
+        let layout = a.motor_layout();
+        let tau = DVec3::new(5.0, -3.0, 1.0);
+        let t = mix(280.0, tau, &layout, &a, 1.0);
+        let (mut tx, mut ty, mut tz, mut sum) = (0.0, 0.0, 0.0, 0.0);
+        for (i, m) in layout.iter().enumerate() {
+            tx += m.y * t[i];
+            ty -= m.x * t[i];
+            tz += m.yaw_sign * a.yaw_torque_per_thrust() * t[i];
+            sum += t[i];
+        }
+        assert!((tx - 5.0).abs() < 1e-6 && (ty + 3.0).abs() < 1e-6 && (tz - 1.0).abs() < 1e-6);
+        assert!((sum - 280.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mixer_respects_limits() {
+        let a = test_airframe();
+        let layout = a.motor_layout();
+        let t = mix(600.0, DVec3::new(200.0, 0.0, 50.0), &layout, &a, 2.0);
+        for v in &t[..6] {
+            assert!(*v >= 2.0 && *v <= a.rotors.max_thrust_n);
+        }
+    }
 }

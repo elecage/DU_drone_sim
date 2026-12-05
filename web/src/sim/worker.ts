@@ -1,7 +1,14 @@
 /// <reference lib="webworker" />
 // 비행 물리를 화면과 분리된 스레드에서 1kHz로 돌린다. 화면 프레임이 떨어져도 물리는 일정하다.
-import init, { WasmSim, summarize_log } from "../wasm/sim_wasm.js";
-import type { FromWorker, ToWorker } from "./protocol";
+import init, {
+  WasmSim,
+  compare_log,
+  compare_log_samples,
+  course_segments,
+  reference_path,
+  summarize_log,
+} from "../wasm/sim_wasm.js";
+import type { AirframeInfo, FromWorker, ToWorker } from "./protocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: FromWorker) => ctx.postMessage(m);
@@ -11,6 +18,8 @@ const MAX_CATCHUP_STEPS = 50;
 
 let sim: WasmSim | null = null;
 let airframe: unknown = null;
+let rulesJson = "";
+let demoOn = false;
 let paused = false;
 let last = 0;
 let carry = 0;
@@ -29,7 +38,13 @@ function tick() {
   }
   if (steps > 0) {
     sim.step(steps);
-    post({ type: "state", state: sim.state() });
+    const state = sim.state();
+    post({ type: "state", state });
+    const d = sim.demo_active();
+    if (d !== demoOn) {
+      demoOn = d;
+      post({ type: "demo", on: d });
+    }
   }
 }
 
@@ -40,16 +55,39 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
       case "init": {
         await init();
         const json = await (await fetch(msg.airframeUrl)).text();
-        const meta = JSON.parse(json) as { name: string; provisional: boolean };
+        const meta = JSON.parse(json) as AirframeInfo;
         airframe = meta;
+        rulesJson = msg.rulesJson;
         sim = new WasmSim(json, msg.start[0], msg.start[1], msg.headingDeg);
         last = performance.now();
         setInterval(tick, 4);
-        post({ type: "ready", airframeName: meta.name, provisional: meta.provisional });
+        const refPath = reference_path(rulesJson);
+        ctx.postMessage(
+          {
+            type: "ready",
+            airframeName: meta.name,
+            provisional: meta.provisional,
+            airframe: meta,
+            motorLayout: Array.from(sim.motor_layout()),
+            refPath,
+            segments: JSON.parse(course_segments(rulesJson)),
+          } satisfies FromWorker,
+          [refPath.buffer],
+        );
         break;
       }
       case "sticks":
         sim?.set_sticks(msg.sticks.throttle, msg.sticks.yaw, msg.sticks.pitch, msg.sticks.roll);
+        break;
+      case "wind":
+        sim?.set_wind(msg.wind.speed, msg.wind.fromDeg, msg.wind.gust);
+        break;
+      case "demo":
+        if (!sim) break;
+        if (msg.on) {
+          if (sim.is_recording()) post({ type: "recording", on: false });
+          sim.start_demo(rulesJson);
+        } else sim.stop_demo();
         break;
       case "mode":
         sim?.set_gps_mode(msg.gps);
@@ -66,11 +104,14 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         } else if (sim.is_recording()) {
           const data = sim.stop_recording();
           post({ type: "recording", on: false });
+          const perSample = compare_log_samples(rulesJson, data);
           ctx.postMessage(
             {
               type: "recorded",
               data,
               summary: JSON.parse(summarize_log(data)),
+              comparison: JSON.parse(compare_log(rulesJson, data)),
+              perSample,
               meta: {
                 formatVersion: WasmSim.log_format_version(),
                 sampleHz: WasmSim.log_sample_hz(),
@@ -78,7 +119,7 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
                 airframe,
               },
             } satisfies FromWorker,
-            [data.buffer],
+            [data.buffer, perSample.buffer],
           );
         }
         break;
