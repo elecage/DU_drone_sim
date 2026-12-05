@@ -38,6 +38,24 @@ cargo test --workspace
 cd web && npm install && npm run dev
 ```
 
+웹 코드 검사와 E2E 테스트(CI에서도 같은 순서로 돕니다):
+
+```bash
+cd web && npm run lint && npm run format:check
+```
+
+```bash
+cd web && npm run build && npm run e2e
+```
+
+- 린트는 oxlint를 씁니다. 이 프로젝트의 TypeScript 7은 typescript-eslint가 아직 지원하지 않기 때문입니다.
+  React Compiler를 쓰지 않으므로 그 전용 규칙(렌더 중 ref 접근 등)은 껐습니다.
+- 포맷은 Prettier(한 줄 120자)이고, `npm run format`으로 고칩니다.
+- E2E는 Playwright로 빌드된 앱을 헤드리스 Chromium에서 열어 이륙, 추락 후 리셋, 모의 평가 실격, 회차 목록,
+  측풍 데모의 바람 버팀 표시를 확인합니다. 음성은 가짜로 바꿔 말한 문장만 모읍니다.
+- 빌드는 Babylon(약 1.2MB)·React·Supabase를 따로 묶어, 앱만 고쳐 다시 배포해도 큰 라이브러리는 브라우저 캐시를 씁니다.
+  스크립트를 받는 동안에는 "불러오는 중" 화면이 먼저 보입니다.
+
 Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.example`을 `web/.env.local`로 복사해 값을 채웁니다.
 
 ## 조작
