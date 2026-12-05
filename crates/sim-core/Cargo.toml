@@ -1,0 +1,12 @@
+[package]
+name = "sim-core"
+description = "비행 물리·채점 코어. 브라우저(WASM)와 Supabase Edge Function에서 같은 코드로 실행된다."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true

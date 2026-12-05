@@ -1,0 +1,9 @@
+/target
+node_modules/
+web/dist/
+web/src/wasm/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+.DS_Store

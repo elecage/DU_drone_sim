@@ -1,0 +1,67 @@
+# 동서울대학교 드론 1종 교육 시뮬레이터
+
+무인멀티콥터 1종 실기시험 대비 웹 3D 비행 시뮬레이터입니다. 비행 물리와 렌더링은 학생 PC에서 돌고, 웹 앱은 GitHub Pages로 배포하며, 계정·기록·채점 데이터는 Supabase가 맡습니다.
+
+> 현재 상태: **개발 뼈대 v0.1**. 이륙·호버링·기본 기동과 세 가지 시점을 확인할 수 있고, 채점은 호버링 판정 하나만 구현되어 있습니다.
+
+## 구성
+
+| 경로 | 내용 |
+|---|---|
+| `crates/sim-core` | Rust 비행 물리(1kHz, 결정적), 비행제어기 모델(자세모드·GPS), 규정팩, 자동 채점 |
+| `crates/sim-wasm` | sim-core를 브라우저 Web Worker에서 쓰기 위한 WASM 래퍼 |
+| `web` | Vite + React + TypeScript + Babylon.js 화면, 키보드·USB 조종기 입력 |
+| `web/public/airframes` | 기체 제원 JSON. 지금은 **임시 1종 방제기 값**(D8 확정 전) |
+| `rules/ts-1jong.json` | TS 실기시험표준서 기반 규정팩 초안(코스 좌표·허용오차) |
+| `supabase/migrations` | DB 스키마와 행 수준 보안(RLS) 정책 |
+| `supabase/functions/score` | 공식 채점 Edge Function(뼈대) |
+
+좌표계는 ENU입니다. 원점은 A지점 지면이고 +y가 E지점 방향, +x가 조종자 기준 오른쪽, +z가 위입니다.
+
+## 로컬 실행
+
+준비물: Rust(stable), `wasm32-unknown-unknown` 타깃, wasm-pack, Node.js 22
+
+```bash
+rustup target add wasm32-unknown-unknown
+```
+
+```bash
+cargo install wasm-pack
+```
+
+```bash
+cargo test --workspace
+```
+
+```bash
+cd web && npm install && npm run dev
+```
+
+Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.example`을 `web/.env.local`로 복사해 값을 채웁니다.
+
+## 조작
+
+- 키보드: 왼쪽 스틱 = W·A·S·D, 오른쪽 스틱 = 방향키. 기본은 모드 2(왼쪽 스틱이 스로틀·러더).
+- USB 조종기: 연결하면 자동 인식(표준 배치). 기종별 보정 마법사는 1단계에서 추가합니다.
+- 줌: 마우스 휠 또는 `+`/`-`. 시점: 일반 조종 / FPV / 시험감독관.
+
+## 배포
+
+`main`에 푸시하면 `.github/workflows/deploy.yml`이 GitHub Pages로 배포합니다.
+
+1. 저장소 Settings > Pages > Source를 **GitHub Actions**로 설정
+2. Settings > Secrets and variables > Actions > **Variables**에 `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등록
+3. `service_role` 키는 저장소 어디에도 넣지 않습니다. Supabase 대시보드의 Edge Function 비밀값으로만 둡니다.
+
+## 개발 중 확정 예외
+
+요구사항 정의서에 따라 D6(공식 지원 조종기)과 D8(기준 기체)은 개발 중에 확정합니다.
+
+- 학교 주력 기체 제원을 받으면 `web/public/airframes/`에 새 JSON을 추가하고 `provisional: false`로 둡니다.
+- 1차 버전 완료는 실제 제원 반영 후 교관의 비행 모델 검증을 통과해야 인정합니다.
+- `rules/ts-1jong.json`의 코스 좌표 중 `verified: false`는 도면 판독값이므로 교수 검수가 필요합니다.
+
+## 라이선스
+
+[MIT](LICENSE)
