@@ -62,6 +62,8 @@ export type ToWorker =
   | { type: "rtk"; on: boolean }
   | { type: "rth"; on: boolean }
   | { type: "mode"; gps: boolean }
+  /** 시동 켜기·끄기(지상에서만) */
+  | { type: "arm"; on: boolean }
   | { type: "reset"; start: [number, number]; headingDeg: number }
   | { type: "pause"; paused: boolean }
   | { type: "record"; on: boolean }
@@ -153,6 +155,8 @@ export interface ExamScore {
   hesitations: number;
   stops: number;
   heading_faults: number;
+  /** 자세모드로 해야 하는 기동을 GPS 모드로 한 횟수 */
+  mode_faults?: number;
 }
 
 export interface WindSetting {

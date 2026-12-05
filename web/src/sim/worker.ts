@@ -111,6 +111,9 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
       case "mode":
         sim?.set_gps_mode(msg.gps);
         break;
+      case "arm":
+        sim?.arm(msg.on);
+        break;
       case "reset":
         if (sim?.is_recording()) post({ type: "recording", on: false });
         sim?.reset(msg.start[0], msg.start[1], msg.headingDeg);

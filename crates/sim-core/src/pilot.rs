@@ -3,6 +3,7 @@
 
 use glam::{DVec2, DVec3};
 
+use crate::controller::CSC_STICKS;
 use crate::course::{wrap_deg, Course, RefPoint};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{AIR_DENSITY, GRAVITY};
@@ -55,10 +56,28 @@ impl DemoPilot {
             vz_des / a.limits.max_descent_mps
         };
         if s.on_ground {
-            if r.pos[2] > 0.05 && r.vel[2] >= 0.0 {
-                throttle = throttle.max(0.3); // 시동·이륙(착륙 중 먼저 닿았으면 다시 뜨지 않는다)
+            // 곧(1초 안에) 이륙해야 하는지. 착륙 중 먼저 닿은 경우는 다시 뜨지 않는다.
+            let ahead = self.course.sample(self.t + 1.0);
+            let climb_now = r.pos[2] > 0.05 && r.vel[2] >= 0.0;
+            let climb_soon = climb_now || (ahead.pos[2] > 0.05 && ahead.vel[2] >= 0.0);
+            if !sim.controller.armed {
+                // 사람처럼 시동 조작(CSC)으로 모터를 켠다
+                return if climb_soon {
+                    CSC_STICKS
+                } else {
+                    Sticks::default()
+                };
+            }
+            if climb_now {
+                throttle = throttle.max(0.3);
+            } else if climb_soon {
+                return Sticks::default(); // 시동 건 채 대기
             } else {
-                return Sticks::default(); // 지상 대기(스로틀 내림 → 모터 정지)
+                // 착지 후: 스로틀을 끝까지 내려 모터 정지
+                return Sticks {
+                    throttle: -1.0,
+                    ..Default::default()
+                };
             }
         } else if r.pos[2] < 0.02 && r.vel[2] == 0.0 && skid_alt < 0.4 {
             throttle = -1.0; // 접지 직전: 끝까지 내려 착지

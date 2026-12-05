@@ -18,6 +18,9 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
         <span className={exam.hesitations ? "warn" : "muted"}>머뭇거림 {exam.hesitations}</span>
         <span className={exam.stops ? "bad" : "muted"}>멈춤 {exam.stops}</span>
         <span className={exam.heading_faults ? "warn" : "muted"}>기수 이탈 {exam.heading_faults}</span>
+        <span className={exam.mode_faults ? "bad" : "muted"} title="자세모드(ATTI)로 해야 하는 기동을 GPS 모드로 비행">
+          모드 위반 {exam.mode_faults ?? 0}
+        </span>
       </div>
       <div className="muted small">
         기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}

@@ -769,3 +769,112 @@ tr.is-bad td {
   left: 50%;
   transform: translateX(-50%);
 }
+/* 현재 동작 모드(연습·모의 평가·데모·리플레이)와 시동·비행 모드 */
+.mode-badge {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  background: #2f6fb3;
+  font-variant-numeric: tabular-nums;
+}
+.mode-badge.exam {
+  background: #b3372f;
+}
+.mode-badge.demo {
+  background: #6a5cc4;
+}
+.mode-badge.replay {
+  background: #4a535b;
+}
+.state-chip {
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid #4a535b;
+  color: #b7c0c7;
+  font-size: 12px;
+}
+.state-chip.armed {
+  border-color: #0aac23;
+  color: #7be38b;
+}
+.state-chip.gps {
+  border-color: #338ced;
+  color: #8fc2f7;
+}
+.state-chip.atti {
+  border-color: #fbb315;
+  color: #fbd27a;
+}
+.toasts {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 5;
+}
+.toast {
+  background: rgba(20, 24, 28, 0.9);
+  color: #f2f4f5;
+  border-left: 4px solid #9c9c9c;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 15px;
+  animation: toast-in 0.15s ease-out;
+}
+.toast.ok {
+  border-color: #0aac23;
+}
+.toast.warn {
+  border-color: #fbb315;
+}
+.toast.bad {
+  border-color: #dc3c3d;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.arm-hint {
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #fbb315;
+  z-index: 4;
+}
+.arm-hint button {
+  align-self: flex-end;
+  border-radius: 6px;
+}
+.exam-confirm {
+  position: relative;
+  max-width: 520px;
+  background: rgba(20, 24, 28, 0.96);
+}
+.exam-confirm ul {
+  padding-left: 18px;
+  line-height: 1.6;
+}
+.exam-confirm .row button {
+  border-radius: 6px;
+}
+kbd {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 0 5px;
+  border: 1px solid #6a737b;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #2b3238;
+  color: #f2f4f5;
+}

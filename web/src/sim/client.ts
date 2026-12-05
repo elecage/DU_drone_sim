@@ -66,6 +66,10 @@ export class SimClient {
   setGps(gps: boolean) {
     this.send({ type: "mode", gps });
   }
+  /** 시동 켜기·끄기(지상에서만 받아들여진다) */
+  arm(on: boolean) {
+    this.send({ type: "arm", on });
+  }
   reset(start: [number, number], headingDeg = 0) {
     this.send({ type: "reset", start, headingDeg });
   }

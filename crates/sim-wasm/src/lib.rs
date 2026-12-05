@@ -139,6 +139,11 @@ impl WasmSim {
         });
     }
 
+    /// 시동 켜기·끄기(키보드 E·화면 버튼). 지상에서만, 데모 중에는 무시. 바뀌었으면 true
+    pub fn arm(&mut self, on: bool) -> bool {
+        self.demo.is_none() && self.sim.arm(on)
+    }
+
     pub fn set_gps_mode(&mut self, gps: bool) {
         self.sim.mode = if gps {
             FlightMode::Gps
@@ -318,7 +323,13 @@ pub fn compare_log_samples(rules_json: &str, data: &[f32]) -> Result<Vec<f32>, J
 #[wasm_bindgen]
 pub fn score_log(rules_json: &str, data: &[f32]) -> Result<String, JsError> {
     let (rules, course) = course_from(rules_json)?;
-    let s = sim_core::scoring::score_exam(&course, data, &rules.tolerances, PATH_DT);
+    let atti: Vec<&str> = rules
+        .maneuvers
+        .iter()
+        .filter(|m| m.mode == "atti")
+        .map(|m| m.id.as_str())
+        .collect();
+    let s = sim_core::scoring::score_exam(&course, data, &rules.tolerances, PATH_DT, &atti);
     Ok(serde_json::to_string(&s)?)
 }
 
@@ -351,6 +362,7 @@ mod tests {
         let json = include_str!("../../../web/public/airframes/generic-1jong.json");
         let mut s = super::WasmSim::new(json, 0.0, -7.5, 0.0).ok().unwrap();
         s.start_recording();
+        assert!(s.arm(true));
         s.set_sticks(0.6, 0.0, 0.0, 0.0);
         s.step(2000);
         let data = s.stop_recording();
