@@ -231,6 +231,11 @@ code {
   min-width: 300px;
   font-size: 15px;
 }
+.demo-call {
+  margin-top: 2px;
+  color: #ffd479;
+  font-weight: 600;
+}
 .progress {
   margin-top: 6px;
   height: 4px;
@@ -1076,4 +1081,60 @@ kbd {
   justify-content: center;
   text-align: left;
   font-size: 14px;
+}
+
+/* 조종기 창 */
+.controller {
+  top: 110px;
+  right: 12px;
+  width: 340px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  z-index: 20;
+}
+.controller .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.controller .choice {
+  display: block;
+  margin: 2px 0;
+}
+.controller .axes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 10px;
+  margin: 4px 0;
+}
+.controller .axis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.controller .bar {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  background: #3a4248;
+  border-radius: 3px;
+}
+.controller .bar > div {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #6cb6ff;
+  border-radius: 3px;
+}
+.controller .wizard {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid #2f6fb3;
+  border-radius: 6px;
+}
+.controller ol {
+  padding-left: 18px;
+  margin: 4px 0;
 }

@@ -11,7 +11,8 @@ import {
 import rules from "../../rules/ts-1jong.json";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import {
-  DEFAULT_PROFILE,
+  loadProfile,
+  type GamepadProfile,
   KEY_SENSITIVITY,
   KeyboardSticks,
   loadKeySensitivity,
@@ -28,13 +29,14 @@ import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Win
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 import { ExamView } from "./ui/Exam";
+import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
 import { crashCause, damageToast } from "./ui/damageText";
 import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
 import {
-  callout,
+  segmentSpeech,
   countSeconds,
   curriculum,
   KO_COUNT,
@@ -43,6 +45,7 @@ import {
   setVoice,
   speak,
   stopSpeaking,
+  whenQuiet,
   voiceSupported,
   type CheckItem,
   type Week,
@@ -198,6 +201,10 @@ export default function App() {
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   const [stickMode, setStickMode] = useState<StickMode>(2);
+  const [padProfile, setPadProfile] = useState<GamepadProfile>(loadProfile);
+  const padProfileRef = useRef(padProfile);
+  padProfileRef.current = padProfile;
+  const [padPanel, setPadPanel] = useState(false);
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
   const [airframe, setAirframe] = useState<{ name: string; provisional: boolean } | null>(null);
@@ -347,10 +354,9 @@ export default function App() {
 
       // 입력: 키보드를 누르고 있으면 키보드 우선, 아니면 조종기
       const kb = keyboard.update(dt);
-      const pad = readGamepad(DEFAULT_PROFILE);
+      const pad = readGamepad(padProfileRef.current);
       const useKb = keyboard.active || !pad;
-      const raw = useKb ? kb : pad!.raw;
-      const source = useKb ? "키보드" : `조종기: ${pad!.id}`;
+      const source = useKb ? "키보드" : `조종기: ${padProfileRef.current.name}`;
       if (source !== lastSource) {
         lastSource = source;
         setInputSource(source);
@@ -358,7 +364,10 @@ export default function App() {
       keyboard.mode = stickModeRef.current;
       keyboard.sensitivity = keySensRef.current;
       keyboard.onGround = !!sim.latest && sim.latest[STATE.onGround] > 0.5;
-      sticks = toFunctions(raw, stickModeRef.current);
+      // 기능 채널 조종기(Skydroid 등)는 송신기가 이미 모드를 적용했으므로 그대로 쓴다
+      sticks = useKb
+        ? toFunctions(kb, stickModeRef.current)
+        : (pad!.sticks ?? toFunctions(pad!.raw!, stickModeRef.current));
       sim.setSticks(sticks);
 
       // 리플레이 중이면 기록에서 보간한 상태를, 아니면 시뮬레이터 상태를 그린다
@@ -534,8 +543,11 @@ export default function App() {
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
-    // 정지비행은 이름 대신 시험처럼 초를 센다(아래 효과)
-    if (seg && !countSeconds(seg.label, seg.duration)) speak(callout(seg.label));
+    // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
+    const text = seg ? segmentSpeech(seg.call, seg.note, countSeconds(seg.label, seg.duration) > 0) : "";
+    // 기동이 바뀌는 첫 구호(기동 이름 복창)는 앞 안내가 길어도 버리지 않고 이어서 읽는다
+    const first = !!seg && demoSegList[demoSegIdx - 1]?.maneuver !== seg.maneuver;
+    if (text) speak(text, first ? { mode: "queue", keep: true } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
   // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
@@ -550,7 +562,8 @@ export default function App() {
     const k = Math.min(total, Math.floor(hud.demoT - seg.t0 + 1e-6));
     if (k > countRef.current.n) {
       countRef.current.n = k;
-      speak(KO_COUNT[k - 1], { mode: "idle" });
+      // "하나"는 구호("정지") 뒤에 이어서, 나머지는 말이 밀리면 건너뛴다
+      speak(KO_COUNT[k - 1], { mode: k === 1 ? "queue" : "idle" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
@@ -588,6 +601,7 @@ export default function App() {
 
   // ── 모의 평가 ──
   const startExam = () => {
+    cancelBriefing();
     setExamConfirm(false);
     setLesson(null);
     if (demo) simRef.current?.demo(false);
@@ -614,8 +628,26 @@ export default function App() {
   };
   endExamRef.current = endExam;
 
+  /** 안내 음성이 끝나면 데모를 시작한다. 그사이 다른 것을 누르면 취소 */
+  const briefingGen = useRef(0);
+  const [briefing, setBriefing] = useState(false);
+  const startAfterBriefing = (start: () => void) => {
+    const gen = ++briefingGen.current;
+    setBriefing(true);
+    void whenQuiet().then(() => {
+      if (gen !== briefingGen.current) return;
+      setBriefing(false);
+      start();
+    });
+  };
+  const cancelBriefing = () => {
+    briefingGen.current++;
+    setBriefing(false);
+  };
+
   const toggleDemo = () => {
-    if (demo) {
+    if (demo || briefing) {
+      cancelBriefing();
       simRef.current?.demo(false);
       stopSpeaking();
     } else {
@@ -623,9 +655,10 @@ export default function App() {
       setRecorded(null);
       setLesson(null);
       setDemoTitle("시험 코스 전체");
-      simRef.current?.demo(true);
       const brief = windBriefing(wind, gps);
       if (brief) speak(brief, { mode: "interrupt" });
+      // 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
+      startAfterBriefing(() => simRef.current?.demo(true));
     }
   };
 
@@ -647,12 +680,13 @@ export default function App() {
     applySetup(w);
     sceneRef.current?.overlay?.clearTrails();
     setDemoTitle(`${w.week}회차 데모 · ${w.title}`);
-    simRef.current?.lessonDemo(JSON.stringify(w.demo));
     speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
       mode: "interrupt",
     });
+    startAfterBriefing(() => simRef.current?.lessonDemo(JSON.stringify(w.demo)));
   };
   const startLesson = (w: Week) => {
+    cancelBriefing();
     setShowCurriculum(false);
     if (demo) simRef.current?.demo(false);
     applySetup(w);
@@ -715,6 +749,7 @@ export default function App() {
   /** 이착륙장으로 리셋. 추락 안내 창에서 누르면 묻지 않고 기록을 끝낸다 */
   const resetToPad = (opts: { ask?: boolean } = {}) => {
     if (!finishRecordingFirst(opts.ask ?? true)) return;
+    cancelBriefing();
     simRef.current?.reset(coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
   };
@@ -885,6 +920,14 @@ export default function App() {
         </div>
       )}
       {hud?.crashed && !rp && !demo && <CrashPanel events={damage} onReset={() => resetToPad({ ask: false })} />}
+      {padPanel && (
+        <ControllerPanel
+          profile={padProfile}
+          onChange={setPadProfile}
+          stickMode={stickMode}
+          onClose={() => setPadPanel(false)}
+        />
+      )}
       {examConfirm && (
         <div className="checklist-backdrop">
           <div className="panel exam-confirm" role="dialog" aria-label="모의 평가 시작">
@@ -931,6 +974,9 @@ export default function App() {
         >
           ⏻ {armed ? "시동 끄기" : "시동 걸기"}
         </button>
+        <button className={padPanel ? "on" : ""} onClick={() => setPadPanel((v) => !v)} title="조종기 종류 선택·보정">
+          🎮 조종기
+        </button>
         <div className="group">
           <button className={stickMode === 2 ? "on" : ""} onClick={() => setStickMode(2)}>
             모드 2
@@ -958,11 +1004,11 @@ export default function App() {
             </div>
             <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
             <button
-              className={demo ? "on" : ""}
+              className={demo || briefing ? "on" : ""}
               onClick={toggleDemo}
               title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다"
             >
-              {demo ? "■ 데모 중지" : "▶ 데모 비행"}
+              {demo || briefing ? "■ 데모 중지" : "▶ 데모 비행"}
             </button>
             <button
               onClick={() => setExamConfirm(true)}
@@ -1055,6 +1101,12 @@ export default function App() {
           <WindControl value={wind} onChange={setWind} />
         </div>
       )}
+      {briefing && !demo && (
+        <div className="panel demo-banner">
+          <div className="muted">{demoTitle ?? "데모 비행"}</div>
+          <strong>안내를 마치면 데모 비행을 시작합니다</strong>
+        </div>
+      )}
       {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && demoSegList && (
         <div className="panel demo-banner">
           <div className="muted">
@@ -1063,6 +1115,9 @@ export default function App() {
               ` · ${MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver]}`}
           </div>
           <strong>{demoSegList[hud.demoSegment]?.label}</strong>
+          {demoSegList[hud.demoSegment]?.call && (
+            <div className="demo-call">구호: “{demoSegList[hud.demoSegment].call}”</div>
+          )}
           <div className="progress">
             <div
               style={{
