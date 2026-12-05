@@ -162,7 +162,8 @@ export class PathOverlay {
     zoneRoot: TransformNode,
   ) {
     const n = path.length / REF_STRIDE;
-    const at = (i: number) => enu(path[i * REF_STRIDE + 1], path[i * REF_STRIDE + 2], path[i * REF_STRIDE + 3] + this.skidHeight);
+    const at = (i: number) =>
+      enu(path[i * REF_STRIDE + 1], path[i * REF_STRIDE + 2], path[i * REF_STRIDE + 3] + this.skidHeight);
     const pts: Vector3[] = [];
     for (let i = 0; i < n; i++) {
       const p = at(i);
@@ -230,7 +231,11 @@ export class PathOverlay {
     rim.disableLighting = true;
     rim.alpha = 0.6;
     for (const p of holds.values()) {
-      const c = CreateCylinder("holdZone", { diameter: radius * 2, height: band * 2, tessellation: 32, cap: Mesh.NO_CAP }, this.scene);
+      const c = CreateCylinder(
+        "holdZone",
+        { diameter: radius * 2, height: band * 2, tessellation: 32, cap: Mesh.NO_CAP },
+        this.scene,
+      );
       c.position = p;
       c.material = corridor;
       c.parent = zoneRoot;

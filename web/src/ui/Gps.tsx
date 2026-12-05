@@ -74,7 +74,9 @@ export function GpsControl({
           </button>
         </div>
       </div>
-      <div className="muted small">일반 GPS는 위치 오차(약 ±0.5~1m)로 정지비행 중에도 조금씩 흐릅니다. RTK는 수 cm입니다.</div>
+      <div className="muted small">
+        일반 GPS는 위치 오차(약 ±0.5~1m)로 정지비행 중에도 조금씩 흐릅니다. RTK는 수 cm입니다.
+      </div>
       <div className="row">
         <span>신호(교관 훈련용)</span>
         <div className="group">

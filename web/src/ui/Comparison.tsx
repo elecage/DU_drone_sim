@@ -337,7 +337,8 @@ export function ComparisonView({ data, stride, perSample, comparison, refPath }:
                   <>
                     {" "}
                     · 수평 편차 {tip.dh.toFixed(2)}m · 고도 편차 {tip.dv.toFixed(2)}m ·{" "}
-                    <b style={{ color: STATUS_COLOR[tip.st] }}>{tip.st === "good" ? "✓" : "!"}</b> {STATUS_LABEL[tip.st]}
+                    <b style={{ color: STATUS_COLOR[tip.st] }}>{tip.st === "good" ? "✓" : "!"}</b>{" "}
+                    {STATUS_LABEL[tip.st]}
                   </>
                 )}
               </>

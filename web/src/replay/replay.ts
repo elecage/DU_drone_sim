@@ -7,7 +7,23 @@ const KIND_NO = { hard_landing: 1, prop_strike: 2, collision: 3, tip_over: 4, cr
 const WHAT_NO = { ground: 0, cone: 1, pole: 2, windsock: 3, person: 4 } as const;
 
 /** 기록 칸 번호(crates/sim-core/src/record.rs FIELDS) */
-const F = { t: 0, x: 1, y: 2, z: 3, qx: 4, qy: 5, qz: 6, qw: 7, skid: 8, heading: 9, thr: 10, yaw: 11, pitch: 12, roll: 13, gps: 14 };
+const F = {
+  t: 0,
+  x: 1,
+  y: 2,
+  z: 3,
+  qx: 4,
+  qy: 5,
+  qz: 6,
+  qw: 7,
+  skid: 8,
+  heading: 9,
+  thr: 10,
+  yaw: 11,
+  pitch: 12,
+  roll: 13,
+  gps: 14,
+};
 
 export interface ReplaySticks {
   throttle: number;
@@ -78,9 +94,17 @@ export class Replay {
     s[STATE.z] = lerp(F.z);
     // 자세: 구면 보간
     slerp(
-      this.v(i, F.qx), this.v(i, F.qy), this.v(i, F.qz), this.v(i, F.qw),
-      this.v(j, F.qx), this.v(j, F.qy), this.v(j, F.qz), this.v(j, F.qw),
-      u, s, STATE.qx,
+      this.v(i, F.qx),
+      this.v(i, F.qy),
+      this.v(i, F.qz),
+      this.v(i, F.qw),
+      this.v(j, F.qx),
+      this.v(j, F.qy),
+      this.v(j, F.qz),
+      this.v(j, F.qw),
+      u,
+      s,
+      STATE.qx,
     );
     // 속도: 앞뒤 0.1초 위치 차
     const a = Math.max(0, i - 5);
@@ -118,7 +142,9 @@ export class Replay {
           ? 0.25 * af.rotors.max_rpm
           : Math.min(
               af.rotors.max_rpm,
-              af.rotors.max_rpm * Math.sqrt((af.mass_kg * 9.81) / (af.rotors.count * af.rotors.max_thrust_n)) * (1 + 0.25 * thr),
+              af.rotors.max_rpm *
+                Math.sqrt((af.mass_kg * 9.81) / (af.rotors.count * af.rotors.max_thrust_n)) *
+                (1 + 0.25 * thr),
             )
         : 0
       : 0;
@@ -166,9 +192,17 @@ export function damageAt(events: DamageEvent[], t: number) {
 }
 
 function slerp(
-  ax: number, ay: number, az: number, aw: number,
-  bx: number, by: number, bz: number, bw: number,
-  u: number, out: Float64Array, o: number,
+  ax: number,
+  ay: number,
+  az: number,
+  aw: number,
+  bx: number,
+  by: number,
+  bz: number,
+  bw: number,
+  u: number,
+  out: Float64Array,
+  o: number,
 ) {
   let d = ax * bx + ay * by + az * bz + aw * bw;
   if (d < 0) {

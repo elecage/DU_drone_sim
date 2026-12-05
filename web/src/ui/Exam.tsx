@@ -95,7 +95,9 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       ) : (
         <div className="ok small">✓ 이동 구간: 머뭇거림·멈춤·기수 이탈 없음</div>
       )}
-      <div className="muted small">자동 채점은 참고용이며, 최종 판정은 교수가 확인합니다. 기준값은 규정팩 초안({rules.version})입니다.</div>
+      <div className="muted small">
+        자동 채점은 참고용이며, 최종 판정은 교수가 확인합니다. 기준값은 규정팩 초안({rules.version})입니다.
+      </div>
     </div>
   );
 }

@@ -31,12 +31,25 @@ export function classStats(members: MemberRow[], flights: FlightRow[]): StudentS
   const ensure = (id: string, name: string, no: string | null) => {
     let s = by.get(id);
     if (!s) {
-      s = { userId: id, name, studentNo: no, flights: 0, minutes: 0, mockExams: 0, mockPassed: 0, bestHover: null, crashes: 0, damaged: 0, last: null };
+      s = {
+        userId: id,
+        name,
+        studentNo: no,
+        flights: 0,
+        minutes: 0,
+        mockExams: 0,
+        mockPassed: 0,
+        bestHover: null,
+        crashes: 0,
+        damaged: 0,
+        last: null,
+      };
       by.set(id, s);
     }
     return s;
   };
-  for (const m of members) if (m.status === "approved") ensure(m.user_id, m.profiles?.display_name ?? "?", m.profiles?.student_no ?? null);
+  for (const m of members)
+    if (m.status === "approved") ensure(m.user_id, m.profiles?.display_name ?? "?", m.profiles?.student_no ?? null);
   for (const f of flights) {
     if (f.auto_score?.demo) continue; // 데모 비행 기록은 학생 실력이 아니다
     const s = ensure(f.user_id, f.profiles?.display_name ?? "?", null);
@@ -49,7 +62,8 @@ export function classStats(members: MemberRow[], flights: FlightRow[]): StudentS
       s.mockExams++;
       if (mockPassed(f)) s.mockPassed++;
       const e = f.auto_score?.exam;
-      if (e && !f.auto_score?.crashed && (!s.bestHover || e.hover_pass > s.bestHover[0])) s.bestHover = [e.hover_pass, e.hover_total];
+      if (e && !f.auto_score?.crashed && (!s.bestHover || e.hover_pass > s.bestHover[0]))
+        s.bestHover = [e.hover_pass, e.hover_total];
     }
   }
   return [...by.values()].sort((a, b) => (a.studentNo ?? a.name).localeCompare(b.studentNo ?? b.name, "ko"));

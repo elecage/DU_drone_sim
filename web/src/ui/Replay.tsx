@@ -201,7 +201,8 @@ export function ReplayBar({
             <span className="muted">{seg ? MANEUVER_NAME[seg.maneuver] : "지상"}</span> {seg?.label ?? ""}
           </div>
           <div className="num">
-            고도 {Math.max(0, s[STATE.skidAlt]).toFixed(2)}m · 기수 {Math.round((s[STATE.headingDeg] + 360) % 360) % 360}° · 속도{" "}
+            고도 {Math.max(0, s[STATE.skidAlt]).toFixed(2)}m · 기수{" "}
+            {Math.round((s[STATE.headingDeg] + 360) % 360) % 360}° · 속도{" "}
             {Math.hypot(s[STATE.vx], s[STATE.vy]).toFixed(1)}m/s
             {seg && (
               <>
@@ -351,7 +352,9 @@ function Timeline({
           ))}
           {hoverDamage.map((e, k) => (
             <div key={`d${k}`}>
-              <span style={{ color: e.kind === "crash" || e.kind === "tip_over" ? COLORS.critical : COLORS.warning }}>▲</span>{" "}
+              <span style={{ color: e.kind === "crash" || e.kind === "tip_over" ? COLORS.critical : COLORS.warning }}>
+                ▲
+              </span>{" "}
               {damageLine(e)}
             </div>
           ))}

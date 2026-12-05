@@ -20,7 +20,9 @@ export function ClassOverview({ members, flights }: { members: MemberRow[]; flig
           <tr>
             <th>학생</th>
             <th title="비행 횟수 · 총 비행 시간">비행</th>
-            <th title="모의 평가 통과 / 응시 (자동 채점 기준: 추락 없음, 정지비행 모두 통과, 멈춤·모드 위반 없음)">모의 평가</th>
+            <th title="모의 평가 통과 / 응시 (자동 채점 기준: 추락 없음, 정지비행 모두 통과, 멈춤·모드 위반 없음)">
+              모의 평가
+            </th>
             <th title="가장 잘한 모의 평가의 정지비행 통과 수">정지비행</th>
             <th title="추락한 비행 수 (충돌·파손만 있었던 비행 수)">추락</th>
             <th>최근</th>

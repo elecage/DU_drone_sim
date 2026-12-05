@@ -104,7 +104,12 @@ export class DroneModel {
     const handle = CreateTube(
       "battHandle",
       {
-        path: [new Vector3(0, 0.23, -0.17), new Vector3(0, 0.27, -0.14), new Vector3(0, 0.27, -0.06), new Vector3(0, 0.23, -0.03)],
+        path: [
+          new Vector3(0, 0.23, -0.17),
+          new Vector3(0, 0.27, -0.14),
+          new Vector3(0, 0.27, -0.06),
+          new Vector3(0, 0.23, -0.03),
+        ],
         radius: 0.008,
         tessellation: 8,
       },
@@ -152,7 +157,11 @@ export class DroneModel {
         const leg = CreateTube(
           `leg${side}${z}`,
           {
-            path: [new Vector3(side * 0.15, -0.04, z * 0.8), new Vector3(side * 0.24, -0.25, z), new Vector3(side * skidX, skidY, z)],
+            path: [
+              new Vector3(side * 0.15, -0.04, z * 0.8),
+              new Vector3(side * 0.24, -0.25, z),
+              new Vector3(side * skidX, skidY, z),
+            ],
             radius: 0.014,
             tessellation: 10,
           },

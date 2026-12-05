@@ -71,7 +71,9 @@ export function WindControl({ value, onChange }: { value: WindSetting; onChange:
         />
       </label>
       {value.speed + 2 * value.gust > 9 && (
-        <div className="warn small">순간 풍속이 기체 한계(약 9~10m/s)에 가깝습니다. 데모도 경로를 벗어날 수 있습니다.</div>
+        <div className="warn small">
+          순간 풍속이 기체 한계(약 9~10m/s)에 가깝습니다. 데모도 경로를 벗어날 수 있습니다.
+        </div>
       )}
       <label>
         돌풍 ±{value.gust.toFixed(1)} m/s

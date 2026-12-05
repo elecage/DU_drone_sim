@@ -1,7 +1,14 @@
 // 회차별 과정: 회차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
 import type { StickMode } from "../input/input";
 import type { Sticks as StickValues } from "../sim/protocol";
-import { curriculum, speak, voiceSupported, type CheckItem, type StickGuideItem, type Week } from "../curriculum/curriculum";
+import {
+  curriculum,
+  speak,
+  voiceSupported,
+  type CheckItem,
+  type StickGuideItem,
+  type Week,
+} from "../curriculum/curriculum";
 
 const DONE_KEY = "du-drone-sim.curriculum.done";
 export function loadDone(): Record<string, string> {
@@ -84,11 +91,26 @@ function Gimbal({
       })}
       {hold && Math.hypot(hold[0], hold[1]) > 0.02 && (
         <g>
-          <line x1={c} y1={cy} x2={c + hold[0] * k} y2={cy - hold[1] * k} stroke={HOLD} strokeWidth="2" strokeDasharray="3 2" />
+          <line
+            x1={c}
+            y1={cy}
+            x2={c + hold[0] * k}
+            y2={cy - hold[1] * k}
+            stroke={HOLD}
+            strokeWidth="2"
+            strokeDasharray="3 2"
+          />
           <circle cx={c + hold[0] * k} cy={cy - hold[1] * k} r="7" fill="none" stroke={HOLD} strokeWidth="2" />
         </g>
       )}
-      <circle cx={c + (dot?.[0] ?? 0) * k} cy={cy - (dot?.[1] ?? 0) * k} r="5" fill="#338ced" stroke="#191919" strokeWidth="2" />
+      <circle
+        cx={c + (dot?.[0] ?? 0) * k}
+        cy={cy - (dot?.[1] ?? 0) * k}
+        r="5"
+        fill="#338ced"
+        stroke="#191919"
+        strokeWidth="2"
+      />
       <text x={c} y="73" textAnchor="middle" fontSize="9.5" fill="#9c9c9c">
         {label}
       </text>
@@ -114,7 +136,8 @@ export function StickGuide({ item, mode }: { item: StickGuideItem; mode: StickMo
       const list = s[0] === "L" ? L : R;
       const dirs = item.dir === 0 ? [1, -1] : [item.dir];
       for (const d of dirs) list.push(s[1] === "v" ? [0, d] : [d, 0]);
-      const dot: [number, number] | undefined = item.dir === 0 ? undefined : s[1] === "v" ? [0, item.dir * 0.75] : [item.dir * 0.75, 0];
+      const dot: [number, number] | undefined =
+        item.dir === 0 ? undefined : s[1] === "v" ? [0, item.dir * 0.75] : [item.dir * 0.75, 0];
       if (s[0] === "L") dl = dot;
       else dr = dot;
     }
@@ -150,12 +173,21 @@ export function LiveSticks({
   const left: [number, number] = mode === 2 ? [sticks.yaw, sticks.throttle] : [sticks.yaw, sticks.pitch];
   const right: [number, number] = mode === 2 ? [sticks.roll, sticks.pitch] : [sticks.roll, sticks.throttle];
   const holdL: [number, number] | undefined = hold && mode === 1 ? [0, hold.pitch] : undefined;
-  const holdR: [number, number] | undefined = hold ? (mode === 2 ? [hold.roll, hold.pitch] : [hold.roll, 0]) : undefined;
+  const holdR: [number, number] | undefined = hold
+    ? mode === 2
+      ? [hold.roll, hold.pitch]
+      : [hold.roll, 0]
+    : undefined;
   const arrow = (v: [number, number]): [number, number][] => (Math.hypot(v[0], v[1]) > 0.08 ? [v] : []);
   return (
     <div className="pair live-sticks" title={`조종기 입력(모드 ${mode})`}>
       <Gimbal arrows={arrow(left)} dot={left} hold={holdL} label={mode === 2 ? "스로틀·러더" : "엘리베이터·러더"} />
-      <Gimbal arrows={arrow(right)} dot={right} hold={holdR} label={mode === 2 ? "엘리베이터·에일러론" : "스로틀·에일러론"} />
+      <Gimbal
+        arrows={arrow(right)}
+        dot={right}
+        hold={holdR}
+        label={mode === 2 ? "엘리베이터·에일러론" : "스로틀·에일러론"}
+      />
     </div>
   );
 }
@@ -178,7 +210,12 @@ export function describeSticks(k: StickValues): string {
     [k.roll, k.roll > 0 ? "에일러론 오른쪽" : "에일러론 왼쪽"],
   ];
   const act = parts.filter(([v]) => Math.abs(v) > 0.1).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]));
-  return act.length ? act.slice(0, 2).map(([, t]) => t).join(" + ") : "스틱 중립(제자리 유지)";
+  return act.length
+    ? act
+        .slice(0, 2)
+        .map(([, t]) => t)
+        .join(" + ")
+    : "스틱 중립(제자리 유지)";
 }
 
 export function CurriculumPanel({
@@ -230,7 +267,11 @@ export function CurriculumPanel({
             </h3>
             <p>{w.summary}</p>
             <div className="row cur-actions">
-              <button className="on" onClick={() => onDemo(w)} title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)">
+              <button
+                className="on"
+                onClick={() => onDemo(w)}
+                title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)"
+              >
                 ▶ 데모 보기
               </button>
               {w.mock_exam ? (

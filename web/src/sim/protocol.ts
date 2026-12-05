@@ -116,7 +116,12 @@ export type FromWorker =
     }
   /** 충돌·추락·파손 기록이 바뀜(리셋하면 빈 목록) */
   | { type: "damage"; events: DamageEvent[] }
-  | { type: "demo"; on: boolean; /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[]; /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array }
+  | {
+      type: "demo";
+      on: boolean;
+      /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[];
+      /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
+    }
   | { type: "state"; state: Float64Array }
   | { type: "error"; message: string }
   /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */

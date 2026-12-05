@@ -83,7 +83,10 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   if (c.checklist !== undefined) out.push({ label: "비행 전 점검 완료", ok: s.checklistDone === c.checklist });
   if (c.mode) {
     const now = s.gpsActive ? "GPS" : "자세모드";
-    out.push({ label: `${c.mode === "gps" ? "GPS" : "자세모드(ATTI)"} (지금 ${now})`, ok: (c.mode === "gps") === s.gpsActive });
+    out.push({
+      label: `${c.mode === "gps" ? "GPS" : "자세모드(ATTI)"} (지금 ${now})`,
+      ok: (c.mode === "gps") === s.gpsActive,
+    });
   }
   if (c.armed !== undefined) out.push({ label: c.armed ? "시동 켜짐" : "시동 꺼짐", ok: s.armed === c.armed });
   if (c.airborne !== undefined) out.push({ label: c.airborne ? "비행 중" : "착지", ok: s.airborne === c.airborne });

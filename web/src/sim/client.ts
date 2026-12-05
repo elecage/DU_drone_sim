@@ -14,7 +14,10 @@ export class SimClient {
   private nextId = 1;
   private pending = new Map<
     number,
-    { resolve: (r: { data: Float32Array; summary: FlightSummary; analysis: Analysis }) => void; reject: (e: Error) => void }
+    {
+      resolve: (r: { data: Float32Array; summary: FlightSummary; analysis: Analysis }) => void;
+      reject: (e: Error) => void;
+    }
   >();
 
   constructor() {
@@ -28,8 +31,7 @@ export class SimClient {
         for (const p of this.pending.values()) p.reject(new Error(m.message));
         this.pending.clear();
         this.onError?.(m.message);
-      }
-      else if (m.type === "recording") this.onRecording?.(m.on);
+      } else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
       else if (m.type === "damage") this.onDamage?.(m.events);
       else if (m.type === "demo") this.onDemo?.(m.on, m.segments, m.refPath);
