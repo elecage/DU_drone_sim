@@ -271,7 +271,6 @@ export default function App() {
     const sim = new SimClient();
     const keyboard = new KeyboardSticks();
     sceneRef.current = scene;
-    scene.sound.setEnabled(localStorage.getItem(SOUND_KEY) !== "off");
     simRef.current = sim;
 
     sim.onReady = (info) => {
@@ -401,6 +400,7 @@ export default function App() {
         }
         s = r.stateAt(live.t);
       }
+      scene.sound.setLive(!live.session || live.playing);
       if (s) {
         scene.applyState(s);
         if (!live.session && !demoRef.current) {

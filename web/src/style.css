@@ -262,8 +262,9 @@ button.x {
   text-overflow: ellipsis;
 }
 .demo-banner .db-text {
-  width: 360px;
-  flex: none;
+  /* 창 폭이 고정이라 남는 폭도 고정. 좁은 화면에서는 줄어든다 */
+  flex: 1 1 0;
+  min-width: 0;
 }
 .demo-banner .db-action {
   /* 두 가지 조작까지 두 줄 자리를 늘 잡아 둔다 */
