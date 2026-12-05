@@ -28,3 +28,8 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: 웹 E2E (헤드리스 Chromium)
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
