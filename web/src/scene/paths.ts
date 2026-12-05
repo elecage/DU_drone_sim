@@ -77,7 +77,9 @@ class Trail {
 }
 
 export class PathOverlay {
+  /** 기준 경로 선과 허용 범위(띠·원통)는 따로 켜고 끈다 */
   private refRoot: TransformNode;
+  private zoneRoot: TransformNode;
   private mine: Trail;
   private demo: Trail;
   private analyzed: LinesMesh | null = null;
@@ -90,6 +92,7 @@ export class PathOverlay {
     private skidHeight: number,
   ) {
     this.refRoot = new TransformNode("reference", scene);
+    this.zoneRoot = new TransformNode("toleranceZones", scene);
     this.mine = new Trail(scene, Color3.FromHexString(COLORS.mine));
     this.demo = new Trail(scene, Color3.FromHexString(COLORS.demo));
     this.ghost = CreateSphere("demoTarget", { diameter: 0.35, segments: 12 }, scene);
@@ -132,7 +135,7 @@ export class PathOverlay {
       if (left.length >= 2) {
         const r = CreateRibbon("corridor", { pathArray: [left, right], sideOrientation: Mesh.DOUBLESIDE }, this.scene);
         r.material = corridor;
-        r.parent = this.refRoot;
+        r.parent = this.zoneRoot;
         r.isPickable = false;
       }
       left = [];
@@ -177,13 +180,13 @@ export class PathOverlay {
       const c = CreateCylinder("holdZone", { diameter: radius * 2, height: band * 2, tessellation: 32, cap: Mesh.NO_CAP }, this.scene);
       c.position = p;
       c.material = corridor;
-      c.parent = this.refRoot;
+      c.parent = this.zoneRoot;
       c.isPickable = false;
       for (const dz of [-band, band]) {
         const ring = CreateTorus("holdRim", { diameter: radius * 2, thickness: 0.025, tessellation: 40 }, this.scene);
         ring.position = p.add(new Vector3(0, dz, 0));
         ring.material = rim;
-        ring.parent = this.refRoot;
+        ring.parent = this.zoneRoot;
         ring.isPickable = false;
       }
     }
@@ -191,6 +194,11 @@ export class PathOverlay {
 
   setReferenceVisible(v: boolean) {
     this.refRoot.setEnabled(v);
+  }
+
+  /** 허용 범위(이동 구간 띠, 정지비행 원통) */
+  setZonesVisible(v: boolean) {
+    this.zoneRoot.setEnabled(v);
   }
 
   setTrailVisible(v: boolean) {
