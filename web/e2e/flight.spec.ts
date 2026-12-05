@@ -1,4 +1,4 @@
-import { test, expect, open, takeOff, crash, said } from "./fixtures";
+import { test, expect, open, takeOff, crash, said, type Page } from "./fixtures";
 
 test("앱이 뜨고 이륙할 수 있다", async ({ page, errors }) => {
   void errors;
@@ -17,8 +17,10 @@ test("추락하면 시동이 막히고, 리셋하면 다시 날 수 있다", asy
   await page.keyboard.press("KeyE");
   await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐");
   expect((await said(page)).join(" ")).toContain("추락");
-  await panel.locator("button").click();
+  // 안내 창은 닫을 수 있고, 리셋은 오른쪽 위 조작 버튼으로도 된다
+  await panel.getByRole("button", { name: "닫기" }).click();
   await expect(panel).toHaveCount(0);
+  await page.locator(".panel.controls").getByRole("button", { name: "이착륙장으로 리셋" }).click();
   await takeOff(page);
 });
 
@@ -51,4 +53,71 @@ test("바람 설정 창은 닫기 버튼, Esc, 3D 화면 클릭으로 닫힌다"
   await toggle.click();
   await page.locator("canvas.view").click({ position: { x: 300, y: 400 } });
   await expect(panel).toHaveCount(0);
+});
+
+/** 오디오 노드를 엿볼 수 있게 AudioContext를 감싼다 */
+async function watchAudio(page: Page) {
+  await page.addInitScript(() => {
+    const AC = window.AudioContext;
+    const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[]; __gains: GainNode[] };
+    w.__oscs = [];
+    w.__gains = [];
+    window.AudioContext = class extends AC {
+      constructor(o?: AudioContextOptions) {
+        super(o);
+        w.__ctx = this;
+      }
+      createOscillator() {
+        const n = super.createOscillator();
+        w.__oscs.push(n);
+        return n;
+      }
+      createGain() {
+        const n = super.createGain();
+        w.__gains.push(n);
+        return n;
+      }
+    };
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[]; __gains: GainNode[] };
+      // 첫 GainNode는 전체 음량, 나머지는 모터·바람 소리
+      const voices = w.__gains.slice(1).map((g) => g.gain.value);
+      return { state: w.__ctx?.state, hz: w.__oscs[0]?.frequency.value ?? 0, loud: Math.max(0, ...voices) };
+    });
+}
+
+test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 끄면 멈추며 설정이 유지된다", async ({ page, errors }) => {
+  void errors;
+  const audio = await watchAudio(page);
+  await open(page);
+  // Esc는 브라우저가 소리 허락으로 치지 않는다. 그 뒤 다른 키를 누르면 소리가 나야 한다
+  await page.keyboard.press("Escape");
+  await takeOff(page);
+  // 6축 2엽 프로펠러, 호버링 약 3,000rpm → 날개 지나가는 소리 약 100Hz
+  await expect.poll(async () => (await audio()).hz, { timeout: 5000 }).toBeGreaterThan(60);
+  expect((await audio()).state).toBe("running");
+  const btn = page.getByRole("button", { name: /기체 소리/ });
+  await btn.click();
+  await expect(btn).toHaveText(/끔/);
+  await expect.poll(async () => (await audio()).state).toBe("suspended");
+  await page.reload();
+  await expect(page.getByRole("button", { name: /기체 소리/ })).toHaveText(/끔/);
+});
+
+test("리플레이를 일시정지하면 기체 소리가 잦아든다", async ({ page, errors }) => {
+  void errors;
+  const audio = await watchAudio(page);
+  await open(page);
+  await page.getByText("● 기록 시작").click();
+  await takeOff(page);
+  await page.waitForTimeout(4000);
+  await page.getByText("■ 기록 종료").click();
+  await page.locator(".panel.result").getByRole("button", { name: "▶ 리플레이" }).click();
+  await expect(page.locator(".replay-bar")).toBeVisible();
+  // 재생 중 비행 구간에서는 소리가 난다
+  await expect.poll(async () => (await audio()).loud, { timeout: 5000 }).toBeGreaterThan(0.005);
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await audio()).loud, { timeout: 5000 }).toBeLessThan(0.001);
 });

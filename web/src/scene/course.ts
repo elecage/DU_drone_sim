@@ -24,6 +24,9 @@ export function coursePoint(name: string): [number, number] {
 /** ENU(x 오른쪽, y 전방, z 위) → Babylon(x, y 위, z 전방) */
 export const enu = (x: number, y: number, z = 0) => new Vector3(x, z, y);
 
+/** 바닥 엠블럼 페인트 진하기(1 = 불투명). 흰 경로선·표지보다 눈에 덜 띄게 */
+const EMBLEM_PAINT = 0.6;
+
 /** 교통 콘 치수(국내에서 흔한 70cm급 고무 콘) */
 const CONE_H = 0.7;
 const CONE_BASE = 0.38;
@@ -188,11 +191,63 @@ export class Course {
       p.receiveShadows = true;
     }
 
+    this.emblem(w);
+
     // 조종자 위치(P): 사람이 서는 자리라 표지 대신 바닥 표시만 둔다
     const [ppx, ppy] = coursePoint("P");
     const pMark = CreateGround("pad-P", { width: 1, height: 1 }, scene);
     pMark.position = enu(ppx, ppy, 0.02);
     pMark.material = this.mat("pad-P", new Color3(0.2, 0.4, 0.85));
+  }
+
+  /**
+   * 바닥 엠블럼: 시험장 가운데(원주비행 원과 E지점 사이 빈 잔디)에 흰 페인트로 칠한다.
+   * 그림의 색칠된(녹색·청록) 부분만 흰색으로, 흰 부분은 잔디가 보이게 한다. 시험에 방해되지 않도록
+   * 반투명하게 칠하고, A–E 경로선은 그 위에 그대로 보이게 한다.
+   */
+  private emblem(fieldWidth: number) {
+    const [, cy] = coursePoint("C");
+    const [, ey] = coursePoint("E");
+    const size = Math.min(10, fieldWidth * 0.28);
+    const res = 1024;
+    const tex = new DynamicTexture("emblemTex", { width: res, height: res }, this.scene, true);
+    tex.hasAlpha = true;
+    const mesh = CreateGround("emblem", { width: size, height: size }, this.scene);
+    mesh.position = enu(0, (cy + ey) / 2, 0.006);
+    const m = new StandardMaterial("emblemMat", this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.specularColor = Color3.Black();
+    m.emissiveColor = new Color3(0.15, 0.15, 0.15);
+    mesh.material = m;
+    mesh.receiveShadows = true;
+    mesh.isPickable = false;
+    mesh.setEnabled(false);
+
+    const img = new Image();
+    img.onload = () => {
+      const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+      ctx.clearRect(0, 0, res, res);
+      ctx.drawImage(img, 0, 0, res, res);
+      const data = ctx.getImageData(0, 0, res, res);
+      const px = data.data;
+      // 색칠된 정도 = 흰색에서 먼 정도(255 - 가장 어두운 채널). 로고의 청록(녹색) 부분이 1, 흰 바탕이 0.
+      // 가장 진한 색을 1로 맞춰 경계의 부드러운 화소는 반쯤 칠한다
+      let top = 1;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 0) top = Math.max(top, 255 - Math.min(px[i], px[i + 1], px[i + 2]));
+      }
+      for (let i = 0; i < px.length; i += 4) {
+        const ink = (255 - Math.min(px[i], px[i + 1], px[i + 2])) / top;
+        const a = px[i + 3] / 255;
+        px[i] = px[i + 1] = px[i + 2] = 255;
+        px[i + 3] = Math.round(255 * EMBLEM_PAINT * Math.min(1, ink) * a);
+      }
+      ctx.putImageData(data, 0, 0);
+      tex.update();
+      mesh.setEnabled(true);
+    };
+    img.src = `${import.meta.env.BASE_URL}emblem.svg`;
   }
 
   /** 교통 콘: 검은 사각 받침 + 주황 몸체 + 흰 반사띠 2줄, 꼭대기에 술 */
