@@ -1,6 +1,6 @@
 use sim_core::airframe::rad_to_rpm;
 use sim_core::compare::compare;
-use sim_core::course::{exam_course, Course, CourseOptions};
+use sim_core::course::{exam_course, lesson_course, Course, CourseOptions, DemoOp};
 use sim_core::gps::{FixType, GpsConfig};
 use sim_core::physics::MAX_MOTORS;
 use sim_core::pilot::DemoPilot;
@@ -12,7 +12,7 @@ use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS + 11;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 15;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -116,6 +116,24 @@ impl WasmSim {
         Ok(())
     }
 
+    /// 수업(커리큘럼 주차) 데모 시작. `ops_json`: 커리큘럼의 demo 배열.
+    /// 경로 첫 지점(지상)으로 옮긴 뒤 자동 비행하고, 구간 목록(JSON)을 돌려준다.
+    pub fn start_lesson_demo(
+        &mut self,
+        rules_json: &str,
+        ops_json: &str,
+    ) -> Result<String, JsError> {
+        let rules = RulesPack::from_json(rules_json)?;
+        let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
+        let course =
+            lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
+        let s = &course.segments[0];
+        self.reset(s.start[0], s.start[1], s.start_heading_deg);
+        let segs = serde_json::to_string(&course.segments)?;
+        self.demo = Some(DemoPilot::new(course));
+        Ok(segs)
+    }
+
     pub fn stop_demo(&mut self) {
         if self.demo.take().is_some() {
             self.sim.set_sticks(Sticks::default());
@@ -204,7 +222,8 @@ impl WasmSim {
     /// [t, x, y, z, qx, qy, qz, qw, vx, vy, vz, skid_alt, heading_deg, on_ground,
     ///  wind_x, wind_y, wind_z, armed, gps, demo_t(-1 = 데모 아님), demo_segment, motor_rpm × MAX_MOTORS,
     ///  gps_fix(0 없음/1 3D/2 RTK), sats, hdop, home_x, home_y(NaN = 없음), rth_phase(0 없음/1 상승/2 귀환/3 착륙),
-    ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치)]
+    ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치),
+    ///  스틱 throttle, yaw, pitch, roll(데모 조종사 입력 포함)]
     pub fn state(&self) -> Vec<f64> {
         let s = &self.sim.state;
         let q = s.attitude;
@@ -262,6 +281,10 @@ impl WasmSim {
             if self.sim.rth_aborted { 1.0 } else { 0.0 },
             g.pos.x,
             g.pos.y,
+            self.sim.sticks.throttle,
+            self.sim.sticks.yaw,
+            self.sim.sticks.pitch,
+            self.sim.sticks.roll,
         ]);
         v
     }

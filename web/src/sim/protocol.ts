@@ -42,9 +42,14 @@ export const STATE = {
   /** GPS 수신기가 알려 준 위치(오차 포함) */
   gpsX: 38,
   gpsY: 39,
+  /** FC에 들어간 스틱 입력(데모 조종사 포함) */
+  stickThrottle: 40,
+  stickYaw: 41,
+  stickPitch: 42,
+  stickRoll: 43,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 40;
+export const STATE_LEN = 44;
 
 export interface Sticks {
   throttle: number;
@@ -57,6 +62,8 @@ export type ToWorker =
   | { type: "init"; airframeUrl: string; rulesJson: string; start: [number, number]; headingDeg: number }
   | { type: "wind"; wind: WindSetting }
   | { type: "demo"; on: boolean }
+  /** 수업 데모: 커리큘럼 주차의 demo 배열(JSON) */
+  | { type: "lessonDemo"; opsJson: string }
   | { type: "sticks"; sticks: Sticks }
   | { type: "gpsSignal"; on: boolean }
   | { type: "rtk"; on: boolean }
@@ -82,7 +89,7 @@ export type FromWorker =
       refPath: Float32Array;
       segments: CourseSegment[];
     }
-  | { type: "demo"; on: boolean }
+  | { type: "demo"; on: boolean; /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[] }
   | { type: "state"; state: Float64Array }
   | { type: "error"; message: string }
   /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */

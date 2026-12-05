@@ -9,7 +9,7 @@ export class SimClient {
   onError?: (message: string) => void;
   onRecording?: (on: boolean) => void;
   onRecorded?: (r: Msg<"recorded">) => void;
-  onDemo?: (on: boolean) => void;
+  onDemo?: (on: boolean, segments?: import("./protocol").CourseSegment[]) => void;
   private nextId = 1;
   private pending = new Map<
     number,
@@ -30,7 +30,7 @@ export class SimClient {
       }
       else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
-      else if (m.type === "demo") this.onDemo?.(m.on);
+      else if (m.type === "demo") this.onDemo?.(m.on, m.segments);
       else if (m.type === "analyzed") {
         this.pending.get(m.id)?.resolve(m);
         this.pending.delete(m.id);
@@ -59,6 +59,10 @@ export class SimClient {
   }
   demo(on: boolean) {
     this.send({ type: "demo", on });
+  }
+  /** 커리큘럼 주차 데모(데모 동작 배열 JSON) */
+  lessonDemo(opsJson: string) {
+    this.send({ type: "lessonDemo", opsJson });
   }
   setSticks(sticks: Sticks) {
     this.send({ type: "sticks", sticks });

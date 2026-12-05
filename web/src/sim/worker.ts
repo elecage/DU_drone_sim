@@ -98,6 +98,14 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
           sim.start_demo(rulesJson);
         } else sim.stop_demo();
         break;
+      case "lessonDemo": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        const segments = JSON.parse(sim.start_lesson_demo(rulesJson, msg.opsJson));
+        demoOn = true;
+        post({ type: "demo", on: true, segments });
+        break;
+      }
       case "gpsSignal":
         sim?.set_gps_signal(msg.on);
         break;

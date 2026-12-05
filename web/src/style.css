@@ -224,7 +224,7 @@ code {
   margin: 4px 0;
 }
 .demo-banner {
-  top: 56px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
@@ -807,7 +807,7 @@ tr.is-bad td {
 }
 .toasts {
   position: absolute;
-  top: 60px;
+  top: 28%;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -842,7 +842,7 @@ tr.is-bad td {
   }
 }
 .arm-hint {
-  top: 120px;
+  top: 36%;
   left: 50%;
   transform: translateX(-50%);
   max-width: 460px;
@@ -877,4 +877,165 @@ kbd {
   border-radius: 4px;
   background: #2b3238;
   color: #f2f4f5;
+}
+/* 주차별 과정 */
+.curriculum {
+  position: relative;
+  width: min(1080px, calc(100% - 24px));
+  height: calc(100% - 60px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(20, 24, 28, 0.97);
+}
+.cur-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+}
+.cur-weeks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 250px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cur-weeks button {
+  width: 100%;
+  text-align: left;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.cur-weeks .wk {
+  display: inline-block;
+  min-width: 2.6em;
+  color: #9c9c9c;
+  font-variant-numeric: tabular-nums;
+}
+.cur-weeks button.on .wk {
+  color: inherit;
+}
+.cur-detail {
+  flex: 1;
+  overflow-y: auto;
+  line-height: 1.6;
+  padding-right: 6px;
+}
+.cur-detail h3 {
+  margin: 0 0 4px;
+}
+.cur-detail h4 {
+  margin: 14px 0 4px;
+  color: #f2c230;
+}
+.cur-detail p {
+  margin: 4px 0;
+}
+.cur-detail ul,
+.cur-detail ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.cur-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.cur-actions button,
+.coach .row button {
+  border-radius: 6px;
+}
+.stick-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+.stick-guide {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.pair {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.gimbal {
+  display: block;
+}
+.coach {
+  top: 108px;
+  left: 12px;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid #338ced;
+}
+.coach .row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.coach .row:last-child {
+  justify-content: flex-start;
+}
+.coach-say {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.coach-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.coach-checks .ok {
+  color: #7be38b;
+}
+.coach-checks .bad {
+  color: #f28b8c;
+}
+.coach-hold {
+  position: relative;
+  height: 18px;
+  background: #303030;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.coach-hold > div {
+  height: 100%;
+  background: #0aac23;
+}
+.coach-hold span {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+.coach-sticks,
+.demo-sticks {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.demo-sticks {
+  margin-top: 8px;
+  justify-content: center;
+  text-align: left;
+  font-size: 14px;
 }
