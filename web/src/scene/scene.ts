@@ -17,6 +17,7 @@ import { MAX_MOTORS, STATE, type AirframeInfo, type CourseSegment } from "../sim
 import { Course, coursePoint, enu } from "./course";
 import { DroneModel } from "./drone";
 import { PathOverlay } from "./paths";
+import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
 
 export { coursePoint };
@@ -86,6 +87,9 @@ export class SimScene {
   private lastRender = performance.now();
   private latest: Float64Array | null = null;
   private airframe: AirframeInfo | null = null;
+  private debris: Debris;
+  /** 마지막으로 본 충돌·파손 사건 수(늘어나면 파편을 뿌린다, 줄면 리셋) */
+  private damageSeen = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
@@ -106,6 +110,7 @@ export class SimScene {
     this.shadows.setDarkness(0.35);
 
     this.course = new Course(this.scene);
+    this.debris = new Debris(this.scene);
     const [hx, hy] = coursePoint("H");
     this.anchor = new TransformNode("droneAnchor", this.scene);
     this.anchor.position = enu(hx, hy, 0.5);
@@ -152,10 +157,16 @@ export class SimScene {
           const [a, b, c] = washAt(wash, x, y, z);
           return [wx + a, wy + b, wz + c];
         }, dt, this.scene.activeCamera?.globalPosition);
-        this.drone?.update(s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS), s[STATE.armed] > 0.5, dt);
+        this.drone?.update(
+          s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
+          s[STATE.armed] > 0.5,
+          dt,
+          s.subarray(STATE.propHealth0, STATE.propHealth0 + MAX_MOTORS),
+        );
         if (!this.replayMode)
           this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
       }
+      this.debris.update(dt);
       this.updateCameras(s, dt);
     });
   }
@@ -244,6 +255,25 @@ export class SimScene {
     this.anchor.position.copyFrom(enu(s[STATE.x], s[STATE.y], s[STATE.z]));
     // 좌표축 교환(x,y,z → x,z,y)은 손잡이 방향을 바꾸므로 벡터부 부호를 뒤집는다
     this.anchor.rotationQuaternion = new Quaternion(-s[STATE.qx], -s[STATE.qz], -s[STATE.qy], s[STATE.qw]);
+    this.watchDamage(s);
+  }
+
+  /** 새 충돌·파손 사건이면 파편과 흙먼지를 뿌린다. 사건 수가 줄면(리셋) 파편을 치운다 */
+  private watchDamage(s: Float64Array) {
+    const n = s[STATE.damageCount] ?? 0;
+    if (n < this.damageSeen) this.debris.clear();
+    if (n > this.damageSeen) {
+      const kind = s[STATE.lastDamageKind];
+      const motor = s[STATE.lastDamageMotor];
+      const vel = enu(s[STATE.vx], s[STATE.vy], s[STATE.vz]);
+      this.anchor.computeWorldMatrix(true);
+      const at = (motor >= 0 && this.drone?.rotorWorld(motor)) || this.anchor.position.clone();
+      // 1 경착륙 · 2 프로펠러 파손 · 3 충돌 · 4 전복 · 5 추락
+      const [count, heavy] =
+        kind === 5 ? [22, true] : kind === 4 ? [12, true] : kind === 2 ? [7, false] : kind === 3 ? [4, false] : [0, false];
+      this.debris.burst(at, vel, count, heavy);
+    }
+    this.damageSeen = n;
   }
 
   run() {

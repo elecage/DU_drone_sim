@@ -856,6 +856,32 @@ tr.is-bad td {
   align-self: flex-end;
   border-radius: 6px;
 }
+.crash {
+  /* 쓰러진 기체를 가리지 않게 왼쪽 위에 */
+  top: 120px;
+  left: 12px;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 2px solid #dc3c3d;
+  background: rgba(30, 14, 14, 0.92);
+  z-index: 4;
+}
+.crash strong {
+  color: #ff8a7a;
+  font-size: 16px;
+}
+.crash ol {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 110px;
+  overflow: auto;
+}
+.crash button {
+  align-self: flex-end;
+  border-radius: 6px;
+}
 .exam-confirm {
   position: relative;
   max-width: 520px;

@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
 import type { ChecklistResult } from "../ui/Checklist";
-import type { Comparison, ExamScore, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
+import type { Comparison, DamageEvent, ExamScore, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
 
 export type Role = "student" | "professor" | "admin";
 export type MemberStatus = "pending" | "approved" | "rejected";
@@ -46,6 +46,8 @@ export interface FlightRow {
         wind?: WindSetting;
         demo?: boolean;
         exam?: ExamSummary;
+        damage?: DamageEvent[];
+        crashed?: boolean;
       })
     | null;
   final_score: unknown;
@@ -161,6 +163,8 @@ export interface RecordedFlight {
   kind: "practice" | "mock_exam";
   /** 기록 시작 시점의 기체 점검표 */
   checklist: ChecklistResult;
+  /** 기록 중에 일어난 충돌·파손 사건 */
+  damage: DamageEvent[];
 }
 
 /** gzip 압축. ArrayBuffer로 돌려줘야 업로드가 multipart가 아닌 원본 그대로 전송된다. */
@@ -203,6 +207,8 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
           comparison: f.comparison,
           exam: examSummary(f.exam),
           checklist: f.checklist,
+          damage: f.damage,
+          crashed: f.damage.some((e) => e.kind === "crash"),
         },
       }),
   );

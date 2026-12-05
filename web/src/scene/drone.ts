@@ -27,6 +27,7 @@ interface Rotor {
   /** +1 = 위에서 볼 때 시계 방향 */
   dir: number;
   angle: number;
+  broken: boolean;
 }
 
 /** 이보다 빠르면 날개 대신 회전 원판(잔상)이 보인다 */
@@ -263,18 +264,33 @@ export class DroneModel {
         this.navLights.push(led);
       }
 
-      this.rotors.push({ spin, blades: bladeMeshes, blur, dir: cw ? 1 : -1, angle: Math.random() * Math.PI * 2 });
+      this.rotors.push({
+        spin,
+        blades: bladeMeshes,
+        blur,
+        dir: cw ? 1 : -1,
+        angle: Math.random() * Math.PI * 2,
+        broken: false,
+      });
     }
   }
 
-  /** 모터 rpm에 맞춰 프로펠러를 돌린다 */
-  update(rpm: ArrayLike<number>, armed: boolean, dt: number) {
+  /** 모터 rpm에 맞춰 프로펠러를 돌린다. `health`가 0.5 미만인 프로펠러는 부러진 토막으로 그린다 */
+  update(rpm: ArrayLike<number>, armed: boolean, dt: number, health?: ArrayLike<number>) {
     this.rotors.forEach((r, i) => {
+      const broken = (health?.[i] ?? 1) < 0.5;
+      if (broken !== r.broken) {
+        r.broken = broken;
+        r.blades.forEach((b, k) => {
+          // 날개마다 부러진 길이가 조금씩 다르다
+          b.scaling.x = broken ? 0.22 + 0.12 * ((k * 0.37 + i * 0.21) % 1) : 1;
+        });
+      }
       const w = Math.max(0, rpm[i] ?? 0);
       const rev = Math.min(w / 60, MAX_VISIBLE_REV_S);
       r.angle = (r.angle + r.dir * rev * 2 * Math.PI * dt) % (2 * Math.PI);
       r.spin.rotation.y = r.angle;
-      const k = Math.min(1, Math.max(0, (w - BLUR_START_RPM) / (BLUR_FULL_RPM - BLUR_START_RPM)));
+      const k = broken ? 0 : Math.min(1, Math.max(0, (w - BLUR_START_RPM) / (BLUR_FULL_RPM - BLUR_START_RPM)));
       for (const b of r.blades) b.visibility = 1 - 0.85 * k;
       // 회전 원판은 rpm이 높을수록 진해진다(모터마다 다른 추력이 눈에 보인다)
       r.blur.visibility = k * (0.35 + 0.25 * Math.min(1, w / 4500));
@@ -283,6 +299,12 @@ export class DroneModel {
     this.blink += dt;
     const on = !armed || this.blink % 1 < 0.6;
     for (const l of this.navLights) l.visibility = on ? 1 : 0.15;
+  }
+
+  /** 프로펠러 허브의 월드 위치: 파편이 튀어 나오는 곳 */
+  rotorWorld(i: number): Vector3 | null {
+    const r = this.rotors[i];
+    return r ? r.spin.getAbsolutePosition().clone() : null;
   }
 
   /** 날개 한 장: 뿌리에서 끝으로 갈수록 좁아지고 비틀림각이 줄어든다(실제 프로펠러 평면형) */

@@ -9,6 +9,7 @@ export class SimClient {
   onError?: (message: string) => void;
   onRecording?: (on: boolean) => void;
   onRecorded?: (r: Msg<"recorded">) => void;
+  onDamage?: (events: import("./protocol").DamageEvent[]) => void;
   onDemo?: (on: boolean, segments?: import("./protocol").CourseSegment[], refPath?: Float32Array) => void;
   private nextId = 1;
   private pending = new Map<
@@ -30,6 +31,7 @@ export class SimClient {
       }
       else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
+      else if (m.type === "damage") this.onDamage?.(m.events);
       else if (m.type === "demo") this.onDemo?.(m.on, m.segments, m.refPath);
       else if (m.type === "analyzed") {
         this.pending.get(m.id)?.resolve(m);
