@@ -1,0 +1,54 @@
+{
+  "id": "ts-1jong",
+  "version": "2021.03.04-draft.1",
+  "title": "무인멀티콥터(1종) 실기시험 규정팩 초안",
+  "source": "한국교통안전공단 초경량비행장치 조종자 실기시험표준서(2021.3.4 제정), 1종 실기시험 세부 평가기준",
+  "status": "draft",
+  "notes": [
+    "좌표는 ENU(m), 원점 = A지점(호버링 위치) 지면, +y = E지점 방향, +x = 조종자 기준 오른쪽.",
+    "course.verified=false 인 좌표는 표준서 도면(시험장 규격) 판독값이므로 교수 검수 후 확정한다.",
+    "정성 항목(속도 일정성, 과도한 에일러론 등)의 수치 기준은 교관 합의 전까지 비워 둔다."
+  ],
+  "course": {
+    "verified": false,
+    "field_m": [35.0, 80.0],
+    "points": {
+      "P": { "xy": [0.0, -22.5], "label": "조종자 위치" },
+      "H": { "xy": [0.0, -7.5], "label": "이착륙장(최초 이륙지점)" },
+      "A": { "xy": [0.0, 0.0], "label": "호버링 위치" },
+      "B": { "xy": [-7.5, 0.0], "label": "B지점" },
+      "C": { "xy": [0.0, 7.5], "label": "C지점" },
+      "D": { "xy": [7.5, 0.0], "label": "D지점" },
+      "E": { "xy": [0.0, 40.0], "label": "E지점" },
+      "F_right": { "xy": [5.0, -5.5], "label": "비상착륙장(우)", "verified": false },
+      "F_left": { "xy": [-5.0, -10.0], "label": "비상착륙장(좌)", "verified": false }
+    },
+    "landing_pad_m": 2.0,
+    "examiner_offset_from_p_m": 1.0
+  },
+  "tolerances": {
+    "base_altitude_skid_m": [3.0, 5.0],
+    "altitude_band_m": 0.5,
+    "position_radius_m": 1.0,
+    "path_lateral_m": 1.0,
+    "e_point_longitudinal_m": 5.0,
+    "hover_min_s": 5.0,
+    "e_point_hover_s": [3.0, 5.0],
+    "circle_radius_m": 7.5,
+    "triangle_rise_m": 7.5,
+    "emergency_climb_m": 2.0,
+    "emergency_speed_factor": 1.5,
+    "emergency_pause_altitude_m": 1.0,
+    "landing_corrections_max": 1
+  },
+  "maneuvers": [
+    { "id": "takeoff", "name": "이륙비행", "mode": "any" },
+    { "id": "hover", "name": "공중 정지비행(호버링)", "mode": "any" },
+    { "id": "straight", "name": "직진 및 후진 수평비행", "mode": "any" },
+    { "id": "triangle", "name": "삼각비행", "mode": "any" },
+    { "id": "circle", "name": "원주비행(러더턴)", "mode": "any" },
+    { "id": "emergency", "name": "비상조작", "mode": "any" },
+    { "id": "normal_landing", "name": "정상접근 및 착륙", "mode": "atti" },
+    { "id": "crosswind_landing", "name": "측풍접근 및 착륙", "mode": "any" }
+  ]
+}
