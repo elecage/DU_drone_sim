@@ -244,6 +244,41 @@ mod tests {
     use crate::sim::DT;
     use crate::wind::WindConfig;
 
+    #[test]
+    fn rudder_follows_the_turn_direction() {
+        // 기수 우측 180°(-90° → +90°)는 시계 방향으로 돈다: 러더는 오른쪽(+)이어야 한다
+        let rules = test_rules();
+        let course = exam_course(&rules, CourseOptions::default());
+        let start = rules.point("H").unwrap();
+        let mut sim = Sim::new(test_airframe(), start, 0.0);
+        let mut pilot = DemoPilot::new(course);
+        let (mut right, mut left) = (0usize, 0usize);
+        while !pilot.finished() {
+            let sticks = pilot.step(&sim, DT);
+            sim.set_sticks(sticks);
+            sim.step();
+            let r = pilot.reference();
+            let seg = &pilot.course.segments[r.segment];
+            if seg.label.starts_with("기수 우측 180")
+                && r.t - seg.t0 > 0.5
+                && r.t < seg.t0 + seg.duration - 1.5
+            {
+                if sticks.yaw > 0.05 {
+                    right += 1;
+                } else if sticks.yaw < -0.05 {
+                    left += 1;
+                }
+            }
+            if r.segment > 12 {
+                break;
+            }
+        }
+        assert!(
+            right > 100 && left * 10 < right,
+            "오른쪽 {right} 왼쪽 {left}"
+        );
+    }
+
     fn fly(wind: WindConfig) -> (f64, f64, f64, usize) {
         let rules = test_rules();
         let course = exam_course(&rules, CourseOptions::default());

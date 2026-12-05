@@ -215,6 +215,10 @@ export interface CourseSegment {
   t0: number;
   duration: number;
   scored: boolean;
+  /** 구간을 시작할 때 외치는 시험 구호("정지", "기수 정렬" …) */
+  call?: string;
+  /** 수업 데모에서 회차가 붙인 설명 */
+  note?: string;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */

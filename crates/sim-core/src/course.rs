@@ -52,6 +52,12 @@ pub struct Segment {
     pub speed: f64,
     /// 이 구간에서 판정에 쓰는 허용오차를 적용할지(호버링·수평 비행)
     pub scored: bool,
+    /// 구간을 시작할 때 외치는 시험 구호("정지", "기수 정렬", "비상" …). 없으면 빈 문자열
+    #[serde(default)]
+    pub call: String,
+    /// 수업 데모에서 회차가 직접 붙인 설명(구호 뒤에 읽는다). 없으면 빈 문자열
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +106,60 @@ struct Builder {
     heading: f64,
     t: f64,
     maneuver: String,
+    /// 다음 구간의 구호(없으면 구간 모양으로 정한다)
+    call: Option<String>,
+    /// 다음 구간의 회차 설명
+    note: Option<String>,
+}
+
+/// 기동을 시작할 때 복창하는 기동 이름
+fn maneuver_call(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "takeoff" => "이륙비행",
+        "hover" => "공중 정지비행",
+        "straight" => "직진 및 후진 수평비행",
+        "triangle" => "삼각비행",
+        "circle" => "원주비행",
+        "emergency" => "비상조작",
+        "normal_landing" => "정상접근 및 착륙",
+        "crosswind_landing" => "측풍접근 및 착륙",
+        _ => return None,
+    })
+}
+
+fn is_translation(p: &Path) -> bool {
+    matches!(p, Path::Line { .. } | Path::Arc { .. })
+}
+
+/// 구호를 따로 정하지 않은 구간의 기본 구호
+fn default_call(path: &Path, heading_from: f64) -> String {
+    match path {
+        Path::Line { from, to }
+            if (from[2] - to[2]).abs() > 1e-6
+                && (from[0] - to[0]).hypot(from[1] - to[1]) < 0.05 =>
+        {
+            if from[2] < NEAR_M {
+                "이륙"
+            } else if to[2] < NEAR_M {
+                "착륙"
+            } else if to[2] > from[2] {
+                "상승"
+            } else {
+                "하강"
+            }
+            .into()
+        }
+        Path::Yaw { to_deg, .. } => {
+            if wrap_deg(*to_deg).abs() < 1.0 {
+                "기수 정렬".into()
+            } else if *to_deg - heading_from < 0.0 {
+                "기수 좌측".into()
+            } else {
+                "기수 우측".into()
+            }
+        }
+        _ => String::new(),
+    }
 }
 
 impl Builder {
@@ -114,6 +174,27 @@ impl Builder {
         end: [f64; 3],
         end_heading: f64,
     ) {
+        // 구호: 기동이 바뀌면 기동 이름, 이동하다 멈추면 "정지", 그다음 이 구간의 구호
+        let prev = self.segs.last();
+        let mut words: Vec<String> = vec![];
+        if let Some(name) = maneuver_call(&self.maneuver) {
+            if prev.is_none_or(|p| p.maneuver != self.maneuver) {
+                words.push(name.into());
+            }
+        }
+        let stopped = prev.is_some_and(|p| is_translation(&p.path))
+            && !is_translation(&path)
+            && self.pos[2] > NEAR_M;
+        if stopped {
+            words.push("정지".into());
+        }
+        let own = self
+            .call
+            .take()
+            .unwrap_or_else(|| default_call(&path, self.heading));
+        if !own.is_empty() && !words.contains(&own) {
+            words.push(own);
+        }
         self.segs.push(Segment {
             maneuver: self.maneuver.clone(),
             label: label.to_string(),
@@ -124,10 +205,18 @@ impl Builder {
             path,
             speed,
             scored,
+            call: words.join(", "),
+            note: self.note.take().unwrap_or_default(),
         });
         self.t += duration;
         self.pos = end;
         self.heading = end_heading;
+    }
+
+    /// 다음 구간의 구호를 정한다
+    fn say(&mut self, call: &str) -> &mut Self {
+        self.call = Some(call.into());
+        self
     }
 
     fn hover(&mut self, secs: f64, label: &str) {
@@ -275,12 +364,19 @@ impl Builder {
     /// 이착륙장에서 시동 → 기준고도까지 상승 → 호버링
     fn takeoff_to(&mut self, alt: f64, hover_s: f64) {
         self.maneuver = "takeoff".into();
-        self.hover(2.0, "이착륙장에서 시동");
+        self.say("시동").hover(2.0, "이착륙장에서 시동");
         self.up(alt, "이륙: 기준고도까지 수직 상승");
-        self.hover(hover_s, "이륙 후 호버링, 조종면 점검");
+        if hover_s >= 5.0 {
+            // 시험: 이륙 후 에일러론·엘리베이터·러더 이상 유무 점검
+            self.say("에일러론 이상 무, 엘리베이터 이상 무, 러더 이상 무")
+                .hover(hover_s, "이륙 후 호버링, 조종면 점검");
+        } else {
+            self.hover(hover_s, "이륙 후 호버링");
+        }
     }
 
     /// 공중이 아니면 이륙, 그다음 지점 상공(고도 z)으로
+    /// 이동 구간의 구호는 설명에서 만든다: "A지점으로 이동" → "A지점 이동"
     fn ensure_air_at(&mut self, c: &Ctx, xy: [f64; 2], z: f64, label: &str) {
         if self.on_ground() {
             let m = std::mem::take(&mut self.maneuver);
@@ -288,7 +384,10 @@ impl Builder {
             self.maneuver = m;
         }
         if !self.near_xy(xy) || (self.pos[2] - z).abs() > NEAR_M {
-            self.xy(xy, z, c.v, label);
+            let call = label
+                .replace("으로 이동", " 이동")
+                .replace("로 이동", " 이동");
+            self.say(&call).xy(xy, z, c.v, label);
         }
     }
 
@@ -327,9 +426,9 @@ impl Builder {
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_air_at(c, c.a, h, "A지점으로 이동");
         self.face(0.0, "기수 전방");
-        self.xy(c.e, h, v, "전진 40m (A → E)");
+        self.say("직진").xy(c.e, h, v, "전진 40m (A → E)");
         self.hover(4.0, "E지점 호버링 3~5초");
-        self.xy(c.a, h, v, "후진 비행 (E → A)");
+        self.say("후진").xy(c.a, h, v, "후진 비행 (E → A)");
         self.hover(hs, "A지점 호버링 5초");
     }
 
@@ -338,13 +437,15 @@ impl Builder {
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_air_at(c, c.a, h, "A지점으로 이동");
         self.face(0.0, "기수 전방");
-        self.xy(c.b, h, v, "수평 비행 A → B");
+        self.say("좌측 수평 이동").xy(c.b, h, v, "수평 비행 A → B");
         self.hover(hs, "B지점 호버링 5초");
-        self.xy(c.a, h + c.rise, v, "45° 대각선 상승 B → A(+7.5m)");
+        self.say("대각선 상승")
+            .xy(c.a, h + c.rise, v, "45° 대각선 상승 B → A(+7.5m)");
         self.hover(hs, "A지점 상공 호버링 5초");
-        self.xy(c.d, h, v, "45° 대각선 하강 A → D");
+        self.say("대각선 하강")
+            .xy(c.d, h, v, "45° 대각선 하강 A → D");
         self.hover(hs, "D지점 호버링 5초");
-        self.xy(c.a, h, v, "수평 비행 D → A");
+        self.say("좌측 수평 이동").xy(c.a, h, v, "수평 비행 D → A");
         self.hover(hs, "A지점 호버링 5초");
     }
 
@@ -356,7 +457,7 @@ impl Builder {
         self.hover(hs, "이륙지점 호버링 5초");
         // 이륙지점은 A 기준 방위 180°. 180 → 270(B) → 360(C) → 450(D) → 540(이륙지점)
         let phi_h = azimuth(c.a, c.h_pt);
-        self.arc(
+        self.say("원주비행 출발").arc(
             c.a,
             c.r,
             phi_h,
@@ -375,15 +476,17 @@ impl Builder {
         let (h, v) = (c.h, c.v);
         self.ensure_air_at(c, c.h_pt, h, "이륙지점 상공으로 이동");
         self.face(0.0, "기수 전방");
-        self.up(h + c.climb, "기준고도에서 2m 상승");
+        self.say("2미터 상승")
+            .up(h + c.climb, "기준고도에서 2m 상승");
         self.hover(3.0, "호버링, \"비상\" 구호 대기");
-        self.xy(
+        self.say("비상").xy(
             c.f,
             c.pause_alt * 0.7,
             v * c.emergency_factor,
             "비상: 1.5배 속도로 비상착륙장 직선 하강",
         );
-        self.hover(1.5, "착륙장 1m 이내 일시 정지·위치 수정");
+        self.say("위치 수정")
+            .hover(1.5, "착륙장 1m 이내 일시 정지·위치 수정");
         self.up(0.0, "즉시 착륙");
         self.hover(2.0, "착지");
     }
@@ -394,7 +497,8 @@ impl Builder {
         self.ensure_ground_at(c, c.f, "비상착륙장으로 이동");
         self.up(h, "비상착륙장에서 이륙(자세모드)");
         self.hover(hs, "호버링 5초");
-        self.xy(c.h_pt, h, v, "이륙지점까지 수평 비행");
+        self.say("정상 접근")
+            .xy(c.h_pt, h, v, "이륙지점까지 수평 비행");
         self.hover(hs, "이륙지점 호버링 5초");
         self.up(0.0, "정상 착륙");
         self.hover(2.0, "착지");
@@ -406,10 +510,13 @@ impl Builder {
         self.ensure_ground_at(c, c.h_pt, "이륙지점으로 이동");
         self.face(0.0, "기수 전방");
         self.up(h, "이륙");
-        self.xy(c.d, h, v, "기수 유지한 채 D지점으로 직선 이동");
-        self.yaw(90.0, "기수를 바람 방향(우측)으로 90°");
+        self.say("D지점 이동")
+            .xy(c.d, h, v, "기수 유지한 채 D지점으로 직선 이동");
+        self.say("기수 바람 방향")
+            .yaw(90.0, "기수를 바람 방향(우측)으로 90°");
         self.hover(hs, "D지점 호버링 5초");
-        self.xy(c.h_pt, h, v, "기수 유지한 채 이륙지점으로 직선 비행");
+        self.say("측풍 접근")
+            .xy(c.h_pt, h, v, "기수 유지한 채 이륙지점으로 직선 비행");
         self.hover(hs, "이륙지점 호버링 5초");
         self.up(0.0, "착륙");
         self.hover(2.0, "종료");
@@ -452,6 +559,8 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         heading: 0.0,
         t: 0.0,
         maneuver: String::new(),
+        call: None,
+        note: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -549,6 +658,8 @@ pub fn lesson_course(
         heading,
         t: 0.0,
         maneuver: String::new(),
+        call: None,
+        note: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -557,24 +668,38 @@ pub fn lesson_course(
         || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
     if !has_takeoff {
         bd.maneuver = "takeoff".into();
-        bd.hover(2.0, "이착륙장에서 시동");
+        bd.say("시동").hover(2.0, "이착륙장에서 시동");
     }
     for op in ops {
+        // 회차가 직접 붙인 설명은 구호 뒤에 읽는다
+        let note = match op {
+            DemoOp::Takeoff { label, .. }
+            | DemoOp::Hover { label, .. }
+            | DemoOp::Alt { label, .. }
+            | DemoOp::Goto { label, .. }
+            | DemoOp::Move { label, .. }
+            | DemoOp::Yaw { label, .. }
+            | DemoOp::Land { label } => label.clone(),
+            _ => None,
+        };
         match op {
             DemoOp::Start { .. } => {}
             DemoOp::Takeoff { alt, label } => {
                 bd.maneuver = "takeoff".into();
-                bd.hover(2.0, "시동(CSC)");
+                bd.say("시동").hover(2.0, "시동(CSC)");
+                bd.note = note;
                 bd.up(*alt, &txt(label, "수직 상승"));
                 bd.hover(2.0, "호버링");
             }
             DemoOp::Hover { s, label } => {
                 bd.maneuver = "lesson".into();
+                bd.note = note;
                 bd.hover(*s, &txt(label, "호버링"));
             }
             DemoOp::Alt { z, label } => {
                 bd.maneuver = "lesson".into();
                 let d = if *z > bd.pos[2] { "상승" } else { "하강" };
+                bd.note = note;
                 bd.up(*z, &txt(label, d));
             }
             DemoOp::Goto {
@@ -586,7 +711,18 @@ pub fn lesson_course(
                 bd.maneuver = "lesson".into();
                 let p = point(to)?;
                 let z = z.unwrap_or(bd.pos[2]);
-                bd.xy(
+                let name = rules
+                    .course
+                    .points
+                    .get(to.as_str())
+                    .map(|q| q.label.clone());
+                let call = match to.as_str() {
+                    "H" => "이착륙장 이동".to_string(),
+                    t if t.len() == 1 => format!("{t}지점 이동"),
+                    _ => format!("{} 이동", name.unwrap_or_else(|| to.clone())),
+                };
+                bd.note = note;
+                bd.say(&call).xy(
                     p,
                     z,
                     speed.unwrap_or(c.v),
@@ -602,14 +738,30 @@ pub fn lesson_course(
                 bd.maneuver = "lesson".into();
                 let p = [bd.pos[0] + dx, bd.pos[1] + dy];
                 let z = bd.pos[2];
-                bd.xy(p, z, speed.unwrap_or(c.v), &txt(label, "이동"));
+                // 조종자 기준 방향(기수와 관계없이)
+                let call = if dy.abs() >= dx.abs() {
+                    if *dy > 0.0 {
+                        "전진"
+                    } else {
+                        "후진"
+                    }
+                } else if *dx > 0.0 {
+                    "우측 이동"
+                } else {
+                    "좌측 이동"
+                };
+                bd.note = note;
+                bd.say(call)
+                    .xy(p, z, speed.unwrap_or(c.v), &txt(label, "이동"));
             }
             DemoOp::Yaw { deg, label } => {
                 bd.maneuver = "lesson".into();
+                bd.note = note;
                 bd.yaw(*deg, &txt(label, "기수 전환"));
             }
             DemoOp::Land { label } => {
                 bd.maneuver = "lesson".into();
+                bd.note = note;
                 bd.up(0.0, &txt(label, "착륙"));
                 bd.hover(2.0, "착지 후 스로틀 내려 시동 끄기");
             }
@@ -784,6 +936,96 @@ mod tests {
 
     fn course() -> Course {
         exam_course(&test_rules(), CourseOptions::default())
+    }
+
+    #[test]
+    fn exam_callouts_follow_the_course() {
+        let c = course();
+        for s in &c.segments {
+            println!("{:<20} {:<40} | {}", s.maneuver, s.label, s.call);
+        }
+        let calls: Vec<&str> = c.segments.iter().map(|s| s.call.as_str()).collect();
+        let all = calls.join(" / ");
+        // 기동마다 이름을 한 번 복창한다
+        for name in [
+            "이륙비행",
+            "공중 정지비행",
+            "직진 및 후진 수평비행",
+            "삼각비행",
+            "원주비행",
+            "비상조작",
+        ] {
+            let n = calls
+                .iter()
+                .filter(|c| c.split(", ").next() == Some(name))
+                .count();
+            assert_eq!(n, 1, "{name}: {all}");
+        }
+        for w in [
+            "시동",
+            "이륙",
+            "에일러론 이상 무",
+            "기수 좌측",
+            "기수 우측",
+            "기수 정렬",
+            "직진",
+            "후진",
+            "원주비행 출발",
+            "비상",
+            "착륙",
+        ] {
+            assert!(all.contains(w), "{w} 구호 없음: {all}");
+        }
+        // 이동하다 멈추는 곳마다 "정지"
+        for w in c.segments.windows(2) {
+            let moved = matches!(w[0].path, Path::Line { .. } | Path::Arc { .. });
+            let stays = matches!(w[1].path, Path::Hold | Path::Yaw { .. });
+            if moved && stays && w[1].start[2] > 0.5 {
+                assert!(
+                    w[1].call.contains("정지"),
+                    "{} → {}: {:?}",
+                    w[0].label,
+                    w[1].label,
+                    w[1].call
+                );
+            }
+        }
+        // 정지비행 5초 구간은 구호가 짧아야 초 세기와 겹치지 않는다
+        for s in c.segments.iter().filter(|s| s.label.ends_with(" 5초")) {
+            assert!(s.call.chars().count() <= 10, "{}: {}", s.label, s.call);
+        }
+    }
+
+    #[test]
+    fn lesson_demo_keeps_its_notes_after_the_call() {
+        let rules = test_rules();
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"takeoff","alt":4,"label":"4m까지 이륙"},
+                {"op":"move","dx":-5,"label":"왼쪽으로 5m"},
+                {"op":"hover","s":3},
+                {"op":"yaw","deg":90},
+                {"op":"land"}]"#,
+        )
+        .unwrap();
+        let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let got: Vec<(&str, &str)> = c
+            .segments
+            .iter()
+            .map(|s| (s.call.as_str(), s.note.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("이륙비행, 시동", ""),
+                ("이륙", "4m까지 이륙"),
+                ("정지", ""),
+                ("좌측 이동", "왼쪽으로 5m"),
+                ("정지", ""),
+                ("기수 우측", ""),
+                ("착륙", ""),
+                ("", ""),
+            ]
+        );
     }
 
     #[test]

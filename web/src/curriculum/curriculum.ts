@@ -152,6 +152,20 @@ export function callout(label: string): string {
     .trim();
 }
 
+/**
+ * 데모 구간을 시작할 때 읽을 말: 시험 구호 + 회차 설명.
+ * 설명이 같은 말을 이미 담고 있으면 그 구호는 빼고("A지점 이동" + "A지점 상공으로 이동"),
+ * 초를 세는 정지비행에서는 구호만 읽는다(설명은 화면에 보인다).
+ */
+export function segmentSpeech(call: string | undefined, note: string | undefined, counting: boolean): string {
+  const n = counting || !note ? "" : callout(note);
+  const kept = (call ?? "")
+    .split(", ")
+    .filter(Boolean)
+    .filter((part) => !n || !part.split(" ").every((w) => n.includes(w)));
+  return [...kept, n].filter(Boolean).join(", ");
+}
+
 // ── 음성 안내(브라우저 음성 합성, 한국어) ──
 const VOICE_KEY = "du-drone-sim.voice";
 export const voiceSupported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -234,7 +248,8 @@ function pump() {
 }
 
 /** 읽어 준다. 기본(`next`)은 지금 말하는 문장을 끊지 않는다 */
-export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean } = {}) {
+/** `keep`: 뒤에 오는 `next` 안내가 이 말을 버리지 않는다 */
+export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; keep?: boolean } = {}) {
   if (!voiceSupported || (!voiceOn && !opts.force)) return;
   const mode = opts.mode ?? "next";
   if (mode === "idle" && (current || pending.length)) return;
@@ -244,9 +259,21 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean } 
     pending.length = 0;
     pending.push(...keep);
   }
-  const sticky = mode === "interrupt";
+  const sticky = mode === "interrupt" || !!opts.keep;
   pending.push(...splitSentences(text).map((t) => ({ text: t, sticky })));
   pump();
+}
+
+/** 지금 말하는 것과 대기 중인 말을 모두 마치면(또는 최대 `maxMs` 뒤) 풀린다 */
+export function whenQuiet(maxMs = 20000): Promise<void> {
+  const until = Date.now() + maxMs;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (!voiceSupported || (!current && !pending.length) || Date.now() > until) resolve();
+      else window.setTimeout(check, 100);
+    };
+    check();
+  });
 }
 
 export function stopSpeaking() {
