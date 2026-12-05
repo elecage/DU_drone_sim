@@ -25,6 +25,26 @@ pub struct BodyState {
     pub on_ground: bool,
     /// 마지막 스텝의 바람(월드, m/s)
     pub wind: DVec3,
+    /// 프로펠러 상태 1 = 정상, 0 = 부러짐(추력 비율)
+    pub prop_health: [f64; MAX_MOTORS],
+    /// 추락: 모터가 멈추고 땅에 닿으면 넘어진 채로 멈춘다
+    pub crashed: bool,
+    /// 이번 스텝에 땅에 닿았으면 그 순간의 충격(파손 판정용, 읽으면 비운다)
+    pub impact: Option<Impact>,
+}
+
+/// 지면 접촉 순간의 속도·자세
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Impact {
+    /// 하강 속도(m/s, +)
+    pub vz: f64,
+    /// 수평 속도(m/s)
+    pub vh: f64,
+    /// 기울기(rad)
+    pub tilt: f64,
+    /// 닿기 직전 자세·속도(추락하면 이 자세로 넘어진다)
+    pub attitude: DQuat,
+    pub velocity: DVec3,
 }
 
 impl BodyState {
@@ -38,6 +58,9 @@ impl BodyState {
             motor_thrust: [0.0; MAX_MOTORS],
             on_ground: true,
             wind: DVec3::ZERO,
+            prop_health: [1.0; MAX_MOTORS],
+            crashed: false,
+            impact: None,
         }
     }
 
@@ -98,7 +121,7 @@ pub fn step(
             a.rotors.spin_down_tau_s
         };
         s.motor_w[i] += (target - s.motor_w[i]) * (dt / tau).min(1.0);
-        let t = kt * s.motor_w[i] * s.motor_w[i] * ge;
+        let t = kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i];
         s.motor_thrust[i] = t;
         thrust += t * cant_cos;
         let m = layout[i];
@@ -142,17 +165,52 @@ pub fn step(
         s.attitude = (s.attitude + s.attitude * dq * (0.5 * dt)).normalize();
     }
 
-    // 지면 접촉: 스키드가 지면(z=0)에 닿으면 멈춘다
-    if s.position.z <= a.skid_height_m {
-        s.position.z = a.skid_height_m;
+    // 지면 접촉: 스키드가 지면(z=0)에 닿으면 멈춘다. 추락한 기체는 넘어진 채로 멈춘다
+    let rest_z = if s.crashed {
+        a.skid_height_m * 0.6
+    } else {
+        a.skid_height_m
+    };
+    if s.position.z <= rest_z {
+        s.position.z = rest_z;
         if s.velocity.z < 0.0 {
+            s.impact = Some(Impact {
+                vz: -s.velocity.z,
+                vh: s.velocity.truncate().length(),
+                tilt: s.tilt_rad(),
+                attitude: s.attitude,
+                velocity: s.velocity,
+            });
+            if s.crashed {
+                s.attitude = lying_attitude(s.attitude, s.velocity);
+            } else {
+                let h = s.heading_rad();
+                s.attitude = DQuat::from_rotation_z(-h);
+            }
             s.velocity = DVec3::ZERO;
             s.angular_velocity = DVec3::ZERO;
-            let h = s.heading_rad();
-            s.attitude = DQuat::from_rotation_z(-h);
             s.on_ground = true;
         }
     }
+}
+
+/// 추락해 땅에 닿은 자세: 기울어진 쪽(없으면 움직이던 쪽)으로 35°~100° 넘어진다
+pub fn lying_attitude(att: DQuat, vel: DVec3) -> DQuat {
+    let up = att * DVec3::Z;
+    let mut lean = DVec3::new(up.x, up.y, 0.0);
+    if lean.length() < 0.1 {
+        lean = DVec3::new(vel.x, vel.y, 0.0);
+    }
+    if lean.length() < 1e-6 {
+        lean = DVec3::X;
+    }
+    let lean = lean.normalize();
+    let tilt = up.z.clamp(-1.0, 1.0).acos().clamp(0.6, 1.75);
+    // 기수 방향은 유지하고, lean 쪽으로 tilt만큼 기울인다
+    let fwd = att * DVec3::Y;
+    let heading = fwd.x.atan2(fwd.y);
+    let axis = DVec3::Z.cross(lean).normalize();
+    DQuat::from_axis_angle(axis, tilt) * DQuat::from_rotation_z(-heading)
 }
 
 #[cfg(test)]

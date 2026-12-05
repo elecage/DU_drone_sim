@@ -10,6 +10,7 @@ pub mod airframe;
 pub mod compare;
 pub mod controller;
 pub mod course;
+pub mod damage;
 pub mod gps;
 pub mod input;
 pub mod physics;

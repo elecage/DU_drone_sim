@@ -241,7 +241,13 @@ function FlightList({ rows, showName, onReplay }: { rows: FlightRow[]; showName?
             <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
             <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
             <td title={examTitle(f)}>
-              {f.auto_score?.exam ? `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}` : "-"}
+              {f.auto_score?.crashed ? (
+                <span className="bad">추락</span>
+              ) : f.auto_score?.exam ? (
+                `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
+              ) : (
+                "-"
+              )}
             </td>
             <td>
               {onReplay && f.log_path && (

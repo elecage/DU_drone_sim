@@ -159,6 +159,7 @@ mod tests {
         let course = exam_course(&rules, CourseOptions::default());
         let start = rules.point("H").unwrap();
         let mut sim = Sim::new(test_airframe(), start, 0.0);
+        sim.obstacles = crate::damage::obstacles_from_rules(&rules);
         sim.set_wind(wind);
         let mut pilot = DemoPilot::new(course);
         let (mut max_h, mut max_v, mut max_yaw) = (0.0f64, 0.0f64, 0.0f64);
@@ -193,6 +194,11 @@ mod tests {
         if std::env::var("DEMO_DEBUG").is_ok() {
             eprintln!("demo: 최대 수평 오차 {max_h:.2}m, 고도 오차 {max_v:.2}m, 기수 오차 {max_yaw:.1}도, 착륙 {landings}회");
         }
+        assert!(
+            sim.damage.events.is_empty(),
+            "데모 중 파손 {:?}",
+            sim.damage.events
+        );
         (max_h, max_v, max_yaw, landings)
     }
 
@@ -267,6 +273,7 @@ mod tests {
                 [s0.start[0], s0.start[1]],
                 s0.start_heading_deg.to_radians(),
             );
+            sim.obstacles = crate::damage::obstacles_from_rules(&rules);
             let wind = &w["setup"]["wind"];
             sim.set_wind(WindConfig {
                 speed_mps: wind["speed"].as_f64().unwrap(),
@@ -290,6 +297,11 @@ mod tests {
                 }
             }
             assert!(max_h < 1.5, "{id}: 수평 오차 {max_h:.2}m");
+            assert!(
+                sim.damage.events.is_empty(),
+                "{id}: 데모 중 파손 {:?}",
+                sim.damage.events
+            );
             assert!(sim.state.on_ground, "{id}: 데모가 끝났는데 착지하지 않음");
         }
     }

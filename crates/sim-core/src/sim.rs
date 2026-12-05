@@ -2,6 +2,7 @@ use glam::{DVec2, DVec3};
 
 use crate::airframe::{AirframeConfig, MotorPos};
 use crate::controller::{Controller, Nav};
+use crate::damage::{Damage, Obstacle};
 use crate::gps::{Gps, GpsConfig};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{self, BodyState};
@@ -30,6 +31,10 @@ pub struct Sim {
     pub rth_aborted: bool,
     /// 누적 스텝 수. 시간 = tick * DT
     pub tick: u64,
+    /// 충돌 판정용 장애물(콘·풍향계·사람)
+    pub obstacles: Vec<Obstacle>,
+    /// 충돌·추락·파손 기록
+    pub damage: Damage,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -55,6 +60,8 @@ impl Sim {
             rth: None,
             rth_aborted: false,
             tick: 0,
+            obstacles: Vec::new(),
+            damage: Damage::default(),
         }
     }
 
@@ -83,7 +90,7 @@ impl Sim {
 
     /// 시동 켜기·끄기 명령(키보드·화면 버튼). 지상에서만 받는다. 바뀌었으면 true
     pub fn arm(&mut self, on: bool) -> bool {
-        if !self.state.on_ground || self.controller.armed == on {
+        if !self.state.on_ground || self.controller.armed == on || (on && self.state.crashed) {
             return false;
         }
         self.controller.set_armed(on);
@@ -131,7 +138,7 @@ impl Sim {
         }
 
         let was_armed = self.controller.armed;
-        let out = self.controller.update(
+        let mut out = self.controller.update(
             &self.state,
             sticks,
             mode,
@@ -140,6 +147,12 @@ impl Sim {
             &self.layout,
             DT,
         );
+        if self.state.crashed {
+            // 추락: 모터 정지, 시동 불가(리셋해야 다시 날 수 있다)
+            self.controller.set_armed(false);
+            self.rth = None;
+            out.w_cmd = [0.0; crate::physics::MAX_MOTORS];
+        }
         physics::step(
             &mut self.state,
             &out.w_cmd[..self.layout.len()],
@@ -147,6 +160,13 @@ impl Sim {
             &self.airframe,
             self.wind.velocity(),
             DT,
+        );
+        self.damage.check(
+            &mut self.state,
+            &self.airframe,
+            &self.layout,
+            &self.obstacles,
+            self.tick as f64 * DT,
         );
         // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)
         if self.controller.armed && !was_armed {

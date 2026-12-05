@@ -1,6 +1,7 @@
 use sim_core::airframe::rad_to_rpm;
 use sim_core::compare::compare;
 use sim_core::course::{exam_course, lesson_course, Course, CourseOptions, DemoOp};
+use sim_core::damage::{obstacles_from_rules, Obstacle};
 use sim_core::gps::{FixType, GpsConfig};
 use sim_core::physics::MAX_MOTORS;
 use sim_core::pilot::DemoPilot;
@@ -12,7 +13,7 @@ use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS + 15;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -24,6 +25,7 @@ pub struct WasmSim {
     demo: Option<DemoPilot>,
     wind: WindConfig,
     gps: GpsConfig,
+    obstacles: Vec<Obstacle>,
 }
 
 fn course_from(rules_json: &str) -> Result<(RulesPack, Course), JsError> {
@@ -49,7 +51,21 @@ impl WasmSim {
             demo: None,
             wind: WindConfig::default(),
             gps: GpsConfig::default(),
+            obstacles: Vec::new(),
         })
+    }
+
+    /// 충돌 판정용 시험장 장애물(콘·풍향계·조종자·감독관)을 규정팩 좌표로 둔다
+    pub fn set_field(&mut self, rules_json: &str) -> Result<(), JsError> {
+        let rules = RulesPack::from_json(rules_json)?;
+        self.obstacles = obstacles_from_rules(&rules);
+        self.sim.obstacles = self.obstacles.clone();
+        Ok(())
+    }
+
+    /// 충돌·추락·파손 기록(JSON): [{t, kind, what, speed, motor}]
+    pub fn damage_events(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.sim.damage.events)?)
     }
 
     /// 기체를 시작 위치로 되돌린다. 진행 중인 기록은 버린다(시간축이 0으로 돌아가므로).
@@ -63,6 +79,7 @@ impl WasmSim {
             heading_deg.to_radians(),
         );
         self.sim.mode = mode;
+        self.sim.obstacles = self.obstacles.clone();
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;
@@ -223,7 +240,8 @@ impl WasmSim {
     ///  wind_x, wind_y, wind_z, armed, gps, demo_t(-1 = 데모 아님), demo_segment, motor_rpm × MAX_MOTORS,
     ///  gps_fix(0 없음/1 3D/2 RTK), sats, hdop, home_x, home_y(NaN = 없음), rth_phase(0 없음/1 상승/2 귀환/3 착륙),
     ///  gps_active(실제 GPS 모드), gps_signal, rth_aborted, gps_x, gps_y(수신기가 알려 준 위치),
-    ///  스틱 throttle, yaw, pitch, roll(데모 조종사 입력 포함)]
+    ///  스틱 throttle, yaw, pitch, roll(데모 조종사 입력 포함),
+    ///  crashed, damage_count, last_kind, last_what, last_speed, last_motor, prop_health × MAX_MOTORS]
     pub fn state(&self) -> Vec<f64> {
         let s = &self.sim.state;
         let q = s.attitude;
@@ -286,6 +304,18 @@ impl WasmSim {
             self.sim.sticks.pitch,
             self.sim.sticks.roll,
         ]);
+        // 파손: 추락 여부, 사건 수, 마지막 사건(종류·대상·속도·프로펠러), 프로펠러 상태 × MAX_MOTORS
+        let d = &self.sim.damage.events;
+        let last = d.last();
+        v.extend([
+            if s.crashed { 1.0 } else { 0.0 },
+            d.len() as f64,
+            last.map_or(0.0, |e| e.kind as i32 as f64),
+            last.map_or(0.0, |e| e.what as i32 as f64),
+            last.map_or(0.0, |e| e.speed),
+            last.map_or(-1.0, |e| e.motor as f64),
+        ]);
+        v.extend(s.prop_health.iter().copied());
         v
     }
 

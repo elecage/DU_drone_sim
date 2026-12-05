@@ -27,6 +27,8 @@ export class Replay {
     this.n = Math.floor(data.length / stride);
     this.t0 = this.n ? data[0] : 0;
     this.t1 = this.n ? data[(this.n - 1) * stride] : 0;
+    // 기록에는 파손 정보가 없다: 프로펠러는 모두 정상으로 그린다
+    this.state.fill(1, STATE.propHealth0, STATE.propHealth0 + MAX_MOTORS);
   }
 
   get duration() {

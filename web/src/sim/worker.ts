@@ -10,7 +10,7 @@ import init, {
   score_log,
   summarize_log,
 } from "../wasm/sim_wasm.js";
-import type { AirframeInfo, Analysis, FromWorker, ToWorker } from "./protocol";
+import { STATE, type AirframeInfo, type Analysis, type FromWorker, type ToWorker } from "./protocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: FromWorker) => ctx.postMessage(m);
@@ -22,6 +22,7 @@ let sim: WasmSim | null = null;
 let airframe: unknown = null;
 let rulesJson = "";
 let demoOn = false;
+let damageCount = 0;
 let paused = false;
 let last = 0;
 let carry = 0;
@@ -50,6 +51,11 @@ function tick() {
     sim.step(steps);
     const state = sim.state();
     post({ type: "state", state });
+    const dc = state[STATE.damageCount];
+    if (dc !== damageCount) {
+      damageCount = dc;
+      post({ type: "damage", events: JSON.parse(sim.damage_events()) });
+    }
     const d = sim.demo_active();
     if (d !== demoOn) {
       demoOn = d;
@@ -69,6 +75,7 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         airframe = meta;
         rulesJson = msg.rulesJson;
         sim = new WasmSim(json, msg.start[0], msg.start[1], msg.headingDeg);
+        sim.set_field(rulesJson);
         last = performance.now();
         setInterval(tick, 4);
         const refPath = reference_path(rulesJson);

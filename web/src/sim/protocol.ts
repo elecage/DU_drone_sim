@@ -47,9 +47,31 @@ export const STATE = {
   stickYaw: 41,
   stickPitch: 42,
   stickRoll: 43,
+  /** 추락(1) — 모터 정지, 리셋해야 다시 날 수 있다 */
+  crashed: 44,
+  /** 충돌·파손 사건 수(늘어나면 새 사건) */
+  damageCount: 45,
+  /** 마지막 사건: 종류(1 경착륙 … 5 추락), 대상(0 지면 … 4 사람), 속도, 프로펠러 번호(-1 없음) */
+  lastDamageKind: 46,
+  lastDamageWhat: 47,
+  lastDamageSpeed: 48,
+  lastDamageMotor: 49,
+  /** 프로펠러 상태 1 = 정상, 0 = 부러짐 × MAX_MOTORS */
+  propHealth0: 50,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 44;
+export const STATE_LEN = 58;
+
+export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
+export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person";
+export interface DamageEvent {
+  t: number;
+  kind: DamageKind;
+  what: ObstacleKind;
+  speed: number;
+  /** 부러진 프로펠러 번호(0부터, 없으면 -1) */
+  motor: number;
+}
 
 export interface Sticks {
   throttle: number;
@@ -89,6 +111,8 @@ export type FromWorker =
       refPath: Float32Array;
       segments: CourseSegment[];
     }
+  /** 충돌·추락·파손 기록이 바뀜(리셋하면 빈 목록) */
+  | { type: "damage"; events: DamageEvent[] }
   | { type: "demo"; on: boolean; /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[]; /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array }
   | { type: "state"; state: Float64Array }
   | { type: "error"; message: string }

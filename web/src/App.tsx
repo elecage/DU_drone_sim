@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SimClient } from "./sim/client";
-import { STATE, type CourseSegment, type ExamScore, type WindSetting } from "./sim/protocol";
+import { MAX_MOTORS, STATE, type CourseSegment, type DamageEvent, type ExamScore, type WindSetting } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import {
@@ -21,6 +21,8 @@ import { WindControl, WindIndicator, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
 import { ExamView } from "./ui/Exam";
+import { CrashPanel, DamageSummary } from "./ui/Damage";
+import { crashCause, damageToast } from "./ui/damageText";
 import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, markDone } from "./ui/Curriculum";
@@ -55,6 +57,9 @@ interface Hud {
   gpsY: number;
   gps: GpsHud;
   sticks: { throttle: number; yaw: number; pitch: number; roll: number };
+  crashed: boolean;
+  /** 부러진 프로펠러 번호(0부터) */
+  brokenProps: number[];
 }
 
 interface ReplaySession {
@@ -82,7 +87,8 @@ const SPLIT_LABEL: Record<string, string> = { pilot: "조종자", chase: "추적
 function hudFrom(s: Float64Array): Hud {
   return {
     t: s[STATE.t],
-    alt: s[STATE.skidAlt],
+    // 넘어진 기체는 스키드가 땅보다 낮게 계산된다
+    alt: Math.max(0, s[STATE.skidAlt]),
     heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
     speed: Math.hypot(s[STATE.vx], s[STATE.vy]),
     onGround: s[STATE.onGround] > 0.5,
@@ -95,6 +101,8 @@ function hudFrom(s: Float64Array): Hud {
     y: s[STATE.y],
     gpsX: s[STATE.gpsX],
     gpsY: s[STATE.gpsY],
+    crashed: s[STATE.crashed] > 0.5,
+    brokenProps: Array.from({ length: MAX_MOTORS }, (_, i) => i).filter((i) => s[STATE.propHealth0 + i] < 0.5),
     sticks: {
       throttle: s[STATE.stickThrottle],
       yaw: s[STATE.stickYaw],
@@ -148,6 +156,12 @@ export default function App() {
   /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
   const armCmdRef = useRef(0);
   const [disarmedHint, setDisarmedHint] = useState(false);
+  /** 지금 비행(리셋 이후)의 충돌·파손 사건 */
+  const [damage, setDamage] = useState<DamageEvent[]>([]);
+  /** 기록 중에 일어난 사건(기록 결과·저장용) */
+  const recDamageRef = useRef<DamageEvent[]>([]);
+  const recordingRef = useRef(false);
+  const endExamRef = useRef<(abort: boolean) => void>(() => {});
   // ── 회차별 과정 ──
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [weekId, setWeekId] = useState(() => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id);
@@ -232,7 +246,41 @@ export default function App() {
       }
     };
     sim.onError = setError;
-    sim.onRecording = setRecording;
+    sim.onRecording = (on) => {
+      recordingRef.current = on;
+      setRecording(on);
+    };
+    let seenDamage = 0;
+    sim.onDamage = (events) => {
+      if (events.length < seenDamage) seenDamage = 0; // 리셋
+      const fresh = events.slice(seenDamage);
+      seenDamage = events.length;
+      setDamage(events);
+      if (recordingRef.current) recDamageRef.current.push(...fresh);
+      const crashed = fresh.some((e) => e.kind === "crash");
+      // 추락이면 함께 일어난 파손은 추락 안내 창에서 보여 주고 알림은 한 줄만
+      if (crashed) toastRef.current(`추락 — ${crashCause(events) ?? "기체 파손"}`, "bad");
+      else
+        for (const e of fresh) {
+          const t = damageToast(e);
+          if (t) toastRef.current(t.text, t.tone);
+        }
+      if (crashed) {
+        const cause = crashCause(events) ?? "추락";
+        speak(`추락했습니다. ${cause}`, { queue: false });
+        if (examRef.current) {
+          toastRef.current("모의 평가 실격 — 추락", "bad");
+          // 넘어지는 모습을 잠깐 보여 준 뒤 평가를 끝낸다
+          setTimeout(() => {
+            if (examRef.current) endExamRef.current(false);
+          }, 2500);
+        }
+      } else {
+        const strike = fresh.find((e) => e.kind === "prop_strike" || e.kind === "collision");
+        if (strike) speak(damageToast(strike)!.text.split(" — ")[0], { queue: false });
+        else if (fresh.some((e) => e.kind === "hard_landing")) speak("경착륙", { queue: false });
+      }
+    };
     sim.onRecorded = (r) => {
       if (discardRef.current) {
         discardRef.current = false;
@@ -245,6 +293,7 @@ export default function App() {
         demo: recordedDemoRef.current,
         checklist: checkRef.current,
         kind: recordKindRef.current,
+        damage: recDamageRef.current,
       });
       setSaveState({ busy: false });
       scene.overlay?.showAnalyzed(
@@ -307,7 +356,9 @@ export default function App() {
           const armed = s[STATE.armed] > 0.5;
           const onGround = s[STATE.onGround] > 0.5;
           if (lastArmed !== null && armed !== lastArmed) {
-            if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
+            if (s[STATE.crashed] > 0.5) {
+              // 추락 알림이 따로 나간다
+            } else if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
             else if (performance.now() - armCmdRef.current < 1500 || isCsc(sticks)) toastRef.current("시동 꺼짐", "info");
             else if (sticks.throttle < -0.8) toastRef.current("시동 꺼짐 — 스로틀을 2초 동안 최저로 내렸습니다", "info");
             else toastRef.current("시동 꺼짐 — 15초 동안 이륙하지 않아 자동으로 꺼졌습니다", "warn");
@@ -470,6 +521,10 @@ export default function App() {
   const toggleArm = () => {
     const s = simRef.current?.latest;
     if (!s || demoRef.current || rpLive.current.session) return;
+    if (s[STATE.crashed] > 0.5) {
+      toastRef.current("기체가 파손되어 시동할 수 없습니다 — 이착륙장으로 리셋하세요", "bad");
+      return;
+    }
     if (s[STATE.onGround] < 0.5) {
       toastRef.current("비행 중에는 시동을 끌 수 없습니다 — 먼저 착륙하세요", "warn");
       return;
@@ -495,6 +550,8 @@ export default function App() {
     recordedDemoRef.current = false;
     recordKindRef.current = "mock_exam";
     discardRef.current = false;
+    recDamageRef.current = [];
+    recordingRef.current = true;
     simRef.current?.record(true);
     setExam({ startedAt: performance.now() });
   };
@@ -504,6 +561,7 @@ export default function App() {
     simRef.current?.record(false);
     setExam(null);
   };
+  endExamRef.current = endExam;
 
   const toggleDemo = () => {
     if (demo) {
@@ -585,6 +643,8 @@ export default function App() {
       recordedDemoRef.current = demoRef.current;
       recordKindRef.current = "practice";
       discardRef.current = false;
+      recDamageRef.current = [];
+      recordingRef.current = true;
       setRecorded(null);
       sceneRef.current?.overlay?.clearTrails();
       simRef.current?.record(true);
@@ -723,6 +783,9 @@ export default function App() {
           </button>
         </div>
       )}
+      {hud?.crashed && !rp && !demo && (
+        <CrashPanel events={damage} onReset={resetToPad} />
+      )}
       {examConfirm && (
         <div className="checklist-backdrop">
           <div className="panel exam-confirm" role="dialog" aria-label="모의 평가 시작">
@@ -763,7 +826,7 @@ export default function App() {
         </div>
         <button
           className={armed ? "on" : ""}
-          disabled={!hud || !hud.onGround || demo}
+          disabled={!hud || !hud.onGround || demo || hud.crashed}
           onClick={toggleArm}
           title="E 키, 또는 조종기 CSC(두 스틱 아래 안쪽 0.5초)"
         >
@@ -1001,6 +1064,7 @@ export default function App() {
             이동 거리 {recorded.summary.distance_m.toFixed(1)} m · 최고 속도{" "}
             {recorded.summary.max_horizontal_speed_mps.toFixed(1)} m/s
           </div>
+          <DamageSummary events={recorded.damage} />
           <div className="muted">
             표본 {recorded.summary.samples}개 ({recorded.meta.sampleHz}Hz) · 자세모드 비율{" "}
             {(recorded.summary.atti_ratio * 100).toFixed(0)}%
@@ -1059,6 +1123,14 @@ export default function App() {
             <div>수평 속도 {hud.speed.toFixed(1)} m/s</div>
             <div>
               {hud.onGround ? "지상" : "비행 중"} · {hud.armed ? "시동 켜짐" : "시동 꺼짐"}
+            </div>
+            <div className={hud.crashed ? "bad" : hud.brokenProps.length ? "warn" : ""}>
+              기체 상태{" "}
+              {hud.crashed
+                ? "추락(파손)"
+                : hud.brokenProps.length
+                  ? `프로펠러 ${hud.brokenProps.map((i) => i + 1).join("·")}번 파손`
+                  : "정상"}
             </div>
             <WindIndicator wx={hud.windX} wy={hud.windY} />
             <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
