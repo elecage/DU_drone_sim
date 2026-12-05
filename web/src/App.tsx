@@ -133,6 +133,7 @@ export default function App() {
   const [rpSpeed, setRpSpeed] = useState(1);
   const [rpView, setRpView] = useState<ViewMode | "split">("chase");
   const [showExam, setShowExam] = useState(true);
+  const closeReplayRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -232,7 +233,8 @@ export default function App() {
           live.t = Math.min(r.t1, Math.max(r.t0, live.t + d));
           setRpT(live.t);
         };
-        if (e.code === "Space") {
+        if (e.code === "Escape") closeReplayRef.current();
+        else if (e.code === "Space") {
           e.preventDefault();
           live.playing = !live.playing;
           if (live.playing && live.t >= r.t1) live.t = r.t0;
@@ -338,6 +340,8 @@ export default function App() {
     }
     simRef.current?.pause(false);
   };
+
+  closeReplayRef.current = closeReplay;
 
   const applyRpView = (v: ViewMode | "split") => {
     const scene = sceneRef.current;
@@ -609,7 +613,7 @@ export default function App() {
         <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
-      {hud && (
+      {hud && !rp && (
         <div className="panel map-panel">
           <MiniMap
             x={hud.x}

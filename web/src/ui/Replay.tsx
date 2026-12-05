@@ -122,7 +122,9 @@ export function ReplayBar({
         <button className={showExam ? "on" : ""} onClick={onToggleExam}>
           채점표
         </button>
-        <button onClick={onClose}>닫기 ✕</button>
+        <button onClick={onClose} title="리플레이를 닫고 비행 화면으로 돌아갑니다 (Esc)">
+          닫기 ✕
+        </button>
       </div>
       <Timeline replay={replay} t={t} spans={spans} events={events} onSeek={onSeek} />
       <div className="rp-row">
