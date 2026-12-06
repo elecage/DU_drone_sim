@@ -294,6 +294,21 @@ export async function downloadFlightLog(path: string): Promise<Float32Array> {
   return new Float32Array(buf);
 }
 
+/**
+ * 비행 기록 삭제: 표의 행을 먼저 지우고(권한은 DB 정책이 확인), 지워졌으면 원본 로그 파일도 지운다.
+ * 돌려주는 문구는 화면 안내용이다.
+ */
+export async function deleteFlight(f: Pick<FlightRow, "id" | "log_path">): Promise<string> {
+  const rows = check(await db().from("flights").delete().eq("id", f.id).select("id")) as { id: string }[];
+  if (rows.length === 0)
+    throw new Error("이 기록은 지울 수 없습니다(교수님이 점수를 확정한 기록이거나 지울 권한이 없습니다)");
+  if (f.log_path) {
+    const r = await db().storage.from("flight-logs").remove([f.log_path]);
+    if (r.error) return `기록은 지웠지만 로그 파일은 남았습니다: ${r.error.message}`;
+  }
+  return "기록을 지웠습니다";
+}
+
 export async function myFlights(userId: string, limit = 20): Promise<FlightRow[]> {
   return check(
     await db()

@@ -232,6 +232,9 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 | `Signups not allowed` | Authentication 설정에서 새 사용자 가입이 막혀 있습니다. |
 | 로그인 후 같은 화면으로 돌아오지 않음 | Redirect URLs에 지금 주소(위 2번)가 없습니다. |
 
+**비행 기록 삭제**(`0006_flight_delete.sql`, `0007_protect_finalized_logs.sql` 필요): "내 기록"·"반 관리" 목록의 🗑 버튼을 누르고 한 번 더 확인하면 기록과 원본 로그 파일을 함께 지웁니다.
+학생은 본인 기록을 지울 수 있고(교수가 점수를 확정한 기록은 제외), 교수는 담당 반 학생의 기록, 관리자는 모든 기록을 지울 수 있습니다.
+
 비행 기록 원본은 `flight-logs` 버킷에 `{사용자 id}/{비행 id}.f32.gz`로 저장됩니다. 50Hz, 15칸(f32) 평면 배열이며 칸 순서는 `crates/sim-core/src/record.rs`의 `FIELDS`입니다.
 
 ## 개발 중 확정 예외

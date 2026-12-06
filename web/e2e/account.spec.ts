@@ -30,6 +30,10 @@ class FakeSupabase {
   invites: Record<string, unknown>[] = [];
   calls: { fn: string; args: Record<string, unknown> }[] = [];
   deletedInvites: string[] = [];
+  /** 비행 기록(내 기록 탭) */
+  flights: Record<string, unknown>[] = [];
+  deletedFlights: string[] = [];
+  removedFiles: string[] = [];
   /** 0004_member_admin.sql을 아직 실행하지 않은 DB처럼 군다 */
   noMigration = false;
 
@@ -76,6 +80,23 @@ class FakeSupabase {
       return json((req.headers()["accept"] ?? "").includes("pgrst.object") ? (row ?? null) : row ? [row] : []);
     }
     if (path === "/rest/v1/classes") return json([{ id: "c1", name: "1반" }]);
+    if (path === "/rest/v1/flights") {
+      if (req.method() === "DELETE") {
+        // DB 정책처럼: 점수가 확정된 기록은 본인이 지울 수 없다(0행)
+        const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+        const f = this.flights.find((x) => x.id === id);
+        if (!f || f.final_score != null) return json([]);
+        this.deletedFlights.push(String(id));
+        this.flights = this.flights.filter((x) => x !== f);
+        return json([{ id }]);
+      }
+      return json(this.flights);
+    }
+    if (path === "/storage/v1/object/flight-logs" && req.method() === "DELETE") {
+      const { prefixes } = req.postDataJSON() as { prefixes: string[] };
+      this.removedFiles.push(...prefixes);
+      return json(prefixes.map((name) => ({ name })));
+    }
     if (path === "/rest/v1/member_invites") {
       if (req.method() === "DELETE") {
         const email = url.searchParams.get("email")?.replace(/^eq\./, "") ?? "";
@@ -334,4 +355,42 @@ test("Google에서 돌아온 뒤 세션 확인이 거부되면 이유를 보여 
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("alert")).toContainText("공개 키");
   await expect(panel.getByRole("alert")).toContainText("secret API key");
+});
+
+test("내 기록 삭제: 확인 후 지우고 로그 파일도 지운다, 점수 확정된 기록은 지울 수 없다", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(STU);
+  const flight = (id: string, started: string, final: unknown) => ({
+    id,
+    user_id: STU,
+    kind: "practice",
+    started_at: started,
+    duration_s: 42,
+    log_path: `${STU}/${id}.f32.gz`,
+    auto_score: null,
+    final_score: final,
+  });
+  fake.flights = [flight("f1", "2026-12-05T01:00:00Z", null), flight("f2", "2026-12-04T01:00:00Z", { pass: true })];
+  await fake.attach(page);
+  await openPanel(page, /김학생/);
+  await page.getByRole("button", { name: "내 기록" }).click();
+  const rows = page.locator("table.list tbody tr");
+  await expect(rows).toHaveCount(2);
+  // 확정된 기록(f2)에는 삭제 버튼이 없다
+  await expect(page.getByRole("button", { name: /기록 삭제/ })).toHaveCount(1);
+
+  await page.getByRole("button", { name: /기록 삭제/ }).click();
+  const confirm = page.locator("tr.confirm-row");
+  await expect(confirm).toContainText("되돌릴 수 없습니다");
+  // 취소하면 아무것도 지우지 않는다
+  await confirm.getByRole("button", { name: "취소" }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(fake.deletedFlights).toEqual([]);
+
+  await page.getByRole("button", { name: /기록 삭제/ }).click();
+  await page.locator("tr.confirm-row").getByRole("button", { name: "삭제 확인" }).click();
+  await expect(page.getByRole("status")).toHaveText("기록을 지웠습니다");
+  await expect(rows).toHaveCount(1);
+  expect(fake.deletedFlights).toEqual(["f1"]);
+  expect(fake.removedFiles).toEqual([`${STU}/f1.f32.gz`]);
 });
