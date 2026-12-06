@@ -1,4 +1,4 @@
-// 왼쪽 패널: 계정(로그인·반 참가), 내 비행 기록, 반 관리(교수).
+// 왼쪽 패널: 계정(로그인·반 참가), 내 비행 기록, 반 관리(교수), 회원 관리(관리자).
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
@@ -21,10 +21,12 @@ import {
   type Membership,
   type Profile,
 } from "../data/api";
-import { supabase } from "../supabase";
+import { authRedirectError, explainAuthError, supabase } from "../supabase";
 import { ClassOverview } from "./ClassOverview";
+import { MembersTab, ROLE_LABEL } from "./MembersAdmin";
+import { useAsync } from "./useAsync";
 
-type Tab = "account" | "flights" | "classes";
+type Tab = "account" | "flights" | "classes" | "members";
 
 export interface Account {
   session: Session | null;
@@ -39,13 +41,33 @@ const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** 로그인 상태와 프로필·반 정보를 한곳에서 관리한다. */
-export function useAccount(): Account & { reload: () => void; memberships: Membership[] } {
+export function useAccount(): Account & {
+  reload: () => void;
+  memberships: Membership[];
+  /** 로그인·프로필 문제 안내(없으면 null). 로그인이 "아무 반응 없이" 끝나지 않게 화면에 보여 준다 */
+  notice: string | null;
+  /** 방금 로그인했을 때(Google에서 돌아옴) 새로 바뀐다(안내 알림용) */
+  signedIn: { email: string } | null;
+} {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [tick, setTick] = useState(0);
+  const [notice, setNotice] = useState<string | null>(authRedirectError);
+  const [signedIn, setSignedIn] = useState<{ email: string } | null>(null);
 
-  useEffect(() => onSession(setSession), []);
+  useEffect(
+    () =>
+      onSession(
+        setSession,
+        (s) => {
+          setNotice(null);
+          setSignedIn({ email: s.user.email ?? "" });
+        },
+        (m) => setNotice(explainAuthError(null, m)),
+      ),
+    [],
+  );
   const uid = session?.user.id;
   useEffect(() => {
     if (!uid) {
@@ -60,7 +82,12 @@ export function useAccount(): Account & { reload: () => void; memberships: Membe
         setProfile(p);
         setMemberships(m);
       })
-      .catch(() => {});
+      .catch((e: unknown) => {
+        if (live)
+          setNotice(
+            `로그인은 되었지만 프로필을 불러오지 못했습니다. 관리자가 DB 설정(supabase/migrations)을 확인해야 합니다. (${e instanceof Error ? e.message : String(e)})`,
+          );
+      });
     return () => {
       live = false;
     };
@@ -72,6 +99,8 @@ export function useAccount(): Account & { reload: () => void; memberships: Membe
     memberships,
     approvedClassId: memberships.find((m) => m.status === "approved")?.class_id ?? null,
     reload: () => setTick((t) => t + 1),
+    notice,
+    signedIn,
   };
 }
 
@@ -95,11 +124,20 @@ export function SidePanel({
 }) {
   const [tab, setTab] = useState<Tab>("account");
   const isProfessor = account.profile?.role === "professor" || account.profile?.role === "admin";
+  const isAdmin = account.profile?.role === "admin";
 
   return (
     <div className={`panel side ${open ? "open" : ""}`} role={open ? "dialog" : undefined} aria-label="로그인 · 기록">
       <button className="side-toggle" onClick={() => onOpenChange(!open)}>
-        {open ? "닫기" : account.profile ? `${account.profile.display_name} ▸` : "로그인 · 기록 ▸"}
+        {open
+          ? "닫기"
+          : account.profile
+            ? `${account.profile.display_name} ▸`
+            : account.session
+              ? `${account.session.user.email ?? "로그인됨"} ▸`
+              : account.notice
+                ? "⚠ 로그인 · 기록 ▸"
+                : "로그인 · 기록 ▸"}
       </button>
       {open && (
         <>
@@ -115,35 +153,24 @@ export function SidePanel({
                 반 관리
               </button>
             )}
+            {isAdmin && (
+              <button className={tab === "members" ? "on" : ""} onClick={() => setTab("members")}>
+                회원 관리
+              </button>
+            )}
           </div>
           <div className="side-body">
             {tab === "account" && <AccountTab account={account} />}
             {tab === "flights" && <FlightsTab account={account} version={flightsVersion} onReplay={onReplay} />}
             {tab === "classes" && isProfessor && <ClassesTab account={account} onReplay={onReplay} />}
+            {tab === "members" && isAdmin && account.session && (
+              <MembersTab selfId={account.session.user.id} onSelfChanged={account.reload} />
+            )}
           </div>
         </>
       )}
     </div>
   );
-}
-
-function useAsync() {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const run = useCallback(async (fn: () => Promise<string | void>) => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const text = await fn();
-      if (text) setMsg({ ok: true, text });
-    } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  const view = msg && <div className={msg.ok ? "ok" : "error"}>{msg.text}</div>;
-  return { busy, run, view };
 }
 
 function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
@@ -158,9 +185,15 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
   }, [p?.id, p?.display_name, p?.student_no]);
 
   if (!supabase) return <p className="muted">서버 설정이 없어 오프라인 연습만 할 수 있습니다.</p>;
+  const notice = account.notice && (
+    <div className="error" role="alert">
+      {account.notice}
+    </div>
+  );
   if (!account.session)
     return (
       <>
+        {notice}
         <p>로그인하면 비행 기록이 저장되고 교수님이 볼 수 있습니다.</p>
         <button disabled={busy} onClick={() => run(signInWithGoogle)}>
           Google로 로그인
@@ -171,10 +204,11 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
 
   return (
     <>
+      {notice}
       <section>
         <h4>내 정보</h4>
         <div className="muted">{account.session.user.email}</div>
-        <div className="muted">역할: {p?.role === "professor" ? "교수" : p?.role === "admin" ? "관리자" : "학생"}</div>
+        <div className="muted">역할: {ROLE_LABEL[p?.role ?? "student"]}</div>
         <label>
           이름 <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>

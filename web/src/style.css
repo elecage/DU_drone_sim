@@ -1235,3 +1235,85 @@ kbd {
   padding-left: 18px;
   margin: 4px 0;
 }
+
+/* 회원 관리(관리자) */
+.small-text {
+  font-size: 0.85em;
+}
+.member-filter {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.member-filter input {
+  min-width: 0;
+}
+.member-filter select,
+.member-filter button {
+  flex: 0 0 auto;
+}
+ul.members {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+li.member {
+  padding: 6px 0;
+  border-bottom: 1px solid #3a4248;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.member-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.role-tag {
+  margin-left: auto;
+  font-size: 0.8em;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #3a4248;
+}
+.role-tag.professor {
+  background: #2d5a7b;
+}
+.role-tag.admin {
+  background: #7b4a2d;
+}
+.member-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.member-edit,
+.member-add form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.member-add summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid #b3322f;
+  border-radius: 6px;
+}
+.confirm > div {
+  flex-basis: 100%;
+}
+button.danger {
+  background: #b3322f;
+  border-color: #b3322f;
+}

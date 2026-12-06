@@ -10,6 +10,7 @@ import {
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
+import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
   loadProfile,
   type GamepadProfile,
@@ -159,8 +160,17 @@ const VIEWS: { id: ViewMode; label: string }[] = [
   { id: "examiner", label: "시험감독관" },
 ];
 
-/** 기체 소리 켬/끔 저장 키 */
+/** 기체 소리 크기 저장 키("off" | SoundLevel) */
 const SOUND_KEY = "du-drone-sim.sound";
+type SoundSetting = "off" | SoundLevel;
+/** 버튼을 누를 때마다 바뀌는 순서와 표시 */
+const SOUND_NEXT: Record<SoundSetting, SoundSetting> = { off: "low", low: "mid", mid: "high", high: "off" };
+const SOUND_LABEL: Record<SoundSetting, string> = { off: "끔", low: "작게", mid: "보통", high: "크게" };
+function loadSound(): SoundSetting {
+  const v = localStorage.getItem(SOUND_KEY);
+  if (v === "off" || v === "low" || v === "mid" || v === "high") return v;
+  return "mid"; // 처음이거나 예전 값("on")
+}
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -209,7 +219,7 @@ export default function App() {
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   /** 기체 소리(모터·프로펠러) */
-  const [soundOn, setSoundOn] = useState(() => localStorage.getItem(SOUND_KEY) !== "off");
+  const [sound, setSound] = useState<SoundSetting>(loadSound);
   const [stickMode, setStickMode] = useState<StickMode>(2);
   const [padProfile, setPadProfile] = useState<GamepadProfile>(loadProfile);
   const padProfileRef = useRef(padProfile);
@@ -500,9 +510,10 @@ export default function App() {
 
   useEffect(() => localStorage.setItem("keySensitivity", keySens), [keySens]);
   useEffect(() => {
-    localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off");
-    sceneRef.current?.sound.setEnabled(soundOn);
-  }, [soundOn]);
+    localStorage.setItem(SOUND_KEY, sound);
+    sceneRef.current?.sound.setEnabled(sound !== "off");
+    if (sound !== "off") sceneRef.current?.sound.setVolume(SOUND_LEVELS[sound]);
+  }, [sound]);
   useEffect(() => sceneRef.current?.setView(view), [view]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
   useEffect(() => simRef.current?.setWind(wind), [wind]);
@@ -602,6 +613,17 @@ export default function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
   };
+
+  // 로그인하고 돌아왔을 때: 오류가 있었으면 로그인 창을 열어 이유를 보여 주고, 성공했으면 알린다
+  useEffect(() => {
+    if (account.notice) {
+      setSideOpen(true);
+      toastRef.current("로그인 문제가 있습니다 — 왼쪽 위 창에서 이유를 확인하세요", "bad");
+    }
+  }, [account.notice]);
+  useEffect(() => {
+    if (account.signedIn) toastRef.current(`로그인했습니다 (${account.signedIn.email})`, "ok");
+  }, [account.signedIn]);
 
   const toggleArm = () => {
     const s = simRef.current?.latest;
@@ -1093,11 +1115,11 @@ export default function App() {
               </button>
             )}
             <button
-              className={soundOn ? "on" : ""}
-              onClick={() => setSoundOn(!soundOn)}
-              title="모터·프로펠러 소리. 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
+              className={sound !== "off" ? "on" : ""}
+              onClick={() => setSound(SOUND_NEXT[sound])}
+              title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
             >
-              {soundOn ? "🔉 기체 소리 켬" : "🔈 기체 소리 끔"}
+              {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
             </button>
             <button
               className={openPanel === "display" ? "on" : ""}
