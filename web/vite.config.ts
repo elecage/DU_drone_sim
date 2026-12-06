@@ -1,5 +1,6 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { secretKeyReason } from "./src/keyCheck.ts";
 
 type Info = { isEntry: boolean; importers: readonly string[] } | null;
 const reached = new Map<string, boolean>();
@@ -16,7 +17,15 @@ function reachedStatically(id: string, ctx: { getModuleInfo(id: string): Info })
 
 // GitHub Pages 프로젝트 사이트는 https://<계정>.github.io/<저장소>/ 경로에서 열린다.
 // 배포 워크플로가 VITE_BASE=/<저장소>/ 를 넘긴다. 로컬 개발은 "/".
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // 비밀 키가 공개 사이트에 실려 나가지 않게 빌드를 멈춘다(VITE_로 시작하는 값은 모두 브라우저 코드에 들어간다)
+  const key = loadEnv(mode, process.cwd(), "VITE_").VITE_SUPABASE_ANON_KEY;
+  const bad = secretKeyReason(key);
+  if (bad) throw new Error(`VITE_SUPABASE_ANON_KEY가 ${bad}. 이 키는 공개되면 안 되므로 빌드를 멈춥니다.`);
+  return config;
+});
+
+const config = {
   base: process.env.VITE_BASE ?? "/",
   plugins: [react()],
   worker: { format: "es" },
@@ -48,4 +57,4 @@ export default defineConfig({
       },
     },
   },
-});
+} satisfies UserConfig;
