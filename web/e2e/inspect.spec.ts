@@ -408,8 +408,16 @@ test("1회차 연습은 기체 점검부터: 놓친 이상은 바로 알려 주�
   }
   await expect(panel).toContainText("“비행 전 기체 점검 이상 무!”");
   await page.keyboard.press("Escape");
-  // 다음 단계: 점검표
-  await expect(page.getByText("점검표를 열어 나머지 항목을 확인")).toBeVisible({ timeout: 10_000 });
+  // 다음 단계: 시동(점검표 완료는 시동·저고도 점검을 마친 뒤 마지막 단계)
+  await expect(page.locator(".panel.coach")).toContainText("시동을 거세요", { timeout: 10_000 });
+  // 시동을 걸면 바로 이륙 단계(날기 전에 시동을 끄라고 하지 않는다)
+  await page.keyboard.press("KeyE");
+  await expect(page.locator(".panel.coach")).toContainText("1미터 정도 띄우세요", { timeout: 10_000 });
+  await expect(page.locator(".panel.coach")).not.toContainText("시동을 끄세요");
+  await page.keyboard.press("KeyS"); // 스로틀 내림(지상) → 2초 뒤 시동 꺼짐: 점검표 확인 전 정리
+  await page.keyboard.down("KeyS");
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 10_000 });
+  await page.keyboard.up("KeyS");
   await page.locator(".panel.controls button", { hasText: "점검표" }).click();
   // 연습 전에 표시한 것은 지워지고, 점검 결과만 들어 있다(GPS 항목은 수리함 메모)
   await expect(cl.locator("tr", { hasText: "GPS 수신" }).locator("input.note").first()).toHaveValue(/수리함: GPS/);
