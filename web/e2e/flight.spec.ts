@@ -84,11 +84,16 @@ async function watchAudio(page: Page) {
       const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[]; __gains: GainNode[] };
       // GainNode 순서: 전체 음량, 모터 8개, 잡음 맥동 2개, 잡음 크기 → 모터와 잡음 크기만 본다
       const voices = [...w.__gains.slice(1, 9), w.__gains[w.__gains.length - 1]].map((g) => g.gain.value);
-      return { state: w.__ctx?.state, hz: w.__oscs[0]?.frequency.value ?? 0, loud: Math.max(0, ...voices) };
+      return {
+        state: w.__ctx?.state,
+        hz: w.__oscs[0]?.frequency.value ?? 0,
+        loud: Math.max(0, ...voices),
+        master: w.__gains[0]?.gain.value ?? 0,
+      };
     });
 }
 
-test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 끄면 멈추며 설정이 유지된다", async ({ page, errors }) => {
+test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 크기를 고르거나 끄면 설정이 유지된다", async ({ page, errors }) => {
   void errors;
   const audio = await watchAudio(page);
   await open(page);
@@ -99,11 +104,24 @@ test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 끄면 멈�
   await expect.poll(async () => (await audio()).hz, { timeout: 5000 }).toBeGreaterThan(35);
   expect((await audio()).state).toBe("running");
   const btn = page.getByRole("button", { name: /기체 소리/ });
+  await expect(btn).toHaveText(/보통/);
+  // 전체 음량이 자리 잡은 뒤 크기를 비교한다
+  await page.waitForTimeout(800);
+  const mid = (await audio()).master;
+  expect(mid).toBeGreaterThan(0);
+  // 보통 → 크게: 전체 음량이 두 배쯤
+  await btn.click();
+  await expect(btn).toHaveText(/크게/);
+  await expect.poll(async () => (await audio()).master / mid, { timeout: 3000 }).toBeGreaterThan(1.7);
+  // 크게 → 끔
   await btn.click();
   await expect(btn).toHaveText(/끔/);
   await expect.poll(async () => (await audio()).state).toBe("suspended");
   await page.reload();
   await expect(page.getByRole("button", { name: /기체 소리/ })).toHaveText(/끔/);
+  // 끔 → 작게
+  await page.getByRole("button", { name: /기체 소리/ }).click();
+  await expect(page.getByRole("button", { name: /기체 소리/ })).toHaveText(/작게/);
 });
 
 test("리플레이를 일시정지하면 기체 소리가 잦아든다", async ({ page, errors }) => {

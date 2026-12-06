@@ -13,10 +13,18 @@ export interface RotorSpec {
   blades: number;
 }
 
-/** 이 거리(m)에서 원래 크기, 더 멀면 거리에 반비례 */
-const REF_DIST = 4;
-/** 전체 음량(음성 안내가 묻히지 않게) */
-const MASTER = 0.5;
+/** 이 거리(m)에서 원래 크기. 조종자 위치(기체까지 15~20m)에서 잘 들리게 잡았다 */
+const REF_DIST = 12;
+/** 거리 감쇠 지수: 실제(1)보다 완만하게(멀리 가도 소리가 너무 작아지지 않게) */
+const DIST_EXP = 0.7;
+/** 가까울 때 최대 배율(FPV·코앞) */
+const NEAR_MAX = 1.6;
+/** 전체 음량. 보통 크기·조종자 위치 호버링에서 실효값 약 0.06(약 -24dBFS, 음성 안내와 비슷한 크기) */
+const MASTER = 2.1;
+
+/** 기체 소리 크기 단계 */
+export const SOUND_LEVELS = { low: 0.5, mid: 1, high: 2 } as const;
+export type SoundLevel = keyof typeof SOUND_LEVELS;
 /** 값이 바뀔 때 부드럽게 따라가는 시간 상수(s) */
 const SMOOTH = 0.06;
 /** 배음 개수: 날개 지나가는 소리의 10배음까지(호버링 때 약 1kHz) */
@@ -48,6 +56,8 @@ export class DroneVoice {
   private pan: StereoPannerNode;
   private master: GainNode;
   private blades = 0;
+  /** 크게 들을 때 찢어지지 않게 마지막에 압축 */
+  private limiter: DynamicsCompressorNode;
 
   constructor(
     private ctx: BaseAudioContext,
@@ -61,7 +71,13 @@ export class DroneVoice {
     this.tone.type = "lowpass";
     this.tone.Q.value = 0.5;
     this.tone.frequency.value = 2000;
-    this.tone.connect(this.pan).connect(this.master).connect(dest);
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -12;
+    this.limiter.knee.value = 6;
+    this.limiter.ratio.value = 8;
+    this.limiter.attack.value = 0.005;
+    this.limiter.release.value = 0.2;
+    this.tone.connect(this.pan).connect(this.master).connect(this.limiter).connect(dest);
 
     for (let i = 0; i < count; i++) {
       const osc = ctx.createOscillator();
@@ -108,9 +124,9 @@ export class DroneVoice {
 
   /**
    * 목표값을 정한다. `active`가 아니면(시동 꺼짐·리플레이 일시정지) 잦아든다.
-   * `dist`: 듣는 곳까지 거리(m), `side`: -1(왼쪽)~1(오른쪽), `duck`: 음량 배율(음성 안내 중 줄임)
+   * `dist`: 듣는 곳까지 거리(m), `side`: -1(왼쪽)~1(오른쪽), `gain`: 음량 배율(크기 단계 × 음성 안내 중 줄임)
    */
-  set(t: number, rpm: ArrayLike<number>, rotors: RotorSpec, active: boolean, dist: number, side: number, duck = 1) {
+  set(t: number, rpm: ArrayLike<number>, rotors: RotorSpec, active: boolean, dist: number, side: number, gain = 1) {
     if (rotors.blades !== this.blades) {
       this.blades = rotors.blades;
       const wave = rotorWave(this.ctx, Math.max(1, rotors.blades));
@@ -137,8 +153,8 @@ export class DroneVoice {
     if (spinning) this.chopLfo.frequency.setTargetAtTime(bpf / spinning, t, SMOOTH);
     this.noiseGain.gain.setTargetAtTime(NOISE_GAIN * load, t, SMOOTH);
 
-    const level = Math.min(1.5, REF_DIST / Math.max(1, dist));
-    this.master.gain.setTargetAtTime(MASTER * level * duck, t, 0.1);
+    const level = Math.min(NEAR_MAX, (REF_DIST / Math.max(1, dist)) ** DIST_EXP);
+    this.master.gain.setTargetAtTime(MASTER * level * gain, t, 0.1);
     // 멀수록 높은 배음이 먼저 줄어든다(공기 흡수·지면 반사를 단순화)
     this.tone.frequency.setTargetAtTime(Math.max(450, 2400 / Math.sqrt(Math.max(1, dist) / 2)), t, 0.1);
     this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.8)), t, 0.1);
@@ -149,6 +165,7 @@ export class DroneSound {
   private ctx: AudioContext | null = null;
   private voice: DroneVoice | null = null;
   private on = true;
+  private volume = 1;
   /** 소리를 내도 되는 상황인지(리플레이 일시정지 중이면 false) */
   private live = true;
   /** 첫 입력을 기다리는 리스너(소리가 나기 시작하면 뗀다) */
@@ -198,6 +215,11 @@ export class DroneSound {
     this.sync();
   }
 
+  /** 크기 배율(SOUND_LEVELS) */
+  setVolume(v: number) {
+    this.volume = v;
+  }
+
   /** 리플레이를 일시정지하면 같은 장면이 계속 그려지므로 소리는 잦아들게 한다 */
   setLive(live: boolean) {
     this.live = live;
@@ -219,7 +241,7 @@ export class DroneSound {
     }
     // 음성 안내가 나오는 동안에는 조금 줄인다
     const duck = window.speechSynthesis?.speaking ? 0.5 : 1;
-    this.voice.set(ctx.currentTime, rpm, rotors, armed && this.live, dist, side, duck);
+    this.voice.set(ctx.currentTime, rpm, rotors, armed && this.live, dist, side, duck * this.volume);
   }
 
   dispose() {

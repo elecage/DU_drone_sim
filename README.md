@@ -83,7 +83,9 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
   모터마다 합성하고, 바람 가르는 소리는 낮은 대역 잡음을 작게 섞어 날개가 지나갈 때마다 "훅훅" 맥동하게 합니다.
   회전수가 오르면 음이 올라가고(상승 약 125Hz), 모터마다 음정이 조금 달라 "웅웅" 맥놀이가 납니다.
   기체와 멀어지면 작고 둔해지고, 보는 위치 기준 왼쪽·오른쪽으로 들립니다. 음성 안내 중에는 조금 작아지고, 리플레이를 일시정지하면 잦아듭니다.
-  오른쪽 위 "기체 소리" 버튼으로 켜고 끕니다(브라우저 정책상 화면을 한 번 누르거나 키를 치면 소리가 납니다).
+  오른쪽 위 "기체 소리" 버튼을 누를 때마다 작게 → 보통 → 크게 → 끔 순서로 바뀌고, 고른 크기는 다음에도 유지됩니다
+  (보통이 기본, 크게는 보통의 약 두 배). 크게 해도 찢어지지 않게 마지막에 리미터를 둡니다.
+  브라우저 정책상 화면을 한 번 누르거나 키를 치면 소리가 납니다.
 - **바닥 엠블럼**: 원주비행 원과 E지점 사이 빈 잔디에 학교 엠블럼을 반투명 흰 페인트로 칠했습니다(약 10m).
   위에서 보면 잘 보이고, 콘·착륙장·경로선은 가리지 않습니다. 그림은 `web/public/emblem.svg`이며,
   받은 로고(84×84 GIF)를 화소에 맞춰 벡터로 다시 그려 크게 칠해도 선명합니다. 색이 있는 부분만 흰색으로 칠합니다.
@@ -177,12 +179,40 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
    - Site URL: `https://elecage.github.io/DU_drone_sim/`
    - Redirect URLs에 위 주소와 로컬 개발 주소 `http://localhost:5173/` 추가
 3. **Google 로그인**: Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<프로젝트>.supabase.co/auth/v1/callback`을 넣습니다. 받은 Client ID와 Secret을 Supabase **Authentication → Sign In / Providers → Google**에 입력합니다.
-4. 처음 로그인하면 모두 학생 역할입니다. 교수 계정은 SQL Editor에서 지정합니다.
+4. 처음 로그인하면 모두 학생 역할입니다. **첫 관리자 한 명만** SQL Editor에서 지정하고(본인이 먼저 한 번 로그인한 뒤),
+   그 뒤로는 화면의 **회원 관리** 탭에서 역할을 줍니다.
 
 ```sql
-update public.profiles set role = 'professor'
-where id = (select id from auth.users where email = '교수 이메일');
+update public.profiles set role = 'admin'
+where id = (select id from auth.users where email = '관리자 이메일');
 ```
+
+### 회원 관리(관리자)
+
+왼쪽 위 이름 버튼 → **회원 관리** 탭(관리자에게만 보입니다, `0004_member_admin.sql` 필요).
+
+- **목록·검색**: 이름·이메일·학번으로 찾고 역할로 거릅니다. 소속 반과 마지막 로그인 날짜가 보입니다.
+- **수정·권한 부여**: 이름·학번·역할(학생/교수/관리자)을 바꿉니다. 자기 역할은 바꿀 수 없습니다
+  (관리자가 아무도 없게 되는 것을 막기 위해서이며, 다른 관리자가 바꿉니다).
+- **삭제**: 확인을 한 번 더 받고 계정·반 참가·비행 기록을 지웁니다. 되돌릴 수 없습니다.
+  담당 반이 있는 교수는 반을 먼저 정리해야 하고, 자기 계정은 지울 수 없습니다.
+- **회원 추가**: 로그인은 Google로만 하므로 아직 가입하지 않은 사람은 **이메일로 미리 등록**합니다.
+  그 Google 계정으로 처음 로그인하면 등록해 둔 이름·학번·역할·반(승인된 상태)이 그대로 적용됩니다.
+  이미 가입한 이메일이면 그 회원 정보를 바로 바꿉니다. 아직 로그인하지 않은 등록은 "미리 등록" 목록에서 취소할 수 있습니다.
+
+모든 관리 작업은 DB 함수(`admin_*`)가 호출한 사람이 관리자인지 확인한 뒤 처리하므로 `service_role` 키가 필요 없습니다.
+
+### 로그인이 안 될 때
+
+Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유가 표시됩니다(원문 포함). 자주 나오는 경우:
+
+| 표시되는 원문 | 원인과 해결 |
+|---|---|
+| `Database error saving new user` | `supabase/migrations`의 SQL을 아직 다 실행하지 않았습니다. 0001부터 순서대로 실행합니다. |
+| `Unable to exchange external code` | Google Client ID·Secret이 틀렸거나 Google 쪽 리디렉션 URI가 다릅니다(위 3번). |
+| `Unsupported provider` / `provider is not enabled` | Supabase에서 Google 공급자를 켜지 않았습니다. |
+| `Signups not allowed` | Authentication 설정에서 새 사용자 가입이 막혀 있습니다. |
+| 로그인 후 같은 화면으로 돌아오지 않음 | Redirect URLs에 지금 주소(위 2번)가 없습니다. |
 
 비행 기록 원본은 `flight-logs` 버킷에 `{사용자 id}/{비행 id}.f32.gz`로 저장됩니다. 50Hz, 15칸(f32) 평면 배열이며 칸 순서는 `crates/sim-core/src/record.rs`의 `FIELDS`입니다.
 

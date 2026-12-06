@@ -226,7 +226,10 @@ export class Course {
 
     const img = new Image();
     img.onload = () => {
-      const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+      // 그림이 오기 전에 장면을 닫았으면(화면 전환, 개발 모드의 두 번 마운트) 텍스처가 이미 버려졌다
+      if (mesh.isDisposed() || this.scene.isDisposed) return;
+      const ctx = tex.getContext() as unknown as CanvasRenderingContext2D | null;
+      if (!ctx) return;
       ctx.clearRect(0, 0, res, res);
       ctx.drawImage(img, 0, 0, res, res);
       const data = ctx.getImageData(0, 0, res, res);

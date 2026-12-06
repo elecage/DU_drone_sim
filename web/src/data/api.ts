@@ -66,13 +66,29 @@ function check<T>(r: { data: T; error: { message: string } | null }): T {
 
 // ── 인증 ───────────────────────────────────────────
 
-export function onSession(cb: (s: Session | null) => void): () => void {
+/**
+ * 로그인 상태를 지켜본다. `onSignedIn`: 방금 로그인했을 때(Google에서 돌아옴), `onError`: 세션을 읽다가 난 오류
+ */
+export function onSession(
+  cb: (s: Session | null) => void,
+  onSignedIn?: (s: Session) => void,
+  onError?: (message: string) => void,
+): () => void {
   if (!supabase) {
     cb(null);
     return () => {};
   }
-  supabase.auth.getSession().then(({ data }) => cb(data.session));
-  const { data } = supabase.auth.onAuthStateChange((_e, s) => cb(s));
+  supabase.auth
+    .getSession()
+    .then(({ data, error }) => {
+      if (error) onError?.(error.message);
+      cb(data.session);
+    })
+    .catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
+  const { data } = supabase.auth.onAuthStateChange((event, s) => {
+    cb(s);
+    if (event === "SIGNED_IN" && s) onSignedIn?.(s);
+  });
   return () => data.subscription.unsubscribe();
 }
 
@@ -281,4 +297,89 @@ export async function classFlights(classId: string, limit = 50): Promise<FlightR
       .order("started_at", { ascending: false })
       .limit(limit),
   ) as unknown as FlightRow[];
+}
+
+// ── 관리자: 회원 관리 ─────────────────────────────────
+// 모두 DB 함수(0004_member_admin.sql)가 호출한 사람이 관리자인지 확인한다.
+
+export interface AdminMember {
+  id: string;
+  email: string | null;
+  display_name: string;
+  student_no: string | null;
+  role: Role;
+  created_at: string;
+  last_sign_in_at: string | null;
+  /** 소속 반 이름(쉼표로 구분, 승인 대기·거절은 괄호로 표시) */
+  classes: string | null;
+}
+/** 아직 로그인하지 않은, 미리 등록한 회원 */
+export interface Invite {
+  email: string;
+  display_name: string | null;
+  student_no: string | null;
+  role: Role;
+  class_id: string | null;
+  created_at: string;
+  classes: { name: string } | null;
+}
+export interface MemberInput {
+  email: string;
+  display_name: string;
+  student_no: string;
+  role: Role;
+  class_id: string | null;
+}
+
+export async function adminListMembers(): Promise<AdminMember[]> {
+  return check(await db().rpc("admin_list_members")) as AdminMember[];
+}
+
+export async function adminUpdateMember(
+  userId: string,
+  patch: { display_name: string; student_no: string; role: Role },
+) {
+  check(
+    await db().rpc("admin_update_member", {
+      p_user: userId,
+      p_display_name: patch.display_name,
+      p_student_no: patch.student_no,
+      p_role: patch.role,
+    }),
+  );
+}
+
+export async function adminDeleteMember(userId: string) {
+  check(await db().rpc("admin_delete_member", { p_user: userId }));
+}
+
+/** 이미 가입한 이메일이면 그 회원을 고치고("updated"), 아니면 미리 등록한다("invited") */
+export async function adminAddMember(m: MemberInput): Promise<"updated" | "invited"> {
+  return check(
+    await db().rpc("admin_add_member", {
+      p_email: m.email,
+      p_display_name: m.display_name,
+      p_student_no: m.student_no,
+      p_role: m.role,
+      p_class: m.class_id,
+    }),
+  ) as "updated" | "invited";
+}
+
+export async function listInvites(): Promise<Invite[]> {
+  return check(
+    await db()
+      .from("member_invites")
+      .select("email, display_name, student_no, role, class_id, created_at, classes(name)")
+      .order("created_at", { ascending: false }),
+  ) as unknown as Invite[];
+}
+
+export async function cancelInvite(email: string) {
+  check(await db().from("member_invites").delete().eq("email", email));
+}
+
+/** 모든 반(관리자는 RLS로 전부 볼 수 있다) */
+export async function allClasses(): Promise<{ id: string; name: string }[]> {
+  return check(await db().from("classes").select("id, name").order("name")) as { id: string; name: string }[];
 }
