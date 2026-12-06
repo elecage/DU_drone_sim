@@ -373,3 +373,59 @@ test("위쪽 메뉴는 숨기기 버튼·M 키로 접고 펼친다(새로고침�
   await page.keyboard.press("KeyM");
   await expect(controls.getByRole("button", { name: "▶ 데모 비행" })).toBeVisible();
 });
+
+test("1회차 연습은 기체 점검부터: 놓친 이상은 바로 알려 주고, 수리해야 다음 단계로 간다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await plant(page, "gps-tilt");
+  await open(page);
+  // 앞서 표시해 둔 점검표는 연습을 시작하면 새로 쓴다
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  const cl = page.getByRole("dialog", { name: "기체 점검표" });
+  await cl.locator("tr", { hasText: "배터리 장착" }).getByRole("button", { name: "ok" }).click();
+  await page.keyboard.press("Escape");
+
+  await page.getByText("📚 회차별 과정").click();
+  await page.locator(".cur-weeks button", { hasText: "오리엔테이션" }).click();
+  await page.getByRole("button", { name: /단계별 연습 시작/ }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toContainText("비행 환경");
+  for (let i = 0; i < 30; i++) {
+    if ((await panel.locator(".coach-say").textContent())?.includes("GPS")) break;
+    await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+  }
+  // 이상이 있는 부위를 이상 무로 넘기려 하면 알려 주고 머문다
+  await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+  await expect(panel).toContainText("다시 자세히 보세요");
+  await expect(panel.locator(".coach-say")).toContainText("GPS");
+  await panel.getByRole("button", { name: "✗ 불량" }).click();
+  await expect(panel).toContainText("✗ 불량: GPS 안테나 기울어짐");
+  await panel.getByRole("button", { name: "🔧 수리" }).click();
+  for (let i = 0; i < 30; i++) {
+    const ok = panel.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await expect(panel).toContainText("“비행 전 기체 점검 이상 무!”");
+  await page.keyboard.press("Escape");
+  // 다음 단계: 점검표
+  await expect(page.getByText("점검표를 열어 나머지 항목을 확인")).toBeVisible({ timeout: 10_000 });
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  // 연습 전에 표시한 것은 지워지고, 점검 결과만 들어 있다(GPS 항목은 수리함 메모)
+  await expect(cl.locator("tr", { hasText: "GPS 수신" }).locator("input.note").first()).toHaveValue(/수리함: GPS/);
+});
+
+test("점검표는 '새 점검표'로 비운다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  const cl = page.getByRole("dialog", { name: "기체 점검표" });
+  await cl.locator("tr", { hasText: "배터리 장착" }).getByRole("button", { name: "ok" }).click();
+  await expect(cl.locator(".mark-btn.on")).toHaveCount(1);
+  page.once("dialog", (d) => void d.accept());
+  await cl.getByRole("button", { name: "새 점검표" }).click();
+  await expect(cl.locator(".mark-btn.on")).toHaveCount(0);
+  await page.reload();
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  await expect(page.getByRole("dialog", { name: "기체 점검표" }).locator(".mark-btn.on")).toHaveCount(0);
+});

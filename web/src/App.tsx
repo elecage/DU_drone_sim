@@ -29,7 +29,7 @@ import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
-import { Checklist, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
+import { Checklist, emptyResult, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
 import {
   DONE_CALLOUT,
   InspectionPanel,
@@ -276,6 +276,8 @@ export default function App() {
   const [check, setCheck] = useState<ChecklistResult>(() => loadResult("", ""));
   const checkRef = useRef(check);
   checkRef.current = check;
+  /** 새 점검표(점검자·기체 이름은 그대로) */
+  const resetChecklist = () => setCheck((c) => emptyResult(c.inspector, c.airframe));
   useEffect(() => saveResult(check), [check]);
   // 비행 전 기체 점검(구호): 근접 보기로 부위를 차례로 본다
   // auto: 데모 비행 전에 자동으로 보여 주는 점검(점검표에는 표시하지 않음)
@@ -287,6 +289,8 @@ export default function App() {
     /** 모의 평가의 비행 전 점검 */
     exam?: boolean;
     note?: { text: string; tone: "ok" | "bad" };
+    /** 회차 연습의 기체 점검(기체 이상이 나올 수 있고, 놓치면 바로 알려 준다) */
+    lesson?: boolean;
   } | null>(null);
   // 모의 평가 비행 전 점검 기록(평가가 끝나면 채점 결과에 붙인다)
   const examPreRef = useRef<{
@@ -296,6 +300,13 @@ export default function App() {
     armedEarly: boolean;
     /** 낮은 확률로 기체에 심은 이상(학생이 찾아 수리해야 함) */
     defect: (Defect & { found?: boolean; repaired?: boolean }) | null;
+  } | null>(null);
+  // 회차 연습의 기체 점검 기록(창을 닫았다 열어도 이어서, 끝나면 단계 통과)
+  const lessonPreRef = useRef<{
+    steps: WalkStep[];
+    results: Record<string, StepResult>;
+    defect: (Defect & { found?: boolean; repaired?: boolean }) | null;
+    done: boolean;
   } | null>(null);
   // 점검표에서 누른 항목: 그 부위를 3D 화면에서 가까이 보여 준다
   const [checkFocus, setCheckFocus] = useState<string | null>(null);
@@ -617,6 +628,7 @@ export default function App() {
         gpsActive: hud.gps.active,
         speed: hud.speed,
         checklistDone: phaseStatus(check, "pre").done,
+        inspected: !!lessonPreRef.current?.done,
       },
       rt.origin,
     );
@@ -729,6 +741,10 @@ export default function App() {
       window.removeEventListener("resize", update);
     };
   }, []);
+  // 점검 창을 닫으면 연습용으로 심은 이상 모양을 치운다(평가 중에는 그대로 두고, 연습은 다시 열 때 다시 보여 줌)
+  useEffect(() => {
+    if (!inspect && !examPreRef.current) sceneRef.current?.setDefect(null);
+  }, [inspect]);
   useEffect(() => {
     if (inspect && (hud?.armed || demo || (exam && !inspect.exam) || rp || hud?.crashed)) setInspect(null);
     // 모의 평가에서 점검을 마치기 전에 시동을 걸면 평가에 남긴다
@@ -780,12 +796,29 @@ export default function App() {
   };
   const toggleArmRef = useRef(toggleArm);
 
+  /** 회차 연습의 기체 점검을 연다(처음이면 새로, 아니면 이어서). 1회차처럼 이상이 자주 나오게 할 수 있다 */
+  const openLessonInspect = (w: Week) => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    let lp = lessonPreRef.current;
+    if (!lp) {
+      const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
+      lp = { steps, results: {}, defect: pickDefect(steps, sc.rotorCount, w.defect_chance), done: false };
+      lessonPreRef.current = lp;
+    }
+    if (lp.defect && !lp.defect.repaired) sc.setDefect(lp.defect.kind, lp.defect.rotor);
+    const first = lp.steps.findIndex((s) => !lp.results[s.key] || lp.results[s.key] === "bad");
+    setOpenPanel(null);
+    setInspect({ steps: lp.steps, i: first >= 0 ? first : lp.steps.length, results: { ...lp.results }, lesson: true });
+  };
   const startInspect = () => {
     const sc = sceneRef.current;
     if (!sc || !hud?.onGround || armed || demo || briefing || rp || hud.crashed) return;
     setOpenPanel(null);
     // 모의 평가 중이면 평가용 점검을 이어서 한다
     const pre = exam ? examPreRef.current : null;
+    // 회차 연습의 점검 단계면 그 점검을 이어서 한다
+    const lessonStep = lesson && !lesson.done ? lesson.week.steps[lesson.step] : undefined;
     if (pre) {
       const first = pre.steps.findIndex((s) => !pre.results[s.key]);
       setInspect({
@@ -794,7 +827,8 @@ export default function App() {
         results: { ...pre.results },
         exam: true,
       });
-    } else setInspect({ steps: walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i)), i: 0, results: {} });
+    } else if (lesson && (lessonStep?.check.inspect || lessonPreRef.current)) openLessonInspect(lesson.week);
+    else setInspect({ steps: walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i)), i: 0, results: {} });
   };
   /**
    * 점검 단계 결과를 표시한다. "이상 무"·"수리"는 다음 부위로 넘어가고,
@@ -804,6 +838,14 @@ export default function App() {
     if (!inspect) return;
     const step = inspect.steps[inspect.i];
     if (!step) return;
+    // 회차 연습: 심어 둔 이상을 이상 무로 넘기려 하면 바로 알려 주고 그 자리에 머문다(배우는 단계)
+    const lp = inspect.lesson ? lessonPreRef.current : null;
+    const ld = lp?.defect && lp.defect.stepKey === step.key ? lp.defect : null;
+    if (ld && res === "ok" && !ld.repaired) {
+      speak("잠깐! 다시 자세히 보세요. 이 부위에 이상이 있습니다.", { mode: "interrupt" });
+      setInspect({ ...inspect, note: { text: "⚠ 다시 자세히 보세요 — 이 부위에 이상이 있습니다", tone: "bad" } });
+      return;
+    }
     const results = { ...inspect.results, [step.key]: res };
     setCheck((c) => applyToChecklist(c, inspect.steps, results));
     let i = inspect.i;
@@ -824,12 +866,31 @@ export default function App() {
         }
       }
     } else if (!inspect.exam) {
-      speak(res === "ok" ? step.callout : res === "fixed" ? `수리 완료. ${step.callout}` : `${step.text} 불량!`, {
-        mode: "interrupt",
-      });
+      if (ld && res === "bad") ld.found = true;
+      if (ld && res === "fixed") {
+        ld.repaired = true;
+        sceneRef.current?.setDefect(null); // 고친 모양으로
+      }
+      speak(
+        res === "ok"
+          ? step.callout
+          : res === "fixed"
+            ? `${ld ? `${ld.fix}, ` : ""}수리 완료. ${step.callout}`
+            : `${step.text} 불량!${ld ? ` ${ld.text}.` : ""}`,
+        { mode: "interrupt" },
+      );
       if (allOk) speak(DONE_CALLOUT, { mode: "queue" });
     }
-    setInspect({ ...inspect, results, i });
+    if (lp) {
+      lp.results = results;
+      // 모든 부위를 보고 불량이 남지 않으면 연습 단계 통과
+      lp.done = inspect.steps.every((s) => isOk(results[s.key]));
+    }
+    const note =
+      ld && res === "bad"
+        ? { text: `✗ 불량: ${ld.text} — ${ld.fix} 후 🔧 수리를 누르세요`, tone: "bad" as const }
+        : undefined;
+    setInspect({ ...inspect, results, i, note });
   };
   const markInspect = (res: "ok" | "bad") => setStepResult(res);
   const repairInspect = () => {
@@ -871,6 +932,7 @@ export default function App() {
     recordingRef.current = true;
     simRef.current?.record(true);
     setExam({ startedAt: performance.now() });
+    resetChecklist(); // 평가마다 새 점검표
     // 실제 시험처럼 비행 전 기체 점검부터(구호는 학생이 직접). 결과는 채점 결과에 붙는다
     const sc = sceneRef.current;
     if (sc) {
@@ -915,7 +977,7 @@ export default function App() {
 
   /** 데모 비행 전 자동 기체 점검: 부위를 차례로 가까이 보여 주며 구호를 외친다. 건너뛰면 바로 끝난다 */
   const skipInspectRef = useRef(false);
-  const runDemoInspection = async (gen: number) => {
+  const runDemoInspection = async (gen: number, defectChance?: number) => {
     const sc = sceneRef.current;
     const s = simRef.current?.latest;
     // 기체가 이착륙장에 시동 꺼진 채 서 있을 때만(날고 있으면 데모가 기체를 옮긴다)
@@ -923,8 +985,8 @@ export default function App() {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
     const results: Record<string, StepResult> = {};
-    // 가끔(낮은 확률) 이상이 있는 기체: 찾아서 정비하는 모습을 보여 준다
-    const defect = pickDefect(steps, sc.rotorCount);
+    // 가끔(낮은 확률, 1회차는 자주) 이상이 있는 기체: 찾아서 수리하는 모습을 보여 준다
+    const defect = pickDefect(steps, sc.rotorCount, defectChance);
     sc.setDefect(defect?.kind ?? null, defect?.rotor);
     skipInspectRef.current = false;
     const alive = () => gen === briefingGen.current && !skipInspectRef.current;
@@ -1041,7 +1103,7 @@ export default function App() {
     setInspect(null);
     const gen = ++briefingGen.current;
     setBriefing(true);
-    void runDemoInspection(gen).then(() => {
+    void runDemoInspection(gen, w.defect_chance).then(() => {
       if (gen === briefingGen.current) start();
     });
   };
@@ -1056,8 +1118,16 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     const [x, y] = coursePoint(w.setup.start);
     lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0, counted: 0 };
+    lessonPreRef.current = null;
+    // 점검이 들어 있는 회차는 점검표를 새로 쓴다(앞 비행의 표시가 남아 단계가 저절로 넘어가지 않게)
+    if (w.steps.some((s) => s.check.checklist !== undefined || s.check.inspect)) resetChecklist();
     setLesson({ week: w, step: 0, done: false });
     if (w.steps[0]) speak(`${w.week}회차 연습. ${w.steps[0].say}`, { mode: "interrupt" });
+    // 첫 단계가 기체 점검이면 바로 점검 창을 연다
+    if (w.steps[0]?.check.inspect) {
+      setShowChecklist(false);
+      openLessonInspect(w);
+    }
   };
   const lessonGoto = (step: number) => {
     if (!lesson) return;

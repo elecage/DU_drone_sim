@@ -132,6 +132,17 @@ export function Checklist({
             <div className="muted small no-print">초안 {checklist.version} · 항목은 교수 검수 후 확정됩니다</div>
           </div>
           <div className="row no-print">
+            <button
+              onClick={() => {
+                if (window.confirm("점검표를 비우고 새로 작성할까요? 표시한 내용과 메모가 지워집니다.")) {
+                  setTab("pre");
+                  onChange(emptyResult(r.inspector, r.airframe));
+                }
+              }}
+              title="표시와 메모를 모두 지우고 새 점검표로(점검자·기체 이름은 그대로)"
+            >
+              새 점검표
+            </button>
             <button onClick={() => print(false)}>인쇄·PDF</button>
             <button onClick={() => print(true)}>빈 양식 인쇄</button>
             <button onClick={onClose}>닫기</button>
