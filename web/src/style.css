@@ -71,6 +71,26 @@ button.on {
   font-variant-numeric: tabular-nums;
   max-width: 420px;
 }
+/* 접기/펴기 화살표: 오른쪽 위 모서리 */
+.hud-fold {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 0;
+  padding: 0 7px;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.hud:not(.folded) {
+  padding-right: 36px;
+}
+.hud.folded {
+  padding: 4px 36px 4px 10px;
+}
+.hud-mini {
+  font-size: 13px;
+  white-space: nowrap;
+}
 .help {
   bottom: 12px;
   right: 12px;
@@ -1057,6 +1077,10 @@ kbd {
 .coach {
   top: 108px;
   left: 12px;
+  /* 왼쪽 아래 상태 정보 창보다 위에 그린다 */
+  z-index: 3;
+  max-height: calc(100% - 130px);
+  overflow-y: auto;
   width: 360px;
   display: flex;
   flex-direction: column;
@@ -1316,4 +1340,45 @@ li.member {
 button.danger {
   background: #b3322f;
   border-color: #b3322f;
+}
+
+/* 비행 전 기체 점검(구호) */
+.inspect-panel {
+  border-color: #f0c232;
+  z-index: 5;
+}
+.inspect-callout {
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffd75a;
+  background: rgba(240, 194, 50, 0.12);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.inspect-panel .live {
+  color: #9fd0ff;
+}
+.inspect-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.inspect-dots .dot {
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #444;
+  border: 1px solid #777;
+}
+.inspect-dots .dot.ok {
+  background: #3fae55;
+}
+.inspect-dots .dot.bad {
+  background: #d9534f;
+}
+.inspect-dots .dot.cur {
+  outline: 2px solid #f0c232;
+  outline-offset: 1px;
 }

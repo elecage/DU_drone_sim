@@ -29,12 +29,20 @@ import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
-import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
+import { Checklist, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
+import {
+  DONE_CALLOUT,
+  InspectionPanel,
+  applyToChecklist,
+  walkSteps,
+  type StepResult,
+  type WalkStep,
+} from "./ui/Inspection";
 import { ExamView } from "./ui/Exam";
 import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
 import { crashCause, damageToast } from "./ui/damageText";
-import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
+import { DisplayPanel, EXAM_LIKE, PathToggles, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
 import {
@@ -251,12 +259,20 @@ export default function App() {
     return () => canvas?.removeEventListener("pointerdown", close);
   }, [openPanel]);
   const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
+  // 왼쪽 아래 상태 정보 창 접기(다른 창을 가릴 때). 브라우저에 기억한다
+  const [hudFolded, setHudFolded] = useState(() => localStorage.getItem("du-drone-sim.hudFolded") === "1");
+  useEffect(() => localStorage.setItem("du-drone-sim.hudFolded", hudFolded ? "1" : "0"), [hudFolded]);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
   const [showChecklist, setShowChecklist] = useState(false);
   const [check, setCheck] = useState<ChecklistResult>(() => loadResult("", ""));
   const checkRef = useRef(check);
   checkRef.current = check;
+  useEffect(() => saveResult(check), [check]);
+  // 비행 전 기체 점검(구호): 근접 보기로 부위를 차례로 본다
+  const [inspect, setInspect] = useState<{ steps: WalkStep[]; i: number; results: Record<string, StepResult> } | null>(
+    null,
+  );
   const [demo, setDemo] = useState(false);
   const demoRef = useRef(false);
   const recordedDemoRef = useRef(false);
@@ -277,6 +293,7 @@ export default function App() {
   const [rpView, setRpView] = useState<ViewMode | "split">("chase");
   const [showExam, setShowExam] = useState(true);
   const closeReplayRef = useRef<() => void>(() => {});
+  const togglePathRef = useRef<(k: "refLine" | "zones") => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -488,6 +505,10 @@ export default function App() {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") setGps((g) => !g);
       }
+      // R: 기준 경로, T: 허용 범위 (비행·리플레이 모두, 모의 평가 중에는 막힘)
+      if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "KeyR" || e.code === "KeyT")) {
+        togglePathRef.current(e.code === "KeyR" ? "refLine" : "zones");
+      }
       if (e.code === "Equal" || e.code === "NumpadAdd") scene.zoom(1.1);
       if (e.code === "Minus" || e.code === "NumpadSubtract") scene.zoom(1 / 1.1);
     };
@@ -600,6 +621,18 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
   useEffect(() => saveDisplay(display), [display]);
+  // 점검 단계가 바뀌면 그 부위로 카메라를 옮긴다. 시동·데모·평가·리플레이가 시작되면 점검을 끝낸다
+  const inspectStep = inspect ? (inspect.steps[inspect.i] ?? null) : null;
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!inspect) sc?.inspect(null);
+    else sc?.inspect(inspectStep ? { part: inspectStep.focus, rotor: inspectStep.rotor } : { part: "overview" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!inspect, inspectStep]);
+  useEffect(() => {
+    if (inspect && (hud?.armed || demo || exam || rp || hud?.crashed)) setInspect(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed, demo, exam, rp, hud?.crashed]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
     o?.setReferenceVisible(shown.refLine);
@@ -640,6 +673,40 @@ export default function App() {
     simRef.current?.arm(s[STATE.armed] < 0.5);
   };
   const toggleArmRef = useRef(toggleArm);
+
+  const startInspect = () => {
+    const sc = sceneRef.current;
+    if (!sc || !hud?.onGround || armed || demo || exam || rp || hud.crashed) return;
+    setShowChecklist(false);
+    setOpenPanel(null);
+    setInspect({ steps: walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i)), i: 0, results: {} });
+  };
+  const markInspect = (res: StepResult) => {
+    if (!inspect) return;
+    const step = inspect.steps[inspect.i];
+    if (!step) return;
+    const results = { ...inspect.results, [step.key]: res };
+    setCheck((c) => applyToChecklist(c, inspect.steps, results));
+    const next = inspect.steps.findIndex((s, k) => k > inspect.i && !results[s.key]);
+    const i = next >= 0 ? next : inspect.steps.length;
+    const allOk = i === inspect.steps.length && inspect.steps.every((s) => results[s.key] === "ok");
+    speak(res === "ok" ? step.callout : `${step.text} 불량!`, { mode: "interrupt" });
+    if (allOk) speak(DONE_CALLOUT, { mode: "queue" });
+    setInspect({ ...inspect, results, i });
+  };
+  // 경로 표시 바로 켜기/끄기(R·T 키, 툴바 버튼)
+  const togglePath = (k: "refLine" | "zones") => {
+    if (exam) {
+      toastRef.current("모의 평가 중에는 경로 표시를 켤 수 없습니다", "warn");
+      return;
+    }
+    const on = !display[k];
+    setDisplay({ ...display, [k]: on });
+    toastRef.current(
+      `${k === "refLine" ? "기준 경로" : "허용 범위"} ${on ? "보기" : "숨김"} (${k === "refLine" ? "R" : "T"} 키)`,
+    );
+  };
+  togglePathRef.current = togglePath;
   toggleArmRef.current = toggleArm;
 
   // ── 모의 평가 ──
@@ -825,6 +892,7 @@ export default function App() {
   escRef.current = () => {
     if (rp) return false;
     if (examConfirm) setExamConfirm(false);
+    else if (inspect) setInspect(null);
     else if (showChecklist) setShowChecklist(false);
     else if (showCurriculum) setShowCurriculum(false);
     else if (padPanel) setPadPanel(false);
@@ -954,6 +1022,16 @@ export default function App() {
     practice: "자유 연습",
   } as const;
   const armed = !!hud?.armed;
+  // 점검표·기체 점검에 보여 주는 지금 값
+  const checkLive = {
+    gps: hud
+      ? `${hud.gps.signal ? (["위치 미확정", "3D 확정", "RTK 확정"][hud.gps.fix] ?? "") : "신호 없음"} · 위성 ${hud.gps.sats}개`
+      : "",
+    wind: hud
+      ? `${Math.hypot(hud.windX, hud.windY).toFixed(1)} m/s, ${windFromName(wind.fromDeg)}에서 (돌풍 ±${wind.gust})`
+      : "",
+    home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
+  };
 
   return (
     <div className="app">
@@ -1064,6 +1142,7 @@ export default function App() {
             모드 1
           </button>
         </div>
+        <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />
         {exam ? (
           <>
             <button className="rec on" onClick={() => endExam(false)} title="비행을 마치고 채점합니다">
@@ -1139,6 +1218,14 @@ export default function App() {
             >
               {hud && hud.gps.rthPhase > 0 ? "■ 귀환 취소" : "⌂ 자동 귀환"}
             </button>
+            <button
+              className={inspect ? "on" : ""}
+              disabled={!hud || !hud.onGround || armed || demo || hud.crashed}
+              onClick={() => (inspect ? setInspect(null) : startInspect())}
+              title="시동 전에 기체를 가까이 보며 부위별로 점검하고 구호를 외칩니다(결과는 점검표에 표시)"
+            >
+              🔍 기체 점검
+            </button>
             <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
               점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
             </button>
@@ -1170,19 +1257,21 @@ export default function App() {
         </div>
       )}
       {showChecklist && (
-        <Checklist
-          value={check}
-          onChange={setCheck}
-          onClose={() => setShowChecklist(false)}
-          live={{
-            gps: hud
-              ? `${hud.gps.signal ? (["위치 미확정", "3D 확정", "RTK 확정"][hud.gps.fix] ?? "") : "신호 없음"} · 위성 ${hud.gps.sats}개`
-              : "",
-            wind: hud
-              ? `${Math.hypot(hud.windX, hud.windY).toFixed(1)} m/s, ${windFromName(wind.fromDeg)}에서 (돌풍 ±${wind.gust})`
-              : "",
-            home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
+        <Checklist value={check} onChange={setCheck} onClose={() => setShowChecklist(false)} live={checkLive} />
+      )}
+      {inspect && (
+        <InspectionPanel
+          steps={inspect.steps}
+          index={inspect.i}
+          results={inspect.results}
+          live={checkLive}
+          onMark={markInspect}
+          onGo={(i) => setInspect({ ...inspect, i: Math.max(0, Math.min(inspect.steps.length, i)) })}
+          onOpenChecklist={() => {
+            setInspect(null);
+            setShowChecklist(true);
           }}
+          onClose={() => setInspect(null)}
         />
       )}
       {openPanel === "wind" && !rp && (
@@ -1240,7 +1329,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {lesson && !rp && !exam && !demo && (
+      {lesson && !rp && !exam && !demo && !inspect && (
         <LessonCoach
           week={lesson.week}
           step={lesson.step}
@@ -1297,6 +1386,7 @@ export default function App() {
           showExam={showExam}
           showDisplay={openPanel === "display"}
           onToggleDisplay={() => togglePanel("display")}
+          pathToggles={<PathToggles value={display} onChange={setDisplay} />}
           onPlay={(on) => {
             const live = rpLive.current;
             if (on && live.session && live.t >= live.session.replay.t1) live.t = live.session.replay.t0;
@@ -1401,8 +1491,21 @@ export default function App() {
           {error && <div className="error">오류: {error}</div>}
         </div>
       )}
-      <div className="panel hud" hidden={!!rp || !shown.hud || sideOpen}>
-        {hud ? (
+      <div className={`panel hud${hudFolded ? " folded" : ""}`} hidden={!!rp || !shown.hud || sideOpen}>
+        <button
+          className="hud-fold"
+          onClick={() => setHudFolded((v) => !v)}
+          aria-expanded={!hudFolded}
+          aria-label={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기"}
+          title={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기(다른 창이 가려질 때)"}
+        >
+          {hudFolded ? "▲" : "▼"}
+        </button>
+        {hudFolded ? (
+          <div className="hud-mini">
+            상태 정보{hud?.crashed ? <span className="bad"> · 추락</span> : hud?.armed ? " · 시동 켜짐" : ""}
+          </div>
+        ) : hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>
             <div>고도(스키드) {hud.alt.toFixed(2)} m</div>
@@ -1428,14 +1531,18 @@ export default function App() {
         ) : (
           <div>시뮬레이터 준비 중…</div>
         )}
-        <div className="muted">입력: {inputSource}</div>
-        {airframe && (
-          <div className="muted">
-            기체: {airframe.name}
-            {airframe.provisional && " — 임시 제원"}
-          </div>
+        {!hudFolded && (
+          <>
+            <div className="muted">입력: {inputSource}</div>
+            {airframe && (
+              <div className="muted">
+                기체: {airframe.name}
+                {airframe.provisional && " — 임시 제원"}
+              </div>
+            )}
+            <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
+          </>
         )}
-        <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
       {hud && !rp && shown.minimap && (
@@ -1456,7 +1563,8 @@ export default function App() {
       )}
       <div className="panel help muted" hidden={!!rp || !shown.help}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
-        끔 · <kbd>G</kbd> GPS/ATTI · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
+        끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · 줌 휠 또는 +/−
+        {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>
   );

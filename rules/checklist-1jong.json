@@ -101,5 +101,83 @@
         }
       ]
     }
-  ]
+  ],
+  "walkaround": {
+    "name": "비행 전 기체 점검(구호)",
+    "notes": [
+      "시동 전에 기체 주위를 돌며 부위를 손으로 가리키고 구호를 외치는 순서입니다. 화면은 각 부위를 가까이 보여 줍니다.",
+      "items는 위 점검표 항목 id입니다. 한 항목이 여러 단계에 나오면(예: 로터마다) 모든 단계가 '이상 무'여야 양호로 표시됩니다.",
+      "focus: area(비행 구역) · overview(기체 전체) · frame · rotor(로터마다, {n} = 번호, {dir} = 회전 방향) · wiring · gear · tank · battery · gps",
+      "홈 지점·모터 회전·저고도 점검은 시동 후에 점검표에서 표시합니다."
+    ],
+    "steps": [
+      {
+        "focus": "area",
+        "text": "비행 환경",
+        "look": "하늘·바람·주변을 둘러봅니다. 강수·안개 없음, 풍속이 운용 한계 이내, 장애물·전선·사람 없음.",
+        "items": ["pre-weather", "pre-wind", "pre-area"],
+        "live": "wind",
+        "callout": "기상, 풍속, 비행 구역 이상 무!"
+      },
+      {
+        "focus": "frame",
+        "text": "프레임(중앙)",
+        "look": "위·아래 판과 덮개에 균열·변형이 없는지, 볼트가 풀리지 않았는지 봅니다.",
+        "items": ["pre-frame"],
+        "callout": "프레임 이상 무!"
+      },
+      {
+        "focus": "rotor",
+        "per_rotor": true,
+        "text": "{n}번 암·모터·프로펠러",
+        "look": "암 접이식 잠금, 모터 이물질·유격(손으로 돌려 걸림 없음), 프로펠러 균열·날 끝 손상, 고정 볼트, 회전 방향({dir}).",
+        "items": ["pre-frame", "pre-motor", "pre-prop", "pre-prop-mount"],
+        "callout": "{n}번 암, 모터, 프로펠러 이상 무!"
+      },
+      {
+        "focus": "wiring",
+        "text": "배선·커넥터",
+        "look": "암을 따라 지나는 배선 피복이 벗겨지지 않았는지, 커넥터가 끝까지 꽂혔는지 봅니다.",
+        "items": ["pre-wiring"],
+        "callout": "배선, 커넥터 이상 무!"
+      },
+      {
+        "focus": "gear",
+        "text": "착륙장치(스키드)",
+        "look": "다리·스키드·보강대에 균열·변형이 없고 고정 볼트가 체결되었는지 봅니다.",
+        "items": ["pre-gear"],
+        "callout": "착륙장치 이상 무!"
+      },
+      {
+        "focus": "tank",
+        "text": "약제 탱크·펌프·노즐",
+        "look": "탱크 누수, 뚜껑 체결, 펌프 배관, 노즐 막힘을 봅니다.",
+        "items": ["pre-tank"],
+        "callout": "약제 탱크, 노즐 이상 무!"
+      },
+      {
+        "focus": "battery",
+        "text": "배터리",
+        "look": "부풂·파손·누액이 없고, 완충·셀 전압 균형이며, 슬롯에 끝까지 꽂혀 잠겼는지 봅니다.",
+        "items": ["pre-batt", "pre-batt-volt", "pre-batt-lock"],
+        "callout": "배터리 외관, 전압, 장착 이상 무!"
+      },
+      {
+        "focus": "gps",
+        "text": "GPS·센서",
+        "look": "GPS 안테나 고정, 위성 수·위치 확정, 나침반 보정·간섭 경고 없음, IMU·기압계 경고 없음.",
+        "items": ["pre-gps", "pre-compass", "pre-imu"],
+        "live": "gps",
+        "callout": "GPS, 센서 이상 무!"
+      },
+      {
+        "focus": "overview",
+        "text": "조종기·통신",
+        "look": "조종기 배터리 잔량, 스로틀 최저·모드 스위치·트림 중립, 기체 연결과 신호 세기, 신호 끊김 시 자동 귀환 설정.",
+        "items": ["pre-rc-batt", "pre-rc-sticks", "pre-link", "pre-failsafe"],
+        "callout": "조종기, 통신, 비상 설정 이상 무!"
+      }
+    ],
+    "done_callout": "비행 전 기체 점검 이상 무!"
+  }
 }

@@ -29,6 +29,11 @@ const windows: Win[] = [
     close: /닫기/,
   },
   { win: "회차별 과정", openIt: (p) => () => p.getByText("📚 회차별 과정").click(), close: /닫기/ },
+  {
+    win: "비행 전 기체 점검",
+    openIt: (p) => () => p.getByRole("button", { name: "🔍 기체 점검" }).click(),
+    close: "닫기",
+  },
   { win: "조종기", openIt: (p) => () => p.getByRole("button", { name: "🎮 조종기" }).click(), close: "닫기" },
   {
     win: "모의 평가 시작",

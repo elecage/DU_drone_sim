@@ -62,6 +62,11 @@ export function loadResult(inspector: string, airframe: string): ChecklistResult
   return emptyResult(inspector, airframe);
 }
 
+/** 점검표를 브라우저에 저장한다(점검표 창을 열지 않고 바꿀 때도) */
+export function saveResult(r: ChecklistResult) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+}
+
 export function phaseStatus(r: ChecklistResult, phase: "pre" | "post") {
   const items = PHASES.find((p) => p.id === phase)!.sections.flatMap((s) => s.items);
   const marked = items.filter((i) => r.marks[i.id]).length;
@@ -87,7 +92,7 @@ export function Checklist({
   const st = phaseStatus(r, tab);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+    saveResult(r);
   }, [r]);
 
   const set = (id: string, m: Mark) => {
