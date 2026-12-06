@@ -7,7 +7,8 @@
     "한 학기 15회차 기준. 앞 회차를 통과해야 다음 회차가 쉬워지도록 이륙·호버링 → 이동 → 기수 전환 → 자세모드 → 시험 기동 순서로 쌓는다.",
     "각 회차의 demo는 시뮬레이터 자동 조종 경로, steps는 연습 중 실시간으로 확인하는 단계(조건을 hold_s초 동안 지키면 다음 단계)다.",
     "지점 이름은 규정팩(ts-1jong.json) 좌표. 고도는 스키드 기준 m, 기수는 0 = 전방(E지점), 오른쪽 +.",
-    "check 항목: armed, airborne, alt_min, alt_max, at(지점)+r, offset([오른쪽, 앞] m, 단계 시작 위치 기준)+r, heading+heading_tol, mode(gps/atti), speed_max, checklist(비행 전 점검 완료).",
+    "check 항목: armed, airborne, alt_min, alt_max, at(지점)+r, offset([오른쪽, 앞] m, 단계 시작 위치 기준)+r, heading+heading_tol, mode(gps/atti), speed_max, checklist(비행 전 점검 완료), inspect(비행 전 기체 점검 구호를 모두 마치고 불량은 수리).",
+    "defect_chance: 그 회차 데모·연습의 기체 점검에서 무작위 기체 이상이 나올 확률(1회차는 연습이 되도록 높게).",
     "내용과 통과 기준은 교수 검수 후 확정한다."
   ],
   "weeks": [
@@ -17,6 +18,7 @@
       "title": "오리엔테이션: 조종기와 시동",
       "summary": "조종기 네 기능을 익히고, 비행 전 점검과 시동·정지 절차를 몸에 익힌다.",
       "demo_inspect": true,
+      "defect_chance": 0.6,
       "goals": [
         "스로틀·러더·엘리베이터·에일러론이 기체를 어떻게 움직이는지 말할 수 있다",
         "모드 2(왼쪽 스틱 = 스로틀·러더)를 기준으로 스틱 위치를 안다",
@@ -43,7 +45,8 @@
         { "op": "land", "label": "스로틀을 조금 내려 천천히 착륙" }
       ],
       "steps": [
-        { "say": "점검표 버튼을 눌러 비행 전 점검을 마치세요.", "check": { "checklist": true } },
+        { "say": "비행 전 기체 점검부터 합니다. 기체 둘레를 돌며 부위마다 가리키고 구호를 외치세요. 이상이 보이면 불량으로 표시하고 수리합니다.", "check": { "inspect": true } },
+        { "say": "점검표를 열어 나머지 항목을 확인하고, 비행 전 점검 완료를 누르세요.", "check": { "checklist": true } },
         { "say": "시동을 거세요. E 키를 누르거나, 두 스틱을 아래 안쪽으로 0.5초 모읍니다.", "check": { "armed": true } },
         { "say": "스로틀을 끝까지 내리고 2초 기다려 시동을 꺼 보세요.", "check": { "armed": false } },
         { "say": "다시 시동을 걸고, 스로틀을 천천히 올려 1미터 정도 띄우세요.", "check": { "airborne": true, "alt_min": 0.8 }, "hold_s": 1 },

@@ -27,6 +27,8 @@ export interface StepCheck {
   mode?: "gps" | "atti";
   speed_max?: number;
   checklist?: boolean;
+  /** 비행 전 기체 점검(구호)을 모든 부위 마치고, 불량은 수리했다 */
+  inspect?: boolean;
 }
 
 export interface LessonStep {
@@ -52,6 +54,8 @@ export interface Week {
   mock_exam?: boolean;
   /** 데모 전에 비행 전 기체 점검(구호)을 먼저 보여 준다 */
   demo_inspect?: boolean;
+  /** 이 회차의 데모·연습 점검에서 기체 이상이 나올 확률(없으면 rules 기본값) */
+  defect_chance?: number;
 }
 
 export const curriculum = data as unknown as { title: string; version: string; status: string; weeks: Week[] };
@@ -67,6 +71,8 @@ export interface LiveState {
   gpsActive: boolean;
   speed: number;
   checklistDone: boolean;
+  /** 이번 연습의 기체 점검을 마쳤다(불량 수리 포함) */
+  inspected: boolean;
 }
 
 export interface CheckItem {
@@ -82,6 +88,7 @@ const pointName = (p: string) => (p === "H" ? "이착륙장" : p.startsWith("F_"
 /** 단계 조건을 하나씩 확인해 화면에 보여 줄 목록으로 */
 export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): CheckItem[] {
   const out: CheckItem[] = [];
+  if (c.inspect) out.push({ label: "기체 점검(구호) 마침 · 불량은 수리", ok: s.inspected });
   if (c.checklist !== undefined) out.push({ label: "비행 전 점검 완료", ok: s.checklistDone === c.checklist });
   if (c.mode) {
     const now = s.gpsActive ? "GPS" : "자세모드";

@@ -44,9 +44,15 @@ export interface Defect {
  * 낮은 확률(rules의 defects.chance)로 이상 하나를 고른다. 없으면 null.
  * `rand`는 테스트에서 고정할 수 있게 받는다.
  */
-export function rollDefect(steps: WalkStep[], rotors: number, rand: () => number = Math.random): Defect | null {
+export function rollDefect(
+  steps: WalkStep[],
+  rotors: number,
+  /** 나올 확률(없으면 rules의 기본값) */
+  chance?: number,
+  rand: () => number = Math.random,
+): Defect | null {
   const d = WALK.defects;
-  if (!d || !d.kinds.length || rand() >= d.chance) return null;
+  if (!d || !d.kinds.length || rand() >= (chance ?? d.chance)) return null;
   const k = d.kinds[Math.floor(rand() * d.kinds.length)];
   const rotor = k.focus === "rotor" ? Math.floor(rand() * Math.max(1, rotors)) : undefined;
   const step = steps.find((s) => s.focus === k.focus && (rotor === undefined || s.rotor === rotor));
@@ -59,10 +65,10 @@ export function rollDefect(steps: WalkStep[], rotors: number, rand: () => number
  * 이번 점검에 심을 이상: 보통은 낮은 확률로 무작위.
  * 시연·테스트용으로 주소에 ?defect=prop-tip-2 처럼 주면 그 이상을(2 = 로터 번호), ?defect=none 이면 이상 없이.
  */
-export function pickDefect(steps: WalkStep[], rotors: number): Defect | null {
+export function pickDefect(steps: WalkStep[], rotors: number, chance?: number): Defect | null {
   const want =
     new URLSearchParams(window.location.search).get("defect") ?? (window as unknown as { __defect?: string }).__defect;
-  if (!want) return rollDefect(steps, rotors);
+  if (!want) return rollDefect(steps, rotors, chance);
   const m = /^([a-z]+(?:-[a-z]+)*?)(?:-(\d+))?$/.exec(want);
   const k = m && WALK.defects?.kinds.find((x) => x.id === m[1]);
   if (!k) return null;
