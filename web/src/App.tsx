@@ -35,8 +35,10 @@ import {
   InspectionPanel,
   applyToChecklist,
   focusForItem,
+  pickDefect,
   preflightScore,
   walkSteps,
+  type Defect,
   type StepResult,
   type WalkStep,
 } from "./ui/Inspection";
@@ -280,6 +282,7 @@ export default function App() {
     auto?: boolean;
     /** 모의 평가의 비행 전 점검 */
     exam?: boolean;
+    note?: { text: string; tone: "ok" | "bad" };
   } | null>(null);
   // 모의 평가 비행 전 점검 기록(평가가 끝나면 채점 결과에 붙인다)
   const examPreRef = useRef<{
@@ -287,6 +290,8 @@ export default function App() {
     steps: WalkStep[];
     results: Record<string, StepResult>;
     armedEarly: boolean;
+    /** 낮은 확률로 기체에 심은 이상(학생이 찾아야 함) */
+    defect: (Defect & { found?: boolean }) | null;
   } | null>(null);
   // 점검표에서 누른 항목: 그 부위를 3D 화면에서 가까이 보여 준다
   const [checkFocus, setCheckFocus] = useState<string | null>(null);
@@ -394,6 +399,7 @@ export default function App() {
               pre.results,
               pre.armedEarly,
               (performance.now() - pre.startedAt) / 1000,
+              pre.defect,
             ),
           },
         };
@@ -794,7 +800,16 @@ export default function App() {
     const allOk = i === inspect.steps.length && inspect.steps.every((s) => results[s.key] === "ok");
     if (inspect.exam) {
       // 평가에서는 학생이 직접 구호를 외친다(화면은 말하지 않음)
-      if (examPreRef.current) examPreRef.current.results = results;
+      const pre = examPreRef.current;
+      if (pre) {
+        pre.results = results;
+        // 심어 둔 이상을 찾으면 정비(원래 모양으로)하고 계속 점검한다
+        if (pre.defect && step.key === pre.defect.stepKey && res === "bad" && !pre.defect.found) {
+          pre.defect.found = true;
+          sceneRef.current?.setDefect(null);
+          toastRef.current(`이상 발견: ${pre.defect.text} — ${pre.defect.fix} 후 계속 점검하세요`, "ok");
+        }
+      }
     } else {
       speak(res === "ok" ? step.callout : `${step.text} 불량!`, { mode: "interrupt" });
       if (allOk) speak(DONE_CALLOUT, { mode: "queue" });
@@ -840,7 +855,10 @@ export default function App() {
     const sc = sceneRef.current;
     if (sc) {
       const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
-      examPreRef.current = { startedAt: performance.now(), steps, results: {}, armedEarly: false };
+      // 가끔(낮은 확률) 기체 한 곳에 이상이 있다. 학생이 찾아 "불량"으로 표시해야 한다
+      const defect = pickDefect(steps, sc.rotorCount);
+      sc.setDefect(defect?.kind ?? null, defect?.rotor);
+      examPreRef.current = { startedAt: performance.now(), steps, results: {}, armedEarly: false, defect };
       setShowChecklist(false);
       setInspect({ steps, i: 0, results: {}, exam: true });
     }
@@ -849,6 +867,7 @@ export default function App() {
     if (abort && !window.confirm("모의 평가를 중단할까요? 이번 비행 기록은 남지 않습니다.")) return;
     discardRef.current = abort;
     if (abort) examPreRef.current = null;
+    sceneRef.current?.setDefect(null);
     setInspect(null);
     simRef.current?.record(false);
     setExam(null);
@@ -871,6 +890,7 @@ export default function App() {
     briefingGen.current++;
     setBriefing(false);
     setInspect((v) => (v?.auto ? null : v)); // 데모 전 자동 점검도 멈춘다
+    if (!examPreRef.current) sceneRef.current?.setDefect(null);
   };
 
   /** 데모 비행 전 자동 기체 점검: 부위를 차례로 가까이 보여 주며 구호를 외친다. 건너뛰면 바로 끝난다 */
@@ -883,17 +903,48 @@ export default function App() {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
     const results: Record<string, StepResult> = {};
+    // 가끔(낮은 확률) 이상이 있는 기체: 찾아서 정비하는 모습을 보여 준다
+    const defect = pickDefect(steps, sc.rotorCount);
+    sc.setDefect(defect?.kind ?? null, defect?.rotor);
     skipInspectRef.current = false;
     const alive = () => gen === briefingGen.current && !skipInspectRef.current;
+    const pause = async () => {
+      await whenQuiet(8000);
+      await sleep(voiceOn ? 400 : 1600); // 음성이 없으면 읽을 시간을 준다
+    };
     speak("비행 전 기체 점검부터 하겠습니다.", { mode: "interrupt" });
     for (let i = 0; i < steps.length && alive(); i++) {
+      const step = steps[i];
       setInspect({ steps, i, results: { ...results }, auto: true });
       await sleep(1000); // 카메라가 부위로 가는 동안
       if (!alive()) break;
-      speak(steps[i].callout, { mode: "queue" });
-      await whenQuiet(8000);
-      await sleep(voiceOn ? 400 : 1600); // 음성이 없으면 읽을 시간을 준다
-      results[steps[i].key] = "ok";
+      if (defect && step.key === defect.stepKey) {
+        results[step.key] = "bad";
+        setInspect({
+          steps,
+          i,
+          results: { ...results },
+          auto: true,
+          note: { text: `✗ 불량 발견: ${defect.text}`, tone: "bad" },
+        });
+        speak(`${step.text} 불량! ${defect.text}.`, { mode: "queue" });
+        await pause();
+        if (!alive()) break;
+        sc.setDefect(null);
+        setInspect({
+          steps,
+          i,
+          results: { ...results },
+          auto: true,
+          note: { text: `🔧 정비 완료: ${defect.fix}`, tone: "ok" },
+        });
+        speak(`${defect.fix}, 정비 완료. 다시 확인합니다.`, { mode: "queue" });
+        await pause();
+        if (!alive()) break;
+      }
+      speak(step.callout, { mode: "queue" });
+      await pause();
+      results[step.key] = "ok";
     }
     if (alive()) {
       setInspect({ steps, i: steps.length, results: { ...results }, auto: true });
@@ -903,6 +954,7 @@ export default function App() {
     }
     if (gen === briefingGen.current) {
       if (skipInspectRef.current) stopSpeaking();
+      sc.setDefect(null);
       setInspect(null);
     }
   };
@@ -944,6 +996,7 @@ export default function App() {
     localStorage.setItem("du-drone-sim.curriculum.week", id);
   };
   const lessonDemo = (w: Week) => {
+    cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
     setLesson(null);
     // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
@@ -952,13 +1005,24 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     const title = `${w.week}회차 데모 · ${w.title}`;
     setDemoTitle(title);
-    speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
-      mode: "interrupt",
-    });
-    startAfterBriefing(() => {
-      // 앞 데모가 끝나며 제목이 지워졌을 수 있다
-      setDemoTitle(title);
-      simRef.current?.lessonDemo(JSON.stringify(w.demo));
+    const start = () => {
+      speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
+        mode: "interrupt",
+      });
+      startAfterBriefing(() => {
+        // 앞 데모가 끝나며 제목이 지워졌을 수 있다
+        setDemoTitle(title);
+        simRef.current?.lessonDemo(JSON.stringify(w.demo));
+      });
+    };
+    if (!w.demo_inspect) return start();
+    // 첫 회차 데모는 비행 전 기체 점검(구호)부터 보여 준다
+    setShowChecklist(false);
+    setInspect(null);
+    const gen = ++briefingGen.current;
+    setBriefing(true);
+    void runDemoInspection(gen).then(() => {
+      if (gen === briefingGen.current) start();
     });
   };
   const startLesson = (w: Week) => {
@@ -1445,6 +1509,7 @@ export default function App() {
           live={checkLive}
           auto={inspect.auto}
           exam={inspect.exam}
+          note={inspect.note}
           onSkip={() => {
             skipInspectRef.current = true;
             stopSpeaking();

@@ -212,6 +212,8 @@ export interface PreflightScore {
   /** 점검을 마치기 전에 시동을 걸었는지 */
   armed_before_done: boolean;
   duration_s: number;
+  /** 기체에 심은 이상과 찾았는지(이상이 없었으면 없음) */
+  defect?: { text: string; found: boolean };
 }
 
 export interface WindSetting {

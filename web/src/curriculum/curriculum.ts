@@ -50,6 +50,8 @@ export interface Week {
   steps: LessonStep[];
   pass: string;
   mock_exam?: boolean;
+  /** 데모 전에 비행 전 기체 점검(구호)을 먼저 보여 준다 */
+  demo_inspect?: boolean;
 }
 
 export const curriculum = data as unknown as { title: string; version: string; status: string; weeks: Week[] };

@@ -42,6 +42,8 @@ export class DroneModel {
   private rotors: Rotor[] = [];
   private navLights: Mesh[] = [];
   private blink = 0;
+  /** 점검 연습용 이상: 바꾼 메시의 원래 자세를 기억했다가 되돌린다 */
+  private defectUndo: (() => void)[] = [];
 
   constructor(
     private scene: Scene,
@@ -308,6 +310,70 @@ export class DroneModel {
     this.blink += dt;
     const on = !armed || this.blink % 1 < 0.6;
     for (const l of this.navLights) l.visibility = on ? 1 : 0.15;
+  }
+
+  /**
+   * 비행 전 점검 연습용 이상을 모양으로 보여 준다(비행 물리에는 영향 없음). null이면 정상으로 되돌린다.
+   * kind: prop-tip · prop-loose(로터 i) · battery-unseated · tank-cap · gps-tilt · skid-bent
+   */
+  setDefect(kind: string | null, rotor = 0) {
+    for (const undo of this.defectUndo.splice(0).reverse()) undo();
+    if (!kind) return;
+    const byName = (n: string) => this.meshes.find((m) => m.name === n);
+    const move = (n: string, f: (m: AbstractMesh) => void) => {
+      const m = byName(n);
+      if (!m) return;
+      const pos = m.position.clone();
+      const rot = m.rotation.clone();
+      const scl = m.scaling.clone();
+      f(m);
+      this.defectUndo.push(() => {
+        m.position.copyFrom(pos);
+        m.rotation.copyFrom(rot);
+        m.scaling.copyFrom(scl);
+      });
+    };
+    const r = this.rotors[rotor];
+    switch (kind) {
+      case "prop-tip": // 날개 하나의 끝이 떨어져 나감
+        if (r) move(r.blades[0].name, (m) => (m.scaling.x = 0.72));
+        break;
+      case "prop-loose": // 프로펠러·벨이 축에서 기울어짐
+        if (r) {
+          const z = r.spin.rotation.z;
+          r.spin.rotation.z = 0.16;
+          this.defectUndo.push(() => (r.spin.rotation.z = z));
+        }
+        break;
+      case "battery-unseated": // 슬롯에서 덜 꽂혀 떠 있고 기울어짐
+        for (const n of ["battery", "battLabel", "battHandle"])
+          move(n, (m) => {
+            m.position.y += 0.06;
+            m.rotation.z += 0.12;
+          });
+        break;
+      case "tank-cap": // 뚜껑이 열려 옆에 걸쳐 있음
+        move("tankCap", (m) => {
+          m.position.x += 0.07;
+          m.position.y += 0.02;
+          m.rotation.z = 1.1;
+        });
+        break;
+      case "gps-tilt": // 왼쪽 안테나가 기울어짐
+        move("gpsPuck-0.13", (m) => {
+          m.rotation.z = 0.7;
+          m.position.x -= 0.03;
+          m.position.y -= 0.02;
+        });
+        move("gpsMast-0.13", (m) => (m.rotation.z = 0.35));
+        break;
+      case "skid-bent": // 오른쪽 스키드가 휨
+        move("skid1", (m) => {
+          m.rotation.x += 0.14; // 앞쪽이 들리고 뒤쪽이 내려앉음
+          m.position.y += 0.025;
+        });
+        break;
+    }
   }
 
   /** 로터 i가 위에서 볼 때 시계 방향(CW)인지 */
