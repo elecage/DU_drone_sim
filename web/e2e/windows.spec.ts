@@ -55,3 +55,35 @@ test("비행 기록 결과 창은 오른쪽 위 조작 버튼을 가리지 않�
   expect(result && controls).toBeTruthy();
   expect(result!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
 });
+
+test("로그인·기록 창을 열면 왼쪽 아래 상태 창이 숨어 겹치지 않고, Esc로 닫힌다", async ({ page, errors }) => {
+  void errors;
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page);
+  const hud = page.locator(".panel.hud");
+  await expect(hud).toBeVisible();
+  await page.locator(".side-toggle").click();
+  const side = page.getByRole("dialog", { name: "로그인 · 기록" });
+  await expect(side).toBeVisible();
+  await expect(hud).toBeHidden();
+  const box = await side.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(720);
+  await page.keyboard.press("Escape");
+  await expect(side).toHaveCount(0);
+  await expect(hud).toBeVisible();
+});
+
+test("글 입력 칸에서는 W·A·S·D가 글자로 들어가고 기체를 움직이지 않는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  const name = page.getByRole("dialog", { name: "기체 점검표" }).getByPlaceholder("이름");
+  await name.click();
+  await name.fill("");
+  await page.keyboard.type("wasd");
+  await expect(name).toHaveValue("wasd");
+  // 시동도 걸리지 않는다(E도 글자)
+  await page.keyboard.type("e");
+  await expect(name).toHaveValue("wasde");
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐");
+});

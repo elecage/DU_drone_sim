@@ -81,20 +81,24 @@ export function SidePanel({
   account,
   flightsVersion,
   onReplay,
+  open,
+  onOpenChange,
 }: {
   account: ReturnType<typeof useAccount>;
+  /** 열림 상태는 App이 가진다(열리면 왼쪽 아래 상태 창을 숨기고, Esc로 닫는다) */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   /** 기록을 저장할 때마다 올라가 목록을 새로 읽게 한다 */
   flightsVersion: number;
   /** 저장된 기록 리플레이(시뮬레이터 준비 후에만) */
   onReplay?: OnReplay;
 }) {
-  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("account");
   const isProfessor = account.profile?.role === "professor" || account.profile?.role === "admin";
 
   return (
-    <div className={`panel side ${open ? "open" : ""}`}>
-      <button className="side-toggle" onClick={() => setOpen((o) => !o)}>
+    <div className={`panel side ${open ? "open" : ""}`} role={open ? "dialog" : undefined} aria-label="로그인 · 기록">
+      <button className="side-toggle" onClick={() => onOpenChange(!open)}>
         {open ? "닫기" : account.profile ? `${account.profile.display_name} ▸` : "로그인 · 기록 ▸"}
       </button>
       {open && (
