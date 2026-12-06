@@ -133,6 +133,15 @@ const INSPECT_PARTS: Record<string, InspectPart> = Object.fromEntries([
     glow: true,
   }),
   part({
+    part: "rotors",
+    match: has(/^(arm|joint|clamp|motorBase|bell|bellMark|hub|spinner)\d+$|^blade\d+-\d+$/),
+    dir: new Vector3(0.5, 0, -1),
+    beta: 0.7,
+    scale: 1.05,
+    minRadius: 2.2,
+    glow: true,
+  }),
+  part({
     part: "wiring",
     match: has(/^(arm|joint|clamp)\d+$/),
     dir: new Vector3(-0.6, 0, 1),
@@ -220,6 +229,8 @@ export class SimScene {
   private inspecting = false;
   private inspectGoal: { target: Vector3; alpha: number; beta: number; radius: number; t: number } | null = null;
   private highlight: HighlightLayer | null = null;
+  /** 기체를 화면 왼쪽으로 옮겨 보여 줄 비율(오른쪽에 점검표가 붙어 있을 때, 화면 너비 대비) */
+  private inspectShift = 0;
   private canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -519,8 +530,16 @@ export class SimScene {
     if (spec.glow) for (const m of meshes) this.highlight.addMesh(m as Mesh, GLOW);
   }
 
+  /** 근접 보기에서 기체를 화면 왼쪽으로 `fraction`(화면 너비 대비)만큼 옮겨 보여 준다 */
+  setInspectShift(fraction: number) {
+    this.inspectShift = fraction;
+  }
+
   private updateInspect(dt: number) {
     const cam = this.inspectCam;
+    // 화면 오른쪽 창에 가리지 않게 시선을 옆으로 민다(거리에 비례)
+    const halfW = cam.radius * Math.tan(cam.fov / 2) * this.engine.getAspectRatio(cam);
+    cam.targetScreenOffset.x += (-this.inspectShift * 2 * halfW - cam.targetScreenOffset.x) * Math.min(1, dt * 5);
     // 땅 밑으로 들어가지 않게
     const ground = 0.06;
     cam.upperBetaLimit = Math.acos(Math.max(-1, Math.min(1, (ground - cam.target.y) / cam.radius)));

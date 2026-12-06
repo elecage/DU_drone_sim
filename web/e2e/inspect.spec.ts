@@ -110,3 +110,100 @@ test("왼쪽 아래 상태 정보 창은 화살표 버튼으로 접고 펼친다
   await page.locator(".panel.hud").getByRole("button", { name: "상태 정보 펼치기" }).click();
   await expect(page.locator(".panel.hud")).toContainText("고도(스키드)");
 });
+
+test("점검표는 화면 오른쪽에 붙어 기체를 가리지 않고, 항목을 누르면 그 부위를 보여 준다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  const cl = page.getByRole("dialog", { name: "기체 점검표" });
+  await expect(cl).toBeVisible();
+  const box = await cl.boundingBox();
+  const controls = await page.locator(".panel.controls").boundingBox();
+  const vw = page.viewportSize()!.width;
+  // 화면 왼쪽 절반 이상이 비어 있어 기체가 보인다, 툴바도 가리지 않는다
+  expect(box!.x).toBeGreaterThan(vw / 2);
+  expect(box!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
+  const row = cl.locator("tr", { hasText: "배터리 장착" });
+  await row.click();
+  await expect(row).toHaveClass(/focused/);
+  // 표시는 그대로 된다
+  await row.getByRole("button", { name: "ok" }).click();
+  await expect(row.getByRole("button", { name: "ok" })).toHaveAttribute("aria-pressed", "true");
+  // 기체 점검(구호)과 함께 열어 둘 수 있다
+  await page.getByRole("button", { name: "🔍 기체 점검" }).click();
+  await expect(page.getByRole("dialog", { name: "비행 전 기체 점검" })).toBeVisible();
+  await expect(cl).toBeVisible();
+  // 점검하는 동안 상태 정보 창은 접혀 있고, 다 닫으면 원래대로 펼쳐진다
+  const hud = page.locator(".panel.hud");
+  await expect(hud).not.toContainText("고도(스키드)");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(cl).toHaveCount(0);
+  await expect(hud).toContainText("고도(스키드)");
+});
+
+test("데모 비행은 기체 점검(구호)부터 보여 주고, 건너뛰면 바로 이륙한다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "▶ 데모 비행" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toContainText("데모:");
+  await expect(panel.getByRole("button", { name: "✓ 이상 무" })).toBeHidden();
+  await expect.poll(() => said(page)).toContain("비행 전 기체 점검부터 하겠습니다.");
+  await expect.poll(() => said(page), { timeout: 20_000 }).toContain("프레임 이상 무!");
+  await expect(panel).toContainText(/암·모터·프로펠러|프레임/);
+  await panel.getByRole("button", { name: "점검 건너뛰고 비행 ▶" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".panel.hud")).toContainText("비행 중", { timeout: 30_000 });
+  // 데모 점검은 학생의 점검표에 표시하지 않는다
+  await page.getByRole("button", { name: "■ 데모 중지" }).click();
+  await page.locator(".panel.controls button", { hasText: "점검표" }).click();
+  await expect(page.getByRole("dialog", { name: "기체 점검표" }).locator(".mark-btn.on")).toHaveCount(0);
+});
+
+test("데모 전 자동 점검은 데모 중지·Esc로 멈춘다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "▶ 데모 비행" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "▶ 데모 비행" })).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".panel.hud")).toContainText("지상");
+});
+
+test("모의 평가는 비행 전 기체 점검부터 하고(구호는 직접), 결과가 채점에 남는다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toContainText("비행 환경");
+  // 평가에서는 구호를 보여 주거나 읽어 주지 않는다
+  await expect(panel).toContainText("구호를 직접 외치세요");
+  await expect(panel).not.toContainText("이상 무!");
+  for (let i = 0; i < 30; i++) {
+    const ok = panel.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await expect(panel).toContainText("비행 전 점검을 마쳤습니다");
+  expect((await said(page)).filter((t) => t.includes("이상 무"))).toEqual([]);
+  await panel.getByRole("button", { name: "닫기" }).click();
+  await page.keyboard.press("KeyE");
+  await expect(page.getByRole("button", { name: "⏻ 시동 끄기" })).toBeVisible();
+  await page.getByRole("button", { name: "■ 평가 종료" }).click();
+  const result = page.locator(".panel.result");
+  await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
+  await expect(result).toContainText("✓ 비행 전 점검 14/14곳 확인");
+  await expect(result).not.toContainText("점검을 마치기 전에 시동");
+});

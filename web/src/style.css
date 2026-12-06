@@ -431,6 +431,23 @@ button:disabled {
   padding-top: 40px;
   z-index: 10;
 }
+/* 점검표는 화면 오른쪽에 붙여, 왼쪽에서 기체를 가까이 보며 점검할 수 있게 한다(툴바 아래부터, 뒤 화면을 가리지 않음) */
+.checklist-dock {
+  position: absolute;
+  top: calc(var(--controls-bottom, 160px) + 8px);
+  right: 12px;
+  bottom: 12px;
+  width: min(560px, calc(100% - 24px));
+  display: flex;
+  align-items: flex-start;
+  z-index: 10;
+  pointer-events: none;
+}
+.checklist-dock .checklist {
+  pointer-events: auto;
+  width: 100%;
+  max-height: 100%;
+}
 .checklist {
   position: relative;
   width: min(980px, calc(100% - 24px));
@@ -497,11 +514,27 @@ button:disabled {
 }
 .cl-table .mark {
   text-align: center;
-  width: 64px;
+  width: 44px;
 }
 .cl-table input.note {
   width: 100%;
-  min-width: 120px;
+  min-width: 90px;
+}
+.cl-detail {
+  color: #a9b2b9;
+  font-size: 12px;
+}
+.cl-detail-col {
+  display: none;
+}
+.cl-table tbody tr:not(.cl-section) {
+  cursor: pointer;
+}
+.cl-table tr.focused td {
+  background: rgba(240, 194, 50, 0.16);
+}
+.cl-table tr.focused td:first-child {
+  box-shadow: inset 3px 0 0 #f0c232;
 }
 .cl-section td {
   background: #232a30;
@@ -562,10 +595,22 @@ tr.is-bad td {
     overflow: visible;
     height: auto;
   }
-  .checklist-backdrop {
+  .checklist-backdrop,
+  .checklist-dock {
     position: static;
     background: none;
     padding: 0;
+    width: auto;
+  }
+  .cl-detail-col {
+    display: table-cell;
+  }
+  .checklist-dock .checklist {
+    max-height: none;
+  }
+  .cl-table tr.focused td {
+    background: none;
+    box-shadow: none;
   }
   .print-area {
     position: absolute;
@@ -1381,4 +1426,7 @@ button.danger {
 .inspect-dots .dot.cur {
   outline: 2px solid #f0c232;
   outline-offset: 1px;
+}
+.exam-pre {
+  margin: 4px 0;
 }

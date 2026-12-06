@@ -1,7 +1,7 @@
 // 실기시험 자동 채점표: 정지비행(위치·고도·기수·시간)과 이동 구간(머뭇거림·멈춤·기수 이탈).
 // 행을 누르면 리플레이가 그 시각으로 이동한다.
 import rules from "../../../rules/ts-1jong.json";
-import type { ExamScore } from "../sim/protocol";
+import type { ExamScore, PreflightScore } from "../sim/protocol";
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
 const tol = rules.tolerances;
@@ -22,6 +22,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
           모드 위반 {exam.mode_faults ?? 0}
         </span>
       </div>
+      {exam.preflight && <PreflightLine p={exam.preflight} />}
       <div className="muted small">
         기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}
         {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중 {tol.stop_speed_mps}m/s 미만으로{" "}
@@ -98,6 +99,22 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       <div className="muted small">
         자동 채점은 참고용이며, 최종 판정은 교수가 확인합니다. 기준값은 규정팩 초안({rules.version})입니다.
       </div>
+    </div>
+  );
+}
+
+/** 모의 평가의 비행 전 기체 점검 결과 한 줄 */
+export function PreflightLine({ p }: { p: PreflightScore }) {
+  const good = p.done && !p.armed_before_done && p.bad.length === 0;
+  return (
+    <div className="exam-pre">
+      <span className={good ? "ok" : p.done && !p.armed_before_done ? "warn" : "bad"}>
+        {good ? "✓" : "✗"} 비행 전 점검 {p.ok + p.bad.length}/{p.total}곳 확인
+        {p.duration_s > 0 ? ` · ${p.duration_s}초` : ""}
+      </span>
+      {p.armed_before_done && <span className="bad"> · 점검을 마치기 전에 시동</span>}
+      {p.bad.length > 0 && <span className="warn"> · 불량 표시: {p.bad.join(", ")}</span>}
+      {p.skipped.length > 0 && <div className="muted small">확인하지 않은 곳: {p.skipped.join(", ")}</div>}
     </div>
   );
 }

@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import checklist from "../../../rules/checklist-1jong.json";
 import type { ChecklistResult, Mark } from "./Checklist";
+import type { PreflightScore } from "../sim/protocol";
 
 interface RawStep {
   focus: string;
@@ -53,6 +54,37 @@ export function walkSteps(rotors: number, clockwise: (i: number) => boolean | nu
 
 export const DONE_CALLOUT = WALK.done_callout;
 
+/** 모의 평가 결과에 남길 비행 전 점검 요약 */
+export function preflightScore(
+  steps: WalkStep[],
+  results: Record<string, StepResult>,
+  armedBeforeDone: boolean,
+  durationS: number,
+): PreflightScore {
+  const ok = steps.filter((s) => results[s.key] === "ok").length;
+  return {
+    done: steps.every((s) => results[s.key]),
+    total: steps.length,
+    ok,
+    bad: steps.filter((s) => results[s.key] === "bad").map((s) => s.text),
+    skipped: steps.filter((s) => !results[s.key]).map((s) => s.text),
+    armed_before_done: armedBeforeDone,
+    duration_s: Math.round(durationS),
+  };
+}
+
+/** 점검표 항목을 눌렀을 때 3D 화면에서 가까이 볼 부위 */
+export function focusForItem(id: string): { part: string; rotor?: number } {
+  const items = (checklist.phases as unknown as { sections: { items: { id: string; focus?: string }[] }[] }[])
+    .flatMap((p) => p.sections)
+    .flatMap((s) => s.items);
+  const own = items.find((i) => i.id === id)?.focus;
+  if (own) return { part: own };
+  const step = WALK.steps.find((s) => s.items.includes(id));
+  if (!step) return { part: "overview" };
+  return { part: step.per_rotor ? "rotors" : step.focus };
+}
+
 /**
  * 단계 결과를 점검표에 옮긴다. 한 항목이 여러 단계에 나오면 하나라도 불량이면 불량,
  * 모두 이상 무일 때만 양호. 아직 안 본 단계가 있으면 그 항목은 건드리지 않는다.
@@ -87,6 +119,10 @@ export function InspectionPanel({
   index,
   results,
   live,
+  auto,
+  exam,
+  onSkip,
+  onStopDemo,
   onMark,
   onGo,
   onOpenChecklist,
@@ -97,6 +133,12 @@ export function InspectionPanel({
   index: number;
   results: Record<string, StepResult>;
   live: Record<string, string>;
+  /** 데모 비행 전 자동 점검: 버튼 없이 저절로 넘어간다 */
+  auto?: boolean;
+  /** 모의 평가: 구호·확인 내용을 보여 주지 않는다(학생이 직접 외침) */
+  exam?: boolean;
+  onSkip?: () => void;
+  onStopDemo?: () => void;
   onMark: (r: StepResult) => void;
   onGo: (i: number) => void;
   onOpenChecklist: () => void;
@@ -110,7 +152,7 @@ export function InspectionPanel({
   }, [step]);
   // Enter = 이상 무 (글자 입력 중이 아닐 때)
   useEffect(() => {
-    if (!step) return;
+    if (!step || auto) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.repeat || t?.closest("input, textarea, select, button")) return;
@@ -121,7 +163,7 @@ export function InspectionPanel({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, onMark]);
+  }, [step, auto, onMark]);
 
   const okN = steps.filter((s) => results[s.key] === "ok").length;
   const bad = steps.filter((s) => results[s.key] === "bad");
@@ -140,25 +182,47 @@ export function InspectionPanel({
             tabIndex={-1}
             className={`dot ${results[s.key] ?? ""} ${i === index ? "cur" : ""}`}
             title={s.text}
-            onClick={() => onGo(i)}
+            onClick={() => !auto && onGo(i)}
           />
         ))}
       </div>
       {step ? (
         <>
           <div className="coach-say">{step.text}</div>
-          <div className="small">{step.look}</div>
-          {step.live && live[step.live] && <div className="small live">지금: {live[step.live]}</div>}
-          <div className="inspect-callout" aria-label="구호">
-            📣 “{step.callout}”
+          {exam ? (
+            <div className="inspect-callout" aria-label="구호">
+              📣 모의 평가: 부위를 가리키며 구호를 직접 외치세요
+            </div>
+          ) : (
+            <>
+              <div className="small">{step.look}</div>
+              {step.live && live[step.live] && <div className="small live">지금: {live[step.live]}</div>}
+              <div className="inspect-callout" aria-label="구호">
+                📣 “{step.callout}”
+              </div>
+            </>
+          )}
+          <div className="muted small">
+            {auto
+              ? "데모: 비행 전에 기체를 이렇게 점검합니다. 끝나면 이륙합니다."
+              : "가리키며 구호를 외치세요. 화면을 끌면 돌려 보고, 휠·+/−로 가까이 봅니다."}
           </div>
-          <div className="muted small">가리키며 구호를 외치세요. 화면을 끌면 돌려 보고, 휠·+/−로 가까이 봅니다.</div>
-          {results[step.key] && (
+          {auto ? (
+            <div className="row">
+              <button className="on" onClick={onSkip}>
+                점검 건너뛰고 비행 ▶
+              </button>
+              <button onClick={onStopDemo} title="Esc 키">
+                ■ 데모 중지
+              </button>
+            </div>
+          ) : null}
+          {!auto && results[step.key] && (
             <div className={`small ${results[step.key]}`}>
               {results[step.key] === "ok" ? "✓ 이상 무로 표시함" : "✗ 불량으로 표시함"}
             </div>
           )}
-          <div className="row">
+          <div className="row" hidden={auto}>
             <button ref={okRef} className="on" onClick={() => onMark("ok")} title="Enter 키">
               ✓ 이상 무
             </button>
@@ -168,6 +232,22 @@ export function InspectionPanel({
             </button>
             <button onClick={() => onGo(index + 1)}>다음 ▶</button>
             <button onClick={onClose} title="Esc 키">
+              닫기
+            </button>
+          </div>
+        </>
+      ) : auto ? (
+        <div className="coach-say ok">✓ “{DONE_CALLOUT}” 곧 이륙합니다.</div>
+      ) : exam ? (
+        <>
+          <div>
+            {okN + bad.length < steps.length
+              ? `아직 확인하지 않은 곳이 ${steps.length - okN - bad.length}곳 있습니다(평가에 반영). 위 점을 눌러 갈 수 있습니다.`
+              : `비행 전 점검을 마쳤습니다${bad.length ? ` (불량 ${bad.length}곳)` : ""}. 닫고 시동을 걸어 이륙하세요.`}
+          </div>
+          <div className="row">
+            <button onClick={() => onGo(0)}>처음부터</button>
+            <button className="on" onClick={onClose}>
               닫기
             </button>
           </div>

@@ -34,6 +34,8 @@ test("모의 평가 중 추락하면 자동으로 끝나고 실격으로 채점�
   const result = page.locator(".panel.result");
   await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
   await expect(result).toContainText("실격: 추락");
+  // 비행 전 점검 없이 바로 시동했다
+  await expect(result).toContainText("점검을 마치기 전에 시동");
 });
 
 test("바람 설정 창은 닫기 버튼, Esc, 3D 화면 클릭으로 닫힌다", async ({ page, errors }) => {

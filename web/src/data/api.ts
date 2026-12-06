@@ -3,7 +3,15 @@ import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
 import type { ChecklistResult } from "../ui/Checklist";
-import type { Comparison, DamageEvent, ExamScore, FlightSummary, LogMeta, WindSetting } from "../sim/protocol";
+import type {
+  Comparison,
+  DamageEvent,
+  ExamScore,
+  FlightSummary,
+  LogMeta,
+  PreflightScore,
+  WindSetting,
+} from "../sim/protocol";
 
 export type Role = "student" | "professor" | "admin";
 export type MemberStatus = "pending" | "approved" | "rejected";
@@ -252,6 +260,7 @@ export interface ExamSummary {
   mode_faults: number;
   hovers: { segment: number; label: string; longest_hold_s: number; pass: boolean; faults: string[] }[];
   moves: { segment: number; label: string; faults: string[] }[];
+  preflight?: PreflightScore;
 }
 
 function examSummary(e: ExamScore): ExamSummary {
@@ -272,6 +281,7 @@ function examSummary(e: ExamScore): ExamSummary {
     moves: e.moves
       .filter((m) => m.faults.length > 0)
       .map((m) => ({ segment: m.segment, label: m.label, faults: m.faults })),
+    preflight: e.preflight,
   };
 }
 

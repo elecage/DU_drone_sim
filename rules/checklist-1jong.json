@@ -80,16 +80,16 @@
           "name": "착륙 후",
           "items": [
             { "id": "post-disarm", "text": "모터 정지", "detail": "시동 끔 확인 후 기체 접근" },
-            { "id": "post-batt", "text": "배터리", "detail": "분리, 발열·부풂 확인, 잔량 기록" },
-            { "id": "post-motor", "text": "모터 발열", "detail": "모터별 온도 차이 없음" }
+            { "id": "post-batt", "text": "배터리", "detail": "분리, 발열·부풂 확인, 잔량 기록", "focus": "battery" },
+            { "id": "post-motor", "text": "모터 발열", "detail": "모터별 온도 차이 없음", "focus": "rotors" }
           ]
         },
         {
           "name": "기체",
           "items": [
-            { "id": "post-prop", "text": "프로펠러", "detail": "비행 중 손상 없음" },
-            { "id": "post-frame", "text": "프레임·착륙장치", "detail": "충격 흔적·풀린 볼트 없음" },
-            { "id": "post-tank", "text": "약제 계통", "detail": "잔량 처리, 세척, 누수 없음" }
+            { "id": "post-prop", "text": "프로펠러", "detail": "비행 중 손상 없음", "focus": "rotors" },
+            { "id": "post-frame", "text": "프레임·착륙장치", "detail": "충격 흔적·풀린 볼트 없음", "focus": "gear" },
+            { "id": "post-tank", "text": "약제 계통", "detail": "잔량 처리, 세척, 누수 없음", "focus": "tank" }
           ]
         },
         {
@@ -107,7 +107,8 @@
     "notes": [
       "시동 전에 기체 주위를 돌며 부위를 손으로 가리키고 구호를 외치는 순서입니다. 화면은 각 부위를 가까이 보여 줍니다.",
       "items는 위 점검표 항목 id입니다. 한 항목이 여러 단계에 나오면(예: 로터마다) 모든 단계가 '이상 무'여야 양호로 표시됩니다.",
-      "focus: area(비행 구역) · overview(기체 전체) · frame · rotor(로터마다, {n} = 번호, {dir} = 회전 방향) · wiring · gear · tank · battery · gps",
+      "focus: area(비행 구역) · overview(기체 전체) · frame · rotor(로터마다, {n} = 번호, {dir} = 회전 방향) · rotors(로터 전체) · wiring · gear · tank · battery · gps",
+      "점검표 항목에 focus를 주면 그 항목을 눌렀을 때 그 부위를 보여 줍니다(없으면 이 순서에서 찾고, 로터마다인 단계는 rotors).",
       "홈 지점·모터 회전·저고도 점검은 시동 후에 점검표에서 표시합니다."
     ],
     "steps": [
