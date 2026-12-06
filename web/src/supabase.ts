@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { secretKeyReason } from "./keyCheck";
 
 // anon(publishable) 키는 공개해도 되는 값이다. 데이터 보호는 DB의 행 수준 보안(RLS)이 맡는다.
 /**
@@ -23,6 +24,9 @@ export function explainAuthError(code: string | null, desc: string | null): stri
   if (code === "access_denied" || d.includes("denied")) hint = "Google 로그인이 취소되었거나 거부되었습니다.";
   else if (d.includes("database error saving new user"))
     hint = "가입 처리 중 DB 오류입니다. 관리자가 supabase/migrations의 SQL을 순서대로 모두 실행했는지 확인해야 합니다.";
+  else if (d.includes("api key") || d.includes("apikey"))
+    hint =
+      "Supabase 키 설정 오류입니다. GitHub 저장소 변수 SUPABASE_ANON_KEY에 이 프로젝트의 공개 키(Publishable key)를 넣어야 합니다(비밀 키 금지).";
   else if (d.includes("exchange external code") || d.includes("client"))
     hint =
       "Google 연동 설정 오류입니다. Supabase의 Google Client ID·Secret과 Google Cloud의 리디렉션 URI를 확인해야 합니다.";
@@ -56,8 +60,15 @@ function takeAuthRedirectError(): string | null {
   return explainAuthError(code, desc);
 }
 
+/** 배포 설정 문제(비밀 키를 넣음 등). 있으면 서버에 연결하지 않고 이유를 보여 준다 */
+const keyProblem = secretKeyReason(anonKey);
+export const configError = keyProblem
+  ? `배포 설정 오류: VITE_SUPABASE_ANON_KEY(GitHub 저장소 변수 SUPABASE_ANON_KEY)가 ${keyProblem}. 관리자는 Supabase에서 그 키를 폐기하고 공개 키로 바꿔야 합니다.`
+  : null;
+const ready = !!(url && anonKey && !keyProblem);
+
 /** 이번에 로그인하고 돌아왔을 때 생긴 오류(없으면 null) */
-export const authRedirectError = url && anonKey ? takeAuthRedirectError() : null;
+export const authRedirectError = ready ? takeAuthRedirectError() : null;
 
 /** 설정이 없으면 null: 로그인·기록 저장 없이 오프라인 연습만 된다. */
-export const supabase: SupabaseClient | null = url && anonKey ? createClient(url, anonKey) : null;
+export const supabase: SupabaseClient | null = ready ? createClient(url!, anonKey!) : null;

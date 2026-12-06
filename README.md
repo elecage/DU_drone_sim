@@ -169,6 +169,9 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
 1. 저장소 Settings > Pages > Source를 **GitHub Actions**로 설정
 2. Settings > Secrets and variables > Actions > **Variables**에 `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등록
    - `SUPABASE_URL`은 프로젝트 주소 `https://<프로젝트>.supabase.co`입니다(뒤에 `/rest/v1` 없이).
+   - `SUPABASE_ANON_KEY`에는 Supabase **Project Settings → API Keys**의 **Publishable key**(`sb_publishable_…`, 예전 이름 anon key)를 넣습니다.
+     이 값은 사이트 코드에 그대로 실려 누구나 볼 수 있습니다. **Secret key(`sb_secret_…`)나 service_role 키를 넣으면 빌드가 멈춥니다.**
+     잘못 넣어 배포된 적이 있으면 그 키는 Supabase에서 바로 폐기(Revoke)하세요.
 3. `service_role` 키는 저장소 어디에도 넣지 않습니다. Supabase 대시보드의 Edge Function 비밀값으로만 둡니다.
 
 ## 로그인·기록 저장 설정 (Supabase)
@@ -209,6 +212,7 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 | 표시되는 원문 | 원인과 해결 |
 |---|---|
 | `Database error saving new user` | `supabase/migrations`의 SQL을 아직 다 실행하지 않았습니다. 0001부터 순서대로 실행합니다. |
+| `Forbidden use of secret API key in browser` / `Invalid API key` | `SUPABASE_ANON_KEY`에 공개 키가 아닌 키가 들어갔습니다(위 배포 2번). Google 단계는 지나가고 계정도 만들어지지만 사이트로 돌아와 로그인이 되지 않습니다. |
 | `Unable to exchange external code` | Google Client ID·Secret이 틀렸거나 Google 쪽 리디렉션 URI가 다릅니다(위 3번). |
 | `Unsupported provider` / `provider is not enabled` | Supabase에서 Google 공급자를 켜지 않았습니다. |
 | `Signups not allowed` | Authentication 설정에서 새 사용자 가입이 막혀 있습니다. |

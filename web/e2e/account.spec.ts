@@ -314,3 +314,24 @@ test("관리자: DB에 회원 관리 SQL이 없으면 실행할 파일을 알려
     "0004_member_admin.sql",
   );
 });
+
+test("Google에서 돌아온 뒤 세션 확인이 거부되면 이유를 보여 준다(조용히 끝나지 않게)", async ({ page, errors }) => {
+  void errors;
+  await page.route(`${API}/**`, (r) =>
+    new URL(r.request().url()).pathname === "/auth/v1/user"
+      ? r.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Forbidden use of secret API key in browser" }),
+        })
+      : r.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+  );
+  const now = Math.floor(Date.now() / 1000);
+  await page.goto(
+    `/#access_token=e2e&refresh_token=e2e&expires_in=3600&expires_at=${now + 3600}&token_type=bearer&type=signup`,
+  );
+  const panel = page.getByRole("dialog", { name: "로그인 · 기록" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("alert")).toContainText("공개 키");
+  await expect(panel.getByRole("alert")).toContainText("secret API key");
+});

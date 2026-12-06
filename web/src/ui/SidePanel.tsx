@@ -21,7 +21,7 @@ import {
   type Membership,
   type Profile,
 } from "../data/api";
-import { authRedirectError, explainAuthError, supabase } from "../supabase";
+import { authRedirectError, configError, explainAuthError, supabase } from "../supabase";
 import { ClassOverview } from "./ClassOverview";
 import { MembersTab, ROLE_LABEL } from "./MembersAdmin";
 import { useAsync } from "./useAsync";
@@ -184,7 +184,14 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
     setStudentNo(p?.student_no ?? "");
   }, [p?.id, p?.display_name, p?.student_no]);
 
-  if (!supabase) return <p className="muted">서버 설정이 없어 오프라인 연습만 할 수 있습니다.</p>;
+  if (!supabase)
+    return configError ? (
+      <div className="error" role="alert">
+        {configError}
+      </div>
+    ) : (
+      <p className="muted">서버 설정이 없어 오프라인 연습만 할 수 있습니다.</p>
+    );
   const notice = account.notice && (
     <div className="error" role="alert">
       {account.notice}

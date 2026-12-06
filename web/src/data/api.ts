@@ -85,6 +85,13 @@ export function onSession(
       cb(data.session);
     })
     .catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
+  // 로그인하고 돌아온 주소에서 세션을 만들다 실패하면 supabase-js는 조용히 넘어간다. 그 오류를 꺼내 보여 준다
+  supabase.auth
+    .initialize()
+    .then(({ error }) => {
+      if (error) onError?.(error.message);
+    })
+    .catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
   const { data } = supabase.auth.onAuthStateChange((event, s) => {
     cb(s);
     if (event === "SIGNED_IN" && s) onSignedIn?.(s);
