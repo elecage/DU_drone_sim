@@ -336,7 +336,14 @@ export class DroneModel {
     const r = this.rotors[rotor];
     switch (kind) {
       case "prop-tip": // 날개 하나의 끝이 떨어져 나감
-        if (r) move(r.blades[0].name, (m) => (m.scaling.x = 0.72));
+        if (r) {
+          const b = r.blades[0];
+          if (!r.broken) b.scaling.x = 0.72;
+          // 그사이 추락으로 부러졌으면 부러진 모양을 그대로 둔다(되돌리면 멀쩡해 보임)
+          this.defectUndo.push(() => {
+            if (!r.broken) b.scaling.x = 1;
+          });
+        }
         break;
       case "prop-loose": // 프로펠러·벨이 축에서 기울어짐
         if (r) {
