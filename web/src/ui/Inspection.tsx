@@ -15,7 +15,63 @@ interface RawStep {
   live?: string;
   callout: string;
 }
-const WALK = checklist.walkaround as { name: string; steps: RawStep[]; done_callout: string };
+interface RawDefect {
+  id: string;
+  focus: string;
+  text: string;
+  fix: string;
+}
+const WALK = checklist.walkaround as unknown as {
+  name: string;
+  steps: RawStep[];
+  done_callout: string;
+  defects?: { chance: number; kinds: RawDefect[] };
+};
+
+/** 점검 연습용으로 기체에 심은 이상 하나 */
+export interface Defect {
+  /** 화면에 그리는 모양(drone.ts setDefect) */
+  kind: string;
+  rotor?: number;
+  /** "3번 프로펠러 날 끝 파손" */
+  text: string;
+  fix: string;
+  /** 이 이상을 찾아야 하는 점검 단계 */
+  stepKey: string;
+}
+
+/**
+ * 낮은 확률(rules의 defects.chance)로 이상 하나를 고른다. 없으면 null.
+ * `rand`는 테스트에서 고정할 수 있게 받는다.
+ */
+export function rollDefect(steps: WalkStep[], rotors: number, rand: () => number = Math.random): Defect | null {
+  const d = WALK.defects;
+  if (!d || !d.kinds.length || rand() >= d.chance) return null;
+  const k = d.kinds[Math.floor(rand() * d.kinds.length)];
+  const rotor = k.focus === "rotor" ? Math.floor(rand() * Math.max(1, rotors)) : undefined;
+  const step = steps.find((s) => s.focus === k.focus && (rotor === undefined || s.rotor === rotor));
+  if (!step) return null;
+  const fill = (t: string) => t.replaceAll("{n}", String((rotor ?? 0) + 1));
+  return { kind: k.id, rotor, text: fill(k.text), fix: fill(k.fix), stepKey: step.key };
+}
+
+/**
+ * 이번 점검에 심을 이상: 보통은 낮은 확률로 무작위.
+ * 시연·테스트용으로 주소에 ?defect=prop-tip-2 처럼 주면 그 이상을(2 = 로터 번호), ?defect=none 이면 이상 없이.
+ */
+export function pickDefect(steps: WalkStep[], rotors: number): Defect | null {
+  const want =
+    new URLSearchParams(window.location.search).get("defect") ?? (window as unknown as { __defect?: string }).__defect;
+  if (!want) return rollDefect(steps, rotors);
+  const m = /^([a-z]+(?:-[a-z]+)*?)(?:-(\d+))?$/.exec(want);
+  const k = m && WALK.defects?.kinds.find((x) => x.id === m[1]);
+  if (!k) return null;
+  const rotor = k.focus === "rotor" ? Math.max(0, Number(m[2] ?? 1) - 1) : undefined;
+  const step = steps.find((s) => s.focus === k.focus && (rotor === undefined || s.rotor === rotor));
+  if (!step) return null;
+  const fill = (t: string) => t.replaceAll("{n}", String((rotor ?? 0) + 1));
+  return { kind: k.id, rotor, text: fill(k.text), fix: fill(k.fix), stepKey: step.key };
+}
 
 export interface WalkStep {
   key: string;
@@ -60,16 +116,20 @@ export function preflightScore(
   results: Record<string, StepResult>,
   armedBeforeDone: boolean,
   durationS: number,
+  /** found: 앞서 불량으로 찾았다(정비 뒤 다시 이상 무로 확인해도 찾은 것) */
+  defect?: (Defect & { found?: boolean }) | null,
 ): PreflightScore {
   const ok = steps.filter((s) => results[s.key] === "ok").length;
   return {
     done: steps.every((s) => results[s.key]),
     total: steps.length,
     ok,
-    bad: steps.filter((s) => results[s.key] === "bad").map((s) => s.text),
+    // 심은 이상을 불량으로 표시한 것은 맞게 찾은 것이라 따로 센다
+    bad: steps.filter((s) => results[s.key] === "bad" && s.key !== defect?.stepKey).map((s) => s.text),
     skipped: steps.filter((s) => !results[s.key]).map((s) => s.text),
     armed_before_done: armedBeforeDone,
     duration_s: Math.round(durationS),
+    ...(defect ? { defect: { text: defect.text, found: !!defect.found || results[defect.stepKey] === "bad" } } : {}),
   };
 }
 
@@ -121,6 +181,7 @@ export function InspectionPanel({
   live,
   auto,
   exam,
+  note,
   onSkip,
   onStopDemo,
   onMark,
@@ -137,6 +198,8 @@ export function InspectionPanel({
   auto?: boolean;
   /** 모의 평가: 구호·확인 내용을 보여 주지 않는다(학생이 직접 외침) */
   exam?: boolean;
+  /** 눈에 띄게 보여 줄 한 줄(데모에서 찾은 이상·정비) */
+  note?: { text: string; tone: "ok" | "bad" };
   onSkip?: () => void;
   onStopDemo?: () => void;
   onMark: (r: StepResult) => void;
@@ -202,6 +265,7 @@ export function InspectionPanel({
               </div>
             </>
           )}
+          {note && <div className={`inspect-note ${note.tone}`}>{note.text}</div>}
           <div className="muted small">
             {auto
               ? "데모: 비행 전에 기체를 이렇게 점검합니다. 끝나면 이륙합니다."

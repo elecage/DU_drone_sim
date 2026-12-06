@@ -1400,6 +1400,12 @@ button.danger {
   border-radius: 6px;
   padding: 6px 8px;
 }
+.inspect-note {
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
 .inspect-panel .live {
   color: #9fd0ff;
 }

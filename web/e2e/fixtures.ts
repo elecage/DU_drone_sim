@@ -13,6 +13,8 @@ export const test = base.extend<{ errors: string[] }>({
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript(() => {
       window.__said = [];
+      // 비행 전 점검의 무작위 기체 이상은 끈다(필요한 테스트만 따로 심는다)
+      (window as unknown as { __defect?: string }).__defect ??= "none";
       window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
         window.__said.push(u.text);
         setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);

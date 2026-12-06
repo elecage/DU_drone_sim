@@ -179,6 +179,22 @@
         "callout": "조종기, 통신, 비상 설정 이상 무!"
       }
     ],
-    "done_callout": "비행 전 기체 점검 이상 무!"
+    "done_callout": "비행 전 기체 점검 이상 무!",
+    "defects": {
+      "notes": [
+        "데모 비행·1회차 데모·모의 평가에서 가끔(chance 확률) 기체에 이상 한 가지를 심습니다. 연습용 기체 점검에는 넣지 않습니다.",
+        "데모는 그 부위에서 불량을 외치고 정비한 뒤 이어 갑니다. 모의 평가는 학생이 그 부위를 불량으로 표시하면 '이상 발견', 이상 무로 넘기면 '이상 놓침'입니다.",
+        "focus는 점검 단계의 focus와 같습니다(rotor는 로터 하나를 무작위로, {n} = 번호). id는 화면에 그리는 모양이라 바꾸지 않습니다."
+      ],
+      "chance": 0.15,
+      "kinds": [
+        { "id": "prop-tip", "focus": "rotor", "text": "{n}번 프로펠러 날 끝 파손", "fix": "프로펠러 교체" },
+        { "id": "prop-loose", "focus": "rotor", "text": "{n}번 프로펠러 기울어짐(고정 볼트 풀림)", "fix": "볼트 다시 체결" },
+        { "id": "battery-unseated", "focus": "battery", "text": "배터리가 끝까지 꽂히지 않음", "fix": "배터리 다시 장착·잠금" },
+        { "id": "tank-cap", "focus": "tank", "text": "약제 탱크 뚜껑 열림", "fix": "뚜껑 체결" },
+        { "id": "gps-tilt", "focus": "gps", "text": "GPS 안테나 기울어짐", "fix": "안테나 바로 고정" },
+        { "id": "skid-bent", "focus": "gear", "text": "착륙장치 스키드 휨", "fix": "스키드 교체" }
+      ]
+    }
   }
 }

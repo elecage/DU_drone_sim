@@ -463,6 +463,11 @@ export class SimScene {
     return this.drone?.meshes.filter((m) => /^motorBase\d+$/.test(m.name)).length ?? 0;
   }
 
+  /** 비행 전 점검 연습용 이상(모양만). null이면 정상 */
+  setDefect(kind: string | null, rotor?: number) {
+    this.drone?.setDefect(kind, rotor);
+  }
+
   /** 로터 i가 위에서 볼 때 시계 방향인지 */
   rotorClockwise(i: number) {
     return this.drone?.rotorClockwise(i) ?? null;

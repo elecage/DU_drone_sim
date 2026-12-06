@@ -207,3 +207,117 @@ test("모의 평가는 비행 전 기체 점검부터 하고(구호는 직접), 
   await expect(result).toContainText("✓ 비행 전 점검 14/14곳 확인");
   await expect(result).not.toContainText("점검을 마치기 전에 시동");
 });
+
+/** 이번 페이지의 비행 전 점검에 이 이상을 심는다(보통은 낮은 확률로 무작위) */
+const plant = (page: import("@playwright/test").Page, kind: string) =>
+  page.addInitScript((k) => {
+    (window as unknown as { __defect?: string }).__defect = k;
+  }, kind);
+
+test("모의 평가: 기체에 심어 둔 이상을 불량으로 찾으면 '이상 발견'으로 채점된다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await plant(page, "prop-tip-2");
+  await open(page);
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  for (let i = 0; i < 30; i++) {
+    if ((await panel.locator(".coach-say").textContent())?.includes("2번 암·모터·프로펠러")) break;
+    await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+  }
+  await panel.getByRole("button", { name: "✗ 불량" }).click();
+  await expect(page.locator(".toast")).toContainText("이상 발견: 2번 프로펠러 날 끝 파손 — 프로펠러 교체");
+  // 정비한 뒤 다시 돌아가 이상 무로 확인해도 찾은 것으로 남는다
+  await panel.getByRole("button", { name: "◀ 이전" }).click();
+  await expect(panel.locator(".coach-say")).toContainText("2번 암·모터·프로펠러");
+  await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+  for (let i = 0; i < 30; i++) {
+    const ok = panel.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await panel.getByRole("button", { name: "닫기" }).click();
+  await page.keyboard.press("KeyE");
+  await expect(page.getByRole("button", { name: "⏻ 시동 끄기" })).toBeVisible();
+  await page.getByRole("button", { name: "■ 평가 종료" }).click();
+  const result = page.locator(".panel.result");
+  await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
+  await expect(result).toContainText("✓ 비행 전 점검 14/14곳 확인");
+  await expect(result).toContainText("✓ 이상 발견: 2번 프로펠러 날 끝 파손");
+  // 찾은 이상은 "불량 표시"(잘못 표시)로 세지 않는다
+  await expect(result).not.toContainText("불량 표시");
+});
+
+test("모의 평가: 심어 둔 이상을 이상 무로 넘기면 '이상 놓침'으로 채점된다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await plant(page, "tank-cap");
+  await open(page);
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  for (let i = 0; i < 30; i++) {
+    const ok = panel.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await panel.getByRole("button", { name: "닫기" }).click();
+  await page.keyboard.press("KeyE");
+  await expect(page.getByRole("button", { name: "⏻ 시동 끄기" })).toBeVisible();
+  await page.getByRole("button", { name: "■ 평가 종료" }).click();
+  const result = page.locator(".panel.result");
+  await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
+  await expect(result).toContainText("✗ 비행 전 점검 14/14곳 확인");
+  await expect(result).toContainText("✗ 이상 놓침: 약제 탱크 뚜껑 열림");
+});
+
+test("데모 점검에서 이상이 나오면 불량을 외치고 정비한 뒤 다시 확인한다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await plant(page, "prop-tip-1");
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "▶ 데모 비행" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toContainText("✗ 불량 발견: 1번 프로펠러 날 끝 파손", { timeout: 30_000 });
+  // 음성은 문장마다 나눠 읽는다
+  await expect
+    .poll(() => said(page))
+    .toEqual(expect.arrayContaining(["1번 암·모터·프로펠러 불량!", "1번 프로펠러 날 끝 파손."]));
+  await expect(panel).toContainText("🔧 정비 완료: 프로펠러 교체", { timeout: 15_000 });
+  await expect.poll(() => said(page), { timeout: 15_000 }).toContain("1번 암, 모터, 프로펠러 이상 무!");
+  const all = await said(page);
+  expect(all.indexOf("다시 확인합니다.")).toBeLessThan(all.indexOf("1번 암, 모터, 프로펠러 이상 무!"));
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("회차별 데모는 1회차만 기체 점검부터 보여 준다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByText("📚 회차별 과정").click();
+  await page.locator(".cur-weeks button", { hasText: "오리엔테이션" }).click();
+  await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await expect(panel).toContainText("데모:");
+  await expect.poll(() => said(page)).toContain("비행 전 기체 점검부터 하겠습니다.");
+  await panel.getByRole("button", { name: "점검 건너뛰고 비행 ▶" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect
+    .poll(() => said(page), { timeout: 15_000 })
+    .toContainEqual(expect.stringContaining("1회차 데모를 시작합니다"));
+  await page.getByText("■ 데모 중지").click();
+
+  // 다른 회차 데모는 점검 없이 바로 시작한다
+  await page.getByText("📚 회차별 과정").click();
+  await page.locator(".cur-weeks button", { hasText: "측풍" }).click();
+  await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
+  await expect.poll(() => said(page), { timeout: 15_000 }).toContainEqual(expect.stringContaining("데모를 시작합니다"));
+  await expect(panel).toHaveCount(0);
+  await page.getByText("■ 데모 중지").click();
+});
