@@ -23,6 +23,8 @@ interface Item {
   text: string;
   detail: string;
   live?: string;
+  /** 이 항목을 누르면 3D 화면에서 가까이 볼 부위(없으면 기체 점검 순서에서 찾는다) */
+  focus?: string;
 }
 interface Section {
   name: string;
@@ -62,6 +64,11 @@ export function loadResult(inspector: string, airframe: string): ChecklistResult
   return emptyResult(inspector, airframe);
 }
 
+/** 점검표를 브라우저에 저장한다(점검표 창을 열지 않고 바꿀 때도) */
+export function saveResult(r: ChecklistResult) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+}
+
 export function phaseStatus(r: ChecklistResult, phase: "pre" | "post") {
   const items = PHASES.find((p) => p.id === phase)!.sections.flatMap((s) => s.items);
   const marked = items.filter((i) => r.marks[i.id]).length;
@@ -74,11 +81,16 @@ export function Checklist({
   onChange,
   onClose,
   live,
+  focused,
+  onFocusItem,
 }: {
   value: ChecklistResult;
   onChange: (r: ChecklistResult) => void;
   onClose: () => void;
   live: Record<string, string>;
+  /** 지금 3D 화면에서 가까이 보고 있는 항목 */
+  focused?: string | null;
+  onFocusItem?: (id: string) => void;
 }) {
   const [tab, setTab] = useState<"pre" | "post">(value.completed.pre ? "post" : "pre");
   const [blank, setBlank] = useState(false);
@@ -87,7 +99,7 @@ export function Checklist({
   const st = phaseStatus(r, tab);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+    saveResult(r);
   }, [r]);
 
   const set = (id: string, m: Mark) => {
@@ -112,7 +124,7 @@ export function Checklist({
   };
 
   return (
-    <div className="checklist-backdrop">
+    <div className="checklist-dock">
       <div className="panel checklist print-area" role="dialog" aria-label="기체 점검표">
         <div className="cl-head">
           <div>
@@ -159,7 +171,7 @@ export function Checklist({
               <thead>
                 <tr>
                   <th>점검 항목</th>
-                  <th>확인 내용</th>
+                  <th className="cl-detail-col">확인 내용</th>
                   <th className="mark">양호</th>
                   <th className="mark">불량</th>
                   <th className="mark">해당없음</th>
@@ -177,6 +189,8 @@ export function Checklist({
                     onMark={set}
                     onNote={(id, v) => onChange({ ...r, notes: { ...r.notes, [id]: v } })}
                     onAllOk={() => allOk(s)}
+                    focused={focused}
+                    onFocusItem={onFocusItem}
                   />
                 ))}
               </tbody>
@@ -213,6 +227,8 @@ function SectionRows({
   onMark,
   onNote,
   onAllOk,
+  focused,
+  onFocusItem,
 }: {
   s: Section;
   r: ChecklistResult;
@@ -221,6 +237,8 @@ function SectionRows({
   onMark: (id: string, m: Mark) => void;
   onNote: (id: string, v: string) => void;
   onAllOk: () => void;
+  focused?: string | null;
+  onFocusItem?: (id: string) => void;
 }) {
   return (
     <>
@@ -235,12 +253,19 @@ function SectionRows({
       {s.items.map((i) => {
         const m = blank ? undefined : r.marks[i.id];
         return (
-          <tr key={i.id} className={m === "bad" ? "is-bad" : ""}>
-            <td>{i.text}</td>
+          <tr
+            key={i.id}
+            className={`${m === "bad" ? "is-bad" : ""}${focused === i.id ? " focused" : ""}`}
+            onClick={() => onFocusItem?.(i.id)}
+            title={onFocusItem ? "누르면 이 부위를 가까이 보여 줍니다" : undefined}
+          >
             <td>
-              {i.detail}
+              {i.text}
+              {/* 화면에서는 좁은 창에 맞게 항목 아래에, 인쇄할 때는 따로 칸에 */}
+              <div className="cl-detail no-print">{i.detail}</div>
               {i.live && live[i.live] && <div className="live no-print">현재: {live[i.live]}</div>}
             </td>
+            <td className="cl-detail-col">{i.detail}</td>
             {(["ok", "bad", "na"] as Mark[]).map((k) => (
               <td key={k} className="mark">
                 <button

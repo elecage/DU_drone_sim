@@ -397,7 +397,10 @@ function FlightList({
 function examTitle(f: FlightRow) {
   const e = f.auto_score?.exam;
   if (!e) return "";
-  return `정지비행 ${e.hover_pass}/${e.hover_total} 통과 · 머뭇거림 ${e.hesitations} · 멈춤 ${e.stops} · 기수 이탈 ${e.heading_faults}`;
+  const pre = e.preflight
+    ? ` · 비행 전 점검 ${e.preflight.ok + e.preflight.bad.length}/${e.preflight.total}${e.preflight.armed_before_done ? "(마치기 전 시동)" : ""}`
+    : "";
+  return `정지비행 ${e.hover_pass}/${e.hover_total} 통과 · 머뭇거림 ${e.hesitations} · 멈춤 ${e.stops} · 기수 이탈 ${e.heading_faults}${pre}`;
 }
 
 function FlightsTab({

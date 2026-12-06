@@ -29,6 +29,11 @@ const windows: Win[] = [
     close: /닫기/,
   },
   { win: "회차별 과정", openIt: (p) => () => p.getByText("📚 회차별 과정").click(), close: /닫기/ },
+  {
+    win: "비행 전 기체 점검",
+    openIt: (p) => () => p.getByRole("button", { name: "🔍 기체 점검" }).click(),
+    close: "닫기",
+  },
   { win: "조종기", openIt: (p) => () => p.getByRole("button", { name: "🎮 조종기" }).click(), close: "닫기" },
   {
     win: "모의 평가 시작",
@@ -85,5 +90,7 @@ test("글 입력 칸에서는 W·A·S·D가 글자로 들어가고 기체를 움
   // 시동도 걸리지 않는다(E도 글자)
   await page.keyboard.type("e");
   await expect(name).toHaveValue("wasde");
-  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐");
+  // 점검표를 여는 동안 상태 정보 창은 접혀 있으므로 시동 버튼으로 확인한다
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "⏻ 시동 걸기" })).toBeVisible();
 });

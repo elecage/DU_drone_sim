@@ -57,8 +57,8 @@ const WINDOWS: { key: Key; label: string; hint: string }[] = [
   { key: "demoBanner", label: "데모 안내", hint: "데모 비행 중 현재 기동·진행률" },
 ];
 const PATHS: { key: Key; label: string; hint: string; color?: string }[] = [
-  { key: "refLine", label: "기준 경로", hint: "따라가야 할 경로 선", color: COLORS.reference },
-  { key: "zones", label: "허용 범위", hint: "수평 1m 띠, 정지비행 원통(고도 ±0.5m)", color: COLORS.reference },
+  { key: "refLine", label: "기준 경로", hint: "따라가야 할 경로 선 (R 키)", color: COLORS.reference },
+  { key: "zones", label: "허용 범위", hint: "수평 1m 띠, 정지비행 원통(고도 ±0.5m) (T 키)", color: COLORS.reference },
   { key: "trail", label: "내 궤적", hint: "지나온 길(기록 후에는 편차 색)", color: COLORS.mine },
 ];
 
@@ -119,6 +119,35 @@ export function DisplayPanel({
           상태 정보를 숨겨도 GPS 끊김·자동 귀환 중단 같은 경고는 화면 위쪽에 표시됩니다.
         </div>
       )}
+    </div>
+  );
+}
+
+/** 툴바에 바로 보이는 경로 표시 켜기/끄기 버튼(R·T 키와 같다) */
+export function PathToggles({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: DisplaySettings;
+  onChange: (d: DisplaySettings) => void;
+  disabled?: boolean;
+}) {
+  const btn = (key: "refLine" | "zones", label: string, shortcut: string) => (
+    <button
+      className={value[key] && !disabled ? "on" : ""}
+      aria-pressed={value[key] && !disabled}
+      disabled={disabled}
+      onClick={() => onChange({ ...value, [key]: !value[key] })}
+      title={disabled ? "모의 평가 중에는 경로 표시를 켤 수 없습니다" : `${label} 표시 켜기/끄기 (${shortcut} 키)`}
+    >
+      <span style={{ color: COLORS.reference }}>■</span> {label}
+    </button>
+  );
+  return (
+    <div className="group" role="group" aria-label="경로 표시">
+      {btn("refLine", "기준 경로", "R")}
+      {btn("zones", "허용 범위", "T")}
     </div>
   );
 }

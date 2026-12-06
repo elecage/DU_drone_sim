@@ -310,6 +310,12 @@ export class DroneModel {
     for (const l of this.navLights) l.visibility = on ? 1 : 0.15;
   }
 
+  /** 로터 i가 위에서 볼 때 시계 방향(CW)인지 */
+  rotorClockwise(i: number): boolean | null {
+    const r = this.rotors[i];
+    return r ? r.dir > 0 : null;
+  }
+
   /** 프로펠러 허브의 월드 위치: 파편이 튀어 나오는 곳 */
   rotorWorld(i: number): Vector3 | null {
     const r = this.rotors[i];

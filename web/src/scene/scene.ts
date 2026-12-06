@@ -10,6 +10,12 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
+import { HighlightLayer } from "@babylonjs/core/Layers/highlightLayer";
+import "@babylonjs/core/Layers/effectLayerSceneComponent";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import rules from "../../../rules/ts-1jong.json";
@@ -70,6 +76,131 @@ class Head {
   }
 }
 
+const GLOW = new Color3(1, 0.78, 0.15);
+
+interface InspectPart {
+  part: string;
+  match: (name: string, rotor: number) => boolean;
+  /** 카메라가 있을 쪽(기체 좌표: x 오른쪽, y 위, z 기수) */
+  dir: Vector3;
+  /** 위에서 내려다보는 정도(0 = 바로 위, π/2 = 수평) */
+  beta: number;
+  /** 부위 크기 × scale 만큼 떨어져서 본다 */
+  scale: number;
+  minRadius: number;
+  glow: boolean;
+}
+const has = (re: RegExp) => (n: string) => re.test(n);
+const part = (p: InspectPart): [string, InspectPart] => [p.part, p];
+const INSPECT_PARTS: Record<string, InspectPart> = Object.fromEntries([
+  part({
+    part: "area",
+    match: () => false,
+    dir: new Vector3(0.3, 0, -1),
+    beta: 1.15,
+    scale: 1,
+    minRadius: 9,
+    glow: false,
+  }),
+  part({
+    part: "overview",
+    match: () => true,
+    dir: new Vector3(0.6, 0, -1),
+    beta: 1.05,
+    scale: 1.3,
+    minRadius: 2.4,
+    glow: false,
+  }),
+  part({
+    part: "frame",
+    match: has(/^(plateTop|plateBottom|canopy|stripe|joint\d+)$/),
+    dir: new Vector3(0.5, 0, 1),
+    beta: 0.85,
+    scale: 1.6,
+    minRadius: 1.1,
+    glow: true,
+  }),
+  part({
+    part: "rotor",
+    match: (n, i) =>
+      new RegExp(`^(arm|joint|clamp|motorBase|bell|bellMark|hub|spinner|nozzlePipe|nozzle)${i}$|^blade${i}-\\d+$`).test(
+        n,
+      ),
+    dir: new Vector3(0, 0, 1),
+    beta: 0.9,
+    scale: 1,
+    minRadius: 1.25,
+    glow: true,
+  }),
+  part({
+    part: "rotors",
+    match: has(/^(arm|joint|clamp|motorBase|bell|bellMark|hub|spinner)\d+$|^blade\d+-\d+$/),
+    dir: new Vector3(0.5, 0, -1),
+    beta: 0.7,
+    scale: 1.05,
+    minRadius: 2.2,
+    glow: true,
+  }),
+  part({
+    part: "wiring",
+    match: has(/^(arm|joint|clamp)\d+$/),
+    dir: new Vector3(-0.6, 0, 1),
+    beta: 0.7,
+    scale: 1.05,
+    minRadius: 1.6,
+    glow: true,
+  }),
+  part({
+    part: "gear",
+    match: has(/^(leg|foot|skid|skidCap|brace)/),
+    dir: new Vector3(1, 0, 0.35),
+    beta: 1.42,
+    scale: 1.5,
+    minRadius: 1.4,
+    glow: true,
+  }),
+  part({
+    part: "tank",
+    match: has(/^(tank|tankBottom|tankCap|pump|radar|nozzle\d+)$/),
+    dir: new Vector3(-0.5, 0, 1),
+    beta: 1.35,
+    scale: 1.2,
+    minRadius: 1.2,
+    glow: true,
+  }),
+  part({
+    part: "battery",
+    match: has(/^(battery|battLabel|battHandle)$/),
+    dir: new Vector3(0.6, 0, -1),
+    beta: 0.8,
+    scale: 3.2,
+    minRadius: 0.75,
+    glow: true,
+  }),
+  part({
+    part: "gps",
+    match: has(/^(gpsMast|gpsPuck)/),
+    dir: new Vector3(-0.4, 0, -1),
+    beta: 0.9,
+    scale: 3,
+    minRadius: 0.75,
+    glow: true,
+  }),
+]);
+
+/** 메시들의 월드 경계 상자 중심과 대각선 길이 */
+function bounds(meshes: AbstractMesh[]) {
+  let min = new Vector3(Infinity, Infinity, Infinity);
+  let max = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const m of meshes) {
+    m.computeWorldMatrix(true);
+    const b = m.getBoundingInfo().boundingBox;
+    min = Vector3.Minimize(min, b.minimumWorld);
+    max = Vector3.Maximize(max, b.maximumWorld);
+  }
+  return { center: min.add(max).scale(0.5), size: max.subtract(min).length() };
+}
+
 export class SimScene {
   readonly engine: Engine;
   readonly scene: Scene;
@@ -93,8 +224,17 @@ export class SimScene {
   readonly sound = new DroneSound(MAX_MOTORS);
   /** 마지막으로 본 충돌·파손 사건 수(늘어나면 파편을 뿌린다, 줄면 리셋) */
   private damageSeen = 0;
+  // 기체 점검(근접 보기): 마우스·손가락으로 돌려 보는 카메라와 점검 부위 강조
+  private inspectCam: ArcRotateCamera;
+  private inspecting = false;
+  private inspectGoal: { target: Vector3; alpha: number; beta: number; radius: number; t: number } | null = null;
+  private highlight: HighlightLayer | null = null;
+  /** 기체를 화면 왼쪽으로 옮겨 보여 줄 비율(오른쪽에 점검표가 붙어 있을 때, 화면 너비 대비) */
+  private inspectShift = 0;
+  private canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.62, 0.78, 0.93, 1);
@@ -143,6 +283,17 @@ export class SimScene {
       c.minZ = 0.05;
       c.inputs.clear(); // 마우스로 시점이 흔들리지 않게 한다. 줌은 setZoom으로만.
     }
+    // 기체 점검: 기체 둘레를 도는 카메라. 끌어서 돌리고, 휠·+/−·두 손가락으로 거리 조절(zoom)
+    this.inspectCam = new ArcRotateCamera("inspect", -Math.PI / 2, 1.1, 2.5, this.anchor.position.clone(), this.scene);
+    this.inspectCam.minZ = 0.02;
+    this.inspectCam.fov = 0.8;
+    this.inspectCam.lowerRadiusLimit = 0.35;
+    this.inspectCam.upperRadiusLimit = 12;
+    this.inspectCam.lowerBetaLimit = 0.08;
+    this.inspectCam.inputs.clear();
+    this.inspectCam.inputs.addPointers();
+    this.inspectCam.panningSensibility = 0;
+    this.inspectCam.pinchPrecision = 120;
     this.setView("pilot");
 
     this.scene.onBeforeRenderObservable.add(() => {
@@ -183,6 +334,7 @@ export class SimScene {
       }
       this.debris.update(dt);
       this.updateCameras(s, dt);
+      if (this.inspecting) this.updateInspect(dt);
     });
   }
 
@@ -245,6 +397,7 @@ export class SimScene {
 
   setView(v: ViewMode) {
     this.view = v;
+    if (this.inspecting) return; // 점검이 끝나면 이 시점으로 돌아간다
     if (!this.split) this.scene.activeCamera = this.cameras[v];
     // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
     this.drone?.root.setEnabled(this.split || v !== "fpv");
@@ -261,6 +414,12 @@ export class SimScene {
 
   /** 줌: 시야각을 바꾼다. factor > 1 이면 확대. 4분할에서는 네 화면 모두 */
   zoom(factor: number) {
+    if (this.inspecting) {
+      const c = this.inspectCam;
+      c.radius = Math.min(c.upperRadiusLimit ?? 12, Math.max(c.lowerRadiusLimit ?? 0.35, c.radius / factor));
+      if (this.inspectGoal) this.inspectGoal.radius = c.radius;
+      return;
+    }
     const cams = this.split ? SPLIT_VIEWS.map((v) => this.cameras[v]) : [this.cameras[this.view]];
     for (const c of cams) c.fov = Math.min(1.4, Math.max(0.15, c.fov / factor));
   }
@@ -297,6 +456,106 @@ export class SimScene {
       this.debris.burst(at, vel, count, heavy);
     }
     this.damageSeen = n;
+  }
+
+  /** 로터 개수(점검 단계 수를 정할 때) */
+  get rotorCount() {
+    return this.drone?.meshes.filter((m) => /^motorBase\d+$/.test(m.name)).length ?? 0;
+  }
+
+  /** 로터 i가 위에서 볼 때 시계 방향인지 */
+  rotorClockwise(i: number) {
+    return this.drone?.rotorClockwise(i) ?? null;
+  }
+
+  /**
+   * 기체 점검 시점: 부위를 가까이 보여 주고 빛나게 강조한다. null이면 점검을 끝내고 원래 시점으로 돌아간다.
+   * 부위: area(주변) · overview(기체 전체) · frame · rotor(i) · wiring · gear · tank · battery · gps
+   */
+  inspect(focus: { part: string; rotor?: number } | null) {
+    const cam = this.inspectCam;
+    if (!focus) {
+      if (!this.inspecting) return;
+      this.inspecting = false;
+      this.inspectGoal = null;
+      cam.detachControl();
+      this.highlight?.dispose();
+      this.highlight = null;
+      this.setView(this.view);
+      return;
+    }
+    if (!this.drone) return;
+    if (!this.inspecting) {
+      this.inspecting = true;
+      cam.target.copyFrom(this.anchor.position);
+      cam.radius = 6;
+      cam.alpha = -Math.PI / 2;
+      cam.beta = 1.1;
+      this.scene.activeCamera = cam;
+      this.drone.root.setEnabled(true);
+      cam.attachControl(this.canvas, true);
+    }
+    this.anchor.computeWorldMatrix(true);
+    const spec = INSPECT_PARTS[focus.part] ?? INSPECT_PARTS.overview;
+    const meshes = this.drone.meshes.filter((m) => spec.match(m.name, focus.rotor ?? -1));
+    // 로터는 팔까지 강조하되 화면 가운데에는 모터·프로펠러 축을 둔다
+    const aim = focus.part === "rotor" ? meshes.filter((m) => /^(motorBase|bell|hub)\d+$/.test(m.name)) : meshes;
+    const { center, size } = bounds(aim.length ? aim : meshes.length ? meshes : this.drone.meshes);
+    // 바라보는 방향(기체 좌표). 로터는 팔 바깥쪽에서 안쪽을 본다
+    const world = this.anchor.getWorldMatrix();
+    let dir: Vector3;
+    if (focus.part === "rotor") {
+      const out = center.subtract(this.anchor.position);
+      out.y = 0;
+      dir = out.lengthSquared() > 1e-6 ? out.normalize() : new Vector3(0, 0, -1);
+    } else dir = Vector3.TransformNormal(spec.dir, world).normalize();
+    const radius = Math.max(spec.minRadius, size * spec.scale);
+    this.inspectGoal = {
+      target: spec.part === "area" ? this.anchor.position.clone() : center,
+      alpha: Math.atan2(dir.z, dir.x),
+      beta: spec.beta,
+      radius,
+      t: 0,
+    };
+    // 강조: 점검 부위만 빛나게
+    if (!this.highlight) {
+      this.highlight = new HighlightLayer("inspectGlow", this.scene, {
+        camera: cam,
+        blurHorizontalSize: 1,
+        blurVerticalSize: 1,
+      });
+      this.highlight.innerGlow = false;
+    }
+    this.highlight.removeAllMeshes();
+    if (spec.glow) for (const m of meshes) this.highlight.addMesh(m as Mesh, GLOW);
+  }
+
+  /** 근접 보기에서 기체를 화면 왼쪽으로 `fraction`(화면 너비 대비)만큼 옮겨 보여 준다 */
+  setInspectShift(fraction: number) {
+    this.inspectShift = fraction;
+  }
+
+  private updateInspect(dt: number) {
+    const cam = this.inspectCam;
+    // 화면 오른쪽 창에 가리지 않게 시선을 옆으로 민다(거리에 비례)
+    const halfW = cam.radius * Math.tan(cam.fov / 2) * this.engine.getAspectRatio(cam);
+    cam.targetScreenOffset.x += (-this.inspectShift * 2 * halfW - cam.targetScreenOffset.x) * Math.min(1, dt * 5);
+    // 땅 밑으로 들어가지 않게
+    const ground = 0.06;
+    cam.upperBetaLimit = Math.acos(Math.max(-1, Math.min(1, (ground - cam.target.y) / cam.radius)));
+    const g = this.inspectGoal;
+    if (!g) return;
+    g.t += dt;
+    const k = Math.min(1, dt * 5);
+    let da = g.alpha - cam.alpha;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    cam.alpha += da * k;
+    cam.beta += (Math.min(g.beta, cam.upperBetaLimit) - cam.beta) * k;
+    cam.radius += (g.radius - cam.radius) * k;
+    // target 대입은 각도·거리를 지금 위치에서 다시 계산하므로 값만 옮긴다
+    cam.target.copyFrom(Vector3.Lerp(cam.target, g.target, k));
+    // 1.2초 뒤에는 학생이 돌려 보는 대로 둔다
+    if (g.t > 1.2) this.inspectGoal = null;
   }
 
   run() {

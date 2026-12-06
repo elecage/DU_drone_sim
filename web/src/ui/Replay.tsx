@@ -1,5 +1,5 @@
 // 리플레이 조작 막대: 재생·일시정지, 속도, 타임라인(기동 구간·감점 표시), 시점 선택, 스틱 입력 표시.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import rules from "../../../rules/ts-1jong.json";
 import {
   REF_STRIDE,
@@ -75,6 +75,7 @@ export function ReplayBar({
   showExam,
   showDisplay,
   onToggleDisplay,
+  pathToggles,
   onPlay,
   onSeek,
   onSpeed,
@@ -97,6 +98,8 @@ export function ReplayBar({
   showExam: boolean;
   showDisplay: boolean;
   onToggleDisplay: () => void;
+  /** 기준 경로·허용 범위 바로 켜기/끄기 버튼 */
+  pathToggles?: ReactNode;
   onPlay: (on: boolean) => void;
   onSeek: (t: number) => void;
   onSpeed: (s: number) => void;
@@ -147,6 +150,7 @@ export function ReplayBar({
         <strong>리플레이</strong>
         <span className="muted">{title}</span>
         <span className="spacer" />
+        {pathToggles}
         <button className={showDisplay ? "on" : ""} onClick={onToggleDisplay} title="기준 경로·허용 범위·궤적 표시">
           ⚙ 표시
         </button>

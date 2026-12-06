@@ -29,12 +29,22 @@ import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
-import { Checklist, loadResult, phaseStatus, type ChecklistResult } from "./ui/Checklist";
+import { Checklist, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
+import {
+  DONE_CALLOUT,
+  InspectionPanel,
+  applyToChecklist,
+  focusForItem,
+  preflightScore,
+  walkSteps,
+  type StepResult,
+  type WalkStep,
+} from "./ui/Inspection";
 import { ExamView } from "./ui/Exam";
 import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
 import { crashCause, damageToast } from "./ui/damageText";
-import { DisplayPanel, EXAM_LIKE, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
+import { DisplayPanel, EXAM_LIKE, PathToggles, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
 import {
@@ -251,12 +261,35 @@ export default function App() {
     return () => canvas?.removeEventListener("pointerdown", close);
   }, [openPanel]);
   const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
+  // 왼쪽 아래 상태 정보 창 접기(다른 창을 가릴 때). 브라우저에 기억한다
+  const [hudFolded, setHudFolded] = useState(() => localStorage.getItem("du-drone-sim.hudFolded") === "1");
+  useEffect(() => localStorage.setItem("du-drone-sim.hudFolded", hudFolded ? "1" : "0"), [hudFolded]);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
   const [showChecklist, setShowChecklist] = useState(false);
   const [check, setCheck] = useState<ChecklistResult>(() => loadResult("", ""));
   const checkRef = useRef(check);
   checkRef.current = check;
+  useEffect(() => saveResult(check), [check]);
+  // 비행 전 기체 점검(구호): 근접 보기로 부위를 차례로 본다
+  // auto: 데모 비행 전에 자동으로 보여 주는 점검(점검표에는 표시하지 않음)
+  const [inspect, setInspect] = useState<{
+    steps: WalkStep[];
+    i: number;
+    results: Record<string, StepResult>;
+    auto?: boolean;
+    /** 모의 평가의 비행 전 점검 */
+    exam?: boolean;
+  } | null>(null);
+  // 모의 평가 비행 전 점검 기록(평가가 끝나면 채점 결과에 붙인다)
+  const examPreRef = useRef<{
+    startedAt: number;
+    steps: WalkStep[];
+    results: Record<string, StepResult>;
+    armedEarly: boolean;
+  } | null>(null);
+  // 점검표에서 누른 항목: 그 부위를 3D 화면에서 가까이 보여 준다
+  const [checkFocus, setCheckFocus] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
   const demoRef = useRef(false);
   const recordedDemoRef = useRef(false);
@@ -277,6 +310,7 @@ export default function App() {
   const [rpView, setRpView] = useState<ViewMode | "split">("chase");
   const [showExam, setShowExam] = useState(true);
   const closeReplayRef = useRef<() => void>(() => {});
+  const togglePathRef = useRef<(k: "refLine" | "zones") => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -347,6 +381,22 @@ export default function App() {
         discardRef.current = false;
         return;
       }
+      // 모의 평가: 비행 전 기체 점검 결과를 채점 결과에 붙인다
+      const pre = recordKindRef.current === "mock_exam" ? examPreRef.current : null;
+      examPreRef.current = null;
+      if (pre)
+        r = {
+          ...r,
+          exam: {
+            ...r.exam,
+            preflight: preflightScore(
+              pre.steps,
+              pre.results,
+              pre.armedEarly,
+              (performance.now() - pre.startedAt) / 1000,
+            ),
+          },
+        };
       setRecorded({
         ...r,
         startedAt: recordStartRef.current ?? new Date(),
@@ -488,6 +538,10 @@ export default function App() {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") setGps((g) => !g);
       }
+      // R: 기준 경로, T: 허용 범위 (비행·리플레이 모두, 모의 평가 중에는 막힘)
+      if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "KeyR" || e.code === "KeyT")) {
+        togglePathRef.current(e.code === "KeyR" ? "refLine" : "zones");
+      }
       if (e.code === "Equal" || e.code === "NumpadAdd") scene.zoom(1.1);
       if (e.code === "Minus" || e.code === "NumpadSubtract") scene.zoom(1 / 1.1);
     };
@@ -600,6 +654,78 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
   useEffect(() => saveDisplay(display), [display]);
+  // 근접 보기: 기체 점검 단계의 부위, 또는 점검표가 열려 있으면 누른 항목의 부위(지상·시동 꺼짐일 때)를 보여 준다.
+  // 시동·데모·평가·리플레이가 시작되면 점검을 끝낸다
+  const inspectStep = inspect ? (inspect.steps[inspect.i] ?? null) : null;
+  const canInspect = !!hud?.onGround && !hud.armed && !hud.crashed && !demo && !exam && !rp;
+  const camFocus = inspect
+    ? inspectStep
+      ? { part: inspectStep.focus, rotor: inspectStep.rotor }
+      : { part: "overview" }
+    : showChecklist && canInspect
+      ? checkFocus
+        ? focusForItem(checkFocus)
+        : { part: "overview" }
+      : null;
+  const camKey = camFocus ? `${camFocus.part}:${camFocus.rotor ?? ""}` : "";
+  useEffect(() => {
+    sceneRef.current?.inspect(camFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camKey]);
+  // 점검하는 동안(점검표·기체 점검)은 왼쪽 아래 상태 정보 창을 접어 기체를 가리지 않게 하고, 끝나면 되돌린다
+  const inspectingUi = showChecklist || !!inspect;
+  const foldBefore = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (inspectingUi) {
+      foldBefore.current = hudFolded;
+      setHudFolded(true);
+    } else if (foldBefore.current !== null) {
+      setHudFolded(foldBefore.current);
+      foldBefore.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspectingUi]);
+  // 점검표가 오른쪽에 붙어 있으면 기체를 그만큼 왼쪽에 보여 준다(점검표 폭 = min(560, 화면 - 24) + 여백 12)
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    const update = () => {
+      const vw = window.innerWidth;
+      sc.setInspectShift(showChecklist ? (Math.min(560, vw - 24) + 12) / 2 / vw : 0);
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [showChecklist]);
+  // 점검표 창은 툴바 아래부터 그린다(툴바 줄 수는 창 너비에 따라 바뀐다)
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(".panel.controls");
+    const app = el?.closest<HTMLElement>(".app");
+    if (!el || !app) return;
+    const update = () =>
+      app.style.setProperty(
+        "--controls-bottom",
+        `${Math.round(el.getBoundingClientRect().bottom - app.getBoundingClientRect().top)}px`,
+      );
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    update();
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (inspect && (hud?.armed || demo || (exam && !inspect.exam) || rp || hud?.crashed)) setInspect(null);
+    // 모의 평가에서 점검을 마치기 전에 시동을 걸면 평가에 남긴다
+    const pre = examPreRef.current;
+    if (hud?.armed && exam && pre && !pre.armedEarly && pre.steps.some((s) => !pre.results[s.key])) {
+      pre.armedEarly = true;
+      toastRef.current("비행 전 점검을 마치지 않고 시동했습니다 — 평가에 반영됩니다", "warn");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed, demo, exam, rp, hud?.crashed]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
     o?.setReferenceVisible(shown.refLine);
@@ -640,6 +766,54 @@ export default function App() {
     simRef.current?.arm(s[STATE.armed] < 0.5);
   };
   const toggleArmRef = useRef(toggleArm);
+
+  const startInspect = () => {
+    const sc = sceneRef.current;
+    if (!sc || !hud?.onGround || armed || demo || briefing || rp || hud.crashed) return;
+    setOpenPanel(null);
+    // 모의 평가 중이면 평가용 점검을 이어서 한다
+    const pre = exam ? examPreRef.current : null;
+    if (pre) {
+      const first = pre.steps.findIndex((s) => !pre.results[s.key]);
+      setInspect({
+        steps: pre.steps,
+        i: first >= 0 ? first : pre.steps.length,
+        results: { ...pre.results },
+        exam: true,
+      });
+    } else setInspect({ steps: walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i)), i: 0, results: {} });
+  };
+  const markInspect = (res: StepResult) => {
+    if (!inspect) return;
+    const step = inspect.steps[inspect.i];
+    if (!step) return;
+    const results = { ...inspect.results, [step.key]: res };
+    setCheck((c) => applyToChecklist(c, inspect.steps, results));
+    const next = inspect.steps.findIndex((s, k) => k > inspect.i && !results[s.key]);
+    const i = next >= 0 ? next : inspect.steps.length;
+    const allOk = i === inspect.steps.length && inspect.steps.every((s) => results[s.key] === "ok");
+    if (inspect.exam) {
+      // 평가에서는 학생이 직접 구호를 외친다(화면은 말하지 않음)
+      if (examPreRef.current) examPreRef.current.results = results;
+    } else {
+      speak(res === "ok" ? step.callout : `${step.text} 불량!`, { mode: "interrupt" });
+      if (allOk) speak(DONE_CALLOUT, { mode: "queue" });
+    }
+    setInspect({ ...inspect, results, i });
+  };
+  // 경로 표시 바로 켜기/끄기(R·T 키, 툴바 버튼)
+  const togglePath = (k: "refLine" | "zones") => {
+    if (exam) {
+      toastRef.current("모의 평가 중에는 경로 표시를 켤 수 없습니다", "warn");
+      return;
+    }
+    const on = !display[k];
+    setDisplay({ ...display, [k]: on });
+    toastRef.current(
+      `${k === "refLine" ? "기준 경로" : "허용 범위"} ${on ? "보기" : "숨김"} (${k === "refLine" ? "R" : "T"} 키)`,
+    );
+  };
+  togglePathRef.current = togglePath;
   toggleArmRef.current = toggleArm;
 
   // ── 모의 평가 ──
@@ -662,10 +836,20 @@ export default function App() {
     recordingRef.current = true;
     simRef.current?.record(true);
     setExam({ startedAt: performance.now() });
+    // 실제 시험처럼 비행 전 기체 점검부터(구호는 학생이 직접). 결과는 채점 결과에 붙는다
+    const sc = sceneRef.current;
+    if (sc) {
+      const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
+      examPreRef.current = { startedAt: performance.now(), steps, results: {}, armedEarly: false };
+      setShowChecklist(false);
+      setInspect({ steps, i: 0, results: {}, exam: true });
+    }
   };
   const endExam = (abort: boolean) => {
     if (abort && !window.confirm("모의 평가를 중단할까요? 이번 비행 기록은 남지 않습니다.")) return;
     discardRef.current = abort;
+    if (abort) examPreRef.current = null;
+    setInspect(null);
     simRef.current?.record(false);
     setExam(null);
   };
@@ -686,6 +870,41 @@ export default function App() {
   const cancelBriefing = () => {
     briefingGen.current++;
     setBriefing(false);
+    setInspect((v) => (v?.auto ? null : v)); // 데모 전 자동 점검도 멈춘다
+  };
+
+  /** 데모 비행 전 자동 기체 점검: 부위를 차례로 가까이 보여 주며 구호를 외친다. 건너뛰면 바로 끝난다 */
+  const skipInspectRef = useRef(false);
+  const runDemoInspection = async (gen: number) => {
+    const sc = sceneRef.current;
+    const s = simRef.current?.latest;
+    // 기체가 이착륙장에 시동 꺼진 채 서 있을 때만(날고 있으면 데모가 기체를 옮긴다)
+    if (!sc || !s || s[STATE.onGround] < 0.5 || s[STATE.armed] > 0.5 || s[STATE.crashed] > 0.5) return;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i));
+    const results: Record<string, StepResult> = {};
+    skipInspectRef.current = false;
+    const alive = () => gen === briefingGen.current && !skipInspectRef.current;
+    speak("비행 전 기체 점검부터 하겠습니다.", { mode: "interrupt" });
+    for (let i = 0; i < steps.length && alive(); i++) {
+      setInspect({ steps, i, results: { ...results }, auto: true });
+      await sleep(1000); // 카메라가 부위로 가는 동안
+      if (!alive()) break;
+      speak(steps[i].callout, { mode: "queue" });
+      await whenQuiet(8000);
+      await sleep(voiceOn ? 400 : 1600); // 음성이 없으면 읽을 시간을 준다
+      results[steps[i].key] = "ok";
+    }
+    if (alive()) {
+      setInspect({ steps, i: steps.length, results: { ...results }, auto: true });
+      speak(DONE_CALLOUT, { mode: "queue" });
+      await whenQuiet(6000);
+      await sleep(1000);
+    }
+    if (gen === briefingGen.current) {
+      if (skipInspectRef.current) stopSpeaking();
+      setInspect(null);
+    }
   };
 
   const toggleDemo = () => {
@@ -698,10 +917,17 @@ export default function App() {
       setRecorded(null);
       setLesson(null);
       setDemoTitle("시험 코스 전체");
-      const brief = windBriefing(wind, gps);
-      if (brief) speak(brief, { mode: "interrupt" });
-      // 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
-      startAfterBriefing(() => simRef.current?.demo(true));
+      setShowChecklist(false);
+      setInspect(null);
+      // 실제 비행처럼 기체 점검부터 하고, 바람 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
+      const gen = ++briefingGen.current;
+      setBriefing(true);
+      void runDemoInspection(gen).then(() => {
+        if (gen !== briefingGen.current) return;
+        const brief = windBriefing(wind, gps);
+        if (brief) speak(brief, { mode: "interrupt" });
+        startAfterBriefing(() => simRef.current?.demo(true));
+      });
     }
   };
 
@@ -825,6 +1051,8 @@ export default function App() {
   escRef.current = () => {
     if (rp) return false;
     if (examConfirm) setExamConfirm(false);
+    else if (inspect?.auto) toggleDemo();
+    else if (inspect) setInspect(null);
     else if (showChecklist) setShowChecklist(false);
     else if (showCurriculum) setShowCurriculum(false);
     else if (padPanel) setPadPanel(false);
@@ -954,6 +1182,16 @@ export default function App() {
     practice: "자유 연습",
   } as const;
   const armed = !!hud?.armed;
+  // 점검표·기체 점검에 보여 주는 지금 값
+  const checkLive = {
+    gps: hud
+      ? `${hud.gps.signal ? (["위치 미확정", "3D 확정", "RTK 확정"][hud.gps.fix] ?? "") : "신호 없음"} · 위성 ${hud.gps.sats}개`
+      : "",
+    wind: hud
+      ? `${Math.hypot(hud.windX, hud.windY).toFixed(1)} m/s, ${windFromName(wind.fromDeg)}에서 (돌풍 ±${wind.gust})`
+      : "",
+    home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
+  };
 
   return (
     <div className="app">
@@ -1064,8 +1302,17 @@ export default function App() {
             모드 1
           </button>
         </div>
+        <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />
         {exam ? (
           <>
+            <button
+              className={inspect ? "on" : ""}
+              disabled={!hud || !hud.onGround || armed || hud.crashed}
+              onClick={() => (inspect ? setInspect(null) : startInspect())}
+              title="비행 전 기체 점검(평가에 반영)"
+            >
+              🔍 기체 점검
+            </button>
             <button className="rec on" onClick={() => endExam(false)} title="비행을 마치고 채점합니다">
               ■ 평가 종료
             </button>
@@ -1139,6 +1386,14 @@ export default function App() {
             >
               {hud && hud.gps.rthPhase > 0 ? "■ 귀환 취소" : "⌂ 자동 귀환"}
             </button>
+            <button
+              className={inspect ? "on" : ""}
+              disabled={!hud || !hud.onGround || armed || demo || briefing || hud.crashed}
+              onClick={() => (inspect ? setInspect(null) : startInspect())}
+              title="시동 전에 기체를 가까이 보며 부위별로 점검하고 구호를 외칩니다(결과는 점검표에 표시)"
+            >
+              🔍 기체 점검
+            </button>
             <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
               점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
             </button>
@@ -1173,16 +1428,35 @@ export default function App() {
         <Checklist
           value={check}
           onChange={setCheck}
-          onClose={() => setShowChecklist(false)}
-          live={{
-            gps: hud
-              ? `${hud.gps.signal ? (["위치 미확정", "3D 확정", "RTK 확정"][hud.gps.fix] ?? "") : "신호 없음"} · 위성 ${hud.gps.sats}개`
-              : "",
-            wind: hud
-              ? `${Math.hypot(hud.windX, hud.windY).toFixed(1)} m/s, ${windFromName(wind.fromDeg)}에서 (돌풍 ±${wind.gust})`
-              : "",
-            home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
+          onClose={() => {
+            setShowChecklist(false);
+            setCheckFocus(null);
           }}
+          live={checkLive}
+          focused={canInspect && !inspect ? checkFocus : null}
+          onFocusItem={setCheckFocus}
+        />
+      )}
+      {inspect && (
+        <InspectionPanel
+          steps={inspect.steps}
+          index={inspect.i}
+          results={inspect.results}
+          live={checkLive}
+          auto={inspect.auto}
+          exam={inspect.exam}
+          onSkip={() => {
+            skipInspectRef.current = true;
+            stopSpeaking();
+          }}
+          onStopDemo={toggleDemo}
+          onMark={markInspect}
+          onGo={(i) => setInspect({ ...inspect, i: Math.max(0, Math.min(inspect.steps.length, i)) })}
+          onOpenChecklist={() => {
+            setInspect(null);
+            setShowChecklist(true);
+          }}
+          onClose={() => setInspect(null)}
         />
       )}
       {openPanel === "wind" && !rp && (
@@ -1193,7 +1467,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {briefing && !demo && (
+      {briefing && !demo && !inspect && (
         <div className="panel demo-banner">
           <div className="muted">{demoTitle ?? "데모 비행"}</div>
           <strong>안내를 마치면 데모 비행을 시작합니다</strong>
@@ -1240,7 +1514,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {lesson && !rp && !exam && !demo && (
+      {lesson && !rp && !exam && !demo && !inspect && (
         <LessonCoach
           week={lesson.week}
           step={lesson.step}
@@ -1297,6 +1571,7 @@ export default function App() {
           showExam={showExam}
           showDisplay={openPanel === "display"}
           onToggleDisplay={() => togglePanel("display")}
+          pathToggles={<PathToggles value={display} onChange={setDisplay} />}
           onPlay={(on) => {
             const live = rpLive.current;
             if (on && live.session && live.t >= live.session.replay.t1) live.t = live.session.replay.t0;
@@ -1401,8 +1676,21 @@ export default function App() {
           {error && <div className="error">오류: {error}</div>}
         </div>
       )}
-      <div className="panel hud" hidden={!!rp || !shown.hud || sideOpen}>
-        {hud ? (
+      <div className={`panel hud${hudFolded ? " folded" : ""}`} hidden={!!rp || !shown.hud || sideOpen}>
+        <button
+          className="hud-fold"
+          onClick={() => setHudFolded((v) => !v)}
+          aria-expanded={!hudFolded}
+          aria-label={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기"}
+          title={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기(다른 창이 가려질 때)"}
+        >
+          {hudFolded ? "▲" : "▼"}
+        </button>
+        {hudFolded ? (
+          <div className="hud-mini">
+            상태 정보{hud?.crashed ? <span className="bad"> · 추락</span> : hud?.armed ? " · 시동 켜짐" : ""}
+          </div>
+        ) : hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>
             <div>고도(스키드) {hud.alt.toFixed(2)} m</div>
@@ -1428,14 +1716,18 @@ export default function App() {
         ) : (
           <div>시뮬레이터 준비 중…</div>
         )}
-        <div className="muted">입력: {inputSource}</div>
-        {airframe && (
-          <div className="muted">
-            기체: {airframe.name}
-            {airframe.provisional && " — 임시 제원"}
-          </div>
+        {!hudFolded && (
+          <>
+            <div className="muted">입력: {inputSource}</div>
+            {airframe && (
+              <div className="muted">
+                기체: {airframe.name}
+                {airframe.provisional && " — 임시 제원"}
+              </div>
+            )}
+            <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
+          </>
         )}
-        <div className="muted">서버: {supabase ? "Supabase 연결 설정됨" : "오프라인(설정 없음)"}</div>
         {error && <div className="error">오류: {error}</div>}
       </div>
       {hud && !rp && shown.minimap && (
@@ -1456,7 +1748,8 @@ export default function App() {
       )}
       <div className="panel help muted" hidden={!!rp || !shown.help}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
-        끔 · <kbd>G</kbd> GPS/ATTI · 줌 휠 또는 +/−{demo && " · 데모 중에는 조종 입력이 무시됩니다"}
+        끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · 줌 휠 또는 +/−
+        {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>
   );

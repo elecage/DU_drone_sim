@@ -71,6 +71,26 @@ button.on {
   font-variant-numeric: tabular-nums;
   max-width: 420px;
 }
+/* 접기/펴기 화살표: 오른쪽 위 모서리 */
+.hud-fold {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 0;
+  padding: 0 7px;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.hud:not(.folded) {
+  padding-right: 36px;
+}
+.hud.folded {
+  padding: 4px 36px 4px 10px;
+}
+.hud-mini {
+  font-size: 13px;
+  white-space: nowrap;
+}
 .help {
   bottom: 12px;
   right: 12px;
@@ -411,6 +431,23 @@ button:disabled {
   padding-top: 40px;
   z-index: 10;
 }
+/* 점검표는 화면 오른쪽에 붙여, 왼쪽에서 기체를 가까이 보며 점검할 수 있게 한다(툴바 아래부터, 뒤 화면을 가리지 않음) */
+.checklist-dock {
+  position: absolute;
+  top: calc(var(--controls-bottom, 160px) + 8px);
+  right: 12px;
+  bottom: 12px;
+  width: min(560px, calc(100% - 24px));
+  display: flex;
+  align-items: flex-start;
+  z-index: 10;
+  pointer-events: none;
+}
+.checklist-dock .checklist {
+  pointer-events: auto;
+  width: 100%;
+  max-height: 100%;
+}
 .checklist {
   position: relative;
   width: min(980px, calc(100% - 24px));
@@ -477,11 +514,27 @@ button:disabled {
 }
 .cl-table .mark {
   text-align: center;
-  width: 64px;
+  width: 44px;
 }
 .cl-table input.note {
   width: 100%;
-  min-width: 120px;
+  min-width: 90px;
+}
+.cl-detail {
+  color: #a9b2b9;
+  font-size: 12px;
+}
+.cl-detail-col {
+  display: none;
+}
+.cl-table tbody tr:not(.cl-section) {
+  cursor: pointer;
+}
+.cl-table tr.focused td {
+  background: rgba(240, 194, 50, 0.16);
+}
+.cl-table tr.focused td:first-child {
+  box-shadow: inset 3px 0 0 #f0c232;
 }
 .cl-section td {
   background: #232a30;
@@ -542,10 +595,22 @@ tr.is-bad td {
     overflow: visible;
     height: auto;
   }
-  .checklist-backdrop {
+  .checklist-backdrop,
+  .checklist-dock {
     position: static;
     background: none;
     padding: 0;
+    width: auto;
+  }
+  .cl-detail-col {
+    display: table-cell;
+  }
+  .checklist-dock .checklist {
+    max-height: none;
+  }
+  .cl-table tr.focused td {
+    background: none;
+    box-shadow: none;
   }
   .print-area {
     position: absolute;
@@ -1057,6 +1122,10 @@ kbd {
 .coach {
   top: 108px;
   left: 12px;
+  /* 왼쪽 아래 상태 정보 창보다 위에 그린다 */
+  z-index: 3;
+  max-height: calc(100% - 130px);
+  overflow-y: auto;
   width: 360px;
   display: flex;
   flex-direction: column;
@@ -1316,4 +1385,48 @@ li.member {
 button.danger {
   background: #b3322f;
   border-color: #b3322f;
+}
+
+/* 비행 전 기체 점검(구호) */
+.inspect-panel {
+  border-color: #f0c232;
+  z-index: 5;
+}
+.inspect-callout {
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffd75a;
+  background: rgba(240, 194, 50, 0.12);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.inspect-panel .live {
+  color: #9fd0ff;
+}
+.inspect-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.inspect-dots .dot {
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #444;
+  border: 1px solid #777;
+}
+.inspect-dots .dot.ok {
+  background: #3fae55;
+}
+.inspect-dots .dot.bad {
+  background: #d9534f;
+}
+.inspect-dots .dot.cur {
+  outline: 2px solid #f0c232;
+  outline-offset: 1px;
+}
+.exam-pre {
+  margin: 4px 0;
 }

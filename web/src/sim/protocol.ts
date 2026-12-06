@@ -196,6 +196,22 @@ export interface ExamScore {
   heading_faults: number;
   /** 자세모드로 해야 하는 기동을 GPS 모드로 한 횟수 */
   mode_faults?: number;
+  /** 모의 평가의 비행 전 기체 점검(화면에서 기록, 시뮬레이터 채점과 별개) */
+  preflight?: PreflightScore;
+}
+
+export interface PreflightScore {
+  /** 모든 단계를 확인했는지 */
+  done: boolean;
+  total: number;
+  ok: number;
+  /** 불량으로 표시한 단계 */
+  bad: string[];
+  /** 확인하지 않은 단계 */
+  skipped: string[];
+  /** 점검을 마치기 전에 시동을 걸었는지 */
+  armed_before_done: boolean;
+  duration_s: number;
 }
 
 export interface WindSetting {
