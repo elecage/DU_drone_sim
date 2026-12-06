@@ -211,8 +211,10 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 
 | 표시되는 원문 | 원인과 해결 |
 |---|---|
+| `function public.… does not exist`, 로그인해도 프로필이 자동으로 생기지 않음 | 앞 번호 SQL(특히 0002)을 건너뛰었습니다. `0005_repair_and_grants.sql`이 빠진 것을 채웁니다(여러 번 실행해도 안전). |
 | `Database error saving new user` | `supabase/migrations`의 SQL을 아직 다 실행하지 않았습니다. 0001부터 순서대로 실행합니다. |
 | `Forbidden use of secret API key in browser` / `Invalid API key` | `SUPABASE_ANON_KEY`에 공개 키가 아닌 키가 들어갔습니다(위 배포 2번). Google 단계는 지나가고 계정도 만들어지지만 사이트로 돌아와 로그인이 되지 않습니다. |
+| `permission denied for table profiles` (또는 `flights` 등) | 테이블 사용 권한이 없습니다. 최근 Supabase 프로젝트는 권한을 자동으로 주지 않으므로 `0005_repair_and_grants.sql`을 실행합니다. |
 | `Unable to exchange external code` | Google Client ID·Secret이 틀렸거나 Google 쪽 리디렉션 URI가 다릅니다(위 3번). |
 | `Unsupported provider` / `provider is not enabled` | Supabase에서 Google 공급자를 켜지 않았습니다. |
 | `Signups not allowed` | Authentication 설정에서 새 사용자 가입이 막혀 있습니다. |

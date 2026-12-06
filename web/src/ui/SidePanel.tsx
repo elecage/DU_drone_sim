@@ -83,10 +83,13 @@ export function useAccount(): Account & {
         setMemberships(m);
       })
       .catch((e: unknown) => {
-        if (live)
-          setNotice(
-            `로그인은 되었지만 프로필을 불러오지 못했습니다. 관리자가 DB 설정(supabase/migrations)을 확인해야 합니다. (${e instanceof Error ? e.message : String(e)})`,
-          );
+        if (!live) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        setNotice(
+          /permission denied/i.test(msg)
+            ? `로그인은 되었지만 DB 테이블 사용 권한이 없습니다. 관리자가 Supabase SQL Editor에서 supabase/migrations/0005_repair_and_grants.sql을 실행해야 합니다. (${msg})`
+            : `로그인은 되었지만 프로필을 불러오지 못했습니다. 관리자가 DB 설정(supabase/migrations)을 확인해야 합니다. (${msg})`,
+        );
       });
     return () => {
       live = false;
