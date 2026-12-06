@@ -48,10 +48,13 @@ test("기체 점검: 부위마다 구호를 외치고 결과가 점검표에 표
   await expect(panel).toContainText("“1번 암, 모터, 프로펠러 이상 무!”");
   await expect.poll(() => said(page)).toContain("프레임 이상 무!");
 
-  // 1번 로터를 불량으로 표시
+  // 1번 로터를 불량으로 표시: 그 자리에서 수리할지 고른다. 수리하지 않고 다음으로
   await panel.getByRole("button", { name: "✗ 불량" }).click();
-  await expect(panel).toContainText("2번 암·모터·프로펠러");
+  await expect(panel).toContainText("✗ 불량으로 표시함");
+  await expect(panel.getByRole("button", { name: "🔧 수리" })).toBeVisible();
   await expect.poll(() => said(page)).toContain("1번 암·모터·프로펠러 불량!");
+  await panel.getByRole("button", { name: "다음 ▶" }).click();
+  await expect(panel).toContainText("2번 암·모터·프로펠러");
 
   // 나머지는 모두 이상 무
   for (let i = 0; i < 30; i++) {
@@ -227,8 +230,11 @@ test("모의 평가: 기체에 심어 둔 이상을 불량으로 찾으면 '이�
     await panel.getByRole("button", { name: "✓ 이상 무" }).click();
   }
   await panel.getByRole("button", { name: "✗ 불량" }).click();
-  await expect(page.locator(".toast")).toContainText("이상 발견: 2번 프로펠러 날 끝 파손 — 프로펠러 교체");
-  // 정비한 뒤 다시 돌아가 이상 무로 확인해도 찾은 것으로 남는다
+  // 평가에서는 맞았는지 알려 주지 않는다. 수리하면 다음 부위로
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await panel.getByRole("button", { name: "🔧 수리" }).click();
+  await expect(panel.locator(".coach-say")).not.toContainText("2번 암·모터·프로펠러");
+  // 수리한 뒤 다시 돌아가 이상 무로 확인해도 찾아서 수리한 것으로 남는다
   await panel.getByRole("button", { name: "◀ 이전" }).click();
   await expect(panel.locator(".coach-say")).toContainText("2번 암·모터·프로펠러");
   await panel.getByRole("button", { name: "✓ 이상 무" }).click();
@@ -244,7 +250,7 @@ test("모의 평가: 기체에 심어 둔 이상을 불량으로 찾으면 '이�
   const result = page.locator(".panel.result");
   await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
   await expect(result).toContainText("✓ 비행 전 점검 14/14곳 확인");
-  await expect(result).toContainText("✓ 이상 발견: 2번 프로펠러 날 끝 파손");
+  await expect(result).toContainText("✓ 이상 발견·수리: 2번 프로펠러 날 끝 파손");
   // 찾은 이상은 "불량 표시"(잘못 표시)로 세지 않는다
   await expect(result).not.toContainText("불량 표시");
 });
@@ -286,7 +292,7 @@ test("데모 점검에서 이상이 나오면 불량을 외치고 정비한 뒤 
   await expect
     .poll(() => said(page))
     .toEqual(expect.arrayContaining(["1번 암·모터·프로펠러 불량!", "1번 프로펠러 날 끝 파손."]));
-  await expect(panel).toContainText("🔧 정비 완료: 프로펠러 교체", { timeout: 15_000 });
+  await expect(panel).toContainText("🔧 수리 완료: 프로펠러 교체", { timeout: 15_000 });
   await expect.poll(() => said(page), { timeout: 15_000 }).toContain("1번 암, 모터, 프로펠러 이상 무!");
   const all = await said(page);
   expect(all.indexOf("다시 확인합니다.")).toBeLessThan(all.indexOf("1번 암, 모터, 프로펠러 이상 무!"));
@@ -320,4 +326,50 @@ test("회차별 데모는 1회차만 기체 점검부터 보여 준다", async (
   await expect.poll(() => said(page), { timeout: 15_000 }).toContainEqual(expect.stringContaining("데모를 시작합니다"));
   await expect(panel).toHaveCount(0);
   await page.getByText("■ 데모 중지").click();
+});
+
+test("불량으로 표시한 부위는 🔧 수리로 이상 무로 바꾸고, 점검표에 수리한 것이 남는다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "🔍 기체 점검" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+  await expect(panel.locator(".coach-say")).toContainText("프레임(중앙)");
+  await panel.getByRole("button", { name: "✗ 불량" }).click();
+  await panel.getByRole("button", { name: "🔧 수리" }).click();
+  await expect(panel.locator(".coach-say")).toContainText("1번 암·모터·프로펠러");
+  await expect.poll(() => said(page)).toContain("수리 완료.");
+  await expect.poll(() => said(page)).toContain("프레임 이상 무!");
+  for (let i = 0; i < 30; i++) {
+    const ok = panel.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  // 수리했으니 모두 이상 무로 마친다
+  await expect(panel).toContainText("“비행 전 기체 점검 이상 무!”");
+  await panel.getByRole("button", { name: "점검표 열기" }).click();
+  const cl = page.getByRole("dialog", { name: "기체 점검표" });
+  await expect(cl).not.toContainText("불량 1건");
+  const row = cl.locator("tr", { hasText: "프레임·암" });
+  await expect(row.getByRole("button", { name: "ok" })).toHaveAttribute("aria-pressed", "true");
+  await expect(row.locator("input.note").first()).toHaveValue("수리함: 프레임(중앙)");
+});
+
+test("위쪽 메뉴는 숨기기 버튼·M 키로 접고 펼친다(새로고침해도 유지)", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  const controls = page.locator(".panel.controls");
+  await controls.getByRole("button", { name: "메뉴 숨기기" }).click();
+  await expect(controls.getByRole("button", { name: "▶ 데모 비행" })).toHaveCount(0);
+  await expect(controls.getByRole("button", { name: "메뉴 펼치기" })).toBeVisible();
+  const box = await controls.boundingBox();
+  expect(box!.height).toBeLessThan(60);
+  await page.reload();
+  await expect(page.locator(".panel.hud")).toBeVisible();
+  await expect(controls.getByRole("button", { name: "메뉴 펼치기" })).toBeVisible();
+  await page.keyboard.press("KeyM");
+  await expect(controls.getByRole("button", { name: "▶ 데모 비행" })).toBeVisible();
 });

@@ -213,7 +213,7 @@ export interface PreflightScore {
   armed_before_done: boolean;
   duration_s: number;
   /** 기체에 심은 이상과 찾았는지(이상이 없었으면 없음) */
-  defect?: { text: string; found: boolean };
+  defect?: { text: string; found: boolean; repaired?: boolean };
 }
 
 export interface WindSetting {
