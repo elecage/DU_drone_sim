@@ -1,11 +1,12 @@
 // 왼쪽 패널: 계정(로그인·반 참가), 내 비행 기록, 반 관리(교수), 회원 관리(관리자).
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   classFlights,
   classMembers,
   createClass,
   decideMember,
+  deleteFlight,
   getProfile,
   joinClass,
   myClasses,
@@ -273,9 +274,32 @@ function AccountTab({ account }: { account: ReturnType<typeof useAccount> }) {
   );
 }
 
-function FlightList({ rows, showName, onReplay }: { rows: FlightRow[]; showName?: boolean; onReplay?: OnReplay }) {
+function FlightList({
+  rows,
+  showName,
+  onReplay,
+  canDelete,
+  onDeleted,
+}: {
+  rows: FlightRow[];
+  showName?: boolean;
+  onReplay?: OnReplay;
+  /** 이 기록을 지울 수 있는지(최종 판단은 DB 정책). 없으면 삭제 버튼을 보이지 않는다 */
+  canDelete?: (f: FlightRow) => boolean;
+  /** 지운 뒤 목록에서 빼기 */
+  onDeleted?: (id: string) => void;
+}) {
   const { busy, run, view } = useAsync();
-  if (rows.length === 0) return <div className="muted">기록이 없습니다.</div>;
+  /** 삭제 확인 중인 기록 */
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const cols = showName ? 7 : 6;
+  if (rows.length === 0)
+    return (
+      <>
+        {view}
+        <div className="muted">기록이 없습니다.</div>
+      </>
+    );
   return (
     <>
       {view}
@@ -293,34 +317,76 @@ function FlightList({ rows, showName, onReplay }: { rows: FlightRow[]; showName?
         </thead>
         <tbody>
           {rows.map((f) => (
-            <tr key={f.id}>
-              {showName && <td>{f.profiles?.display_name ?? ""}</td>}
-              <td>{fmtTime(f.started_at)}</td>
-              <td>{f.duration_s.toFixed(0)}s</td>
-              <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
-              <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
-              <td title={examTitle(f)}>
-                {f.auto_score?.crashed ? (
-                  <span className="bad">추락</span>
-                ) : f.auto_score?.exam ? (
-                  `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
-                ) : (
-                  "-"
-                )}
-              </td>
-              <td>
-                {onReplay && f.log_path && (
-                  <button
-                    className="small-btn"
-                    disabled={busy}
-                    onClick={() => run(() => onReplay(f))}
-                    title="다각도 리플레이"
-                  >
-                    ▶
-                  </button>
-                )}
-              </td>
-            </tr>
+            <Fragment key={f.id}>
+              <tr className={confirming === f.id ? "confirming" : undefined}>
+                {showName && <td>{f.profiles?.display_name ?? ""}</td>}
+                <td>{fmtTime(f.started_at)}</td>
+                <td>{f.duration_s.toFixed(0)}s</td>
+                <td>{f.auto_score ? `${f.auto_score.max_skid_alt_m.toFixed(1)}m` : "-"}</td>
+                <td>{f.auto_score ? `${f.auto_score.distance_m.toFixed(0)}m` : "-"}</td>
+                <td title={examTitle(f)}>
+                  {f.auto_score?.crashed ? (
+                    <span className="bad">추락</span>
+                  ) : f.auto_score?.exam ? (
+                    `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
+                  ) : (
+                    "-"
+                  )}
+                </td>
+                <td>
+                  {onReplay && f.log_path && (
+                    <button
+                      className="small-btn"
+                      disabled={busy}
+                      onClick={() => run(() => onReplay(f))}
+                      title="다각도 리플레이"
+                    >
+                      ▶
+                    </button>
+                  )}
+                  {canDelete?.(f) && (
+                    <button
+                      className="small-btn"
+                      disabled={busy}
+                      onClick={() => setConfirming(confirming === f.id ? null : f.id)}
+                      title="기록 삭제"
+                      aria-label={`${fmtTime(f.started_at)} 기록 삭제`}
+                    >
+                      🗑
+                    </button>
+                  )}
+                </td>
+              </tr>
+              {confirming === f.id && (
+                <tr className="confirm-row">
+                  <td colSpan={cols}>
+                    <div className="confirm" role="alert">
+                      <div>
+                        {fmtTime(f.started_at)} 기록({f.kind === "mock_exam" ? "모의 평가" : "연습"})을 지웁니다. 로그
+                        파일도 함께 지워지며 되돌릴 수 없습니다.
+                      </div>
+                      <button
+                        className="danger"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            const msg = await deleteFlight(f);
+                            setConfirming(null);
+                            onDeleted?.(f.id);
+                            return msg;
+                          })
+                        }
+                      >
+                        삭제 확인
+                      </button>
+                      <button disabled={busy} onClick={() => setConfirming(null)}>
+                        취소
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -352,7 +418,13 @@ function FlightsTab({
   if (!uid) return <p className="muted">로그인하면 저장된 기록을 볼 수 있습니다.</p>;
   return (
     <>
-      <FlightList rows={rows} onReplay={onReplay} />
+      <FlightList
+        rows={rows}
+        onReplay={onReplay}
+        // 점수가 확정된 기록은 학생이 지울 수 없다(관리자는 가능)
+        canDelete={(f) => f.final_score == null || account.profile?.role === "admin"}
+        onDeleted={(id) => setRows((rs) => rs.filter((r) => r.id !== id))}
+      />
       {view}
     </>
   );
@@ -468,7 +540,13 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
           <h4>반 현황</h4>
           <ClassOverview members={members} flights={flights} />
           <h4>최근 비행</h4>
-          <FlightList rows={flights.slice(0, 50)} showName onReplay={onReplay} />
+          <FlightList
+            rows={flights.slice(0, 50)}
+            showName
+            onReplay={onReplay}
+            canDelete={() => true}
+            onDeleted={(id) => setFlights((fs) => fs.filter((x) => x.id !== id))}
+          />
         </section>
       )}
       {view}
