@@ -178,6 +178,16 @@ export const loadKeySensitivity = (): KeySensitivity => {
   return v === "low" || v === "mid" || v === "high" ? v : "mid";
 };
 
+/** 글 입력 칸(입력·여러 줄·선택 상자·편집 가능 영역)에서 난 키 입력인지 */
+export function isTyping(target: EventTarget | null) {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 /**
  * 키보드: 왼쪽 스틱 = W/A/S/D, 오른쪽 스틱 = 방향키.
  * 키를 누르면 스틱이 서서히 움직이고(급조작 방지), 떼면 중립으로 돌아온다.
@@ -194,6 +204,8 @@ export class KeyboardSticks {
   onGround = false;
 
   private onDown = (e: KeyboardEvent) => {
+    // 로그인 칸 등에 글을 쓰는 중이면 조종 키로 쓰지 않는다(글자가 막히고 기체가 움직이지 않게)
+    if (isTyping(e.target)) return;
     if (KEYS.has(e.code)) {
       this.down.add(e.code);
       e.preventDefault();

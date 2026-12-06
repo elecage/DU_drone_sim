@@ -94,6 +94,11 @@ button.on {
 .side:not(.open) {
   width: auto;
 }
+/* 열면 왼쪽 아래 상태 창을 숨기므로 화면 아래까지 쓴다(로그인·가입 칸이 잘리거나 겹치지 않게) */
+.side.open {
+  max-height: calc(100% - 68px);
+  z-index: 7;
+}
 .side-toggle {
   border-radius: 6px;
   text-align: left;

@@ -15,6 +15,7 @@ import {
   type GamepadProfile,
   KEY_SENSITIVITY,
   KeyboardSticks,
+  isTyping,
   loadKeySensitivity,
   readGamepad,
   toFunctions,
@@ -185,6 +186,8 @@ export default function App() {
   /** 시동 키(E)를 누른 시각: 꺼진 이유 안내용 */
   const armCmdRef = useRef(0);
   const [disarmedHint, setDisarmedHint] = useState(false);
+  /** 왼쪽 위 로그인·기록 창이 열렸는지(열리면 왼쪽 아래 상태 창을 숨겨 겹치지 않게) */
+  const [sideOpen, setSideOpen] = useState(false);
   /** 추락 안내 창을 닫았는지(리셋하거나 다시 추락하면 다시 보인다) */
   const [crashHidden, setCrashHidden] = useState(false);
   /** 지금 비행(리셋 이후)의 충돌·파손 사건 */
@@ -470,10 +473,7 @@ export default function App() {
         else if (e.code === "Comma") seekBy(-1 / 50);
         else if (e.code === "Period") seekBy(1 / 50);
       }
-      const typing =
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement;
+      const typing = isTyping(e.target);
       if (!live.session && !typing && !e.repeat) {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") setGps((g) => !g);
@@ -807,6 +807,7 @@ export default function App() {
     else if (showCurriculum) setShowCurriculum(false);
     else if (padPanel) setPadPanel(false);
     else if (openPanel) setOpenPanel(null);
+    else if (sideOpen) setSideOpen(false);
     else if (recorded) setRecorded(null);
     else if (hud?.crashed && !crashHidden) setCrashHidden(true);
     else if (disarmedHint) setDisarmedHint(false);
@@ -1254,6 +1255,8 @@ export default function App() {
         account={account}
         flightsVersion={flightsVersion}
         onReplay={course && !exam ? replaySaved : undefined}
+        open={sideOpen}
+        onOpenChange={setSideOpen}
       />
       {rp && course && (
         <ReplayBar
@@ -1376,7 +1379,7 @@ export default function App() {
           {error && <div className="error">오류: {error}</div>}
         </div>
       )}
-      <div className="panel hud" hidden={!!rp || !shown.hud}>
+      <div className="panel hud" hidden={!!rp || !shown.hud || sideOpen}>
         {hud ? (
           <>
             <div>시간 {hud.t.toFixed(1)} s</div>

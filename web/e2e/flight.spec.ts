@@ -82,8 +82,8 @@ async function watchAudio(page: Page) {
   return () =>
     page.evaluate(() => {
       const w = window as unknown as { __ctx?: AudioContext; __oscs: OscillatorNode[]; __gains: GainNode[] };
-      // 첫 GainNode는 전체 음량, 나머지는 모터·바람 소리
-      const voices = w.__gains.slice(1).map((g) => g.gain.value);
+      // GainNode 순서: 전체 음량, 모터 8개, 잡음 맥동 2개, 잡음 크기 → 모터와 잡음 크기만 본다
+      const voices = [...w.__gains.slice(1, 9), w.__gains[w.__gains.length - 1]].map((g) => g.gain.value);
       return { state: w.__ctx?.state, hz: w.__oscs[0]?.frequency.value ?? 0, loud: Math.max(0, ...voices) };
     });
 }
@@ -95,8 +95,8 @@ test("기체 소리는 시동 후 모터 회전수에 맞춰 나고, 끄면 멈�
   // Esc는 브라우저가 소리 허락으로 치지 않는다. 그 뒤 다른 키를 누르면 소리가 나야 한다
   await page.keyboard.press("Escape");
   await takeOff(page);
-  // 6축 2엽 프로펠러, 호버링 약 3,000rpm → 날개 지나가는 소리 약 100Hz
-  await expect.poll(async () => (await audio()).hz, { timeout: 5000 }).toBeGreaterThan(60);
+  // 기본음은 회전 주파수(호버링 약 3,100rpm → 약 52Hz), 파형 속 2엽 날개음 배음이 약 105Hz
+  await expect.poll(async () => (await audio()).hz, { timeout: 5000 }).toBeGreaterThan(35);
   expect((await audio()).state).toBe("running");
   const btn = page.getByRole("button", { name: /기체 소리/ });
   await btn.click();
