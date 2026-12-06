@@ -84,7 +84,9 @@ export interface WalkStep {
   callout: string;
 }
 
-export type StepResult = "ok" | "bad";
+/** ok: 이상 무 · bad: 불량 · fixed: 불량이었다가 수리해서 이상 무 */
+export type StepResult = "ok" | "bad" | "fixed";
+export const isOk = (r: StepResult | undefined) => r === "ok" || r === "fixed";
 
 /** 로터 수에 맞춰 점검 단계를 펼친다({n} = 로터 번호, {dir} = 회전 방향) */
 export function walkSteps(rotors: number, clockwise: (i: number) => boolean | null): WalkStep[] {
@@ -116,20 +118,29 @@ export function preflightScore(
   results: Record<string, StepResult>,
   armedBeforeDone: boolean,
   durationS: number,
-  /** found: 앞서 불량으로 찾았다(정비 뒤 다시 이상 무로 확인해도 찾은 것) */
-  defect?: (Defect & { found?: boolean }) | null,
+  /** found: 앞서 불량으로 찾았다 · repaired: 수리했다(뒤에 다시 이상 무로 확인해도 그대로) */
+  defect?: (Defect & { found?: boolean; repaired?: boolean }) | null,
 ): PreflightScore {
-  const ok = steps.filter((s) => results[s.key] === "ok").length;
+  const ok = steps.filter((s) => isOk(results[s.key])).length;
+  const markedBad = (k: string) => results[k] === "bad" || results[k] === "fixed";
   return {
     done: steps.every((s) => results[s.key]),
     total: steps.length,
     ok,
     // 심은 이상을 불량으로 표시한 것은 맞게 찾은 것이라 따로 센다
-    bad: steps.filter((s) => results[s.key] === "bad" && s.key !== defect?.stepKey).map((s) => s.text),
+    bad: steps.filter((s) => markedBad(s.key) && s.key !== defect?.stepKey).map((s) => s.text),
     skipped: steps.filter((s) => !results[s.key]).map((s) => s.text),
     armed_before_done: armedBeforeDone,
     duration_s: Math.round(durationS),
-    ...(defect ? { defect: { text: defect.text, found: !!defect.found || results[defect.stepKey] === "bad" } } : {}),
+    ...(defect
+      ? {
+          defect: {
+            text: defect.text,
+            found: !!defect.found || markedBad(defect.stepKey),
+            repaired: !!defect.repaired || results[defect.stepKey] === "fixed",
+          },
+        }
+      : {}),
   };
 }
 
@@ -161,12 +172,27 @@ export function applyToChecklist(
   for (const id of ids) {
     const mine = steps.filter((s) => s.items.includes(id));
     const bad = mine.filter((s) => results[s.key] === "bad");
-    const next: Mark | undefined = bad.length ? "bad" : mine.every((s) => results[s.key] === "ok") ? "ok" : undefined;
-    if (!next || marks[id] === next) continue;
-    marks[id] = next;
-    if (next === "bad") notes[id] = `불량: ${bad.map((s) => s.text).join(", ")}`;
-    else if (notes[id]?.startsWith("불량: ")) delete notes[id];
-    changed = true;
+    const fixed = mine.filter((s) => results[s.key] === "fixed");
+    const next: Mark | undefined = bad.length ? "bad" : mine.every((s) => isOk(results[s.key])) ? "ok" : undefined;
+    if (!next) continue;
+    const note =
+      next === "bad"
+        ? `불량: ${bad.map((s) => s.text).join(", ")}`
+        : fixed.length
+          ? `수리함: ${fixed.map((s) => s.text).join(", ")}`
+          : undefined;
+    if (marks[id] !== next) {
+      marks[id] = next;
+      changed = true;
+    }
+    if (note !== undefined && notes[id] !== note) {
+      notes[id] = note;
+      changed = true;
+    } else if (note === undefined && /^(불량|수리함): /.test(notes[id] ?? "")) {
+      // 점검이 남긴 메모만 지우고, 학생이 직접 쓴 메모는 둔다
+      delete notes[id];
+      changed = true;
+    }
   }
   if (!changed) return r;
   const completed = { ...r.completed };
@@ -185,6 +211,7 @@ export function InspectionPanel({
   onSkip,
   onStopDemo,
   onMark,
+  onRepair,
   onGo,
   onOpenChecklist,
   onClose,
@@ -202,7 +229,9 @@ export function InspectionPanel({
   note?: { text: string; tone: "ok" | "bad" };
   onSkip?: () => void;
   onStopDemo?: () => void;
-  onMark: (r: StepResult) => void;
+  onMark: (r: "ok" | "bad") => void;
+  /** 불량으로 표시한 부위를 고쳐 이상 무로 바꾼다 */
+  onRepair: () => void;
   onGo: (i: number) => void;
   onOpenChecklist: () => void;
   onClose: () => void;
@@ -228,8 +257,9 @@ export function InspectionPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [step, auto, onMark]);
 
-  const okN = steps.filter((s) => results[s.key] === "ok").length;
+  const okN = steps.filter((s) => isOk(results[s.key])).length;
   const bad = steps.filter((s) => results[s.key] === "bad");
+  const cur = step ? results[step.key] : undefined;
   return (
     <div className="panel coach inspect-panel" role="dialog" aria-label="비행 전 기체 점검">
       <div className="row">
@@ -281,13 +311,22 @@ export function InspectionPanel({
               </button>
             </div>
           ) : null}
-          {!auto && results[step.key] && (
-            <div className={`small ${results[step.key]}`}>
-              {results[step.key] === "ok" ? "✓ 이상 무로 표시함" : "✗ 불량으로 표시함"}
+          {!auto && cur && (
+            <div className={`small ${cur === "bad" ? "bad" : "ok"}`}>
+              {cur === "ok"
+                ? "✓ 이상 무로 표시함"
+                : cur === "fixed"
+                  ? "🔧 수리함 → 이상 무"
+                  : "✗ 불량으로 표시함 — 고쳤으면 🔧 수리, 그대로 두려면 다음 ▶"}
             </div>
           )}
           <div className="row" hidden={auto}>
-            <button ref={okRef} className="on" onClick={() => onMark("ok")} title="Enter 키">
+            {cur === "bad" && (
+              <button className="on repair" onClick={onRepair} title="부품을 고치거나 바꾸고 이상 무로 바꿉니다">
+                🔧 수리
+              </button>
+            )}
+            <button ref={okRef} className={cur === "bad" ? "" : "on"} onClick={() => onMark("ok")} title="Enter 키">
               ✓ 이상 무
             </button>
             <button onClick={() => onMark("bad")}>✗ 불량</button>
@@ -307,7 +346,7 @@ export function InspectionPanel({
           <div>
             {okN + bad.length < steps.length
               ? `아직 확인하지 않은 곳이 ${steps.length - okN - bad.length}곳 있습니다(평가에 반영). 위 점을 눌러 갈 수 있습니다.`
-              : `비행 전 점검을 마쳤습니다${bad.length ? ` (불량 ${bad.length}곳)` : ""}. 닫고 시동을 걸어 이륙하세요.`}
+              : `비행 전 점검을 마쳤습니다${bad.length ? ` (수리하지 않은 불량 ${bad.length}곳)` : ""}. 닫고 시동을 걸어 이륙하세요.`}
           </div>
           <div className="row">
             <button onClick={() => onGo(0)}>처음부터</button>

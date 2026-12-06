@@ -105,7 +105,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
 
 /** 모의 평가의 비행 전 기체 점검 결과 한 줄 */
 export function PreflightLine({ p }: { p: PreflightScore }) {
-  const missed = p.defect && !p.defect.found;
+  const missed = p.defect && !(p.defect.found && p.defect.repaired);
   const good = p.done && !p.armed_before_done && p.bad.length === 0 && !missed;
   return (
     <div className="exam-pre">
@@ -115,9 +115,10 @@ export function PreflightLine({ p }: { p: PreflightScore }) {
       </span>
       {p.armed_before_done && <span className="bad"> · 점검을 마치기 전에 시동</span>}
       {p.defect && (
-        <span className={p.defect.found ? "ok" : "bad"}>
+        <span className={!p.defect.found ? "bad" : p.defect.repaired ? "ok" : "warn"}>
           {" "}
-          · {p.defect.found ? "✓ 이상 발견" : "✗ 이상 놓침"}: {p.defect.text}
+          · {!p.defect.found ? "✗ 이상 놓침" : p.defect.repaired ? "✓ 이상 발견·수리" : "△ 이상 발견, 수리 안 함"}:{" "}
+          {p.defect.text}
         </span>
       )}
       {p.bad.length > 0 && <span className="warn"> · 불량 표시: {p.bad.join(", ")}</span>}

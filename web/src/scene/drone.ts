@@ -359,13 +359,46 @@ export class DroneModel {
             m.rotation.z += 0.12;
           });
         break;
-      case "tank-cap": // 뚜껑이 열려 옆에 걸쳐 있음
+      case "tank-cap": {
+        // 뚜껑이 열려 끈에 매달린 채 탱크 앞면에 늘어져 있고, 약제가 흘러내린 자국이 있다.
+        // 뚜껑 자리는 몸체 아래라 잘 안 보이므로 탱크 앞면(점검할 때 보는 쪽)에 드러나게 둔다
         move("tankCap", (m) => {
-          m.position.x += 0.07;
-          m.position.y += 0.02;
-          m.rotation.z = 1.1;
+          m.position.set(-0.06, -0.12, 0.19);
+          m.rotation.set(Math.PI / 2 - 0.25, 0, 0.35);
+        });
+        const strap = CreateTube(
+          "tankCapStrap",
+          {
+            path: [new Vector3(0, -0.04, 0.12), new Vector3(-0.03, -0.055, 0.185), new Vector3(-0.055, -0.1, 0.2)],
+            radius: 0.005,
+            tessellation: 6,
+          },
+          this.scene,
+        );
+        strap.parent = this.root;
+        strap.material = this.mat("tankCapStrap", new Color3(0.12, 0.12, 0.12), 0.2);
+        const spill = CreateCylinder(
+          "tankSpill",
+          { diameterTop: 0.05, diameterBottom: 0.025, height: 0.2, tessellation: 12 },
+          this.scene,
+        );
+        spill.scaling.z = 0.12; // 탱크 겉면을 따라 흐른 얇은 자국
+        spill.position.set(0.03, -0.16, 0.17);
+        spill.parent = this.root;
+        const wet = this.mat("tankSpill", new Color3(0.35, 0.75, 0.35), 1);
+        wet.alpha = 0.85;
+        wet.emissiveColor = new Color3(0.05, 0.18, 0.05);
+        spill.material = wet;
+        for (const m of [strap, spill]) this.meshes.push(m);
+        this.defectUndo.push(() => {
+          for (const m of [strap, spill]) {
+            this.meshes.splice(this.meshes.indexOf(m), 1);
+            m.material?.dispose();
+            m.dispose();
+          }
         });
         break;
+      }
       case "gps-tilt": // 왼쪽 안테나가 기울어짐
         move("gpsPuck-0.13", (m) => {
           m.rotation.z = 0.7;

@@ -161,11 +161,11 @@ const INSPECT_PARTS: Record<string, InspectPart> = Object.fromEntries([
   }),
   part({
     part: "tank",
-    match: has(/^(tank|tankBottom|tankCap|pump|radar|nozzle\d+)$/),
+    match: has(/^(tank|tankBottom|tankCap|tankCapStrap|tankSpill|pump|radar|nozzle\d+)$/),
     dir: new Vector3(-0.5, 0, 1),
     beta: 1.35,
-    scale: 1.2,
-    minRadius: 1.2,
+    scale: 1.0,
+    minRadius: 0.85,
     glow: true,
   }),
   part({

@@ -35,6 +35,7 @@ import {
   InspectionPanel,
   applyToChecklist,
   focusForItem,
+  isOk,
   pickDefect,
   preflightScore,
   walkSteps,
@@ -266,6 +267,9 @@ export default function App() {
   // 왼쪽 아래 상태 정보 창 접기(다른 창을 가릴 때). 브라우저에 기억한다
   const [hudFolded, setHudFolded] = useState(() => localStorage.getItem("du-drone-sim.hudFolded") === "1");
   useEffect(() => localStorage.setItem("du-drone-sim.hudFolded", hudFolded ? "1" : "0"), [hudFolded]);
+  // 위쪽 메뉴(툴바) 숨기기: 화면을 넓게 본다(M 키)
+  const [menuFolded, setMenuFolded] = useState(() => localStorage.getItem("du-drone-sim.menuFolded") === "1");
+  useEffect(() => localStorage.setItem("du-drone-sim.menuFolded", menuFolded ? "1" : "0"), [menuFolded]);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
   const [showChecklist, setShowChecklist] = useState(false);
@@ -290,8 +294,8 @@ export default function App() {
     steps: WalkStep[];
     results: Record<string, StepResult>;
     armedEarly: boolean;
-    /** 낮은 확률로 기체에 심은 이상(학생이 찾아야 함) */
-    defect: (Defect & { found?: boolean }) | null;
+    /** 낮은 확률로 기체에 심은 이상(학생이 찾아 수리해야 함) */
+    defect: (Defect & { found?: boolean; repaired?: boolean }) | null;
   } | null>(null);
   // 점검표에서 누른 항목: 그 부위를 3D 화면에서 가까이 보여 준다
   const [checkFocus, setCheckFocus] = useState<string | null>(null);
@@ -544,6 +548,7 @@ export default function App() {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") setGps((g) => !g);
       }
+      if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyM") setMenuFolded((v) => !v);
       // R: 기준 경로, T: 허용 범위 (비행·리플레이 모두, 모의 평가 중에는 막힘)
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "KeyR" || e.code === "KeyT")) {
         togglePathRef.current(e.code === "KeyR" ? "refLine" : "zones");
@@ -703,16 +708,18 @@ export default function App() {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, [showChecklist]);
-  // 점검표 창은 툴바 아래부터 그린다(툴바 줄 수는 창 너비에 따라 바뀐다)
+  // 점검표·결과 창은 툴바 아래부터 그린다(툴바 줄 수는 창 너비·메뉴 숨김에 따라 바뀐다)
   useEffect(() => {
     const el = document.querySelector<HTMLElement>(".panel.controls");
     const app = el?.closest<HTMLElement>(".app");
     if (!el || !app) return;
-    const update = () =>
-      app.style.setProperty(
-        "--controls-bottom",
-        `${Math.round(el.getBoundingClientRect().bottom - app.getBoundingClientRect().top)}px`,
-      );
+    const update = () => {
+      if (el.hidden) return; // 리플레이 중에는 툴바가 숨는다: 마지막 위치를 그대로 쓴다
+      // 툴바 아래에 매달린 "숨기기" 탭까지 포함
+      const tab = el.querySelector<HTMLElement>(".menu-fold.tab");
+      const bottom = Math.max(el.getBoundingClientRect().bottom, tab?.getBoundingClientRect().bottom ?? 0);
+      app.style.setProperty("--controls-bottom", `${Math.round(bottom - app.getBoundingClientRect().top)}px`);
+    };
     const ro = new ResizeObserver(update);
     ro.observe(el);
     update();
@@ -789,32 +796,45 @@ export default function App() {
       });
     } else setInspect({ steps: walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i)), i: 0, results: {} });
   };
-  const markInspect = (res: StepResult) => {
+  /**
+   * 점검 단계 결과를 표시한다. "이상 무"·"수리"는 다음 부위로 넘어가고,
+   * "불량"은 그 자리에 머물러 수리할지(🔧 수리) 그대로 둘지(다음 ▶) 고르게 한다.
+   */
+  const setStepResult = (res: StepResult) => {
     if (!inspect) return;
     const step = inspect.steps[inspect.i];
     if (!step) return;
     const results = { ...inspect.results, [step.key]: res };
     setCheck((c) => applyToChecklist(c, inspect.steps, results));
-    const next = inspect.steps.findIndex((s, k) => k > inspect.i && !results[s.key]);
-    const i = next >= 0 ? next : inspect.steps.length;
-    const allOk = i === inspect.steps.length && inspect.steps.every((s) => results[s.key] === "ok");
-    if (inspect.exam) {
-      // 평가에서는 학생이 직접 구호를 외친다(화면은 말하지 않음)
-      const pre = examPreRef.current;
-      if (pre) {
-        pre.results = results;
-        // 심어 둔 이상을 찾으면 정비(원래 모양으로)하고 계속 점검한다
-        if (pre.defect && step.key === pre.defect.stepKey && res === "bad" && !pre.defect.found) {
-          pre.defect.found = true;
-          sceneRef.current?.setDefect(null);
-          toastRef.current(`이상 발견: ${pre.defect.text} — ${pre.defect.fix} 후 계속 점검하세요`, "ok");
+    let i = inspect.i;
+    if (res !== "bad") {
+      const next = inspect.steps.findIndex((s, k) => k > inspect.i && !results[s.key]);
+      i = next >= 0 ? next : inspect.steps.length;
+    }
+    const allOk = i === inspect.steps.length && inspect.steps.every((s) => isOk(results[s.key]));
+    const pre = inspect.exam ? examPreRef.current : null;
+    if (pre) {
+      // 평가에서는 학생이 직접 구호를 외친다(화면은 말하지 않고, 맞았는지도 알려 주지 않음)
+      pre.results = results;
+      if (pre.defect && step.key === pre.defect.stepKey) {
+        if (res === "bad") pre.defect.found = true;
+        if (res === "fixed") {
+          pre.defect.repaired = true;
+          sceneRef.current?.setDefect(null); // 고친 모양으로
         }
       }
-    } else {
-      speak(res === "ok" ? step.callout : `${step.text} 불량!`, { mode: "interrupt" });
+    } else if (!inspect.exam) {
+      speak(res === "ok" ? step.callout : res === "fixed" ? `수리 완료. ${step.callout}` : `${step.text} 불량!`, {
+        mode: "interrupt",
+      });
       if (allOk) speak(DONE_CALLOUT, { mode: "queue" });
     }
     setInspect({ ...inspect, results, i });
+  };
+  const markInspect = (res: "ok" | "bad") => setStepResult(res);
+  const repairInspect = () => {
+    const step = inspect?.steps[inspect.i];
+    if (step && inspect?.results[step.key] === "bad") setStepResult("fixed");
   };
   // 경로 표시 바로 켜기/끄기(R·T 키, 툴바 버튼)
   const togglePath = (k: "refLine" | "zones") => {
@@ -936,15 +956,15 @@ export default function App() {
           i,
           results: { ...results },
           auto: true,
-          note: { text: `🔧 정비 완료: ${defect.fix}`, tone: "ok" },
+          note: { text: `🔧 수리 완료: ${defect.fix}`, tone: "ok" },
         });
-        speak(`${defect.fix}, 정비 완료. 다시 확인합니다.`, { mode: "queue" });
+        speak(`${defect.fix}, 수리 완료. 다시 확인합니다.`, { mode: "queue" });
         await pause();
         if (!alive()) break;
       }
       speak(step.callout, { mode: "queue" });
       await pause();
-      results[step.key] = "ok";
+      results[step.key] = results[step.key] === "bad" ? "fixed" : "ok";
     }
     if (alive()) {
       setInspect({ steps, i: steps.length, results: { ...results }, auto: true });
@@ -1331,141 +1351,168 @@ export default function App() {
           </div>
         </div>
       )}
-      <div className="panel controls" hidden={!!rp}>
-        <div className="group">
-          {VIEWS.map((v) => (
-            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
-              {v.label}
-            </button>
-          ))}
-        </div>
-        <div className="group">
-          <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
-            자세모드(ATTI)
+      <div className={`panel controls${menuFolded ? " folded" : ""}`} hidden={!!rp}>
+        {menuFolded ? (
+          <button
+            className="menu-fold"
+            aria-expanded={false}
+            aria-label="메뉴 펼치기"
+            title="메뉴 펼치기 (M 키)"
+            onClick={() => setMenuFolded(false)}
+          >
+            ☰ 메뉴
           </button>
-          <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
-            GPS
-          </button>
-        </div>
-        <button
-          className={armed ? "on" : ""}
-          disabled={!hud || !hud.onGround || demo || hud.crashed}
-          onClick={toggleArm}
-          title="E 키, 또는 조종기 CSC(두 스틱 아래 안쪽 0.5초)"
-        >
-          ⏻ {armed ? "시동 끄기" : "시동 걸기"}
-        </button>
-        <button className={padPanel ? "on" : ""} onClick={() => setPadPanel((v) => !v)} title="조종기 종류 선택·보정">
-          🎮 조종기
-        </button>
-        <div className="group">
-          <button className={stickMode === 2 ? "on" : ""} onClick={() => setStickMode(2)}>
-            모드 2
-          </button>
-          <button className={stickMode === 1 ? "on" : ""} onClick={() => setStickMode(1)}>
-            모드 1
-          </button>
-        </div>
-        <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />
-        {exam ? (
-          <>
-            <button
-              className={inspect ? "on" : ""}
-              disabled={!hud || !hud.onGround || armed || hud.crashed}
-              onClick={() => (inspect ? setInspect(null) : startInspect())}
-              title="비행 전 기체 점검(평가에 반영)"
-            >
-              🔍 기체 점검
-            </button>
-            <button className="rec on" onClick={() => endExam(false)} title="비행을 마치고 채점합니다">
-              ■ 평가 종료
-            </button>
-            <button onClick={() => endExam(true)}>평가 중단</button>
-          </>
         ) : (
           <>
-            <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
-              {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
-                <button key={k} className={keySens === k ? "on" : ""} onClick={() => setKeySens(k)}>
-                  {k === "low" ? "키 감도 " : ""}
-                  {KEY_SENSITIVITY[k].label}
+            <div className="group">
+              {VIEWS.map((v) => (
+                <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
+                  {v.label}
                 </button>
               ))}
             </div>
-            <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
-            <button
-              className={demo || briefing ? "on" : ""}
-              onClick={toggleDemo}
-              title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다"
-            >
-              {demo || briefing ? "■ 데모 중지" : "▶ 데모 비행"}
-            </button>
-            <button
-              onClick={() => setExamConfirm(true)}
-              title="실제 시험처럼 보조 표시 없이 코스를 비행하고 채점합니다"
-            >
-              📝 모의 평가
-            </button>
-            <button
-              className={showCurriculum ? "on" : "attn"}
-              onClick={() => setShowCurriculum(true)}
-              title="15회차 과정: 회차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
-            >
-              📚 회차별 과정
-            </button>
-            {voiceSupported && (
-              <button
-                className={voiceOn ? "on" : ""}
-                onClick={() => {
-                  setVoice(!voiceOn);
-                  setVoiceOn(!voiceOn);
-                }}
-                title="데모 해설과 단계 안내를 음성으로 읽어 줍니다"
-              >
-                {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
+            <div className="group">
+              <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
+                자세모드(ATTI)
               </button>
+              <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
+                GPS
+              </button>
+            </div>
+            <button
+              className={armed ? "on" : ""}
+              disabled={!hud || !hud.onGround || demo || hud.crashed}
+              onClick={toggleArm}
+              title="E 키, 또는 조종기 CSC(두 스틱 아래 안쪽 0.5초)"
+            >
+              ⏻ {armed ? "시동 끄기" : "시동 걸기"}
+            </button>
+            <button
+              className={padPanel ? "on" : ""}
+              onClick={() => setPadPanel((v) => !v)}
+              title="조종기 종류 선택·보정"
+            >
+              🎮 조종기
+            </button>
+            <div className="group">
+              <button className={stickMode === 2 ? "on" : ""} onClick={() => setStickMode(2)}>
+                모드 2
+              </button>
+              <button className={stickMode === 1 ? "on" : ""} onClick={() => setStickMode(1)}>
+                모드 1
+              </button>
+            </div>
+            <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />
+            {exam ? (
+              <>
+                <button
+                  className={inspect ? "on" : ""}
+                  disabled={!hud || !hud.onGround || armed || hud.crashed}
+                  onClick={() => (inspect ? setInspect(null) : startInspect())}
+                  title="비행 전 기체 점검(평가에 반영)"
+                >
+                  🔍 기체 점검
+                </button>
+                <button className="rec on" onClick={() => endExam(false)} title="비행을 마치고 채점합니다">
+                  ■ 평가 종료
+                </button>
+                <button onClick={() => endExam(true)}>평가 중단</button>
+              </>
+            ) : (
+              <>
+                <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
+                  {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
+                    <button key={k} className={keySens === k ? "on" : ""} onClick={() => setKeySens(k)}>
+                      {k === "low" ? "키 감도 " : ""}
+                      {KEY_SENSITIVITY[k].label}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
+                <button
+                  className={demo || briefing ? "on" : ""}
+                  onClick={toggleDemo}
+                  title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다"
+                >
+                  {demo || briefing ? "■ 데모 중지" : "▶ 데모 비행"}
+                </button>
+                <button
+                  onClick={() => setExamConfirm(true)}
+                  title="실제 시험처럼 보조 표시 없이 코스를 비행하고 채점합니다"
+                >
+                  📝 모의 평가
+                </button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="15회차 과정: 회차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
+                >
+                  📚 회차별 과정
+                </button>
+                {voiceSupported && (
+                  <button
+                    className={voiceOn ? "on" : ""}
+                    onClick={() => {
+                      setVoice(!voiceOn);
+                      setVoiceOn(!voiceOn);
+                    }}
+                    title="데모 해설과 단계 안내를 음성으로 읽어 줍니다"
+                  >
+                    {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
+                  </button>
+                )}
+                <button
+                  className={sound !== "off" ? "on" : ""}
+                  onClick={() => setSound(SOUND_NEXT[sound])}
+                  title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
+                >
+                  {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
+                </button>
+                <button
+                  className={openPanel === "display" ? "on" : ""}
+                  onClick={() => togglePanel("display")}
+                  title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
+                >
+                  ⚙ 화면 표시
+                </button>
+                <button className={openPanel === "gps" ? "on" : ""} onClick={() => togglePanel("gps")}>
+                  GPS 설정
+                </button>
+                <button
+                  disabled={!hud || hud.onGround || hud.gps.fix === 0 || !Number.isFinite(hud.gps.homeX) || demo}
+                  className={hud && hud.gps.rthPhase > 0 ? "on" : ""}
+                  onClick={() => simRef.current?.rth(!(hud && hud.gps.rthPhase > 0))}
+                  title="귀환 고도까지 상승한 뒤 홈 지점으로 돌아와 착륙합니다(GPS 필요)"
+                >
+                  {hud && hud.gps.rthPhase > 0 ? "■ 귀환 취소" : "⌂ 자동 귀환"}
+                </button>
+                <button
+                  className={inspect ? "on" : ""}
+                  disabled={!hud || !hud.onGround || armed || demo || briefing || hud.crashed}
+                  onClick={() => (inspect ? setInspect(null) : startInspect())}
+                  title="시동 전에 기체를 가까이 보며 부위별로 점검하고 구호를 외칩니다(결과는 점검표에 표시)"
+                >
+                  🔍 기체 점검
+                </button>
+                <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
+                  점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
+                </button>
+                <button className={openPanel === "wind" ? "on" : ""} onClick={() => togglePanel("wind")}>
+                  바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
+                </button>
+                <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
+                  {recording ? "■ 기록 종료" : "● 기록 시작"}
+                </button>
+              </>
             )}
             <button
-              className={sound !== "off" ? "on" : ""}
-              onClick={() => setSound(SOUND_NEXT[sound])}
-              title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
+              className="menu-fold tab"
+              aria-expanded={true}
+              aria-label="메뉴 숨기기"
+              title="메뉴 숨기기 — 화면을 넓게 봅니다 (M 키)"
+              onClick={() => setMenuFolded(true)}
             >
-              {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
-            </button>
-            <button
-              className={openPanel === "display" ? "on" : ""}
-              onClick={() => togglePanel("display")}
-              title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
-            >
-              ⚙ 화면 표시
-            </button>
-            <button className={openPanel === "gps" ? "on" : ""} onClick={() => togglePanel("gps")}>
-              GPS 설정
-            </button>
-            <button
-              disabled={!hud || hud.onGround || hud.gps.fix === 0 || !Number.isFinite(hud.gps.homeX) || demo}
-              className={hud && hud.gps.rthPhase > 0 ? "on" : ""}
-              onClick={() => simRef.current?.rth(!(hud && hud.gps.rthPhase > 0))}
-              title="귀환 고도까지 상승한 뒤 홈 지점으로 돌아와 착륙합니다(GPS 필요)"
-            >
-              {hud && hud.gps.rthPhase > 0 ? "■ 귀환 취소" : "⌂ 자동 귀환"}
-            </button>
-            <button
-              className={inspect ? "on" : ""}
-              disabled={!hud || !hud.onGround || armed || demo || briefing || hud.crashed}
-              onClick={() => (inspect ? setInspect(null) : startInspect())}
-              title="시동 전에 기체를 가까이 보며 부위별로 점검하고 구호를 외칩니다(결과는 점검표에 표시)"
-            >
-              🔍 기체 점검
-            </button>
-            <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
-              점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
-            </button>
-            <button className={openPanel === "wind" ? "on" : ""} onClick={() => togglePanel("wind")}>
-              바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
-            </button>
-            <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
-              {recording ? "■ 기록 종료" : "● 기록 시작"}
+              ▲ 숨기기
             </button>
           </>
         )}
@@ -1516,6 +1563,7 @@ export default function App() {
           }}
           onStopDemo={toggleDemo}
           onMark={markInspect}
+          onRepair={repairInspect}
           onGo={(i) => setInspect({ ...inspect, i: Math.max(0, Math.min(inspect.steps.length, i)) })}
           onOpenChecklist={() => {
             setInspect(null);
@@ -1813,7 +1861,8 @@ export default function App() {
       )}
       <div className="panel help muted" hidden={!!rp || !shown.help}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
-        끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · 줌 휠 또는 +/−
+        끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · <kbd>M</kbd> 메뉴 숨기기 · 줌 휠
+        또는 +/−
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>
