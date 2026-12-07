@@ -64,9 +64,9 @@ export class Course {
       const [x, y] = coursePoint(name);
       this.cone(name, x, y);
     }
-    // 풍향계: 시험장 오른쪽 앞(조종자에게 잘 보이는 곳)
-    const [w] = rules.course.field_m;
-    this.sock = this.windsock(w / 2 - 2, -12);
+    // 풍향계: 코스 앞쪽 오른편(조종자 시선에서 약 8°). 조종자 시점이 기체를 따라 B·D·비상착륙장 쪽으로 돌아도
+    // 화면에 남고, 직진 경로(x=0)·원주·삼각 경로에서는 충분히 떨어져 있다
+    this.sock = this.windsock(6, 18);
   }
 
   /**
@@ -323,13 +323,15 @@ export class Course {
   /** 공항식 풍향계: 기둥 + 주황·흰 줄무늬 자루 */
   private windsock(x: number, y: number): Sock {
     const scene = this.scene;
-    const poleH = 4;
-    const pole = CreateCylinder("sockPole", { diameter: 0.06, height: poleH }, scene);
+    // 멀리서도 보이게 실제 시험장 풍향계 크기(기둥 5m, 자루 지름 0.6m)
+    const poleH = 5;
+    const k = 1.5;
+    const pole = CreateCylinder("sockPole", { diameter: 0.08, height: poleH }, scene);
     pole.position = enu(x, y, poleH / 2);
     pole.material = this.mat("sockPoleMat", new Color3(0.75, 0.75, 0.78));
     const pivot = new TransformNode("sockPivot", scene);
     pivot.position = enu(x, y, poleH - 0.1);
-    const ring = CreateTorus("sockRing", { diameter: 0.4, thickness: 0.02, tessellation: 24 }, scene);
+    const ring = CreateTorus("sockRing", { diameter: 0.4 * k, thickness: 0.03, tessellation: 24 }, scene);
     ring.rotation.x = Math.PI / 2;
     ring.parent = pivot;
     ring.material = this.mat("sockRingMat", new Color3(0.3, 0.3, 0.3));
@@ -339,13 +341,13 @@ export class Course {
     const segments: TransformNode[] = [];
     let parent: TransformNode = pivot;
     const n = 5;
-    const segLen = 0.3;
+    const segLen = 0.3 * k;
     for (let i = 0; i < n; i++) {
       const joint = new TransformNode(`sockJoint${i}`, scene);
       joint.parent = parent;
       joint.position.z = i === 0 ? 0 : segLen;
-      const d0 = 0.4 - i * 0.045;
-      const d1 = 0.4 - (i + 1) * 0.045;
+      const d0 = (0.4 - i * 0.045) * k;
+      const d1 = (0.4 - (i + 1) * 0.045) * k;
       const cone = CreateCylinder(
         `sockSeg${i}`,
         { diameterTop: d1, diameterBottom: d0, height: segLen, tessellation: 20, sideOrientation: Mesh.DOUBLESIDE },
@@ -358,7 +360,7 @@ export class Course {
       segments.push(joint);
       parent = joint;
     }
-    this.label("풍향", enu(x, y, poleH + 0.6), 1.0);
+    this.label("풍향", enu(x, y, poleH + 0.9), 1.4);
     return { pivot, segments };
   }
 
