@@ -283,8 +283,21 @@ mod tests {
     }
 
     fn fly(wind: WindConfig) -> (f64, f64, f64, usize) {
+        fly_variant(wind, Default::default())
+    }
+
+    fn fly_variant(
+        wind: WindConfig,
+        variant: crate::course::ExamVariant,
+    ) -> (f64, f64, f64, usize) {
         let rules = test_rules();
-        let course = exam_course(&rules, CourseOptions::default());
+        let course = exam_course(
+            &rules,
+            CourseOptions {
+                variant,
+                ..Default::default()
+            },
+        );
         let start = rules.point("H").unwrap();
         let mut sim = Sim::new(test_airframe(), start, 0.0);
         sim.obstacles = crate::damage::obstacles_from_rules(&rules);
@@ -337,6 +350,23 @@ mod tests {
     #[test]
     fn demo_flies_exam_course_within_tolerance_calm() {
         let (h, v, yaw, landings) = fly(WindConfig::default());
+        assert!(h < 1.0, "수평 오차 {h}m (허용 1m)");
+        assert!(v < 0.5, "고도 오차 {v}m (허용 0.5m)");
+        assert!(yaw < 15.0, "기수 오차 {yaw}도");
+        assert_eq!(landings, 3, "비상착륙·정상착륙·측풍착륙");
+    }
+
+    /// 반대 방향(삼각 D부터, 원주 반시계, 비상착륙 왼쪽)도 같은 정확도로 난다
+    #[test]
+    fn demo_flies_mirrored_variant_within_tolerance() {
+        let (h, v, yaw, landings) = fly_variant(
+            WindConfig::default(),
+            crate::course::ExamVariant {
+                triangle_right_first: true,
+                circle_ccw: true,
+                emergency_left: true,
+            },
+        );
         assert!(h < 1.0, "수평 오차 {h}m (허용 1m)");
         assert!(v < 0.5, "고도 오차 {v}m (허용 0.5m)");
         assert!(yaw < 15.0, "기수 오차 {yaw}도");

@@ -84,7 +84,16 @@ export interface Sticks {
 }
 
 export type ToWorker =
-  | { type: "init"; airframeUrl: string; rulesJson: string; start: [number, number]; headingDeg: number }
+  | {
+      type: "init";
+      airframeUrl: string;
+      rulesJson: string;
+      start: [number, number];
+      headingDeg: number;
+      variant: import("./variant").ExamVariant;
+    }
+  /** 코스 방향을 바꾼다(기준 경로·데모·채점이 따른다). 바뀐 기준 경로를 "course"로 돌려준다 */
+  | { type: "course"; variant: import("./variant").ExamVariant }
   | { type: "wind"; wind: WindSetting }
   | { type: "demo"; on: boolean }
   /** 수업 데모: 커리큘럼 회차의 demo 배열(JSON) */
@@ -100,7 +109,7 @@ export type ToWorker =
   | { type: "pause"; paused: boolean }
   | { type: "record"; on: boolean }
   /** 저장된 비행 기록을 다시 분석(리플레이용) */
-  | { type: "analyze"; id: number; data: Float32Array };
+  | { type: "analyze"; id: number; data: Float32Array; variant?: import("./variant").ExamVariant };
 
 export type FromWorker =
   | {
@@ -114,6 +123,8 @@ export type FromWorker =
       refPath: Float32Array;
       segments: CourseSegment[];
     }
+  /** 코스 방향이 바뀐 기준 경로·구간 */
+  | { type: "course"; refPath: Float32Array; segments: CourseSegment[] }
   /** 충돌·추락·파손 기록이 바뀜(리셋하면 빈 목록) */
   | { type: "damage"; events: DamageEvent[] }
   | {
@@ -186,6 +197,8 @@ export interface ExamEvent {
   text: string;
 }
 export interface ExamScore {
+  /** 이 비행의 코스 방향(웹에서 붙임) */
+  variant?: import("./variant").ExamVariant;
   hovers: HoverCheck[];
   moves: MoveCheck[];
   events: ExamEvent[];

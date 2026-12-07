@@ -1,0 +1,90 @@
+// 코스 방향(삼각비행 시작 쪽·원주비행 방향·비상착륙장): 설정, 데모 안내, 모의 평가 지시·채점 결과, 리플레이
+import { test, expect, open, said, takeOff } from "./fixtures";
+
+const setMirrored = async (page: import("@playwright/test").Page) => {
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  const panel = page.getByRole("dialog", { name: "코스 방향" });
+  await panel.getByRole("radio", { name: /오른쪽\(D\)부터/ }).check();
+  await panel.getByRole("radio", { name: /반시계 방향/ }).check();
+  await panel.getByRole("radio", { name: /왼쪽 비상착륙장/ }).check();
+  await panel.getByRole("button", { name: "닫기" }).click();
+};
+
+test("코스 방향을 고르면 기억되고, 데모 비행이 그 방향을 알려 준다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await setMirrored(page);
+  await page.reload();
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  const panel = page.getByRole("dialog", { name: "코스 방향" });
+  await expect(panel.getByRole("radio", { name: /오른쪽\(D\)부터/ })).toBeChecked();
+  await expect(panel.getByRole("radio", { name: /반시계 방향/ })).toBeChecked();
+  await expect(panel.getByRole("radio", { name: /왼쪽 비상착륙장/ })).toBeChecked();
+  await panel.getByRole("button", { name: "닫기" }).click();
+
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "▶ 데모 비행" }).click();
+  // 기체 점검은 건너뛰고 안내를 듣는다
+  await page
+    .getByRole("dialog", { name: "비행 전 기체 점검" })
+    .getByRole("button", { name: "점검 건너뛰고 비행 ▶" })
+    .click();
+  await expect
+    .poll(async () => (await said(page)).join(" "), { timeout: 15_000 })
+    .toContain("삼각비행은 오른쪽부터, 원주비행은 반시계 방향, 비상착륙은 왼쪽 비상착륙장입니다.");
+  await expect(page.locator(".demo-banner")).toContainText("삼각 D부터 · 원주 반시계 · 비상 좌", { timeout: 30_000 });
+  // 데모 중에는 바꿀 수 없다
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  await expect(page.getByRole("dialog", { name: "코스 방향" })).toContainText("데모 비행 중에는 바꿀 수 없습니다");
+  await page.getByRole("button", { name: "■ 데모 중지" }).click();
+});
+
+test("모의 평가는 시작할 때 코스 방향을 알려 주고, 채점 결과에 남는다. 리플레이는 그 방향으로", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.slow();
+  await open(page);
+  await setMirrored(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  const dlg = page.getByRole("dialog", { name: "모의 평가 시작" });
+  await expect(dlg.getByRole("radio", { name: /무작위/ })).toBeChecked();
+  await dlg.getByRole("radio", { name: /지금 설정대로/ }).check();
+  await dlg.getByRole("button", { name: "시작" }).click();
+  await expect.poll(async () => (await said(page)).join(" ")).toContain("삼각비행은 오른쪽부터");
+  await expect(page.locator(".panel.top .state-chip.variant")).toContainText("삼각 D부터 · 원주 반시계 · 비상 좌");
+  await page.getByRole("dialog", { name: "비행 전 기체 점검" }).getByRole("button", { name: "닫기" }).click();
+  await takeOff(page);
+  await page.getByRole("button", { name: "■ 평가 종료" }).click();
+  const result = page.locator(".panel.result");
+  await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
+  await expect(result).toContainText(
+    "🧭 코스: 삼각비행 오른쪽(D)부터 · 원주비행 반시계 방향(D → C → B) · 비상착륙 왼쪽 비상착륙장",
+  );
+  // 평가가 끝나면 상태 줄의 지시는 사라진다
+  await expect(page.locator(".panel.top .state-chip.variant")).toHaveCount(0);
+
+  // 연습 방향을 기본으로 바꾼 뒤 방금 평가를 리플레이하면 그 평가의 방향으로 맞춘다
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  const panel = page.getByRole("dialog", { name: "코스 방향" });
+  await panel.getByRole("radio", { name: /왼쪽\(B\)부터/ }).check();
+  await panel.getByRole("button", { name: "닫기" }).click();
+  await result.getByRole("button", { name: "▶ 리플레이" }).click();
+  await expect(page.locator(".toast")).toContainText("이 기록의 코스 방향으로 바꿨습니다");
+  await expect(page.locator(".replay-bar")).toBeVisible();
+});
+
+test("모의 평가를 무작위로 시작해도 상태 줄에 시험관 지시가 보인다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  await expect(page.locator(".panel.top .state-chip.variant")).toContainText(
+    /삼각 [BD]부터 · 원주 (반시계|시계) · 비상 [좌우]/,
+  );
+});

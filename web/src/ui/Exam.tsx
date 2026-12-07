@@ -2,6 +2,7 @@
 // 행을 누르면 리플레이가 그 시각으로 이동한다.
 import rules from "../../../rules/ts-1jong.json";
 import type { ExamScore, PreflightScore } from "../sim/protocol";
+import { variantText } from "../sim/variant";
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
 const tol = rules.tolerances;
@@ -22,6 +23,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
           모드 위반 {exam.mode_faults ?? 0}
         </span>
       </div>
+      {exam.variant && <div className="small">🧭 코스: {variantText(exam.variant)}</div>}
       {exam.preflight && <PreflightLine p={exam.preflight} />}
       <div className="muted small">
         기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}

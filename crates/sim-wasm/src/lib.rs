@@ -1,6 +1,6 @@
 use sim_core::airframe::rad_to_rpm;
 use sim_core::compare::compare;
-use sim_core::course::{exam_course, lesson_course, Course, CourseOptions, DemoOp};
+use sim_core::course::{exam_course, lesson_course, Course, CourseOptions, DemoOp, ExamVariant};
 use sim_core::damage::{obstacles_from_rules, Obstacle};
 use sim_core::gps::{FixType, GpsConfig};
 use sim_core::physics::MAX_MOTORS;
@@ -28,9 +28,21 @@ pub struct WasmSim {
     obstacles: Vec<Obstacle>,
 }
 
-fn course_from(rules_json: &str) -> Result<(RulesPack, Course), JsError> {
+/// `variant_json`: 코스 방향 `{"triangle_right_first", "circle_ccw", "emergency_left"}`. 빈 문자열이면 기본 방향
+fn course_from(rules_json: &str, variant_json: &str) -> Result<(RulesPack, Course), JsError> {
     let rules = RulesPack::from_json(rules_json)?;
-    let course = exam_course(&rules, CourseOptions::default());
+    let variant: ExamVariant = if variant_json.trim().is_empty() {
+        ExamVariant::default()
+    } else {
+        serde_json::from_str(variant_json)?
+    };
+    let course = exam_course(
+        &rules,
+        CourseOptions {
+            variant,
+            ..CourseOptions::default()
+        },
+    );
     Ok((rules, course))
 }
 
@@ -123,8 +135,8 @@ impl WasmSim {
     }
 
     /// 데모 비행 시작: 이륙지점(H)으로 되돌린 뒤 시험 코스를 자동으로 비행한다. 진행 중인 기록은 버린다.
-    pub fn start_demo(&mut self, rules_json: &str) -> Result<(), JsError> {
-        let (rules, course) = course_from(rules_json)?;
+    pub fn start_demo(&mut self, rules_json: &str, variant_json: &str) -> Result<(), JsError> {
+        let (rules, course) = course_from(rules_json, variant_json)?;
         let h = rules
             .point("H")
             .ok_or_else(|| JsError::new("규정팩에 H지점이 없습니다"))?;
@@ -334,8 +346,8 @@ impl WasmSim {
 
 /// 시험 코스 기준 경로 점: [t, x, y, 스키드 고도, 기수(도), 구간 번호] × N (간격 `PATH_DT`)
 #[wasm_bindgen]
-pub fn reference_path(rules_json: &str) -> Result<Vec<f32>, JsError> {
-    let (_, course) = course_from(rules_json)?;
+pub fn reference_path(rules_json: &str, variant_json: &str) -> Result<Vec<f32>, JsError> {
+    let (_, course) = course_from(rules_json, variant_json)?;
     Ok(polyline_f32(&course))
 }
 
@@ -368,31 +380,35 @@ fn polyline_f32(course: &Course) -> Vec<f32> {
 
 /// 시험 코스 구간 목록(JSON): [{maneuver, label, t0, duration, scored, ...}]
 #[wasm_bindgen]
-pub fn course_segments(rules_json: &str) -> Result<String, JsError> {
-    let (_, course) = course_from(rules_json)?;
+pub fn course_segments(rules_json: &str, variant_json: &str) -> Result<String, JsError> {
+    let (_, course) = course_from(rules_json, variant_json)?;
     Ok(serde_json::to_string(&course.segments)?)
 }
 
 /// 비행 기록을 기준 경로와 비교한 결과(JSON, 기동별 편차)
 #[wasm_bindgen]
-pub fn compare_log(rules_json: &str, data: &[f32]) -> Result<String, JsError> {
-    let (rules, course) = course_from(rules_json)?;
+pub fn compare_log(rules_json: &str, variant_json: &str, data: &[f32]) -> Result<String, JsError> {
+    let (rules, course) = course_from(rules_json, variant_json)?;
     let c = compare(&course, data, &rules.tolerances, PATH_DT);
     Ok(serde_json::to_string(&c)?)
 }
 
 /// 비교의 표본별 결과: [기준 경로 점 번호(-1 = 지상), 수평 편차, 고도 편차] × 표본 수
 #[wasm_bindgen]
-pub fn compare_log_samples(rules_json: &str, data: &[f32]) -> Result<Vec<f32>, JsError> {
-    let (rules, course) = course_from(rules_json)?;
+pub fn compare_log_samples(
+    rules_json: &str,
+    variant_json: &str,
+    data: &[f32],
+) -> Result<Vec<f32>, JsError> {
+    let (rules, course) = course_from(rules_json, variant_json)?;
     let c = compare(&course, data, &rules.tolerances, PATH_DT);
     Ok(c.per_sample.into_iter().flatten().collect())
 }
 
 /// 실기시험 채점(JSON): 정지비행(위치·고도·기수·시간), 이동 구간 머뭇거림·멈춤·기수 이탈
 #[wasm_bindgen]
-pub fn score_log(rules_json: &str, data: &[f32]) -> Result<String, JsError> {
-    let (rules, course) = course_from(rules_json)?;
+pub fn score_log(rules_json: &str, variant_json: &str, data: &[f32]) -> Result<String, JsError> {
+    let (rules, course) = course_from(rules_json, variant_json)?;
     let atti: Vec<&str> = rules
         .maneuvers
         .iter()
@@ -450,7 +466,7 @@ mod tests {
         let rules = include_str!("../../../rules/ts-1jong.json");
         let mut s = super::WasmSim::new(json, 0.0, 0.0, 0.0).ok().unwrap();
         s.set_wind(2.0, 90.0, 0.3);
-        assert!(s.start_demo(rules).is_ok());
+        assert!(s.start_demo(rules, "").is_ok());
         s.start_recording();
         s.set_sticks(-1.0, 0.0, 0.0, 0.0); // 데모 중 무시
         s.step(60_000);
@@ -461,12 +477,12 @@ mod tests {
         assert!(st[21] > 1000.0, "모터 rpm {}", st[21]);
         let data = s.stop_recording();
         let c: serde_json::Value =
-            serde_json::from_str(&super::compare_log(rules, &data).ok().unwrap()).unwrap();
+            serde_json::from_str(&super::compare_log(rules, "", &data).ok().unwrap()).unwrap();
         assert!(c["maneuvers"].as_array().unwrap().len() >= 2, "{c}");
-        let path = super::reference_path(rules).ok().unwrap();
+        let path = super::reference_path(rules, "").ok().unwrap();
         assert_eq!(path.len() % 6, 0);
         let segs: serde_json::Value =
-            serde_json::from_str(&super::course_segments(rules).ok().unwrap()).unwrap();
+            serde_json::from_str(&super::course_segments(rules, "").ok().unwrap()).unwrap();
         assert!(segs.as_array().unwrap().len() > 20);
     }
 }

@@ -66,6 +66,19 @@ pub struct Course {
     pub segments: Vec<Segment>,
 }
 
+/// 시험관이 정하는 코스 방향. 시험장·시험관마다 다르므로 모든 경우를 데모·채점할 수 있게 한다.
+/// 기본값(모두 false)은 삼각비행 왼쪽(B)부터, 원주비행 시계 방향(B → C → D), 비상착륙 오른쪽(F_right).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExamVariant {
+    /// 삼각비행을 오른쪽(D지점)부터: A → D → A 상공 → B → A
+    pub triangle_right_first: bool,
+    /// 원주비행 반시계 방향: 이륙지점 → D → C → B → 이륙지점(기수 우측)
+    pub circle_ccw: bool,
+    /// 비상착륙을 왼쪽 비상착륙장(F_left)으로(이어서 정상접근도 그곳에서 출발)
+    pub emergency_left: bool,
+}
+
 /// 데모 기본값
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct CourseOptions {
@@ -81,6 +94,9 @@ pub struct CourseOptions {
     pub yaw_rate_dps: f64,
     /// 호버링 시간(s). 표준서 5초 이상
     pub hover_s: f64,
+    /// 코스 방향(삼각·원주·비상착륙장)
+    #[serde(default)]
+    pub variant: ExamVariant,
 }
 
 impl Default for CourseOptions {
@@ -92,6 +108,7 @@ impl Default for CourseOptions {
             vertical_mps: 1.0,
             yaw_rate_dps: 45.0,
             hover_s: 5.5,
+            variant: ExamVariant::default(),
         }
     }
 }
@@ -325,6 +342,7 @@ struct Ctx {
     v: f64,
     hs: f64,
     circle_mps: f64,
+    variant: ExamVariant,
 }
 
 impl Ctx {
@@ -337,7 +355,11 @@ impl Ctx {
             b: p("B"),
             d: p("D"),
             e: p("E"),
-            f: p("F_right"),
+            f: p(if o.variant.emergency_left {
+                "F_left"
+            } else {
+                "F_right"
+            }),
             h: o.base_alt_m,
             rise: tol.triangle_rise_m,
             r: tol.circle_radius_m,
@@ -347,6 +369,7 @@ impl Ctx {
             v: o.cruise_mps,
             hs: o.hover_s,
             circle_mps: o.circle_mps,
+            variant: o.variant,
         }
     }
 }
@@ -437,15 +460,27 @@ impl Builder {
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_air_at(c, c.a, h, "A지점으로 이동");
         self.face(0.0, "기수 전방");
-        self.say("좌측 수평 이동").xy(c.b, h, v, "수평 비행 A → B");
-        self.hover(hs, "B지점 호버링 5초");
-        self.say("대각선 상승")
-            .xy(c.a, h + c.rise, v, "45° 대각선 상승 B → A(+7.5m)");
+        // 왼쪽(B)부터: A → B → A 상공 → D → A, 오른쪽(D)부터: A → D → A 상공 → B → A
+        let (p1, n1, p2, n2, side) = if c.variant.triangle_right_first {
+            (c.d, "D", c.b, "B", "우측")
+        } else {
+            (c.b, "B", c.d, "D", "좌측")
+        };
+        self.say(&format!("{side} 수평 이동"))
+            .xy(p1, h, v, &format!("수평 비행 A → {n1}"));
+        self.hover(hs, &format!("{n1}지점 호버링 5초"));
+        self.say("대각선 상승").xy(
+            c.a,
+            h + c.rise,
+            v,
+            &format!("45° 대각선 상승 {n1} → A(+7.5m)"),
+        );
         self.hover(hs, "A지점 상공 호버링 5초");
         self.say("대각선 하강")
-            .xy(c.d, h, v, "45° 대각선 하강 A → D");
-        self.hover(hs, "D지점 호버링 5초");
-        self.say("좌측 수평 이동").xy(c.a, h, v, "수평 비행 D → A");
+            .xy(p2, h, v, &format!("45° 대각선 하강 A → {n2}"));
+        self.hover(hs, &format!("{n2}지점 호버링 5초"));
+        self.say(&format!("{side} 수평 이동"))
+            .xy(c.a, h, v, &format!("수평 비행 {n2} → A"));
         self.hover(hs, "A지점 호버링 5초");
     }
 
@@ -453,19 +488,27 @@ impl Builder {
         self.maneuver = "circle".into();
         let (h, hs) = (c.h, c.hs);
         self.ensure_air_at(c, c.h_pt, h, "이륙지점 상공으로 이동");
-        self.face(-90.0, "기수 좌측 90°");
+        // 시계 방향(B부터)은 기수를 왼쪽으로, 반시계(D부터)는 오른쪽으로 둔 채 원을 돈다(러더턴)
+        let ccw = c.variant.circle_ccw;
+        let (nose, turn, order) = if ccw {
+            (90.0, "기수 우측 90°", "D → C → B")
+        } else {
+            (-90.0, "기수 좌측 90°", "B → C → D")
+        };
+        self.face(nose, turn);
         self.hover(hs, "이륙지점 호버링 5초");
-        // 이륙지점은 A 기준 방위 180°. 180 → 270(B) → 360(C) → 450(D) → 540(이륙지점)
+        // 이륙지점은 A 기준 방위 180°. 시계: 180 → 270(B) → 360(C) → 450(D) → 540, 반시계: 180 → 90(D) → 0(C) → -90(B) → -180
         let phi_h = azimuth(c.a, c.h_pt);
+        let phi_end = if ccw { phi_h - 360.0 } else { phi_h + 360.0 };
         self.say("원주비행 출발").arc(
             c.a,
             c.r,
             phi_h,
-            phi_h + 360.0,
+            phi_end,
             c.circle_mps,
-            "원주비행(러더턴) B → C → D → 이륙지점",
+            &format!("원주비행(러더턴) {order} → 이륙지점"),
         );
-        self.heading = -90.0;
+        self.heading = nose;
         self.hover(hs, "이륙지점 호버링 5초");
         self.yaw(0.0, "기수 전방");
         self.hover(hs, "전방 호버링 5초");
@@ -549,7 +592,8 @@ const EXAM_ORDER: [&str; 8] = [
     "crosswind_landing",
 ];
 
-/// 규정팩으로 1종 실기시험 전체 기동 순서를 만든다(좌측 기동 기준: 원주비행 B→C→D, 측풍 D지점).
+/// 규정팩으로 1종 실기시험 전체 기동 순서를 만든다. 삼각비행 시작 쪽·원주비행 방향·비상착륙장은
+/// `o.variant`로 정한다(기본: 삼각 B부터, 원주 시계 B→C→D, 비상착륙 오른쪽). 측풍착륙은 바람이 오른쪽에서 불어 D지점.
 pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
     let c = Ctx::new(rules, &o);
     let mut bd = Builder {
@@ -1075,6 +1119,70 @@ mod tests {
         assert!(pts.iter().any(|p| (p.pos[1] - 40.0).abs() < 1e-6));
         // 끝은 지면
         assert!(pts.last().unwrap().pos[2].abs() < 1e-9);
+    }
+
+    /// 반대 방향: 삼각비행 D부터, 원주비행 반시계(기수 우측), 비상착륙 왼쪽
+    #[test]
+    fn mirrored_variant_course() {
+        let rules = test_rules();
+        let c = exam_course(
+            &rules,
+            CourseOptions {
+                variant: ExamVariant {
+                    triangle_right_first: true,
+                    circle_ccw: true,
+                    emergency_left: true,
+                },
+                ..Default::default()
+            },
+        );
+        let labels: Vec<&str> = c.segments.iter().map(|s| s.label.as_str()).collect();
+        let tri: Vec<&str> = c
+            .segments
+            .iter()
+            .filter(|s| s.maneuver == "triangle")
+            .map(|s| s.label.as_str())
+            .collect();
+        let i_d = tri.iter().position(|l| *l == "D지점 호버링 5초").unwrap();
+        let i_b = tri.iter().position(|l| *l == "B지점 호버링 5초").unwrap();
+        assert!(i_d < i_b, "삼각비행은 D부터: {tri:?}");
+        assert!(labels.contains(&"원주비행(러더턴) D → C → B → 이륙지점"));
+        // 원주비행: 이륙지점에서 오른쪽(D)으로 출발, D지점에서 기수는 전방(진행 방향)
+        let pts = c.polyline(0.05);
+        let circle: Vec<_> = pts
+            .iter()
+            .filter(|p| matches!(c.segments[p.segment].path, Path::Arc { .. }))
+            .collect();
+        assert!(circle[5].pos[0] > 0.0, "반시계는 D(오른쪽)부터");
+        let at_d = circle
+            .iter()
+            .min_by(|p, q| {
+                (p.pos[0] - 7.5)
+                    .abs()
+                    .partial_cmp(&(q.pos[0] - 7.5).abs())
+                    .unwrap()
+            })
+            .unwrap();
+        assert!(
+            wrap_deg(at_d.heading_deg).abs() < 3.0,
+            "D지점 기수 {}",
+            at_d.heading_deg
+        );
+        // 연속성
+        for w in pts.windows(2) {
+            assert!(dist3(w[0].pos, w[1].pos) < 0.3);
+            assert!(wrap_deg(w[1].heading_deg - w[0].heading_deg).abs() < 10.0);
+        }
+        // 비상착륙은 왼쪽 비상착륙장에 내린다
+        let f = rules.point("F_left").unwrap();
+        // (비상착륙이 끝난 자리 = 정상접근이 출발하는 자리)
+        let em_end = c
+            .segments
+            .iter()
+            .find(|s| s.maneuver == "normal_landing")
+            .unwrap()
+            .start;
+        assert!((em_end[0] - f[0]).hypot(em_end[1] - f[1]) < 1e-6 && em_end[2].abs() < 1e-6);
     }
 
     #[test]
