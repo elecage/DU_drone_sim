@@ -111,3 +111,33 @@ test("모의 평가를 무작위로 시작하면 측풍접근은 바람이 불�
   await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
   await expect(page.locator(".panel.top .state-chip.variant")).toContainText("측풍 B");
 });
+
+test("회차 연습도 코스 방향을 따른다: 원주비행 반시계·측풍접근 왼쪽·비상착륙장 왼쪽", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await setMirrored(page);
+  const cur = page.getByRole("dialog", { name: "회차별 과정" });
+
+  // 10회차 원주비행: 기수 오른쪽, D → C → B
+  await page.getByText("📚 회차별 과정").click();
+  await cur.getByRole("button", { name: /10회 원주비행/ }).click();
+  await expect(cur).toContainText("🧭 코스 방향을 따릅니다");
+  await expect(cur).toContainText("기수를 오른쪽으로 돌린 뒤");
+  await expect(cur).toContainText("반시계 방향으로 원을 돕니다");
+  await cur.getByRole("button", { name: "✈ 단계별 연습 시작" }).click();
+  const coach = page.locator(".panel.coach");
+  await expect(coach).toContainText("기수를 오른쪽 90도로 돌리고");
+
+  // 13회차 측풍접근: B지점으로, 바람도 왼쪽에서
+  await page.getByText("📚 회차별 과정").click();
+  await cur.getByRole("button", { name: /13회 측풍접근/ }).click();
+  await expect(cur).toContainText("바람이 불어오는 쪽(왼쪽)");
+  await cur.getByRole("button", { name: "✈ 단계별 연습 시작" }).click();
+  await expect(coach).toContainText("B지점으로 이동하세요");
+  await expect(page.locator(".panel.top .state-chip.wind")).toHaveAttribute("title", /왼쪽에서/, { timeout: 10_000 });
+
+  // 12회차 정상접근: 왼쪽 비상착륙장에서 시작
+  await page.getByText("📚 회차별 과정").click();
+  await cur.getByRole("button", { name: /12회 정상접근/ }).click();
+  await expect(cur).toContainText("시작 왼쪽 비상착륙장");
+});

@@ -2,8 +2,10 @@
 import type { StickMode } from "../input/input";
 import type { Sticks as StickValues } from "../sim/protocol";
 export type { StickValues };
+import { variantText, type ExamVariant } from "../sim/variant";
 import {
   curriculum,
+  weekForVariant,
   speak,
   voiceSupported,
   type CheckItem,
@@ -232,7 +234,10 @@ export function CurriculumPanel({
   onPractice,
   onMockExam,
   onClose,
+  variant,
 }: {
+  /** 🧭 코스 방향: 방향이 있는 회차는 이 방향으로 보여 준다 */
+  variant: ExamVariant;
   selected: string;
   onSelect: (id: string) => void;
   mode: StickMode;
@@ -242,7 +247,9 @@ export function CurriculumPanel({
   onClose: () => void;
 }) {
   const done = loadDone();
-  const w = curriculum.weeks.find((x) => x.id === selected) ?? curriculum.weeks[0];
+  // 데모·연습은 원래 회차를 넘기고(App이 방향을 맞춘다), 화면에는 방향을 맞춘 내용을 보여 준다
+  const base = curriculum.weeks.find((x) => x.id === selected) ?? curriculum.weeks[0];
+  const w = weekForVariant(base, variant);
   const readGuide = () => speak(`${w.week}회차, ${w.title}. ${w.guide.join(" ")}`, { force: true, mode: "interrupt" });
   return (
     <div className="checklist-backdrop" onClick={onClose}>
@@ -272,18 +279,23 @@ export function CurriculumPanel({
               {w.week}회차 · {w.title}
             </h3>
             <p>{w.summary}</p>
+            {w.variant && (
+              <div className="muted small">
+                🧭 코스 방향을 따릅니다: {variantText(variant)} (메뉴의 🧭 코스 방향에서 바꿈)
+              </div>
+            )}
             <div className="row cur-actions">
               <button
                 className="on"
-                onClick={() => onDemo(w)}
+                onClick={() => onDemo(base)}
                 title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)"
               >
                 ▶ 데모 보기
               </button>
               {w.mock_exam ? (
-                <button onClick={() => onMockExam(w)}>📝 모의 평가 시작</button>
+                <button onClick={() => onMockExam(base)}>📝 모의 평가 시작</button>
               ) : (
-                <button onClick={() => onPractice(w)} title="단계별로 확인하며 연습합니다">
+                <button onClick={() => onPractice(base)} title="단계별로 확인하며 연습합니다">
                   ✈ 단계별 연습 시작
                 </button>
               )}
@@ -292,7 +304,7 @@ export function CurriculumPanel({
             <div className="muted small">
               준비: {w.setup.gps ? "GPS 모드" : "자세모드(ATTI)"} · 바람{" "}
               {w.setup.wind.speed > 0 ? `${w.setup.wind.speed}m/s(돌풍 ±${w.setup.wind.gust})` : "없음"} · 시작{" "}
-              {w.setup.start === "H" ? "이착륙장" : "비상착륙장"}
+              {w.setup.start === "H" ? "이착륙장" : w.setup.start === "F_left" ? "왼쪽 비상착륙장" : "비상착륙장"}
               {w.setup.display === "exam" && " · 보조 표시 없음"}
             </div>
             <h4>목표</h4>

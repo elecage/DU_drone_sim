@@ -154,15 +154,17 @@ impl WasmSim {
 
     /// 수업(커리큘럼 회차) 데모 시작. `ops_json`: 커리큘럼의 demo 배열.
     /// 경로 첫 지점(지상)으로 옮긴 뒤 자동 비행하고, 구간 목록(JSON)을 돌려준다.
+    /// 회차 데모. `variant_json`: 코스 방향(빈 글 = 기본)
     pub fn start_lesson_demo(
         &mut self,
         rules_json: &str,
         ops_json: &str,
+        variant_json: &str,
     ) -> Result<String, JsError> {
         let rules = RulesPack::from_json(rules_json)?;
         let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
-        let course =
-            lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
+        let course = lesson_course(&rules, &ops, lesson_options(variant_json)?)
+            .map_err(|e| JsError::new(&e))?;
         let s = &course.segments[0];
         self.reset(s.start[0], s.start[1], s.start_heading_deg);
         let segs = serde_json::to_string(&course.segments)?;
@@ -465,12 +467,29 @@ pub fn reference_path(rules_json: &str, variant_json: &str) -> Result<Vec<f32>, 
 
 /// 수업(커리큘럼 회차) 데모의 기준 경로 점. 형식은 `reference_path`와 같다
 #[wasm_bindgen]
-pub fn lesson_reference_path(rules_json: &str, ops_json: &str) -> Result<Vec<f32>, JsError> {
+pub fn lesson_reference_path(
+    rules_json: &str,
+    ops_json: &str,
+    variant_json: &str,
+) -> Result<Vec<f32>, JsError> {
     let rules = RulesPack::from_json(rules_json)?;
     let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
     let course =
-        lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
+        lesson_course(&rules, &ops, lesson_options(variant_json)?).map_err(|e| JsError::new(&e))?;
     Ok(polyline_f32(&course))
+}
+
+/// 회차 데모의 코스 옵션(코스 방향만 바꾼다)
+fn lesson_options(variant_json: &str) -> Result<CourseOptions, JsError> {
+    let variant: ExamVariant = if variant_json.trim().is_empty() {
+        ExamVariant::default()
+    } else {
+        serde_json::from_str(variant_json)?
+    };
+    Ok(CourseOptions {
+        variant,
+        ..CourseOptions::default()
+    })
 }
 
 fn polyline_f32(course: &Course) -> Vec<f32> {

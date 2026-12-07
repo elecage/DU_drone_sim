@@ -329,6 +329,7 @@
     {
       "week": 9,
       "id": "w09",
+      "variant": "triangle",
       "title": "삼각비행",
       "summary": "A → B 수평, B → A 상공 45° 대각선 상승(+7.5m), A → D 대각선 하강, D → A 수평.",
       "goals": ["대각선 상승·하강에서 수평·수직 속도를 함께 조절", "각 꼭짓점에서 5초 정지비행"],
@@ -365,6 +366,7 @@
     {
       "week": 10,
       "id": "w10",
+      "variant": "circle",
       "title": "원주비행(러더턴)",
       "summary": "이착륙장 상공에서 기수를 왼쪽으로 돌린 뒤, A지점을 중심으로 반지름 7.5m 원을 그린다.",
       "goals": ["엘리베이터와 러더를 함께 써서 기수가 진행 방향을 보게 원을 돈다", "B·C·D를 지나 이륙지점으로 돌아온다"],
@@ -401,6 +403,7 @@
     {
       "week": 11,
       "id": "w11",
+      "variant": "emergency",
       "title": "비상조작(비상착륙)",
       "summary": "기준고도에서 2m 올라 \"비상\" 구호 후, 1.5배 속도로 비상착륙장까지 직선 하강해 착륙한다.",
       "goals": ["비상착륙장 1m 안, 1m 고도에서 일시 정지 후 착륙", "빠르지만 통제된 하강"],
@@ -434,6 +437,7 @@
     {
       "week": 12,
       "id": "w12",
+      "variant": "emergency",
       "title": "정상접근 및 착륙(자세모드)",
       "summary": "비상착륙장에서 자세모드로 이륙해 이착륙장 상공까지 수평 비행한 뒤 정확히 착륙한다.",
       "goals": ["자세모드로 이착륙장 1m 안에 착륙", "착륙 중 위치 수정은 한 번 이내"],
@@ -463,6 +467,7 @@
     {
       "week": 13,
       "id": "w13",
+      "variant": "crosswind",
       "title": "측풍접근 및 착륙",
       "summary": "기수를 바람이 불어오는 쪽(오른쪽)으로 돌린 채 D지점에서 이착륙장으로 접근·착륙한다.",
       "goals": ["기수가 옆을 본 채 조종자 기준 방향으로 이동", "옆바람 속 착륙"],
@@ -522,16 +527,16 @@
         { "say": "기수 전방 5초.", "check": { "at": "A", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": 0 }, "hold_s": 5 },
         { "say": "E지점까지 직진.", "check": { "at": "E", "r": 2.5, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 3 },
         { "say": "A지점까지 후진.", "check": { "at": "A", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
-        { "say": "삼각비행: B지점.", "check": { "at": "B", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
-        { "say": "A지점 상공 11.5미터.", "check": { "at": "A", "r": 1, "alt_min": 11.0, "alt_max": 12.0 }, "hold_s": 5 },
-        { "say": "D지점.", "check": { "at": "D", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
-        { "say": "A지점.", "check": { "at": "A", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
-        { "say": "원주비행: 이착륙장 상공에서 기수 왼쪽 5초.", "check": { "at": "H", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": -90 }, "hold_s": 5 },
-        { "say": "원을 돌아 C지점을 지나세요.", "check": { "at": "C", "r": 1.5, "alt_min": 3.5, "alt_max": 4.5 } },
-        { "say": "이착륙장 상공으로 돌아와 기수 전방 5초.", "check": { "at": "H", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": 0 }, "hold_s": 5 },
-        { "say": "비상조작: 2미터 상승 후 비상착륙장에 착륙.", "check": { "at": "F_right", "r": 1, "airborne": false } },
+        { "variant": "triangle", "say": "삼각비행: B지점.", "check": { "at": "B", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
+        { "variant": "triangle", "say": "A지점 상공 11.5미터.", "check": { "at": "A", "r": 1, "alt_min": 11.0, "alt_max": 12.0 }, "hold_s": 5 },
+        { "variant": "triangle", "say": "D지점.", "check": { "at": "D", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
+        { "variant": "triangle", "say": "A지점.", "check": { "at": "A", "r": 1, "alt_min": 3.5, "alt_max": 4.5 }, "hold_s": 5 },
+        { "variant": "circle", "say": "원주비행: 이착륙장 상공에서 기수 왼쪽 5초.", "check": { "at": "H", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": -90 }, "hold_s": 5 },
+        { "variant": "circle", "say": "원을 돌아 C지점을 지나세요.", "check": { "at": "C", "r": 1.5, "alt_min": 3.5, "alt_max": 4.5 } },
+        { "variant": "circle", "say": "이착륙장 상공으로 돌아와 기수 전방 5초.", "check": { "at": "H", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": 0 }, "hold_s": 5 },
+        { "variant": "emergency", "say": "비상조작: 2미터 상승 후 비상착륙장에 착륙.", "check": { "at": "F_right", "r": 1, "airborne": false } },
         { "say": "자세모드로 이륙해 이착륙장에 정상 착륙.", "check": { "at": "H", "r": 1, "airborne": false, "mode": "atti" } },
-        { "say": "측풍접근: D지점에서 기수 오른쪽 5초.", "check": { "at": "D", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": 90 }, "hold_s": 5 },
+        { "variant": "crosswind", "say": "측풍접근: D지점에서 기수 오른쪽 5초.", "check": { "at": "D", "r": 1, "alt_min": 3.5, "alt_max": 4.5, "heading": 90 }, "hold_s": 5 },
         { "say": "이착륙장에 착륙하고 시동을 끄세요.", "check": { "at": "H", "r": 1, "airborne": false, "armed": false } }
       ],
       "pass": "전체 비행 자동 채점에서 정지비행 15개 이상 통과"
