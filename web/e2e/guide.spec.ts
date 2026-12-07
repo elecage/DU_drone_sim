@@ -69,7 +69,9 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   // 제자리 고도로 돌아오면 끝까지 센다
   await settleAlt(page, 4);
   await expect(panel).toContainText("가이드 비행을 마쳤습니다", { timeout: 40_000 });
-  expect(await said(page)).toEqual(expect.arrayContaining(["하나.", "둘.", "셋.", "넷.", "다섯."]));
+  // 초 세기는 음성이 느리면 조금 늦게 나온다(밀린 숫자는 셋 이상 쌓일 때만 버림): 마지막 "다섯"까지 기다린다
+  await expect.poll(() => said(page), { timeout: 30_000 }).toContain("다섯.");
+  expect(await said(page)).toContain("하나.");
   // 결과: 고도를 벗어났으니 다시 연습할 회차를 추천
   await expect(panel.locator("tr", { hasText: "이륙비행" })).toBeVisible();
   await expect(panel.getByRole("button", { name: /2회차/ })).toBeVisible();
