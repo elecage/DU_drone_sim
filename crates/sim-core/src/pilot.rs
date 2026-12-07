@@ -365,6 +365,7 @@ mod tests {
                 triangle_right_first: true,
                 circle_ccw: true,
                 emergency_left: true,
+                crosswind_left: true,
             },
         );
         assert!(h < 1.0, "수평 오차 {h}m (허용 1m)");

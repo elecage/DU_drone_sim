@@ -33,6 +33,7 @@ import { GuidePanel, GuideStart } from "./ui/Guide";
 import { buildSteps, maneuverName, type Detail, type ManeuverResult } from "./guide/guide";
 import { GuideRun, type GuideView, type Say } from "./guide/run";
 import {
+  crosswindSideFor,
   loadVariant,
   parseVariant,
   randomVariant,
@@ -1001,6 +1002,9 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     // 시험관이 정하듯 코스 방향을 정한다(무작위 또는 지금 설정)
     const v = examRandom ? randomVariant() : variant;
+    // 측풍접근은 바람이 불어오는 쪽에서(바람이 옆에서 불 때)
+    const side = examRandom ? crosswindSideFor(wind) : null;
+    if (side !== null) v.crosswind_left = side;
     simRef.current?.setVariant(v);
     recordVariantRef.current = v;
     recordStartRef.current = new Date();
@@ -1869,6 +1873,7 @@ export default function App() {
         <div className="panel wind-panel">
           <VariantPanel
             value={variant}
+            windSide={crosswindSideFor(wind)}
             onChange={setVariant}
             locked={
               recording

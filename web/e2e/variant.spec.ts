@@ -7,6 +7,7 @@ const setMirrored = async (page: import("@playwright/test").Page) => {
   await panel.getByRole("radio", { name: /오른쪽\(D\)부터/ }).check();
   await panel.getByRole("radio", { name: /반시계 방향/ }).check();
   await panel.getByRole("radio", { name: /왼쪽 비상착륙장/ }).check();
+  await panel.getByRole("radio", { name: /왼쪽\(B지점/ }).check();
   await panel.getByRole("button", { name: "닫기" }).click();
 };
 
@@ -22,6 +23,7 @@ test("코스 방향을 고르면 기억되고, 데모 비행이 그 방향을 �
   await expect(panel.getByRole("radio", { name: /오른쪽\(D\)부터/ })).toBeChecked();
   await expect(panel.getByRole("radio", { name: /반시계 방향/ })).toBeChecked();
   await expect(panel.getByRole("radio", { name: /왼쪽 비상착륙장/ })).toBeChecked();
+  await expect(panel.getByRole("radio", { name: /왼쪽\(B지점/ })).toBeChecked();
   await panel.getByRole("button", { name: "닫기" }).click();
 
   const voice = page.getByRole("button", { name: /음성 끔/ });
@@ -34,7 +36,9 @@ test("코스 방향을 고르면 기억되고, 데모 비행이 그 방향을 �
     .click();
   await expect
     .poll(async () => (await said(page)).join(" "), { timeout: 15_000 })
-    .toContain("삼각비행은 오른쪽부터, 원주비행은 반시계 방향, 비상착륙은 왼쪽 비상착륙장입니다.");
+    .toContain(
+      "삼각비행은 오른쪽부터, 원주비행은 반시계 방향, 비상착륙은 왼쪽 비상착륙장, 측풍접근은 왼쪽 B지점입니다.",
+    );
   await expect(page.locator(".demo-banner")).toContainText("삼각 D부터 · 원주 반시계 · 비상 좌", { timeout: 30_000 });
   // 데모 중에는 바꿀 수 없다
   await page.getByRole("button", { name: "🧭 코스 방향" }).click();
@@ -88,4 +92,22 @@ test("모의 평가를 무작위로 시작해도 상태 줄에 시험관 지시�
   await expect(page.locator(".panel.top .state-chip.variant")).toContainText(
     /삼각 [BD]부터 · 원주 (반시계|시계) · 비상 [좌우]/,
   );
+});
+
+test("모의 평가를 무작위로 시작하면 측풍접근은 바람이 불어오는 쪽으로 정한다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  // 왼쪽에서 부는 바람
+  await page.getByRole("button", { name: /바람 없음/ }).click();
+  const wp = page.locator(".wind-panel");
+  await wp.locator("input[type=range]").first().fill("3");
+  await wp.locator("input[type=range]").nth(1).fill("270"); // 왼쪽에서 불어옴
+  await page.keyboard.press("Escape");
+  // 연습 설정이 오른쪽이면 코스 방향 창에서 바람 쪽을 알려 준다
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  await expect(page.getByRole("dialog", { name: "코스 방향" })).toContainText("지금 바람은 왼쪽에서 붑니다");
+  await page.getByRole("dialog", { name: "코스 방향" }).getByRole("button", { name: "닫기" }).click();
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  await expect(page.locator(".panel.top .state-chip.variant")).toContainText("측풍 B");
 });
