@@ -34,8 +34,4 @@ jobs:
       - name: 웹 빌드 (WASM 포함)
         working-directory: web
         run: npm run build
-      - name: 웹 E2E (헤드리스 Chromium)
-        working-directory: web
-        run: |
-          npx playwright install --with-deps chromium
-          npm run e2e
+      # 웹 E2E는 40분쯤 걸려 PR 검사에서 뺐다: e2e.yml(main에 머지된 뒤, 또는 직접 실행)

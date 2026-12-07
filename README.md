@@ -38,7 +38,7 @@ cargo test --workspace
 cd web && npm install && npm run dev
 ```
 
-웹 코드 검사와 E2E 테스트(CI에서도 같은 순서로 돕니다):
+웹 코드 검사와 E2E 테스트(PR CI는 검사·빌드까지, E2E는 main에 머지된 뒤 `E2E` 워크플로에서 돌거나 Actions에서 직접 실행):
 
 ```bash
 cd web && npm run lint && npm run format:check
