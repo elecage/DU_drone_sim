@@ -218,7 +218,7 @@ export function maneuverIntro(id: string, v: ExamVariant): string {
     case "normal_landing":
       return "정상접근 및 착륙: 자세모드(ATTI)로 비상착륙장에서 이륙해 이착륙장 상공까지 수평으로 접근한 뒤, 정지하고 수직으로 착륙합니다.";
     case "crosswind_landing":
-      return "측풍접근 및 착륙: 이착륙장에서 이륙해 D지점으로 간 뒤, 기수를 바람 쪽(오른쪽)으로 돌린 채 이착륙장까지 옆으로 접근해 착륙합니다.";
+      return `측풍접근 및 착륙: 이착륙장에서 이륙해 ${v.crosswind_left ? "B지점(왼쪽)" : "D지점(오른쪽)"}으로 간 뒤, 기수를 바람 쪽(${v.crosswind_left ? "왼쪽" : "오른쪽"})으로 돌린 채 이착륙장까지 옆으로 접근해 착륙합니다.`;
     default:
       return MANEUVER_NAME[id] ?? id;
   }

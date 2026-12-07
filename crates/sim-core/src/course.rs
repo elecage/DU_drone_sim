@@ -67,7 +67,7 @@ pub struct Course {
 }
 
 /// 시험관이 정하는 코스 방향. 시험장·시험관마다 다르므로 모든 경우를 데모·채점할 수 있게 한다.
-/// 기본값(모두 false)은 삼각비행 왼쪽(B)부터, 원주비행 시계 방향(B → C → D), 비상착륙 오른쪽(F_right).
+/// 기본값(모두 false)은 삼각비행 왼쪽(B)부터, 원주비행 시계 방향(B → C → D), 비상착륙 오른쪽(F_right), 측풍접근 오른쪽(D).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExamVariant {
@@ -77,6 +77,8 @@ pub struct ExamVariant {
     pub circle_ccw: bool,
     /// 비상착륙을 왼쪽 비상착륙장(F_left)으로(이어서 정상접근도 그곳에서 출발)
     pub emergency_left: bool,
+    /// 측풍접근을 왼쪽(B지점)에서: 바람이 왼쪽에서 불 때. 기수를 왼쪽(바람 쪽)으로 돌린 채 접근
+    pub crosswind_left: bool,
 }
 
 /// 데모 기본값
@@ -553,11 +555,21 @@ impl Builder {
         self.ensure_ground_at(c, c.h_pt, "이륙지점으로 이동");
         self.face(0.0, "기수 전방");
         self.up(h, "이륙");
-        self.say("D지점 이동")
-            .xy(c.d, h, v, "기수 유지한 채 D지점으로 직선 이동");
+        // 바람이 불어오는 쪽 지점(오른쪽 D 또는 왼쪽 B)으로 가서 기수를 바람 쪽으로 돌린다
+        let (p, n, nose, side) = if c.variant.crosswind_left {
+            (c.b, "B", -90.0, "좌측")
+        } else {
+            (c.d, "D", 90.0, "우측")
+        };
+        self.say(&format!("{n}지점 이동")).xy(
+            p,
+            h,
+            v,
+            &format!("기수 유지한 채 {n}지점으로 직선 이동"),
+        );
         self.say("기수 바람 방향")
-            .yaw(90.0, "기수를 바람 방향(우측)으로 90°");
-        self.hover(hs, "D지점 호버링 5초");
+            .yaw(nose, &format!("기수를 바람 방향({side})으로 90°"));
+        self.hover(hs, &format!("{n}지점 호버링 5초"));
         self.say("측풍 접근")
             .xy(c.h_pt, h, v, "기수 유지한 채 이륙지점으로 직선 비행");
         self.hover(hs, "이륙지점 호버링 5초");
@@ -593,7 +605,7 @@ const EXAM_ORDER: [&str; 8] = [
 ];
 
 /// 규정팩으로 1종 실기시험 전체 기동 순서를 만든다. 삼각비행 시작 쪽·원주비행 방향·비상착륙장은
-/// `o.variant`로 정한다(기본: 삼각 B부터, 원주 시계 B→C→D, 비상착륙 오른쪽). 측풍착륙은 바람이 오른쪽에서 불어 D지점.
+/// `o.variant`로 정한다(기본: 삼각 B부터, 원주 시계 B→C→D, 비상착륙 오른쪽, 측풍접근 오른쪽 D지점).
 pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
     let c = Ctx::new(rules, &o);
     let mut bd = Builder {
@@ -1132,6 +1144,7 @@ mod tests {
                     triangle_right_first: true,
                     circle_ccw: true,
                     emergency_left: true,
+                    crosswind_left: true,
                 },
                 ..Default::default()
             },
@@ -1183,6 +1196,9 @@ mod tests {
             .unwrap()
             .start;
         assert!((em_end[0] - f[0]).hypot(em_end[1] - f[1]) < 1e-6 && em_end[2].abs() < 1e-6);
+        // 측풍접근은 왼쪽 B지점에서, 기수 좌측
+        assert!(labels.contains(&"B지점 호버링 5초"));
+        assert!(labels.contains(&"기수를 바람 방향(좌측)으로 90°"));
     }
 
     #[test]
