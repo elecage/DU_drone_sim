@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -42,4 +47,37 @@ jobs:
           wasm-pack build crates/sim-wasm --release --target deno --out-dir ../../supabase/functions/score/wasm --out-name sim_wasm --no-pack
           deno check supabase/functions/score/index.ts
           deno test --allow-read supabase/functions/score/rescore_test.ts
-      # 웹 E2E는 40분쯤 걸려 PR 검사에서 뺐다: e2e.yml(main에 머지된 뒤, 또는 직접 실행)
+
+  # 웹 E2E: 한 번에 돌리면 25분쯤 걸려 6조각(shard)으로 나눠 동시에 돌린다(조각마다 빌드 후 테스트, 7분 안팎).
+  e2e:
+    name: e2e (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-pack 설치
+        run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 웹 의존성 설치
+        working-directory: web
+        run: npm ci
+      - name: 웹 빌드 (WASM 포함)
+        working-directory: web
+        run: npm run build
+      - name: 헤드리스 Chromium 설치
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: 웹 E2E (${{ matrix.shard }}/6)
+        working-directory: web
+        run: npx playwright test --shard=${{ matrix.shard }}/6
