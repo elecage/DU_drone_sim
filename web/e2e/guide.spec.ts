@@ -3,7 +3,9 @@ import { test, expect, open, said } from "./fixtures";
 
 const altOf = async (page: import("@playwright/test").Page) => {
   const t = (await page.locator(".panel.hud").textContent()) ?? "";
-  return Number(/고도\(스키드\)\s*(-?[\d.]+)/.exec(t)?.[1] ?? NaN);
+  // 가이드 중에는 상태 정보 창이 접혀 "고도 4.0 m"만 보인다(지상에서는 0)
+  const m = /고도(?:\(스키드\))?\s*(-?[\d.]+)/.exec(t);
+  return m ? Number(m[1]) : 0;
 };
 
 /** 키를 짧게 눌러 고도를 target ± 0.25m 안으로 맞춘다(키보드 조종은 놓은 뒤에도 조금 더 움직인다) */

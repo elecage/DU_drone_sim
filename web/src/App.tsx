@@ -2147,6 +2147,7 @@ export default function App() {
         {hudFolded ? (
           <div className="hud-mini">
             상태 정보{hud?.crashed ? <span className="bad"> · 추락</span> : hud?.armed ? " · 시동 켜짐" : ""}
+            {hud && !hud.onGround && ` · 고도 ${hud.alt.toFixed(1)} m`}
           </div>
         ) : hud ? (
           <>
