@@ -15,6 +15,8 @@ export const test = base.extend<{ errors: string[] }>({
       window.__said = [];
       // 비행 전 점검의 무작위 기체 이상은 끈다(필요한 테스트만 따로 심는다)
       (window as unknown as { __defect?: string }).__defect ??= "none";
+      // 처음 열 때 나오는 교육 과정 고르기 창은 건너뛴다(그 창을 보는 테스트만 지운다)
+      if (!localStorage.getItem("du-drone-sim.scenario")) localStorage.setItem("du-drone-sim.scenario", "exam1");
       window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
         window.__said.push(u.text);
         setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);

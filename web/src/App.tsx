@@ -15,6 +15,8 @@ import sprayMapJson from "../../maps/practice-paddy.json";
 import sprayRulesJson from "../../rules/spray-basic.json";
 import type { SprayMap } from "./scene/sprayfield";
 import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/Spray";
+import { ScenarioPicker } from "./ui/ScenarioPicker";
+import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -390,8 +392,13 @@ export default function App() {
   const [showExam, setShowExam] = useState(true);
   const closeReplayRef = useRef<() => void>(() => {});
   const togglePathRef = useRef<(k: "refLine" | "zones") => void>(() => {});
-  // ── 방제 교육 ──
-  const [sprayMode, setSprayMode] = useState(false);
+  // ── 교육 과정(시나리오): 1종 실기시험, 방제 실무, … (scenario/scenarios.ts) ──
+  const [scenario, setScenario] = useState<ScenarioId>("exam1");
+  /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
+  const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
+  const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
+  // ── 방제 실무 ──
+  const sprayMode = scenario === "spray";
   const sprayModeRef = useRef(false);
   /** spray_state()(0.1초마다), 방제 모드가 아니면 null */
   const [sprayHud, setSprayHud] = useState<number[] | null>(null);
@@ -415,6 +422,9 @@ export default function App() {
       setCourse({ refPath: info.refPath, segments: info.segments });
       courseRef.current = { refPath: info.refPath, segments: info.segments };
       sim.setWind(windRef.current);
+      // 지난번 과정으로 연다(실기시험이 기본)
+      const saved = loadScenario();
+      if (saved && saved !== "exam1") switchScenarioRef.current(saved);
     };
     // 코스 방향이 바뀌면 기준 경로·허용 범위를 다시 그린다
     sim.onCourse = (refPath, segments) => {
@@ -1499,9 +1509,9 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
   };
 
-  /** 방제 교육으로: 하던 연습·데모·가이드를 멈추고 방제 연습장(논)으로 옮긴다 */
-  const enterSpray = () => {
-    if (!finishRecordingFirst(true)) return;
+  /** 방제 실무로: 하던 연습·데모·가이드를 멈추고 방제 연습장(논)으로 옮긴다. 기록 중에 취소하면 false */
+  const enterSpray = (): boolean => {
+    if (!finishRecordingFirst(true)) return false;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     if (demo) simRef.current?.demo(false);
@@ -1516,7 +1526,7 @@ export default function App() {
     sceneRef.current?.enterSpray(SPRAY_MAP);
     sceneRef.current?.spray?.setHeatVisible(sprayHeat);
     sprayModeRef.current = true;
-    setSprayMode(true);
+    setScenario("spray");
     setSprayStats(null);
     setSprayResult(false);
     // 방제는 보통 GPS 모드로 위치를 잡고 줄을 맞춰 난다
@@ -1526,6 +1536,7 @@ export default function App() {
     speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
       mode: "interrupt",
     });
+    return true;
   };
   /** 실기시험장으로 돌아간다 */
   const exitSpray = () => {
@@ -1534,7 +1545,7 @@ export default function App() {
     sceneRef.current?.exitSpray();
     sceneRef.current?.overlay?.clearTrails();
     sprayModeRef.current = false;
-    setSprayMode(false);
+    setScenario("exam1");
     if (view === "chase" || view === "top") setView("pilot");
     setSprayHud(null);
     setSprayStats(null);
@@ -1553,6 +1564,23 @@ export default function App() {
     simRef.current?.spraySwitch(on);
   };
   toggleSprayRef.current = toggleSpraySwitch;
+
+  /** 교육 과정을 바꾼다: 지금 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
+  const switchScenario = (id: ScenarioId) => {
+    if (scenarioOf(id).status !== "ready") return;
+    setPicker(null);
+    if (id === scenario) {
+      saveScenario(id);
+      return;
+    }
+    if (id === "spray") {
+      if (enterSpray()) saveScenario(id);
+    } else {
+      if (scenario === "spray") exitSpray();
+      saveScenario(id);
+    }
+  };
+  switchScenarioRef.current = switchScenario;
   const showSprayResult = (on: boolean) => {
     if (on) simRef.current?.sprayGrid();
     setSprayResult(on);
@@ -1580,6 +1608,7 @@ export default function App() {
   escRef.current = () => {
     if (rp) return false;
     if (examConfirm) setExamConfirm(false);
+    else if (picker === "open") setPicker(null);
     else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
     else if (inspect) setInspect(null);
@@ -1722,10 +1751,10 @@ export default function App() {
     }
   };
 
-  const session = rp ? "replay" : exam ? "exam" : sprayMode ? "spray" : demo ? "demo" : lesson ? "lesson" : "practice";
+  // 과정(1종 실기시험·방제 실무 …)은 왼쪽 위 과정 버튼이, 그 안에서 지금 하는 일은 이 표시가 보여 준다
+  const session = rp ? "replay" : exam ? "exam" : demo ? "demo" : lesson ? "lesson" : "practice";
   const SESSION_LABEL = {
     replay: "리플레이",
-    spray: "방제 연습",
     exam: "모의 평가",
     demo: demoTitle?.match(/^(\d+회차)/) ? `${demoTitle.match(/^(\d+회차)/)![1]} 데모` : "데모 비행",
     lesson: lesson ? `${lesson.week.week}회차 연습` : "",
@@ -1796,7 +1825,15 @@ export default function App() {
       <canvas ref={canvasRef} className="view" />
       <div className="panel top">
         <strong>동서울대학교 드론 시뮬레이터</strong>
-        <span className="muted">1종</span>
+        <button
+          className="scenario-chip"
+          disabled={!!exam || !!rp}
+          onClick={() => setPicker("open")}
+          title={exam || rp ? "모의 평가·리플레이 중에는 과정을 바꿀 수 없습니다" : "교육 과정 바꾸기"}
+          aria-label={`교육 과정: ${scenarioOf(scenario).name} (바꾸기)`}
+        >
+          {scenarioOf(scenario).icon} {scenarioOf(scenario).name} ▾
+        </button>
         <span className={`mode-badge ${session}`}>
           {SESSION_LABEL[session]}
           {exam && hud && ` ${fmtClock((performance.now() - exam.startedAt) / 1000)}`}
@@ -1814,6 +1851,14 @@ export default function App() {
           </>
         )}
       </div>
+      {picker && (
+        <ScenarioPicker
+          current={scenario}
+          first={picker === "first"}
+          onPick={switchScenario}
+          onClose={() => setPicker(null)}
+        />
+      )}
       {toasts.length > 0 && (
         <div className="toasts" aria-live="polite">
           {toasts.map((t) => (
@@ -1961,9 +2006,6 @@ export default function App() {
                 {voiceBtn}
                 {soundBtn}
                 {displayBtn}
-                <button onClick={exitSpray} title="실기시험장(시험 코스)으로 돌아갑니다">
-                  🎓 실기시험으로
-                </button>
               </>
             ) : exam ? (
               <>
@@ -2046,13 +2088,6 @@ export default function App() {
                 {windBtn}
                 <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
                   {recording ? "■ 기록 종료" : "● 기록 시작"}
-                </button>
-                <button
-                  className="attn"
-                  onClick={enterSpray}
-                  title="논 위에서 약제를 뿌리는 방제 비행을 연습합니다(살포량 지도·비산·운용 기준 채점)"
-                >
-                  🌾 방제 교육
                 </button>
               </>
             )}

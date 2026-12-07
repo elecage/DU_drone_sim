@@ -12,8 +12,10 @@ test("방제 교육: 약액 채우기 → 살포 비행 → 살포 결과 → �
   test.slow();
   await open(page);
   const hud = page.locator(".panel.hud");
-  await page.getByRole("button", { name: "🌾 방제 교육" }).click();
-  await expect(page.locator(".mode-badge")).toHaveText(/방제 연습/);
+  // 왼쪽 위 과정 버튼 → 교육 과정 고르기 → 방제 실무
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "방제 실무 시작" }).click();
+  await expect(page.getByRole("button", { name: /교육 과정: 방제 실무/ })).toBeVisible();
   // 시험 전용 버튼은 숨고, 방제 버튼이 나온다
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "위에서" })).toBeVisible();
@@ -77,11 +79,50 @@ test("방제 교육: 약액 채우기 → 살포 비행 → 살포 결과 → �
   await settings.getByRole("button", { name: /새 작업/ }).click();
   await expect(hud).toContainText("뿌린 양 0.00 L");
 
-  // 실기시험장으로 돌아가면 시험 버튼이 돌아오고, 살포 정보는 사라진다
-  await page.getByRole("button", { name: "🎓 실기시험으로" }).click();
-  await expect(page.locator(".mode-badge")).toHaveText(/자유 연습/);
+  // 실기시험으로 바꾸면 시험 버튼이 돌아오고, 살포 정보는 사라진다
+  await page.getByRole("button", { name: /교육 과정: 방제 실무/ }).click();
+  await page
+    .getByRole("dialog", { name: "교육 과정 고르기" })
+    .getByRole("button", { name: "1종 실기시험 시작" })
+    .click();
+  await expect(page.getByRole("button", { name: /교육 과정: 1종 실기시험/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
   await expect(page.getByRole("button", { name: "위에서" })).toHaveCount(0);
   await expect(hud).not.toContainText("약액");
   await expect(hud).toContainText("지상", { timeout: 10_000 });
+});
+
+test("처음 열면 교육 과정을 고른다: 준비 중 과정은 고를 수 없고, 고른 과정은 다음에 다시 열 때 이어진다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await page.addInitScript(() => {
+    // 첫 방문처럼(한 번만): 고른 과정이 없다
+    if (!sessionStorage.getItem("seen")) {
+      sessionStorage.setItem("seen", "1");
+      localStorage.removeItem("du-drone-sim.scenario");
+    }
+  });
+  await page.goto("/");
+  const picker = page.getByRole("dialog", { name: "교육 과정 고르기" });
+  await expect(picker).toContainText("무엇을 연습할까요?");
+  for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "정찰·감시"])
+    await expect(picker.getByRole("group", { name: new RegExp(name) })).toBeVisible();
+  await expect(picker.getByRole("button", { name: "FPV 비행 시작" })).toBeDisabled();
+  await expect(picker.getByRole("group", { name: /수색·구조/ })).toContainText("준비 중");
+  await picker.getByRole("button", { name: "방제 실무 시작" }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator(".panel.hud")).toContainText("약액 0.0 / 10 L", { timeout: 30_000 });
+
+  // 다시 열면 고르기 창 없이 방제 실무로
+  await page.reload();
+  await expect(page.locator(".panel.hud")).toContainText("약액", { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /교육 과정: 방제 실무/ })).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  // Esc로 고르기 창을 닫는다
+  await page.getByRole("button", { name: /교육 과정: 방제 실무/ }).click();
+  await expect(picker).toContainText("교육 과정 바꾸기");
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
 });
