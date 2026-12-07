@@ -29,6 +29,9 @@ import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { VariantPanel } from "./ui/Variant";
+import { GuidePanel, GuideStart } from "./ui/Guide";
+import { buildSteps, maneuverName, type Detail, type ManeuverResult } from "./guide/guide";
+import { GuideRun, type GuideView, type Say } from "./guide/run";
 import {
   loadVariant,
   parseVariant,
@@ -72,6 +75,7 @@ import {
   setVoice,
   speak,
   stopSpeaking,
+  isSpeaking,
   whenQuiet,
   voiceSupported,
   type CheckItem,
@@ -224,6 +228,11 @@ export default function App() {
   /** 기록을 시작할 때의 코스 방향(채점·저장에 붙인다) */
   const recordVariantRef = useRef<ExamVariant>(activeVariant);
   const [examRandom, setExamRandom] = useState(true);
+  // 가이드 비행: 시험 코스(또는 기동 하나)를 직접 날며 단계 안내·조작법·교정 음성을 듣는다
+  const [guideStartOpen, setGuideStartOpen] = useState(false);
+  const guideRef = useRef<{ run: GuideRun; title: string; full: boolean; recording: boolean } | null>(null);
+  const [guideView, setGuideView] = useState<GuideView | null>(null);
+  const [guideResults, setGuideResults] = useState<ManeuverResult[]>([]);
   const examRef = useRef(exam);
   examRef.current = exam;
   const [examConfirm, setExamConfirm] = useState(false);
@@ -738,8 +747,9 @@ export default function App() {
     sceneRef.current?.inspect(camFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camKey]);
-  // 점검하는 동안(점검표·기체 점검)은 왼쪽 아래 상태 정보 창을 접어 기체를 가리지 않게 하고, 끝나면 되돌린다
-  const inspectingUi = showChecklist || !!inspect;
+  // 점검하는 동안(점검표·기체 점검)과 가이드 비행 중에는 왼쪽 아래 상태 정보 창을 접어 안내 창·기체를 가리지 않게 하고,
+  // 끝나면 되돌린다
+  const inspectingUi = showChecklist || !!inspect || !!guideView;
   const foldBefore = useRef<boolean | null>(null);
   useEffect(() => {
     if (inspectingUi) {
@@ -978,6 +988,7 @@ export default function App() {
 
   // ── 모의 평가 ──
   const startExam = () => {
+    if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setExamConfirm(false);
     setLesson(null);
@@ -1117,6 +1128,7 @@ export default function App() {
       simRef.current?.demo(false);
       stopSpeaking();
     } else {
+      if (guideRef.current) stopGuide({ discard: true });
       sceneRef.current?.overlay?.clearTrails();
       setRecorded(null);
       setLesson(null);
@@ -1148,6 +1160,7 @@ export default function App() {
     localStorage.setItem("du-drone-sim.curriculum.week", id);
   };
   const lessonDemo = (w: Week) => {
+    if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
     setLesson(null);
@@ -1177,7 +1190,111 @@ export default function App() {
       if (gen === briefingGen.current) start();
     });
   };
+  // ── 가이드 비행 ──
+  const sayAll = (items: Say[]) => {
+    for (const x of items) speak(x.text, { mode: x.mode, keep: x.keep });
+  };
+  /** 가이드를 끝낸다. 시험 코스 전체를 날던 중 그만두면 기록은 버린다 */
+  const stopGuide = (opts: { discard?: boolean } = {}) => {
+    const g = guideRef.current;
+    guideRef.current = null;
+    setGuideView(null);
+    sceneRef.current?.overlay?.setGuideTarget(null);
+    sceneRef.current?.overlay?.clearLesson();
+    if (g?.recording && recordingRef.current) {
+      if (opts.discard) discardRef.current = true;
+      simRef.current?.record(false);
+      recordingRef.current = false;
+    }
+  };
+  const startGuide = async (maneuver: string, detail: Detail) => {
+    setGuideStartOpen(false);
+    const sim = simRef.current;
+    if (!sim) return;
+    if (guideRef.current) stopGuide({ discard: true });
+    cancelBriefing();
+    if (demo) sim.demo(false);
+    setLesson(null);
+    setInspect(null);
+    setShowChecklist(false);
+    setOpenPanel(null);
+    finishRecordingFirst(false);
+    sim.rth(false);
+    sim.reset(coursePoint("H"));
+    sceneRef.current?.overlay?.clearTrails();
+    setRecorded(null);
+    const { segments, refPath } = await sim.guideCourse(maneuver, variant);
+    sceneRef.current?.overlay?.showLesson(refPath, segments);
+    const run = new GuideRun(buildSteps(segments), detail, variant, stickMode, inputSource === "키보드");
+    const full = maneuver === "";
+    // 시험 코스 전체는 기록해서 끝나면 자동 채점 결과도 보여 준다
+    if (full) {
+      recordStartRef.current = new Date();
+      recordedDemoRef.current = false;
+      recordKindRef.current = "practice";
+      recordVariantRef.current = variant;
+      discardRef.current = false;
+      recDamageRef.current = [];
+      recordingRef.current = true;
+      sim.record(true);
+    }
+    const title = `가이드 비행 · ${full ? "시험 코스 전체" : maneuverName(maneuver)}`;
+    guideRef.current = { run, title, full, recording: full };
+    setGuideResults([]);
+    speak(`${title}을 시작합니다.`, { mode: "interrupt", keep: true });
+    sayAll(run.start(performance.now() / 1000));
+    setGuideView(run.current);
+  };
+  // 상태가 바뀔 때마다 가이드 진행·교정
+  useEffect(() => {
+    const g = guideRef.current;
+    if (!g || !hud || rp) return;
+    const run = g.run;
+    if (run.finished) return;
+    if (hud.crashed) {
+      speak("추락했습니다. 가이드 비행을 멈춥니다. 이착륙장으로 리셋한 뒤 다시 시작하세요.", { mode: "interrupt" });
+      toastRef.current("추락해서 가이드 비행을 멈췄습니다", "bad");
+      stopGuide({ discard: true });
+      return;
+    }
+    run.mode = stickMode;
+    run.keyboard = inputSource === "키보드";
+    const said = run.update(
+      {
+        x: hud.x,
+        y: hud.y,
+        alt: hud.alt,
+        heading: hud.heading > 180 ? hud.heading - 360 : hud.heading,
+        onGround: hud.onGround,
+        armed: hud.armed,
+        speed: hud.speed,
+        gpsActive: hud.gps.active,
+        crashed: hud.crashed,
+      },
+      // 리셋하면 시뮬레이터 시간이 0으로 돌아가므로 벽시계로 센다
+      performance.now() / 1000,
+      !isSpeaking(),
+    );
+    sayAll(said);
+    const v = run.current;
+    setGuideView(v);
+    const s = v.step;
+    const showTarget = s && !v.done && s.kind !== "arm" && s.kind !== "ground";
+    sceneRef.current?.overlay?.setGuideTarget(showTarget ? s.target : null, v.status);
+    if (run.finished) {
+      setGuideResults(run.summary());
+      sceneRef.current?.overlay?.setGuideTarget(null);
+      if (g.recording && recordingRef.current) {
+        simRef.current?.record(false);
+        recordingRef.current = false;
+        g.recording = false;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud]);
+
   const startLesson = (w: Week) => {
+    if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setShowCurriculum(false);
     if (demo) simRef.current?.demo(false);
@@ -1313,6 +1430,7 @@ export default function App() {
     if (!scene || !course) return;
     // 데모 안내 중에 리플레이를 열면 데모를 시작하지 않는다
     cancelBriefing();
+    if (guideRef.current && !guideRef.current.run.finished) stopGuide({ discard: true });
     const replay = new Replay(data, stride, airframeInfoRef.current, wind, damage);
     const segOf = sampleSegments(perSample, course.refPath);
     const session: ReplaySession = { replay, perSample, segOf, exam, title, damage };
@@ -1604,6 +1722,13 @@ export default function App() {
                   📝 모의 평가
                 </button>
                 <button
+                  className={guideView ? "on" : ""}
+                  onClick={() => (guideView ? stopGuide({ discard: true }) : setGuideStartOpen(true))}
+                  title="시험 코스를 직접 비행하며 다음 동작·조종기 조작·구호를 듣고, 벗어나면 음성으로 바로잡습니다"
+                >
+                  🧑‍🏫 {guideView ? "가이드 그만" : "가이드 비행"}
+                </button>
+                <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
                   title="15회차 과정: 회차별 조종 가이드, 데모, 조종기 조작 안내, 단계별 연습"
@@ -1750,7 +1875,9 @@ export default function App() {
                 ? "기록 중에는 바꿀 수 없습니다(기록을 마친 뒤 바꾸세요)"
                 : demo || briefing
                   ? "데모 비행 중에는 바꿀 수 없습니다"
-                  : undefined
+                  : guideView && !guideView.done
+                    ? "가이드 비행 중에는 바꿀 수 없습니다"
+                    : undefined
             }
             onClose={() => setOpenPanel(null)}
           />
@@ -1810,6 +1937,38 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {guideStartOpen && (
+        <GuideStart
+          variant={variant}
+          onStart={(m, d) => void startGuide(m, d)}
+          onCancel={() => setGuideStartOpen(false)}
+        />
+      )}
+      {guideView && guideRef.current && !rp && (
+        <GuidePanel
+          title={guideRef.current.title}
+          view={guideView}
+          results={guideResults}
+          sticks={hud?.sticks ?? null}
+          mode={stickMode}
+          onRepeat={() => sayAll(guideRef.current?.run.repeat(performance.now() / 1000) ?? [])}
+          onRetry={() => sayAll(guideRef.current?.run.retryManeuver(performance.now() / 1000) ?? [])}
+          onSkip={() => sayAll(guideRef.current?.run.skip(performance.now() / 1000) ?? [])}
+          onStop={() => {
+            const done = guideRef.current?.run.finished;
+            stopGuide({ discard: !done });
+            if (!done) stopSpeaking();
+          }}
+          onPractice={(wk) => {
+            stopGuide();
+            const w = curriculum.weeks.find((x) => x.week === wk);
+            if (w) {
+              selectWeek(w.id);
+              setShowCurriculum(true);
+            }
+          }}
+        />
       )}
       {lesson && !rp && !exam && !demo && !inspect && (
         <LessonCoach

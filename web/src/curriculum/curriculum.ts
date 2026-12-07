@@ -376,6 +376,11 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   pump();
 }
 
+/** 말하고 있거나 말할 것이 남았는지 */
+export function isSpeaking(): boolean {
+  return voiceSupported && (!!current || pending.length > 0);
+}
+
 /** 지금 말하는 것과 대기 중인 말을 모두 마치면(또는 최대 `maxMs` 뒤) 풀린다 */
 export function whenQuiet(maxMs = 20000): Promise<void> {
   const until = Date.now() + maxMs;

@@ -1,6 +1,7 @@
 // 회차별 과정: 회차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
 import type { StickMode } from "../input/input";
 import type { Sticks as StickValues } from "../sim/protocol";
+export type { StickValues };
 import {
   curriculum,
   speak,

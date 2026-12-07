@@ -1,0 +1,96 @@
+// 가이드 비행: 단계 안내(할 일·조작법·구호), 진행 판정, 교정 음성, 결과 요약, 전체 코스 기록
+import { test, expect, open, said } from "./fixtures";
+
+const altOf = async (page: import("@playwright/test").Page) => {
+  const t = (await page.locator(".panel.hud").textContent()) ?? "";
+  return Number(/고도\(스키드\)\s*(-?[\d.]+)/.exec(t)?.[1] ?? NaN);
+};
+
+/** 키를 짧게 눌러 고도를 target ± 0.25m 안으로 맞춘다(키보드 조종은 놓은 뒤에도 조금 더 움직인다) */
+async function settleAlt(page: import("@playwright/test").Page, target: number) {
+  let stable = 0;
+  for (let i = 0; i < 60 && stable < 2; i++) {
+    const a = await altOf(page);
+    if (Math.abs(a - target) <= 0.25) {
+      stable++;
+      await page.waitForTimeout(300);
+      continue;
+    }
+    stable = 0;
+    const key = a < target ? "KeyW" : "KeyS";
+    await page.keyboard.down(key);
+    await page.waitForTimeout(Math.min(400, 120 + Math.abs(a - target) * 150));
+    await page.keyboard.up(key);
+    await page.waitForTimeout(700);
+  }
+}
+
+test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안내하고, 벗어나면 바로잡고, 끝나면 결과를 보여 준다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.slow();
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "🧑‍🏫 가이드 비행" }).click();
+  const dlg = page.getByRole("dialog", { name: "가이드 비행 시작" });
+  await dlg.getByRole("combobox", { name: "비행할 기동" }).selectOption({ label: "이륙비행만" });
+  await expect(dlg.getByRole("radio", { name: /자세히/ })).toBeChecked();
+  await dlg.getByRole("button", { name: "시작" }).click();
+
+  const panel = page.getByRole("region", { name: "가이드 비행" });
+  await expect(panel).toContainText("시동을 거세요");
+  await expect(panel).toContainText("E 키");
+  await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("가이드 비행 · 이륙비행을 시작합니다"));
+
+  // 시동 → 상승 단계
+  await page.keyboard.press("KeyE");
+  await expect(panel).toContainText("4미터 높이까지 수직으로 상승", { timeout: 10_000 });
+  await expect(panel).toContainText("W 키");
+  await page.keyboard.down("KeyW");
+  await expect.poll(() => altOf(page), { timeout: 20_000 }).toBeGreaterThan(3.75);
+  await page.keyboard.up("KeyW");
+
+  // 정지 5초 단계: 구호 표시, 범위 안에서 초를 센다
+  await expect(panel).toContainText("5초 정지하세요", { timeout: 10_000 });
+  await expect(panel).toContainText("에일러론 이상 무");
+  // 일부러 위로 벗어나면 "조금 내려가세요"
+  await page.keyboard.down("KeyW");
+  await expect.poll(() => altOf(page), { timeout: 10_000 }).toBeGreaterThan(4.8);
+  await page.keyboard.up("KeyW");
+  // 화면에는 바로, 음성은 단계 안내를 다 읽은 뒤
+  await expect(panel).toContainText("💬 조금 내려가세요", { timeout: 10_000 });
+  await expect(panel.locator(".guide-status")).toHaveClass(/bad/);
+  await expect.poll(() => said(page), { timeout: 30_000 }).toContainEqual(expect.stringContaining("조금 내려가세요"));
+  // 제자리 고도로 돌아오면 끝까지 센다
+  await settleAlt(page, 4);
+  await expect(panel).toContainText("가이드 비행을 마쳤습니다", { timeout: 40_000 });
+  expect(await said(page)).toEqual(expect.arrayContaining(["하나.", "둘.", "셋.", "넷.", "다섯."]));
+  // 결과: 고도를 벗어났으니 다시 연습할 회차를 추천
+  await expect(panel.locator("tr", { hasText: "이륙비행" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /2회차/ })).toBeVisible();
+  await panel.getByRole("button", { name: "닫기" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("가이드 비행(시험 코스 전체)은 기록을 시작하고, 그만두면 기록은 남기지 않는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "🧑‍🏫 가이드 비행" }).click();
+  const dlg = page.getByRole("dialog", { name: "가이드 비행 시작" });
+  await dlg.getByRole("radio", { name: /구호만/ }).check();
+  await dlg.getByRole("button", { name: "시작" }).click();
+  const panel = page.getByRole("region", { name: "가이드 비행" });
+  await expect(panel).toContainText("시험 코스 전체");
+  await expect(page.getByRole("button", { name: "■ 기록 종료" })).toBeVisible();
+  // 가이드 중에는 코스 방향을 바꿀 수 없다
+  await page.getByRole("button", { name: "🧭 코스 방향" }).click();
+  await expect(page.getByRole("dialog", { name: "코스 방향" })).toContainText("바꿀 수 없습니다");
+  await page.getByRole("dialog", { name: "코스 방향" }).getByRole("button", { name: "닫기" }).click();
+  await panel.getByRole("button", { name: "그만" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "● 기록 시작" })).toBeVisible();
+  await expect(page.locator(".panel.result")).toHaveCount(0);
+});
