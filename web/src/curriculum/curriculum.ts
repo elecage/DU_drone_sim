@@ -318,8 +318,9 @@ function pump() {
   u.onstart = () => {
     startedAt = performance.now();
   };
-  // 어림한 소리 길이: 끝 알림이 소리보다 일찍 와도(윈도우) 다음 말이 앞 말을 자르지 않게 이만큼은 기다린다
-  const estMs = 100 + (u.text.length * 110) / u.rate;
+  // 어림한 소리 길이(실제보다 짧게 잡음): 끝 알림이 소리보다 아주 일찍 와도(윈도우) 다음 말이 앞 말을 자르지 않게
+  // 이만큼은 기다린다. 끝 알림이 제때 오는 브라우저(맥 등)에서는 거의 걸리지 않는다
+  const estMs = 80 + (u.text.length * 60) / u.rate;
   const done = () => {
     // 취소된 뒤 늦게 온 끝 알림은 무시한다
     if (gen !== generation || current !== u) return;

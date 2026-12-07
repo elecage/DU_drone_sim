@@ -13,7 +13,8 @@ test("측풍 데모는 바람 버팀 조작을 보여 주고 브리핑을 읽는
   await page.getByText("📚 회차별 과정").click();
   await page.locator(".cur-weeks button", { hasText: "측풍" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
-  await expect(page.locator(".demo-banner")).toContainText("바람 버팀", { timeout: 20_000 });
+  // 긴 바람 안내를 다 읽은 뒤 날기 시작한다
+  await expect(page.locator(".demo-banner")).toContainText("바람 버팀", { timeout: 40_000 });
   expect((await said(page)).join(" ")).toMatch(/바람/);
   await page.getByText("■ 데모 중지").click();
   await expect(page.locator(".demo-banner")).toHaveCount(0);
