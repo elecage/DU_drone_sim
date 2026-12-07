@@ -1,6 +1,8 @@
 // 화면 표시 설정: 보조 창(상태 정보·미니맵·도움말·데모 안내)과 경로 표시(기준 경로·허용 범위·궤적)를 켜고 끈다.
 // 연습 단계에 맞게 고르고, "실전처럼"은 실제 시험처럼 보조 표시를 모두 끈다. 설정은 브라우저에 저장된다.
+import { useEffect, useState } from "react";
 import { COLORS } from "../scene/paths";
+import { koVoice, koVoices, loadVoiceName, saveVoiceName, speakTest, voiceSupported } from "../curriculum/curriculum";
 
 export interface DisplaySettings {
   hud: boolean;
@@ -114,12 +116,57 @@ export function DisplayPanel({
           궤적 지우기
         </button>
       )}
+      {!replay && <VoicePicker />}
       {!replay && !value.hud && (
         <div className="muted small">
           상태 정보를 숨겨도 GPS 끊김·자동 귀환 중단 같은 경고는 화면 위쪽에 표시됩니다.
         </div>
       )}
     </div>
+  );
+}
+
+/** 음성 고르기와 들어 보기(윈도우에서 말이 끊기거나 어색하면 다른 음성을 골라 본다) */
+function VoicePicker() {
+  const [voices, setVoices] = useState(() => koVoices());
+  const [name, setName] = useState(() => loadVoiceName() ?? "");
+  useEffect(() => {
+    if (!voiceSupported) return;
+    const update = () => setVoices(koVoices());
+    speechSynthesis.addEventListener("voiceschanged", update);
+    return () => speechSynthesis.removeEventListener("voiceschanged", update);
+  }, []);
+  if (!voiceSupported) return null;
+  const auto = koVoice();
+  return (
+    <>
+      <div className="muted small">음성</div>
+      <div className="row">
+        <select
+          aria-label="음성 고르기"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            saveVoiceName(e.target.value || null);
+          }}
+        >
+          <option value="">자동{!name && auto ? ` (${auto.name})` : ""}</option>
+          {voices.map((v) => (
+            <option key={v.name} value={v.name}>
+              {v.name}
+              {v.localService ? "" : " · 온라인"}
+            </option>
+          ))}
+        </select>
+        <button onClick={speakTest} title="시험 구호와 초 세기를 들어 봅니다">
+          🔊 들어 보기
+        </button>
+      </div>
+      <div className="muted small">
+        윈도우에서 말이 끊기거나 어색하면 다른 음성을 골라 들어 보세요. 엣지(Edge) 브라우저의 “Natural” 음성이 가장
+        매끄럽습니다.
+      </div>
+    </>
   );
 }
 

@@ -70,3 +70,17 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
   await page.reload();
   await expect(page.locator(".panel.hud")).toContainText("내 조종기(보정값)", { timeout: 30_000 });
 });
+
+test("Flysky FS-i6를 고르면 엘리베이터(채널 2)가 반대로 읽힌다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  await panel.getByRole("radio", { name: /Flysky FS-i6/ }).check();
+  await expect(panel).toContainText("Flysky FS-i6 연결 방법");
+  const bars = panel.getByLabel("스틱 동작");
+  await setAxes(page, [0, -1, 0, 0]); // 엘리베이터 스틱을 밀면 채널 2 값이 작아진다
+  await expect(bars.locator('[data-fn="pitch"] .fn-val')).toHaveText("+100%");
+  await page.reload();
+  await expect(page.locator(".panel.hud")).toContainText("Flysky FS-i6");
+});

@@ -27,7 +27,7 @@ import { supabase } from "./supabase";
 import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
-import { WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
+import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, emptyResult, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
 import {
@@ -725,7 +725,10 @@ export default function App() {
     const el = document.querySelector<HTMLElement>(".panel.controls");
     const app = el?.closest<HTMLElement>(".app");
     if (!el || !app) return;
+    const top = document.querySelector<HTMLElement>(".panel.top");
     const update = () => {
+      // 툴바가 왼쪽 위 상태 줄(시동·모드·바람)을 덮지 않게 상태 줄 오른쪽 끝을 알려 준다
+      if (top) app.style.setProperty("--top-right", `${Math.round(top.getBoundingClientRect().right)}px`);
       if (el.hidden) return; // 리플레이 중에는 툴바가 숨는다: 마지막 위치를 그대로 쓴다
       // 툴바 아래에 매달린 "숨기기" 탭까지 포함
       const tab = el.querySelector<HTMLElement>(".menu-fold.tab");
@@ -734,6 +737,7 @@ export default function App() {
     };
     const ro = new ResizeObserver(update);
     ro.observe(el);
+    if (top) ro.observe(top);
     update();
     window.addEventListener("resize", update);
     return () => {
@@ -1361,6 +1365,7 @@ export default function App() {
           <>
             <span className={`state-chip ${armed ? "armed" : ""}`}>{armed ? "시동 켜짐" : "시동 꺼짐"}</span>
             <span className={`state-chip ${hud.gps.active ? "gps" : "atti"}`}>{hud.gps.active ? "GPS" : "ATTI"}</span>
+            <WindChip wx={hud.windX} wy={hud.windY} />
           </>
         )}
       </div>
