@@ -65,6 +65,50 @@ export interface LiveState {
   speed: number;
   gpsActive: boolean;
   crashed: boolean;
+  /** 바람(흘러가는 방향, m/s, 오른쪽 +x·앞 +y). 없으면 무풍 */
+  windX?: number;
+  windY?: number;
+}
+
+/** 이 세기(m/s) 이상이면 자세모드에서 바람 대응을 안내한다 */
+export const WIND_ADVICE_MPS = 1.5;
+
+/** 자세모드에서 바람을 버티는 법(GPS 모드이거나 바람이 약하면 null) */
+export function windAdvice(L: LiveState, mode: StickMode, keyboard: boolean): { text: string; how: string } | null {
+  const wx = L.windX ?? 0;
+  const wy = L.windY ?? 0;
+  const v = Math.hypot(wx, wy);
+  if (L.gpsActive || v < WIND_ADVICE_MPS) return null;
+  return {
+    text: `${dirWords(-wx, -wy)}에서 바람이 초속 ${Math.round(v)}미터로 붑니다. 바람 쪽으로 살짝 기울여 버티세요.`,
+    how: moveSticks(-wx, -wy, 0, L.heading, mode, keyboard),
+  };
+}
+
+/** 구호를 알아들었는지: 띄어쓰기·문장부호를 빼고, 들은 말에 구호가 들어 있거나 글자 쌍이 절반 넘게 같으면 */
+export function callMatches(call: string, heard: string): boolean {
+  const norm = (t: string) => t.replace(/[\s.,!?~·"'“”]/g, "");
+  const c = norm(call);
+  const h = norm(heard);
+  if (!c || !h) return false;
+  if (h.includes(c)) return true;
+  const pairs = (t: string) => {
+    const out: string[] = [];
+    for (let i = 0; i < t.length - 1; i++) out.push(t.slice(i, i + 2));
+    return out.length ? out : [t];
+  };
+  const a = pairs(c);
+  const b = pairs(h);
+  const pool = [...b];
+  let same = 0;
+  for (const x of a) {
+    const k = pool.indexOf(x);
+    if (k >= 0) {
+      same++;
+      pool.splice(k, 1);
+    }
+  }
+  return (2 * same) / (a.length + b.length) >= 0.5 || same / a.length >= 0.7;
 }
 
 export const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
@@ -391,9 +435,19 @@ export function correction(
   if (d.eh > lim) {
     const off = dirWords(-d.back[0], -d.back[1]);
     const back = dirWords(d.back[0], d.back[1]);
+    // 자세모드에서 바람 부는 쪽으로 밀렸으면 바람 탓임을 알려 준다
+    const wx = L.windX ?? 0;
+    const wy = L.windY ?? 0;
+    const wv = Math.hypot(wx, wy);
+    const byWind =
+      !L.gpsActive &&
+      wv >= WIND_ADVICE_MPS &&
+      (-d.back[0] * wx + -d.back[1] * wy) / (Math.hypot(...d.back) * wv || 1) > 0.6;
     return {
       key: `pos:${back}`,
-      text: `${toward(off)} 벗어났습니다. ${toward(back)} 돌아오세요.`,
+      text: byWind
+        ? `바람에 ${toward(off)} 밀렸습니다. ${toward(back)} 돌아오고, 바람 쪽으로 조금 더 버티세요.`
+        : `${toward(off)} 벗어났습니다. ${toward(back)} 돌아오세요.`,
       how: moveSticks(d.back[0], d.back[1], 0, L.heading, mode, keyboard),
     };
   }
@@ -454,6 +508,8 @@ export interface ManeuverResult {
   corrections: number;
   seconds: number;
   skipped: boolean;
+  /** 구호 듣기를 켰을 때: [알아들은 구호 수, 구호가 있는 단계 수] */
+  calls?: [number, number];
 }
 
 export const maneuverName = (id: string) => MANEUVER_NAME[id] ?? id;
