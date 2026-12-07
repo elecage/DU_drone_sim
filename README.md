@@ -279,7 +279,7 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 ## 앞으로 할 일
 
 - 남은 일(백로그): [docs/ROADMAP.md](docs/ROADMAP.md)
-- 방제 교육 시뮬레이터 확장 방안: [docs/spraying-sim-plan.md](docs/spraying-sim-plan.md)
+- 방제 교육 시뮬레이터 확장 방안: [docs/spraying-sim-plan.md](docs/spraying-sim-plan.md), 방제 실무 15회차 과정: [docs/spraying-curriculum.md](docs/spraying-curriculum.md)
 
 ## 라이선스
 
