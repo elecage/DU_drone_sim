@@ -227,7 +227,7 @@ const sino = (n: number) =>
  * ("첫 번째"의 "번째"는 그대로).
  */
 export function speechText(t: string): string {
-  return t.replace(/(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+  return t.replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
 }
 
 /** 문장(마침표·물음표·느낌표·줄바꿈) 단위로 자르고, 너무 긴 문장은 쉼표에서 한 번 더 자른다 */
