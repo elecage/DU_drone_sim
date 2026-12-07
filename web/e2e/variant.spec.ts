@@ -114,6 +114,7 @@ test("모의 평가를 무작위로 시작하면 측풍접근은 바람이 불�
 
 test("회차 연습도 코스 방향을 따른다: 원주비행 반시계·측풍접근 왼쪽·비상착륙장 왼쪽", async ({ page, errors }) => {
   void errors;
+  test.slow(); // 회차 세 개를 열고 연습을 두 번 시작한다(CI에서 1분을 넘길 수 있다)
   await open(page);
   await setMirrored(page);
   const cur = page.getByRole("dialog", { name: "회차별 과정" });
