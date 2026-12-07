@@ -37,7 +37,8 @@ import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from
 import { VariantPanel } from "./ui/Variant";
 import { GuidePanel, GuideStart } from "./ui/Guide";
 import { buildSteps, maneuverName, type Detail, type ManeuverResult } from "./guide/guide";
-import { GuideRun, type GuideView, type Say } from "./guide/run";
+import { GuideRun, type GuideOptions, type GuideView, type Say } from "./guide/run";
+import { CallListener, type ListenState } from "./guide/listen";
 import {
   crosswindSideFor,
   loadVariant,
@@ -1291,6 +1292,9 @@ export default function App() {
   const stopGuide = (opts: { discard?: boolean } = {}) => {
     const g = guideRef.current;
     guideRef.current = null;
+    listenerRef.current?.stop();
+    listenerRef.current = null;
+    setListenState(null);
     setGuideView(null);
     sceneRef.current?.overlay?.setGuideTarget(null);
     sceneRef.current?.overlay?.clearLesson();
@@ -1300,7 +1304,11 @@ export default function App() {
       recordingRef.current = false;
     }
   };
-  const startGuide = async (maneuver: string, detail: Detail) => {
+  /** 구호 듣기(마이크): 듣는 중인 인식기와 상태, 안내 음성이 끝난 시각(이전에 시작된 말은 안내 소리로 본다) */
+  const listenerRef = useRef<CallListener | null>(null);
+  const [listenState, setListenState] = useState<ListenState | null>(null);
+  const ttsBusyUntil = useRef(0);
+  const startGuide = async (maneuver: string, detail: Detail, gopts: GuideOptions = {}) => {
     setGuideStartOpen(false);
     const sim = simRef.current;
     if (!sim) return;
@@ -1318,7 +1326,24 @@ export default function App() {
     setRecorded(null);
     const { segments, refPath } = await sim.guideCourse(maneuver, variant);
     sceneRef.current?.overlay?.showLesson(refPath, segments);
-    const run = new GuideRun(buildSteps(segments), detail, variant, stickMode, inputSource === "키보드");
+    const run = new GuideRun(buildSteps(segments), detail, variant, stickMode, inputSource === "키보드", gopts);
+    if (gopts.listenCalls) {
+      const l = new CallListener(
+        (text, startedAt) => {
+          const g = guideRef.current;
+          // 안내 음성이 나오는 중에 시작된 말은 스피커 소리일 수 있어 버린다
+          if (!g || startedAt < ttsBusyUntil.current) return;
+          sayAll(g.run.hearCall(text, performance.now() / 1000));
+          setGuideView(g.run.current);
+        },
+        (st) => {
+          setListenState(st);
+          if (st === "denied") toastRef.current("마이크를 쓸 수 없어 구호 듣기를 껐습니다(브라우저 권한 확인)", "warn");
+        },
+      );
+      listenerRef.current = l;
+      l.start();
+    }
     const full = maneuver === "";
     // 시험 코스 전체는 기록해서 끝나면 자동 채점 결과도 보여 준다
     if (full) {
@@ -1352,6 +1377,7 @@ export default function App() {
     }
     run.mode = stickMode;
     run.keyboard = inputSource === "키보드";
+    if (isSpeaking()) ttsBusyUntil.current = performance.now() + 500;
     const said = run.update(
       {
         x: hud.x,
@@ -1363,6 +1389,8 @@ export default function App() {
         speed: hud.speed,
         gpsActive: hud.gps.active,
         crashed: hud.crashed,
+        windX: hud.windX,
+        windY: hud.windY,
       },
       // 리셋하면 시뮬레이터 시간이 0으로 돌아가므로 벽시계로 센다
       performance.now() / 1000,
@@ -1377,6 +1405,9 @@ export default function App() {
     if (run.finished) {
       setGuideResults(run.summary());
       sceneRef.current?.overlay?.setGuideTarget(null);
+      listenerRef.current?.stop();
+      listenerRef.current = null;
+      setListenState(null);
       if (g.recording && recordingRef.current) {
         simRef.current?.record(false);
         recordingRef.current = false;
@@ -2195,7 +2226,7 @@ export default function App() {
       {guideStartOpen && (
         <GuideStart
           variant={variant}
-          onStart={(m, d) => void startGuide(m, d)}
+          onStart={(m, d, o) => void startGuide(m, d, o)}
           onCancel={() => setGuideStartOpen(false)}
         />
       )}
@@ -2204,6 +2235,7 @@ export default function App() {
           title={guideRef.current.title}
           view={guideView}
           results={guideResults}
+          listen={listenState}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
           onRepeat={() => sayAll(guideRef.current?.run.repeat(performance.now() / 1000) ?? [])}

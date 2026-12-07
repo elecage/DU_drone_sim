@@ -3,7 +3,8 @@ import { useState } from "react";
 import rules from "../../../rules/ts-1jong.json";
 import { curriculum } from "../curriculum/curriculum";
 import { DETAIL_LABEL, PRACTICE_WEEK, maneuverName, weak, type Detail, type ManeuverResult } from "../guide/guide";
-import type { GuideView } from "../guide/run";
+import type { GuideOptions, GuideView } from "../guide/run";
+import { listenSupported, type ListenState } from "../guide/listen";
 import type { StickMode } from "../input/input";
 import { variantText, type ExamVariant } from "../sim/variant";
 import { LiveSticks, describeSticks, type StickValues } from "./Curriculum";
@@ -17,11 +18,14 @@ export function GuideStart({
   onCancel,
 }: {
   variant: ExamVariant;
-  onStart: (maneuver: string, detail: Detail) => void;
+  onStart: (maneuver: string, detail: Detail, opts: GuideOptions) => void;
   onCancel: () => void;
 }) {
   const [maneuver, setManeuver] = useState("");
   const [detail, setDetail] = useState<Detail>("full");
+  const [adaptive, setAdaptive] = useState(() => localStorage.getItem("du-drone-sim.guide.adaptive") !== "0");
+  const [listen, setListen] = useState(false);
+  const canListen = listenSupported();
   return (
     <div className="checklist-backdrop">
       <div className="panel exam-confirm guide-start" role="dialog" aria-label="가이드 비행 시작">
@@ -47,9 +51,37 @@ export function GuideStart({
             {DETAIL_LABEL[d]}
           </label>
         ))}
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={adaptive}
+            disabled={detail !== "full"}
+            onChange={(e) => {
+              setAdaptive(e.target.checked);
+              localStorage.setItem("du-drone-sim.guide.adaptive", e.target.checked ? "1" : "0");
+            }}
+          />{" "}
+          잘하면 조작법 설명 줄이기(다시 흔들리면 자세히)
+        </label>
+        <label
+          className="choice"
+          title={canListen ? "" : "이 브라우저는 음성 인식을 지원하지 않습니다(크롬·엣지에서 가능)"}
+        >
+          <input type="checkbox" checked={listen} disabled={!canListen} onChange={(e) => setListen(e.target.checked)} />{" "}
+          🎤 구호를 마이크로 듣고 확인하기{canListen ? "" : " (이 브라우저는 지원 안 함)"}
+        </label>
+        {listen && (
+          <div className="muted small">
+            마이크 허락을 물어봅니다. 구호는 안내가 읽어 주지 않으니 화면의 📣 구호를 직접 외치세요. 이어폰을 쓰면 더
+            정확합니다.
+          </div>
+        )}
         <div className="muted small">🧭 코스 방향: {variantText(variant)} (메뉴의 🧭 코스 방향에서 바꿈)</div>
         <div className="row">
-          <button className="on" onClick={() => onStart(maneuver, detail)}>
+          <button
+            className="on"
+            onClick={() => onStart(maneuver, detail, { adaptive, listenCalls: listen && canListen })}
+          >
             시작
           </button>
           <button onClick={onCancel}>취소</button>
@@ -65,6 +97,7 @@ export function GuidePanel({
   title,
   view,
   results,
+  listen,
   sticks,
   mode,
   onRepeat,
@@ -76,6 +109,8 @@ export function GuidePanel({
   title: string;
   view: GuideView;
   results: ManeuverResult[];
+  /** 구호 듣기 상태(끄면 null) */
+  listen?: ListenState | null;
   sticks: StickValues | null;
   mode: StickMode;
   onRepeat: () => void;
@@ -91,7 +126,11 @@ export function GuidePanel({
     <div className="panel coach guide-panel" role="region" aria-label="가이드 비행" aria-live="polite">
       <div className="row coach-head">
         <strong>🧑‍🏫 {title}</strong>
-        <span className="muted small">{view.done ? "완료" : `${view.index + 1} / ${view.total}`}</span>
+        <span className="muted small">
+          {listen === "on" && <span title="구호를 듣는 중">🎤 </span>}
+          {view.reduced && <span title="잘하고 있어 조작법 설명을 줄였습니다">✨ 안내 줄임 · </span>}
+          {view.done ? "완료" : `${view.index + 1} / ${view.total}`}
+        </span>
       </div>
       <div className="guide-progress" aria-hidden>
         <div style={{ width: `${(view.done ? 1 : view.index / Math.max(1, view.total)) * 100}%` }} />
@@ -104,7 +143,12 @@ export function GuidePanel({
             <div className="muted small">{maneuverName(s.maneuver)}</div>
             <div className="coach-say">{view.what}</div>
             {view.how && <div className="small guide-how">🎮 {view.how}</div>}
-            {s.call && <div className="inspect-callout guide-call">📣 “{s.call}”</div>}
+            {s.call && (
+              <div className={`inspect-callout guide-call${view.callHeard ? " heard" : ""}`}>
+                📣 “{s.call}”{listen === "on" && (view.callHeard ? " ✓ 들었어요" : " — 외쳐 보세요")}
+              </div>
+            )}
+            {view.wind && <div className="small guide-wind">🌬 {view.wind}</div>}
             {d && (
               <div className={`small guide-status ${view.status}`}>
                 {STATUS_TEXT[view.status]} · 위치 {d.eh.toFixed(1)}m · 고도 {d.ev >= 0 ? "+" : ""}
@@ -154,6 +198,7 @@ function GuideSummary({ results, onPractice }: { results: ManeuverResult[]; onPr
             <th>최대 고도 편차</th>
             <th>정지 한 번에</th>
             <th>교정</th>
+            {results.some((r) => r.calls) && <th>구호</th>}
           </tr>
         </thead>
         <tbody>
@@ -168,6 +213,7 @@ function GuideSummary({ results, onPractice }: { results: ManeuverResult[]; onPr
               <td className={r.maxEv > TOL.altitude_band_m ? "num bad" : "num"}>{r.maxEv.toFixed(1)}m</td>
               <td className="num">{r.holds ? `${r.holdsFirstTry}/${r.holds}` : "–"}</td>
               <td className="num">{r.corrections}회</td>
+              {results.some((x) => x.calls) && <td className="num">{r.calls ? `${r.calls[0]}/${r.calls[1]}` : "–"}</td>}
             </tr>
           ))}
         </tbody>

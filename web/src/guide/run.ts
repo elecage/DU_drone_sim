@@ -3,6 +3,7 @@ import { KO_COUNT, type SpeakMode } from "../curriculum/curriculum";
 import type { StickMode } from "../input/input";
 import type { ExamVariant } from "../sim/variant";
 import {
+  callMatches,
   correction,
   deviation,
   maneuverIntro,
@@ -10,6 +11,7 @@ import {
   reached,
   statusOf,
   stepText,
+  windAdvice,
   wrapDeg,
   type Deviation,
   type Detail,
@@ -38,6 +40,24 @@ export interface GuideView {
   /** 가장 최근 교정 안내 */
   hint: string;
   done: boolean;
+  /** 잘하고 있어 조작법 설명을 줄인 상태 */
+  reduced: boolean;
+  /** 이 단계의 구호를 알아들었는지(구호 듣기를 켰을 때) */
+  callHeard: boolean;
+  /** 자세모드 바람 대응 안내(바람이 약하거나 GPS 모드면 빈 글) */
+  wind: string;
+}
+
+/** 안내를 줄이는 조건: 교정 없이 연달아 마친 단계 수 */
+const CLEAN_TO_REDUCE = 3;
+/** 바람 안내를 다시 할 때까지(s) */
+const WIND_AGAIN_S = 25;
+
+export interface GuideOptions {
+  /** 잘하면 조작법 설명을 줄이고, 다시 흔들리면 되돌린다(안내 수준 "자세히"일 때) */
+  adaptive?: boolean;
+  /** 구호를 마이크로 듣고 확인한다 */
+  listenCalls?: boolean;
 }
 
 /** 교정 안내 사이 최소 간격(s), 같은 안내를 다시 할 때까지(s), 벗어난 상태가 이어져야 하는 시간(s) */
@@ -62,6 +82,17 @@ export class GuideRun {
   private lastView: GuideView;
   private results = new Map<string, ManeuverResult & { start: number; failedHold: boolean }>();
   finished = false;
+  /** 교정 없이 연달아 마친 단계 수, 이 단계에서 받은 교정·정지 실패 */
+  private cleanStreak = 0;
+  private stepCorrections = 0;
+  private stepFailedHold = false;
+  /** 잘하고 있어 조작법 설명을 줄였는지 */
+  reduced = false;
+  private callHeard = false;
+  private lastL: LiveState | null = null;
+  private lastWindAt = -1e9;
+  readonly adaptive: boolean;
+  readonly listenCalls: boolean;
 
   constructor(
     readonly steps: GuideStep[],
@@ -69,8 +100,16 @@ export class GuideRun {
     readonly variant: ExamVariant,
     public mode: StickMode,
     public keyboard: boolean,
+    opts: GuideOptions = {},
   ) {
+    this.adaptive = opts.adaptive ?? true;
+    this.listenCalls = opts.listenCalls ?? false;
     this.lastView = this.emptyView();
+  }
+
+  /** 지금 실제로 쓰는 안내 수준(잘하고 있으면 "자세히"를 "간단히"로) */
+  get effectiveDetail(): Detail {
+    return this.detail === "full" && this.reduced ? "short" : this.detail;
   }
 
   private emptyView(): GuideView {
@@ -85,6 +124,9 @@ export class GuideRun {
       held: 0,
       hint: "",
       done: this.finished,
+      reduced: this.reduced,
+      callHeard: false,
+      wind: "",
     };
   }
 
@@ -124,13 +166,29 @@ export class GuideRun {
     this.arcTurned = 0;
     this.lastPhi = null;
     this.hint = "";
-    this.result(s.maneuver, now);
+    this.stepCorrections = 0;
+    this.stepFailedHold = false;
+    this.callHeard = false;
+    const r = this.result(s.maneuver, now);
+    if (this.listenCalls && s.call) {
+      r.calls ??= [0, 0];
+      r.calls[1]++;
+    }
     const t = stepText(s, this.mode, this.keyboard, this.i === this.steps.length - 1);
-    const call = s.call ? `구호: ${s.call}.` : "";
-    if (this.detail === "calls") return s.call ? [{ text: s.call, mode: "next", keep: true }] : [];
+    const detail = this.effectiveDetail;
+    // 구호 듣기를 켜면 구호는 학생이 외치도록 읽어 주지 않는다(스피커 소리를 학생 구호로 잘못 듣지 않게)
+    const call = s.call && !this.listenCalls ? `구호: ${s.call}.` : s.call ? "구호를 외치세요." : "";
+    if (detail === "calls") return s.call && !this.listenCalls ? [{ text: s.call, mode: "next", keep: true }] : [];
     const intro = withIntro && s.first ? `다음은 ${maneuverIntro(s.maneuver, this.variant)} ` : "";
     const how = t.how ? (/[.!?]$/.test(t.how) ? t.how : `${t.how}.`) : "";
-    const text = this.detail === "full" ? `${intro}${t.what} ${how} ${call}` : `${intro}${t.what} ${call}`;
+    // 정지·상승·기수 돌리기처럼 바람에 밀리기 쉬운 단계에 들어가면 바람 버티는 법(25초에 한 번)
+    const w =
+      this.lastL && (s.kind === "hold" || s.kind === "climb" || s.first) && now - this.lastWindAt >= WIND_AGAIN_S
+        ? windAdvice(this.lastL, this.mode, this.keyboard)
+        : null;
+    if (w) this.lastWindAt = now;
+    const wind = w ? (detail === "full" && w.how ? `${w.text} ${w.how}.` : w.text) : "";
+    const text = detail === "full" ? `${intro}${t.what} ${how} ${wind} ${call}` : `${intro}${t.what} ${wind} ${call}`;
     return [{ text: text.replace(/\s+/g, " ").trim(), mode: "next", keep: true }];
   }
 
@@ -158,12 +216,46 @@ export class GuideRun {
     const s = this.step;
     if (!s) return [];
     this.result(s.maneuver, now).skipped = true;
+    this.stepCorrections = Math.max(this.stepCorrections, 1); // 건너뛴 단계는 잘한 것으로 세지 않는다
     return this.advance(now, "interrupt");
+  }
+
+  /** 단계를 마칠 때: 교정 없이 잘했는지 세어 안내를 줄이거나 되돌린다 */
+  private judgeStep(prev: GuideStep): Say[] {
+    if (!this.adaptive || this.detail !== "full" || prev.kind === "arm" || prev.kind === "ground") return [];
+    const clean = this.stepCorrections === 0 && !this.stepFailedHold;
+    if (clean) {
+      this.cleanStreak++;
+      if (!this.reduced && this.cleanStreak >= CLEAN_TO_REDUCE) {
+        this.reduced = true;
+        return [{ text: "잘하고 있습니다. 이제 조작법 설명은 줄이겠습니다.", mode: "next" }];
+      }
+      return [];
+    }
+    this.cleanStreak = 0;
+    if (this.reduced && (this.stepCorrections >= 2 || this.stepFailedHold)) {
+      this.reduced = false;
+      return [{ text: "조작법을 다시 자세히 알려 드리겠습니다.", mode: "next" }];
+    }
+    return [];
+  }
+
+  /** 들은 말(음성 인식 결과)이 지금 단계의 구호인지 본다. 맞으면 칭찬 한마디 */
+  hearCall(text: string, now: number): Say[] {
+    const s = this.step;
+    if (!this.listenCalls || !s?.call || this.callHeard || this.finished) return [];
+    if (!callMatches(s.call, text)) return [];
+    this.callHeard = true;
+    const r = this.result(s.maneuver, now);
+    if (r.calls) r.calls[0]++;
+    this.lastView = { ...this.lastView, callHeard: true };
+    return [{ text: "구호 좋습니다.", mode: "idle" }];
   }
 
   private advance(now: number, mode: SpeakMode = "next"): Say[] {
     const prev = this.step;
     this.i++;
+    const judged = prev ? this.judgeStep(prev) : [];
     if (prev) {
       const r = this.result(prev.maneuver, now);
       r.seconds = Math.round(now - r.start);
@@ -178,7 +270,7 @@ export class GuideRun {
         },
       ];
     }
-    const out = this.announce(now, true);
+    const out = [...judged, ...this.announce(now, true)];
     return mode === "next" ? out : out.map((x) => ({ ...x, mode }));
   }
 
@@ -190,6 +282,7 @@ export class GuideRun {
       return [];
     }
     const say: Say[] = [];
+    this.lastL = L;
     const d = deviation(s, L);
     const status = statusOf(d);
     const r = this.result(s.maneuver, now);
@@ -233,6 +326,7 @@ export class GuideRun {
         // 범위를 벗어남: 처음부터 다시 센다
         if (this.counted >= 1) {
           r.failedHold = true;
+          this.stepFailedHold = true;
           if (this.detail !== "calls") say.push({ text: "범위를 벗어났습니다. 다시 하나부터.", mode: "next" });
         }
         this.holdStart = -1;
@@ -264,12 +358,13 @@ export class GuideRun {
           now - this.lastSaidAt >= GAP_S &&
           (c.key !== this.lastKey || now - this.lastKeyAt >= SAME_S);
         if (ready) {
-          const text = this.detail === "full" && c.how ? `${c.text} ${c.how}.` : c.text;
+          const text = this.effectiveDetail === "full" && c.how ? `${c.text} ${c.how}.` : c.text;
           say.push({ text, mode: "next" });
           this.lastSaidAt = now;
           this.lastKey = c.key;
           this.lastKeyAt = now;
           r.corrections++;
+          this.stepCorrections++;
         }
       }
     }
@@ -290,6 +385,9 @@ export class GuideRun {
       held,
       hint: this.hint,
       done: this.finished,
+      reduced: this.reduced,
+      callHeard: this.callHeard,
+      wind: this.lastL ? (windAdvice(this.lastL, this.mode, this.keyboard)?.text ?? "") : "",
     };
   }
 

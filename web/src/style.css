@@ -1625,3 +1625,12 @@ tr.comment-row td {
   color: #cfe3ff;
   padding-top: 0;
 }
+
+/* 가이드 비행 2차: 구호를 알아들음, 바람 대응 안내 */
+.guide-call.heard {
+  border-color: #6fcf7a;
+  color: #b9f0c0;
+}
+.guide-wind {
+  color: #cfe3ff;
+}
