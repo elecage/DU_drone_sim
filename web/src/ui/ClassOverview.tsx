@@ -2,10 +2,21 @@
 // 반 비행 기록(flights)만으로 계산한다(원본 로그는 받지 않는다).
 import type { FlightRow, MemberRow } from "../data/api";
 import { classStats } from "./classStats";
+import { curriculum } from "../curriculum/curriculum";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
 
-export function ClassOverview({ members, flights }: { members: MemberRow[]; flights: FlightRow[] }) {
+export function ClassOverview({
+  members,
+  flights,
+  progress,
+}: {
+  members: MemberRow[];
+  flights: FlightRow[];
+  /** 학생별 마친 회차 수(lesson_progress) */
+  progress?: Map<string, number>;
+}) {
+  const weeks = curriculum.weeks.length;
   const stats = classStats(members, flights);
   if (stats.length === 0) return <div className="muted">아직 승인된 학생이 없습니다.</div>;
   const total = stats.reduce((n, s) => n + s.flights, 0);
@@ -20,6 +31,7 @@ export function ClassOverview({ members, flights }: { members: MemberRow[]; flig
           <tr>
             <th>학생</th>
             <th title="비행 횟수 · 총 비행 시간">비행</th>
+            <th title={`회차 연습을 끝까지 마친 회차 수 / ${weeks}회차`}>회차</th>
             <th title="모의 평가 통과 / 응시 (교수님이 확정한 점수, 확정 전이면 자동 채점 기준: 추락 없음, 정지비행 모두 통과, 멈춤·모드 위반 없음)">
               모의 평가
             </th>
@@ -37,6 +49,9 @@ export function ClassOverview({ members, flights }: { members: MemberRow[]; flig
               </td>
               <td>
                 {s.flights}회 · {Math.round(s.minutes)}분
+              </td>
+              <td className={(progress?.get(s.userId) ?? 0) >= weeks ? "ok" : ""}>
+                {progress?.get(s.userId) ?? 0}/{weeks}
               </td>
               <td className={s.mockPassed ? "ok" : ""}>{s.mockExams ? `${s.mockPassed}/${s.mockExams}` : "-"}</td>
               <td>{s.bestHover ? `${s.bestHover[0]}/${s.bestHover[1]}` : "-"}</td>

@@ -36,6 +36,12 @@ class FakeSupabase {
   /** 비행 기록 고치기(점수 확정) 요청: [기록 id, 보낸 값] */
   patchedFlights: [string, Record<string, unknown>][] = [];
   removedFiles: string[] = [];
+  /** 반 참가(반 관리 탭) */
+  classMembers: Record<string, unknown>[] = [];
+  /** 회차 진도(lesson_progress) */
+  progress: { user_id: string; course: string; week_id: string; done_at: string }[] = [];
+  /** 회차 진도 올리기 요청 */
+  progressUpserts: Record<string, unknown>[] = [];
   /** 0004_member_admin.sql을 아직 실행하지 않은 DB처럼 군다 */
   noMigration = false;
 
@@ -103,6 +109,17 @@ class FakeSupabase {
         return json([{ id }]);
       }
       return json(this.flights);
+    }
+    if (path === "/rest/v1/class_members" && req.method() === "GET") return json(this.classMembers);
+    if (path === "/rest/v1/lesson_progress") {
+      if (req.method() === "POST") {
+        const body = req.postDataJSON() as Record<string, unknown> | Record<string, unknown>[];
+        this.progressUpserts.push(...(Array.isArray(body) ? body : [body]));
+        return route.fulfill({ status: 201 });
+      }
+      const uid = url.searchParams.get("user_id") ?? "";
+      const ids = uid.startsWith("eq.") ? [uid.slice(3)] : uid.replace(/^in\.\(|\)$/g, "").split(",");
+      return json(this.progress.filter((p) => ids.includes(p.user_id)));
     }
     if (path === "/storage/v1/object/flight-logs" && req.method() === "DELETE") {
       const { prefixes } = req.postDataJSON() as { prefixes: string[] };
@@ -500,4 +517,50 @@ test("학생: 확정된 모의 평가의 결과와 교수 의견을 본다", asy
   // 학생에게는 확정 버튼이 없고, 확정된 기록은 지울 수 없다
   await expect(page.getByRole("button", { name: /점수 확정/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /기록 삭제/ })).toHaveCount(1);
+});
+
+test("회차 진도: 로그인하면 이 PC와 DB의 진도를 합치고, 교수 반 현황에 회차 수가 보인다", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(STU);
+  fake.progress = [{ user_id: STU, course: "ts-1jong", week_id: "w02", done_at: "2026-11-02T00:00:00.000Z" }];
+  await page.addInitScript(() =>
+    localStorage.setItem("du-drone-sim.curriculum.done", JSON.stringify({ w01: "2026-11-01T00:00:00.000Z" })),
+  );
+  await fake.attach(page);
+  await page.goto("/");
+  // 이 PC에만 있던 1회차를 DB에 올리고, DB에만 있던 2회차를 이 PC에 받는다
+  await expect.poll(() => fake.progressUpserts.map((x) => x.week_id)).toEqual(["w01"]);
+  expect(fake.progressUpserts[0]).toMatchObject({
+    user_id: STU,
+    course: "ts-1jong",
+    done_at: "2026-11-01T00:00:00.000Z",
+  });
+  const local = await page.evaluate(() => JSON.parse(localStorage.getItem("du-drone-sim.curriculum.done") ?? "{}"));
+  expect(Object.keys(local).sort()).toEqual(["w01", "w02"]);
+});
+
+test("교수 반 현황: 학생별 마친 회차 수", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(PROF);
+  fake.classMembers = [
+    {
+      class_id: "c1",
+      user_id: STU,
+      status: "approved",
+      requested_at: "2026-03-02T00:00:00Z",
+      profiles: { display_name: "김학생", student_no: "2024001" },
+    },
+  ];
+  fake.progress = ["w01", "w02", "w03"].map((week_id) => ({
+    user_id: STU,
+    course: "ts-1jong",
+    week_id,
+    done_at: "2026-11-01T00:00:00Z",
+  }));
+  await fake.attach(page);
+  await openPanel(page, /박교수/);
+  await page.getByRole("button", { name: "반 관리" }).click();
+  const overview = page.locator("table.class-overview");
+  await expect(overview.locator("thead")).toContainText("회차");
+  await expect(overview.locator("tbody tr").first()).toContainText("3/15");
 });
