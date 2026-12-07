@@ -276,6 +276,11 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 - 1차 버전 완료는 실제 제원 반영 후 교관의 비행 모델 검증을 통과해야 인정합니다.
 - `rules/ts-1jong.json`의 코스 좌표 중 `verified: false`는 도면 판독값이므로 교수 검수가 필요합니다.
 
+## 앞으로 할 일
+
+- 남은 일(백로그): [docs/ROADMAP.md](docs/ROADMAP.md)
+- 방제 교육 시뮬레이터 확장 방안: [docs/spraying-sim-plan.md](docs/spraying-sim-plan.md)
+
 ## 라이선스
 
 [MIT](LICENSE)
