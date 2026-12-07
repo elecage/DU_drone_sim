@@ -6,7 +6,8 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  fullyParallel: false,
+  // 조각(shard)을 파일이 아니라 테스트 단위로 고르게 나누기 위해(작업자는 1명이라 한 조각 안에서는 차례로 돈다)
+  fullyParallel: true,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",

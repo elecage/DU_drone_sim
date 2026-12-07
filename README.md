@@ -40,7 +40,7 @@ cargo test --workspace
 cd web && npm install && npm run dev
 ```
 
-웹 코드 검사와 E2E 테스트(PR CI는 검사·빌드까지, E2E는 main에 머지된 뒤 `E2E` 워크플로에서 돌거나 Actions에서 직접 실행):
+웹 코드 검사와 E2E 테스트(PR·main CI에서 `build`와 함께 E2E를 6조각(`e2e (1/6)`…`(6/6)`)으로 나눠 동시에 돌립니다. 한 조각만: `npx playwright test --shard=2/6`):
 
 ```bash
 cd web && npm run lint && npm run format:check
