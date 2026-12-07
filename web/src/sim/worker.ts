@@ -123,6 +123,12 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
       case "sprayFlow":
         sim?.spray_set_flow(msg.lpm);
         break;
+      case "sprayLink":
+        sim?.spray_set_link(msg.on, msg.planSpeed);
+        break;
+      case "sprayLiquid":
+        sim?.spray_set_liquid(msg.liters);
+        break;
       case "sprayClear":
         sim?.spray_clear();
         break;

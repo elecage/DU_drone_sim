@@ -15,6 +15,8 @@ import sprayMapJson from "../../maps/practice-paddy.json";
 import sprayRulesJson from "../../rules/spray-basic.json";
 import type { SprayMap } from "./scene/sprayfield";
 import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/Spray";
+import { SprayCalc } from "./ui/SprayCalc";
+import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
@@ -81,6 +83,7 @@ import {
   curriculum,
   KO_COUNT,
   evaluate,
+  sprayCurriculum,
   weekForVariant,
   loadVoiceOn,
   setVoice,
@@ -197,6 +200,8 @@ const SPRAY_MAP = sprayMapJson as unknown as SprayMap;
 const SPRAY_MAP_JSON = JSON.stringify(sprayMapJson);
 const SPRAY_RULES_JSON = JSON.stringify(sprayRulesJson);
 const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m));
+/** 처음 유량의 계획 속도(m/s): sim-core Spray::new 와 같게 운용 기준 속도의 95% */
+const SPRAY_PLAN_SPEED = sprayRulesJson.operation.speed_max_mps * 0.95;
 const inSprayField = (x: number, y: number) => SPRAY_MAP.fields.some((f) => inside(f.polygon, x, y));
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -281,6 +286,9 @@ export default function App() {
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [weekId, setWeekId] = useState(
     () => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id,
+  );
+  const [sprayWeekId, setSprayWeekId] = useState(
+    () => localStorage.getItem("du-drone-sim.curriculum.spray.week") ?? sprayCurriculum.weeks[0].id,
   );
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
   const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
@@ -405,6 +413,11 @@ export default function App() {
   const [sprayStats, setSprayStats] = useState<SprayStats | null>(null);
   const [sprayResult, setSprayResult] = useState(false);
   const [sprayHeat, setSprayHeat] = useState(true);
+  /** 속도 연동 유량(방제 설정·회차 준비) */
+  const [sprayLink, setSprayLink] = useState(false);
+  /** 약량 계산 문제·작업 판단 시나리오를 이번에 모두 맞혔는지(회차 단계 확인) */
+  const [sprayQuiz, setSprayQuiz] = useState({ calc: false, judge: false });
+  const [sprayTool, setSprayTool] = useState<"calc" | "judge" | null>(null);
   const toggleSprayRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -776,6 +789,20 @@ export default function App() {
         speed: hud.speed,
         checklistDone: phaseStatus(check, "pre").done,
         inspected: !!lessonPreRef.current?.done,
+        spray: sprayHud
+          ? {
+              liquid: sprayHud[SPRAY.liquidL],
+              on: sprayHud[SPRAY.switchOn] > 0.5,
+              heightAboveCrop: sprayHud[SPRAY.heightAboveCrop],
+              inField: inSprayField(hud.x, hud.y),
+              sprayed: sprayHud[SPRAY.sprayedL],
+              okRatio: sprayStats?.ok_ratio ?? 0,
+              underRatio: sprayStats?.under_ratio ?? 1,
+              zoneMl: (sprayStats?.zones ?? []).reduce((n, z) => n + z.liters, 0) * 1000,
+              calcPassed: sprayQuiz.calc,
+              judgePassed: sprayQuiz.judge,
+            }
+          : undefined,
       },
       rt.origin,
     );
@@ -1256,16 +1283,33 @@ export default function App() {
   const applySetup = (w: Week) => {
     setGps(w.setup.gps);
     setWind(w.setup.wind);
+    // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
+    if (sprayModeRef.current) {
+      const sim = simRef.current;
+      if (w.setup.liquid !== undefined) sim?.sprayLiquid(w.setup.liquid);
+      const link = !!w.setup.speed_link;
+      setSprayLink(link);
+      sim?.sprayLink(link, SPRAY_PLAN_SPEED);
+      sim?.sprayClear();
+      setSprayResult(false);
+    }
     if (w.setup.display === "all") setDisplay((d) => ({ ...d, hud: true, refLine: true, zones: true, help: true }));
     setOpenPanel(null);
     setRecorded(null);
   };
   const selectWeek = (id: string) => {
+    if (sprayModeRef.current) {
+      setSprayWeekId(id);
+      localStorage.setItem("du-drone-sim.curriculum.spray.week", id);
+      return;
+    }
     setWeekId(id);
     localStorage.setItem("du-drone-sim.curriculum.week", id);
   };
+  /** 회차의 시작 지점("pad" = 방제 연습장 이착륙장) */
+  const startOf = (w: Week): [number, number] => (w.setup.start === "pad" ? SPRAY_MAP.pad : coursePoint(w.setup.start));
   const lessonDemo = (base: Week) => {
-    const w = weekForVariant(base, variant);
+    const w = sprayModeRef.current ? base : weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
@@ -1431,7 +1475,7 @@ export default function App() {
 
   const startLesson = (base: Week) => {
     // 방향이 있는 회차(삼각·원주·비상·측풍)는 🧭 코스 방향에 맞춘다
-    const w = weekForVariant(base, variant);
+    const w = sprayModeRef.current ? base : weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setShowCurriculum(false);
@@ -1439,9 +1483,9 @@ export default function App() {
     applySetup(w);
     finishRecordingFirst(false);
     simRef.current?.rth(false);
-    simRef.current?.reset(coursePoint(w.setup.start));
+    simRef.current?.reset(startOf(w));
     sceneRef.current?.overlay?.clearTrails();
-    const [x, y] = coursePoint(w.setup.start);
+    const [x, y] = startOf(w);
     lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0, counted: 0 };
     lessonPreRef.current = null;
     // 점검이 들어 있는 회차는 점검표를 새로 쓴다(앞 비행의 표시가 남아 단계가 저절로 넘어가지 않게)
@@ -1541,6 +1585,10 @@ export default function App() {
   /** 실기시험장으로 돌아간다 */
   const exitSpray = () => {
     stopSpeaking();
+    if (demo) simRef.current?.demo(false);
+    setLesson(null);
+    setShowCurriculum(false);
+    setSprayTool(null);
     simRef.current?.sprayOff(coursePoint("H"));
     sceneRef.current?.exitSpray();
     sceneRef.current?.overlay?.clearTrails();
@@ -1609,6 +1657,7 @@ export default function App() {
     if (rp) return false;
     if (examConfirm) setExamConfirm(false);
     else if (picker === "open") setPicker(null);
+    else if (sprayTool) setSprayTool(null);
     else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
     else if (inspect) setInspect(null);
@@ -2002,6 +2051,16 @@ export default function App() {
                 >
                   🗺 살포 지도
                 </button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="방제 실무 과정: 회차별 설명·데모·단계별 연습"
+                >
+                  📚 회차별 과정
+                </button>
+                <button className={sprayTool === "calc" ? "on" : ""} onClick={() => setSprayTool("calc")}>
+                  🧮 약량 계산기
+                </button>
                 {windBtn}
                 {voiceBtn}
                 {soundBtn}
@@ -2194,9 +2253,19 @@ export default function App() {
             tank={sprayHud?.[SPRAY.tankL] ?? 10}
             liquid={sprayHud?.[SPRAY.liquidL] ?? 0}
             canFill={!!hud && hud.onGround && !hud.armed && !hud.crashed}
-            onFlow={(lpm) => {
+            onFlow={(lpm, planSpeed) => {
               simRef.current?.sprayFlow(lpm);
+              simRef.current?.sprayLink(sprayLink, planSpeed);
               toastRef.current(`유량 ${lpm.toFixed(2)} L/min으로 맞췄습니다`, "ok");
+            }}
+            link={sprayLink}
+            onLink={(on, planSpeed) => {
+              setSprayLink(on);
+              simRef.current?.sprayLink(on, planSpeed);
+            }}
+            onEmpty={() => {
+              simRef.current?.sprayLiquid(0);
+              toastRef.current("탱크를 비웠습니다", "info");
             }}
             onFill={() => {
               simRef.current?.sprayFill(1000);
@@ -2211,6 +2280,22 @@ export default function App() {
             onClose={() => setOpenPanel(null)}
           />
         </div>
+      )}
+      {sprayTool === "calc" && sprayMode && (
+        <SprayCalc
+          tankL={sprayHud?.[SPRAY.tankL] ?? 10}
+          swath={sprayCfg?.swath_m ?? 5}
+          passed={sprayQuiz.calc}
+          onPassed={() => setSprayQuiz((q) => ({ ...q, calc: true }))}
+          onClose={() => setSprayTool(null)}
+        />
+      )}
+      {sprayTool === "judge" && sprayMode && (
+        <SprayJudge
+          passed={sprayQuiz.judge}
+          onPassed={() => setSprayQuiz((q) => ({ ...q, judge: true }))}
+          onClose={() => setSprayTool(null)}
+        />
       )}
       {sprayResult && sprayMode && sprayStats && !rp && (
         <SprayResult s={sprayStats} onClose={() => setSprayResult(false)} />
@@ -2306,7 +2391,11 @@ export default function App() {
           mode={stickMode}
           onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
-          onRestart={() => startLesson(curriculum.weeks.find((x) => x.id === lesson.week.id) ?? lesson.week)}
+          onRestart={() =>
+            startLesson(
+              [...curriculum.weeks, ...sprayCurriculum.weeks].find((x) => x.id === lesson.week.id) ?? lesson.week,
+            )
+          }
           onStop={() => {
             setLesson(null);
             stopSpeaking();
@@ -2319,8 +2408,13 @@ export default function App() {
       )}
       {showCurriculum && (
         <CurriculumPanel
-          selected={weekId}
+          course={sprayMode ? sprayCurriculum : curriculum}
+          selected={sprayMode ? sprayWeekId : weekId}
           onSelect={selectWeek}
+          onTool={(t) => {
+            setShowCurriculum(false);
+            setSprayTool(t);
+          }}
           variant={variant}
           mode={stickMode}
           onDemo={lessonDemo}

@@ -218,6 +218,13 @@ impl WasmSim {
                 } else {
                     let k = pilot.step(&self.sim, DT);
                     self.sim.set_sticks(k);
+                    // 방제 데모: 구간에 적힌 대로 살포 스위치를 켜고 끈다
+                    if let Some(sp) = self.sim.spray.as_mut() {
+                        let segs = &pilot.course.segments;
+                        if segs.iter().any(|g| g.spray) {
+                            sp.on = segs[pilot.reference().segment].spray;
+                        }
+                    }
                 }
             }
             self.sim.step();
@@ -378,6 +385,22 @@ impl WasmSim {
     pub fn spray_fill(&mut self, liters: f64) {
         if let Some(sp) = self.sim.spray.as_mut() {
             sp.fill(liters);
+            self.sim.airframe.mass_kg = sp.mass_kg();
+        }
+    }
+
+    /// 속도 연동 유량 켜기·끄기와 유량을 정할 때 쓴 계획 속도(m/s)
+    pub fn spray_set_link(&mut self, on: bool, plan_speed_mps: f64) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.speed_link = on;
+            sp.plan_speed_mps = plan_speed_mps.max(0.5);
+        }
+    }
+
+    /// 탱크 약액을 이 양(L)으로 맞춘다(비우기·반만 채우기, 무게도 함께)
+    pub fn spray_set_liquid(&mut self, liters: f64) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.liquid_l = liters.clamp(0.0, sp.cfg.tank_l);
             self.sim.airframe.mass_kg = sp.mass_kg();
         }
     }

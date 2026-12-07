@@ -3,7 +3,9 @@
 // 표가 아직 없거나(0011 전) 오프라인이면 브라우저에만 남긴다.
 import { supabase } from "../supabase";
 import { loadDone, saveDone } from "../ui/Curriculum";
+import { courseOfWeek } from "../curriculum/curriculum";
 
+/** 반 현황에 세는 과정(1종 실기시험) */
 const COURSE = "ts-1jong";
 
 type Done = Record<string, string>;
@@ -19,18 +21,14 @@ export function mergeDone(a: Done, b: Done): Done {
 export async function syncProgress(userId: string): Promise<Done> {
   const local = loadDone();
   if (!supabase) return local;
-  const r = await supabase
-    .from("lesson_progress")
-    .select("week_id, done_at")
-    .eq("user_id", userId)
-    .eq("course", COURSE);
+  const r = await supabase.from("lesson_progress").select("week_id, done_at").eq("user_id", userId);
   if (r.error) return local; // 0011 전이거나 연결 문제: 브라우저 진도만
   const server: Done = Object.fromEntries((r.data ?? []).map((x) => [x.week_id as string, x.done_at as string]));
   const merged = mergeDone(local, server);
   saveDone(merged);
   const up = Object.entries(merged)
     .filter(([k, v]) => server[k] !== v)
-    .map(([week_id, done_at]) => ({ user_id: userId, course: COURSE, week_id, done_at }));
+    .map(([week_id, done_at]) => ({ user_id: userId, course: courseOfWeek(week_id), week_id, done_at }));
   if (up.length) await supabase.from("lesson_progress").upsert(up);
   return merged;
 }
@@ -40,7 +38,10 @@ export async function pushDone(userId: string | undefined, weekId: string, at: s
   if (!supabase || !userId) return;
   await supabase
     .from("lesson_progress")
-    .upsert({ user_id: userId, course: COURSE, week_id: weekId, done_at: at }, { ignoreDuplicates: true });
+    .upsert(
+      { user_id: userId, course: courseOfWeek(weekId), week_id: weekId, done_at: at },
+      { ignoreDuplicates: true },
+    );
 }
 
 /** 반 학생들의 마친 회차 수(교수 반 현황). 표가 없으면 빈 결과 */

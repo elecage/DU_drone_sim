@@ -307,6 +307,11 @@ pub struct Spray {
     /// 살포 스위치
     pub on: bool,
     pub flow_lpm: f64,
+    /// 속도 연동 유량: 켜면 유량을 지금 속도 ÷ 계획 속도에 맞춰 줄이고 늘린다(멈추면 0).
+    /// 요즘 방제 드론 대부분이 가진 기능. 끄면 유량이 일정해 느려지면 진하게, 빨라지면 엷게 뿌려진다
+    pub speed_link: bool,
+    /// 유량을 정할 때 쓴 계획 속도(m/s)
+    pub plan_speed_mps: f64,
     /// 지금 실제로 나오고 있는지(스위치·시동·비행·약액)
     pub flowing: bool,
     /// 지금 작물 위 높이(m), 지금 살포폭(m)
@@ -328,11 +333,8 @@ impl Spray {
     /// `full_mass_kg`: 기체 JSON의 이륙 중량(약제 가득). 빈 무게 = 이것 - 탱크 용량
     pub fn new(cfg: SprayConfig, map: SprayMap, rules: SprayRules, full_mass_kg: f64) -> Self {
         let grid = Grid::new(&map);
-        let flow = Self::flow_for(
-            &cfg,
-            rules.quality.target_rate_lpha,
-            rules.operation.speed_max_mps * 0.95,
-        );
+        let plan = rules.operation.speed_max_mps * 0.95;
+        let flow = Self::flow_for(&cfg, rules.quality.target_rate_lpha, plan);
         Self {
             cfg,
             map,
@@ -342,6 +344,8 @@ impl Spray {
             liquid_l: 0.0,
             on: false,
             flow_lpm: flow,
+            speed_link: false,
+            plan_speed_mps: plan,
             flowing: false,
             height_above_crop: 0.0,
             swath_now_m: cfg.swath_m,
@@ -408,7 +412,11 @@ impl Spray {
         self.height_above_crop = skid_alt - crop;
         let nozzle_h = (skid_alt + 0.3 - crop).max(0.2);
         self.swath_now_m = self.cfg.swath_m * (nozzle_h / self.cfg.ref_height_m).clamp(0.5, 1.6);
-        self.flowing = self.on && armed && !on_ground && self.liquid_l > 0.0;
+        let speed = DVec2::new(vel.x, vel.y).length();
+        let ops = self.rules.operation;
+        // 속도 연동이면 멈춘(정지 기준 미만) 동안은 나오지 않는다
+        let linked_stop = self.speed_link && speed < ops.stop_speed_mps;
+        self.flowing = self.on && armed && !on_ground && self.liquid_l > 0.0 && !linked_stop;
 
         // 선회 각속도(도/s)
         let turn = self
@@ -418,13 +426,16 @@ impl Spray {
         self.last_heading = Some(heading_rad);
 
         if self.flowing {
-            let v = (self.flow_lpm / 60.0 * dt).min(self.liquid_l);
+            let k = if self.speed_link {
+                (speed / self.plan_speed_mps.max(0.5)).clamp(0.0, 1.25)
+            } else {
+                1.0
+            };
+            let v = (self.flow_lpm * k / 60.0 * dt).min(self.liquid_l);
             self.liquid_l -= v;
             self.sprayed_l += v;
             self.pending_l += v;
             // 운용 기준(살포하는 동안만 센다)
-            let ops = self.rules.operation;
-            let speed = DVec2::new(vel.x, vel.y).length();
             let outside = !self.in_field(pos.x, pos.y);
             let lg = &mut self.log;
             lg.spraying_s += dt;

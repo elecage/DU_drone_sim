@@ -58,6 +58,9 @@ pub struct Segment {
     /// 수업 데모에서 회차가 직접 붙인 설명(구호 뒤에 읽는다). 없으면 빈 문자열
     #[serde(default)]
     pub note: String,
+    /// 방제 데모: 이 구간에서 살포 스위치를 켠다
+    #[serde(default)]
+    pub spray: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +132,8 @@ struct Builder {
     call: Option<String>,
     /// 다음 구간의 회차 설명
     note: Option<String>,
+    /// 방제 데모: 지금 살포 스위치(다음 구간들에 붙는다)
+    spray: bool,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -226,6 +231,7 @@ impl Builder {
             scored,
             call: words.join(", "),
             note: self.note.take().unwrap_or_default(),
+            spray: self.spray,
         });
         self.t += duration;
         self.pos = end;
@@ -617,6 +623,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         maneuver: String::new(),
         call: None,
         note: None,
+        spray: false,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -632,12 +639,18 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum DemoOp {
-    /// 시작 위치(지상). 첫 동작일 때만 의미가 있다. 기본은 H, 기수 0
+    /// 시작 위치(지상). 첫 동작일 때만 의미가 있다. 기본은 H, 기수 0.
+    /// `xy`가 있으면 지점 이름 대신 그 좌표(방제 연습장처럼 시험장 밖)
     Start {
+        #[serde(default)]
         at: String,
         #[serde(default)]
         heading: f64,
+        #[serde(default)]
+        xy: Option<[f64; 2]>,
     },
+    /// 방제 데모: 살포 스위치를 켜고 끈다(다음 구간부터)
+    Spray { on: bool },
     /// 시동 → 고도까지 상승 → 잠시 호버링
     Takeoff {
         alt: f64,
@@ -712,7 +725,12 @@ pub fn lesson_course(
             .ok_or_else(|| format!("규정팩에 {n}지점이 없습니다"))
     };
     let (start, heading) = match ops.first() {
-        Some(DemoOp::Start { at, heading }) => (point(at)?, *heading),
+        Some(DemoOp::Start {
+            xy: Some(xy),
+            heading,
+            ..
+        }) => (*xy, *heading),
+        Some(DemoOp::Start { at, heading, .. }) => (point(at)?, *heading),
         _ => (c.h_pt, 0.0),
     };
     let mut bd = Builder {
@@ -724,10 +742,13 @@ pub fn lesson_course(
         maneuver: String::new(),
         call: None,
         note: None,
+        spray: false,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
-    let first = ops.iter().find(|op| !matches!(op, DemoOp::Start { .. }));
+    let first = ops
+        .iter()
+        .find(|op| !matches!(op, DemoOp::Start { .. } | DemoOp::Spray { .. }));
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
         || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
     if !has_takeoff {
@@ -748,6 +769,7 @@ pub fn lesson_course(
         };
         match op {
             DemoOp::Start { .. } => {}
+            DemoOp::Spray { on } => bd.spray = *on,
             DemoOp::Takeoff { alt, label } => {
                 bd.maneuver = "takeoff".into();
                 bd.say("시동").hover(2.0, "시동(CSC)");
