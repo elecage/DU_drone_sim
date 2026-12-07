@@ -302,6 +302,15 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 `wasm-pack build crates/sim-wasm --release --target deno --out-dir ../../supabase/functions/score/wasm --out-name sim_wasm --no-pack` 후
 `deno test --allow-read supabase/functions/score/rescore_test.ts`.
 
+### 모의 평가 점수 확정(교수)
+
+`0010_finalize_score.sql`을 실행합니다. **반 관리 → 최근 비행**에서 모의 평가 기록의 **✎**를 누르면 자동 채점(서버 채점이 있으면 그것)과
+합격 기준 충족 여부가 보이고, **▶ 리플레이**로 비행을 본 뒤 합격·불합격과 의견을 정해 **점수 확정**합니다. 다시 열어 고치거나 **확정 취소**할 수 있습니다.
+
+- 확정한 사람·시각은 DB 트리거가 직접 적습니다(브라우저가 보낸 값은 쓰지 않음). 담당 반 학생의 기록만 확정할 수 있습니다.
+- 학생의 **내 기록**에는 평가 칸에 ✓ 합격 / ✗ 불합격 / 확정 전이 보이고, 의견은 기록 아래 줄에 나옵니다. 확정된 기록은 학생이 지울 수 없습니다.
+- 반 현황의 모의 평가 통과 수는 확정한 점수를 먼저 쓰고, 확정 전이면 자동 채점 기준을 씁니다.
+
 비행 기록 원본은 `flight-logs` 버킷에 `{사용자 id}/{비행 id}.f32.gz`로 저장됩니다. 50Hz, 15칸(f32) 평면 배열이며 칸 순서는 `crates/sim-core/src/record.rs`의 `FIELDS`입니다.
 
 ## 개발 중 확정 예외

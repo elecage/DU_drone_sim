@@ -33,6 +33,8 @@ class FakeSupabase {
   /** 비행 기록(내 기록 탭) */
   flights: Record<string, unknown>[] = [];
   deletedFlights: string[] = [];
+  /** 비행 기록 고치기(점수 확정) 요청: [기록 id, 보낸 값] */
+  patchedFlights: [string, Record<string, unknown>][] = [];
   removedFiles: string[] = [];
   /** 0004_member_admin.sql을 아직 실행하지 않은 DB처럼 군다 */
   noMigration = false;
@@ -79,8 +81,18 @@ class FakeSupabase {
       // maybeSingle은 객체 하나를 달라고 할 수도, 배열을 받아 첫 행을 쓸 수도 있다
       return json((req.headers()["accept"] ?? "").includes("pgrst.object") ? (row ?? null) : row ? [row] : []);
     }
-    if (path === "/rest/v1/classes") return json([{ id: "c1", name: "1반" }]);
+    if (path === "/rest/v1/classes")
+      return json([{ id: "c1", name: "1반", invite_code: "ABC123", created_at: "2026-03-02T00:00:00Z" }]);
     if (path === "/rest/v1/flights") {
+      if (req.method() === "PATCH") {
+        const id = String(url.searchParams.get("id")?.replace(/^eq\./, ""));
+        const body = req.postDataJSON() as Record<string, unknown>;
+        const f = this.flights.find((x) => x.id === id);
+        if (!f) return json([]);
+        this.patchedFlights.push([id, body]);
+        Object.assign(f, body);
+        return json([{ id }]);
+      }
       if (req.method() === "DELETE") {
         // DB 정책처럼: 점수가 확정된 기록은 본인이 지울 수 없다(0행)
         const id = url.searchParams.get("id")?.replace(/^eq\./, "");
@@ -393,4 +405,99 @@ test("내 기록 삭제: 확인 후 지우고 로그 파일도 지운다, 점수
   await expect(rows).toHaveCount(1);
   expect(fake.deletedFlights).toEqual(["f1"]);
   expect(fake.removedFiles).toEqual([`${STU}/f1.f32.gz`]);
+});
+
+const mockFlight = (id: string, final: unknown) => ({
+  id,
+  user_id: STU,
+  kind: "mock_exam",
+  started_at: "2026-12-05T01:00:00Z",
+  duration_s: 300,
+  log_path: `${STU}/${id}.f32.gz`,
+  auto_score: {
+    max_skid_alt_m: 5.2,
+    distance_m: 180,
+    crashed: false,
+    exam: {
+      hover_pass: 8,
+      hover_total: 8,
+      hesitations: 1,
+      stops: 0,
+      heading_faults: 0,
+      mode_faults: 0,
+      hovers: [],
+      moves: [],
+    },
+  },
+  final_score: final,
+  profiles: { display_name: "김학생" },
+});
+
+test("교수: 모의 평가 점수를 확정하고(합격·불합격·의견), 확정을 취소한다", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(PROF);
+  fake.flights = [mockFlight("m1", null)];
+  await fake.attach(page);
+  await openPanel(page, /박교수/);
+  await page.getByRole("button", { name: "반 관리" }).click();
+  const row = page.locator("table.list tbody tr").first();
+  await expect(row).toContainText("확정 전");
+  await page.getByRole("button", { name: /점수 확정/ }).click();
+  const form = page.getByRole("group", { name: "점수 확정" });
+  // 자동 채점(서버 채점 전이면 화면 채점)을 보여 주고 합격을 기본으로 고른다
+  await expect(form).toContainText("정지비행 8/8");
+  await expect(form).toContainText("합격 기준 충족");
+  await expect(form.getByRole("radio", { name: "합격", exact: true })).toBeChecked();
+  await form.getByRole("radio", { name: "불합격" }).check();
+  await form.getByRole("textbox", { name: /의견/ }).fill("비상착륙 속도가 느림");
+  await form.getByRole("button", { name: "점수 확정" }).click();
+  await expect(page.getByRole("status")).toHaveText("점수를 확정했습니다");
+  await expect(row).toContainText("✗ 불합격");
+  expect(fake.patchedFlights).toHaveLength(1);
+  const [id, body] = fake.patchedFlights[0];
+  expect(id).toBe("m1");
+  // 누가·언제는 DB 트리거가 적으므로 보내지 않는다
+  expect(Object.keys(body)).toEqual(["final_score"]);
+  expect(body.final_score).toMatchObject({
+    pass: false,
+    hover_pass: 8,
+    hover_total: 8,
+    source: "browser",
+    comment: "비상착륙 속도가 느림",
+    by: "박교수",
+  });
+
+  // 다시 열면 확정한 값이 들어 있고, 확정을 취소할 수 있다
+  await page.getByRole("button", { name: /점수 확정/ }).click();
+  await expect(form.getByRole("radio", { name: "불합격" })).toBeChecked();
+  await expect(form.getByRole("textbox", { name: /의견/ })).toHaveValue("비상착륙 속도가 느림");
+  await form.getByRole("button", { name: "확정 취소" }).click();
+  await expect(page.getByRole("status")).toHaveText("확정을 취소했습니다");
+  await expect(row).toContainText("확정 전");
+  expect(fake.patchedFlights[1][1]).toEqual({ final_score: null });
+});
+
+test("학생: 확정된 모의 평가의 결과와 교수 의견을 본다", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(STU);
+  fake.flights = [
+    mockFlight("m1", {
+      pass: true,
+      hover_pass: 8,
+      hover_total: 8,
+      source: "server",
+      comment: "기수 유지 좋음",
+      by: "박교수",
+    }),
+    mockFlight("m2", null),
+  ];
+  await fake.attach(page);
+  await openPanel(page, /김학생/);
+  await page.getByRole("button", { name: "내 기록" }).click();
+  await expect(page.locator("table.list")).toContainText("✓ 합격");
+  await expect(page.locator("table.list")).toContainText("확정 전");
+  await expect(page.locator("tr.comment-row")).toHaveText("💬 박교수 교수님: 기수 유지 좋음");
+  // 학생에게는 확정 버튼이 없고, 확정된 기록은 지울 수 없다
+  await expect(page.getByRole("button", { name: /점수 확정/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /기록 삭제/ })).toHaveCount(1);
 });

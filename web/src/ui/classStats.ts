@@ -21,8 +21,13 @@ export interface StudentStat {
 /** 채점 결과: 서버가 다시 채점했으면 그것(공식), 아니면 브라우저 채점 */
 const examOf = (f: FlightRow) => f.server_score?.exam ?? f.auto_score?.exam;
 
-/** 모의 평가 한 번이 통과 기준을 넘었는지(자동 채점 기준, 참고용) */
+/** 모의 평가 한 번이 통과했는지: 교수가 확정했으면 그 결과, 아니면 자동 채점 기준 */
 export function mockPassed(f: FlightRow): boolean {
+  return f.final_score ? f.final_score.pass : autoPassed(f);
+}
+
+/** 자동 채점 기준 통과(추락 없음, 정지비행 모두 통과, 멈춤·모드 위반 없음) */
+export function autoPassed(f: FlightRow): boolean {
   const a = f.auto_score;
   const e = examOf(f);
   if (!a || !e || a.crashed) return false;

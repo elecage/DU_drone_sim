@@ -58,10 +58,35 @@ export interface FlightRow {
         crashed?: boolean;
       })
     | null;
-  final_score: unknown;
+  /** 교수가 확정한 점수(모의 평가). 확정 전이면 null */
+  final_score: FinalScore | null;
+  finalized_at?: string | null;
   /** 서버가 원본 로그로 다시 채점한 결과(0009, 공식 채점 함수가 씀). 아직 안 됐으면 null */
   server_score?: ServerScore | null;
   profiles?: { display_name: string } | null;
+}
+
+/** 교수의 모의 평가 점수 확정(flights.final_score) */
+export interface FinalScore {
+  pass: boolean;
+  /** 확정할 때 본 자동 채점(서버 채점이 있으면 그것) */
+  hover_pass: number;
+  hover_total: number;
+  source: "server" | "browser";
+  comment: string;
+  /** 확정한 교수 이름(누가·언제는 DB가 finalized_by·finalized_at에 따로 적는다) */
+  by: string;
+}
+
+/**
+ * 모의 평가 점수를 확정하거나(score), 확정을 취소한다(null). 담당 반 학생 기록만 바뀐다(DB 정책).
+ * 확정한 사람·시각은 DB 트리거(0010)가 적는다.
+ */
+export async function finalizeFlight(id: string, score: FinalScore | null): Promise<void> {
+  const rows = check(await db().from("flights").update({ final_score: score }).eq("id", id).select("id")) as {
+    id: string;
+  }[];
+  if (rows.length === 0) throw new Error("확정하지 못했습니다(담당 반 학생의 기록만 확정할 수 있습니다)");
 }
 
 /** supabase/functions/score/rescore.ts 의 ServerScore(화면에 쓰는 칸만) */
@@ -328,7 +353,7 @@ export async function deleteFlight(f: Pick<FlightRow, "id" | "log_path">): Promi
   return "기록을 지웠습니다";
 }
 
-const FLIGHT_COLS = "id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score";
+const FLIGHT_COLS = "id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score, finalized_at";
 
 type Res = { data: unknown; error: { message: string; code?: string } | null };
 /** server_score 칸(0009)이 아직 없는 DB면 그 칸 없이 다시 읽는다 */

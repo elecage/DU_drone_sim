@@ -7,6 +7,7 @@ import {
   createClass,
   decideMember,
   deleteFlight,
+  finalizeFlight,
   getProfile,
   joinClass,
   myClasses,
@@ -17,6 +18,7 @@ import {
   signOut,
   updateMyProfile,
   type ClassRow,
+  type FinalScore,
   type FlightRow,
   type MemberRow,
   type Membership,
@@ -24,6 +26,7 @@ import {
 } from "../data/api";
 import { authRedirectError, configError, explainAuthError, supabase } from "../supabase";
 import { ClassOverview } from "./ClassOverview";
+import { autoPassed } from "./classStats";
 import { MembersTab, ROLE_LABEL } from "./MembersAdmin";
 import { useAsync } from "./useAsync";
 
@@ -280,6 +283,8 @@ function FlightList({
   onReplay,
   canDelete,
   onDeleted,
+  finalizer,
+  onFinalized,
 }: {
   rows: FlightRow[];
   showName?: boolean;
@@ -288,11 +293,17 @@ function FlightList({
   canDelete?: (f: FlightRow) => boolean;
   /** 지운 뒤 목록에서 빼기 */
   onDeleted?: (id: string) => void;
+  /** 교수: 모의 평가 점수를 확정할 수 있다(확정하는 사람 이름) */
+  finalizer?: { name: string };
+  /** 확정·취소한 뒤 목록 고치기 */
+  onFinalized?: (id: string, score: FinalScore | null) => void;
 }) {
   const { busy, run, view } = useAsync();
   /** 삭제 확인 중인 기록 */
   const [confirming, setConfirming] = useState<string | null>(null);
-  const cols = showName ? 7 : 6;
+  /** 점수 확정 중인 기록 */
+  const [finalizing, setFinalizing] = useState<string | null>(null);
+  const cols = showName ? 8 : 7;
   if (rows.length === 0)
     return (
       <>
@@ -312,6 +323,7 @@ function FlightList({
             <th>최고 고도</th>
             <th>이동</th>
             <th>정지비행</th>
+            <th>평가</th>
             <th></th>
           </tr>
         </thead>
@@ -343,7 +355,32 @@ function FlightList({
                     "-"
                   )}
                 </td>
+                <td title={finalTitle(f)}>
+                  {f.kind !== "mock_exam" ? (
+                    <span className="muted">연습</span>
+                  ) : f.final_score ? (
+                    <span className={f.final_score.pass ? "ok" : "bad"}>
+                      {f.final_score.pass ? "✓ 합격" : "✗ 불합격"}
+                    </span>
+                  ) : (
+                    <span className="muted">확정 전</span>
+                  )}
+                </td>
                 <td>
+                  {finalizer && f.kind === "mock_exam" && (
+                    <button
+                      className="small-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirming(null);
+                        setFinalizing(finalizing === f.id ? null : f.id);
+                      }}
+                      title={f.final_score ? "확정한 점수 고치기·취소" : "모의 평가 점수 확정"}
+                      aria-label={`${fmtTime(f.started_at)} 점수 확정`}
+                    >
+                      ✎
+                    </button>
+                  )}
                   {onReplay && f.log_path && (
                     <button
                       className="small-btn"
@@ -358,7 +395,10 @@ function FlightList({
                     <button
                       className="small-btn"
                       disabled={busy}
-                      onClick={() => setConfirming(confirming === f.id ? null : f.id)}
+                      onClick={() => {
+                        setFinalizing(null);
+                        setConfirming(confirming === f.id ? null : f.id);
+                      }}
                       title="기록 삭제"
                       aria-label={`${fmtTime(f.started_at)} 기록 삭제`}
                     >
@@ -396,12 +436,128 @@ function FlightList({
                   </td>
                 </tr>
               )}
+              {!finalizer && f.final_score?.comment && (
+                <tr className="comment-row">
+                  <td colSpan={cols}>
+                    💬 {f.final_score.by} 교수님: {f.final_score.comment}
+                  </td>
+                </tr>
+              )}
+              {finalizer && finalizing === f.id && (
+                <tr className="confirm-row">
+                  <td colSpan={cols}>
+                    <FinalizeForm
+                      f={f}
+                      by={finalizer.name}
+                      busy={busy}
+                      onSave={(score) =>
+                        run(async () => {
+                          await finalizeFlight(f.id, score);
+                          setFinalizing(null);
+                          onFinalized?.(f.id, score);
+                          return score ? "점수를 확정했습니다" : "확정을 취소했습니다";
+                        })
+                      }
+                      onClose={() => setFinalizing(null)}
+                    />
+                  </td>
+                </tr>
+              )}
             </Fragment>
           ))}
         </tbody>
       </table>
     </>
   );
+}
+
+/** 모의 평가 점수 확정 입력: 자동 채점(서버 우선)을 보고 합격·불합격과 의견을 정한다 */
+function FinalizeForm({
+  f,
+  by,
+  busy,
+  onSave,
+  onClose,
+}: {
+  f: FlightRow;
+  by: string;
+  busy: boolean;
+  onSave: (score: FinalScore | null) => void;
+  onClose: () => void;
+}) {
+  const auto = f.server_score?.exam ?? f.auto_score?.exam;
+  const source = f.server_score ? "server" : "browser";
+  const autoPass = autoPassed(f);
+  const [pass, setPass] = useState(f.final_score?.pass ?? autoPass);
+  const [comment, setComment] = useState(f.final_score?.comment ?? "");
+  return (
+    <div className="confirm finalize" role="group" aria-label="점수 확정">
+      <div>
+        자동 채점({source === "server" ? "서버" : "화면, 서버 채점 전"}):{" "}
+        {f.auto_score?.crashed
+          ? "추락(실격)"
+          : auto
+            ? `정지비행 ${auto.hover_pass}/${auto.hover_total} · 머뭇거림 ${auto.hesitations} · 멈춤 ${auto.stops} · 모드 위반 ${auto.mode_faults ?? 0}`
+            : "없음"}{" "}
+        → <strong>{autoPass ? "합격 기준 충족" : "합격 기준 미달"}</strong>
+      </div>
+      <div className="muted small">
+        리플레이(▶)로 비행을 본 뒤 확정하세요. 확정하면 학생은 이 기록을 지울 수 없습니다.
+      </div>
+      <div className="row">
+        <label className="choice">
+          <input type="radio" checked={pass} onChange={() => setPass(true)} /> 합격
+        </label>
+        <label className="choice">
+          <input type="radio" checked={!pass} onChange={() => setPass(false)} /> 불합격
+        </label>
+      </div>
+      <label>
+        의견(학생에게 보임)
+        <textarea
+          rows={2}
+          value={comment}
+          maxLength={500}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder="예: 원주비행 기수 유지 좋음. 비상착륙 속도가 느림."
+        />
+      </label>
+      <div className="row">
+        <button
+          className="on"
+          disabled={busy}
+          onClick={() =>
+            onSave({
+              pass,
+              hover_pass: auto?.hover_pass ?? 0,
+              hover_total: auto?.hover_total ?? 0,
+              source,
+              comment: comment.trim(),
+              by,
+            })
+          }
+        >
+          {f.final_score ? "다시 확정" : "점수 확정"}
+        </button>
+        {f.final_score && (
+          <button className="danger" disabled={busy} onClick={() => onSave(null)}>
+            확정 취소
+          </button>
+        )}
+        <button disabled={busy} onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function finalTitle(f: FlightRow) {
+  const s = f.final_score;
+  if (f.kind !== "mock_exam") return "";
+  if (!s) return "교수님이 아직 점수를 확정하지 않았습니다(자동 채점은 참고용)";
+  const when = f.finalized_at ? ` · ${fmtTime(f.finalized_at)}` : "";
+  return `${s.pass ? "합격" : "불합격"} 확정 — ${s.by}${when}${s.comment ? ` · 의견: ${s.comment}` : ""}`;
 }
 
 function examTitle(f: FlightRow) {
@@ -575,6 +731,14 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
             onReplay={onReplay}
             canDelete={() => true}
             onDeleted={(id) => setFlights((fs) => fs.filter((x) => x.id !== id))}
+            finalizer={{ name: account.profile?.display_name || "교수" }}
+            onFinalized={(id, score) =>
+              setFlights((fs) =>
+                fs.map((x) =>
+                  x.id === id ? { ...x, final_score: score, finalized_at: score ? new Date().toISOString() : null } : x,
+                ),
+              )
+            }
           />
         </section>
       )}
