@@ -153,7 +153,7 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
   - 정지비행: 정해진 지점에서 위치 1m 이내, 고도 ±0.5m, 기수 ±15°를 **동시에** 지킨 채 5초(E지점 3초) 이상 연속으로 버텼는지
   - 이동 구간: 속도가 0.3m/s 미만으로 떨어진 시간이 0.5초 이상이면 **머뭇거림**, 3초 이상이면 **멈춤**(시작·끝 지점 1m 안은 가감속 구간이라 제외).
     기수가 ±15°를 벗어난 구간, 경로·고도 이탈도 기록합니다.
-  - 기준값은 `rules/ts-1jong.json`의 `tolerances`(초안 draft.2)에 있고 교수 검수 후 확정합니다.
+  - 기준값은 `rules/ts-1jong.json`의 `tolerances`(초안 draft.3)에 있고 교수 검수 후 확정합니다.
 - **회차별 과정(📚)**: 한 학기 15회차 과정(`rules/curriculum-1jong.json`, 교수 검수 전 초안). 오리엔테이션·시동 → 이착륙 → 호버링 →
   전후좌우 이동 → 기수 전환 → 자세모드와 바람 → 직진·후진 → 중간 점검 → 삼각 → 원주 → 비상조작 → 정상착륙 → 측풍착륙 →
   전체 코스 → 기말 모의 평가 순서입니다. 회차마다 다음이 들어 있습니다.
@@ -206,7 +206,7 @@ Supabase 없이도 오프라인 연습은 됩니다. 연결하려면 `web/.env.e
 ## 로그인·기록 저장 설정 (Supabase)
 
 1. Supabase SQL Editor에서 `supabase/migrations/`의 SQL을 번호 순서대로 한 번씩 실행합니다.
-   규정팩이 새 버전으로 바뀌면(예: `0003_rules_draft2.sql`) 그 파일도 실행해야 새 기록이 저장됩니다.
+   규정팩이 새 버전으로 바뀌면(예: `0003_rules_draft2.sql`, `0008_rules_draft3.sql`) 그 파일도 실행해야 새 기록이 저장됩니다.
 2. **Authentication → URL Configuration**
    - Site URL: `https://elecage.github.io/DU_drone_sim/`
    - Redirect URLs에 위 주소와 로컬 개발 주소 `http://localhost:5173/` 추가
