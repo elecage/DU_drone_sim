@@ -58,9 +58,11 @@ test("느린 음성(윈도우처럼 말이 1초 가까이 걸림)에서도 초 �
   await page.locator(".cur-weeks button", { hasText: "전후좌우 이동" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   // 정지비행(3초)마다 "하나, 둘"을 빠짐없이 센다(말이 밀려도 다음 구호가 숫자를 지우지 않는다)
+  // 읽을 때 문장 끝에 마침표를 붙인다("하나." — 윈도우 음성이 끝을 자르지 않게)
+  const spoken = async () => (await said(page)).map((t) => t.replace(/\.$/, ""));
   const n = (all: string[], w: string) => all.filter((t) => t === w).length;
-  await expect.poll(async () => n(await said(page), "둘"), { timeout: 60_000 }).toBeGreaterThanOrEqual(3);
-  const all = await said(page);
+  await expect.poll(async () => n(await spoken(), "둘"), { timeout: 60_000 }).toBeGreaterThanOrEqual(3);
+  const all = await spoken();
   expect(n(all, "둘"), all.join(" / ")).toBeGreaterThanOrEqual(n(all, "하나") - 1);
   // 숫자는 건너뛰지 않는다: "하나" 다음은 "둘"(또는 다음 정지비행의 "하나")
   const counts = all.filter((t) => ["하나", "둘", "셋"].includes(t));
@@ -69,5 +71,16 @@ test("느린 음성(윈도우처럼 말이 1초 가까이 걸림)에서도 초 �
     const cur = ["하나", "둘", "셋"].indexOf(counts[k]);
     expect(cur === 0 || cur === prev + 1, counts.slice(0, k + 1).join(" ")).toBe(true);
   }
+  await page.getByText("■ 데모 중지").click();
+});
+
+test("읽는 문장은 끝 부호로 끝난다(윈도우 음성이 끝을 자르지 않게)", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByText("📚 회차별 과정").click();
+  await page.locator(".cur-weeks button", { hasText: "전후좌우 이동" }).click();
+  await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
+  await expect.poll(async () => (await said(page)).includes("하나."), { timeout: 40_000 }).toBe(true);
+  for (const t of await said(page)) expect(t, t).toMatch(/[.!?…]$/);
   await page.getByText("■ 데모 중지").click();
 });

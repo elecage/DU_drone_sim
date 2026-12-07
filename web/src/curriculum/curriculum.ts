@@ -200,8 +200,8 @@ export function setVoice(on: boolean) {
  * - `next`: 지금 말하는 문장은 끝까지 듣고, 아직 말하지 않은 앞 안내는 버린 뒤 말한다(자동 안내의 기본)
  * - `queue`: 앞 안내를 모두 말한 뒤 이어서 말한다
  * - `idle`: 아무 말도 하고 있지 않을 때만 말한다
- * - `count`: 초 세기("하나, 둘 …"). 하던 말은 끊지 않고 그 뒤에 말하되, 아직 말하지 못한 앞 숫자는 버리고 새 숫자로 바꾼다
- *   (말이 조금 밀려도 숫자가 빠지지 않고, 많이 밀리면 최신 숫자만)
+ * - `count`: 초 세기("하나, 둘 …"). 하던 말은 끊지 않고 그 뒤에 차례로 말한다(숫자를 빠뜨리지 않음).
+ *   아주 많이 밀려 숫자가 셋 이상 쌓이면 가장 오래된 것부터 버린다
  */
 export type SpeakMode = "interrupt" | "next" | "queue" | "idle" | "count";
 
@@ -232,7 +232,9 @@ const sino = (n: number) =>
  * ("첫 번째"의 "번째"는 그대로).
  */
 export function speechText(t: string): string {
-  return t.replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+  const s = t.replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+  // 문장 끝 부호가 없으면 마침표를 붙인다: 윈도우 음성은 끝 부호가 없으면 끝 쉼 없이 끝나 마지막 0.2초쯤이 잘려 들린다
+  return /[.!?。…]$/.test(s.trim()) ? s : `${s.trim()}.`;
 }
 
 /** 문장(마침표·물음표·느낌표·줄바꿈) 단위로 자르고, 너무 긴 문장은 쉼표에서 한 번 더 자른다 */
@@ -311,15 +313,16 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   const mode = opts.mode ?? "next";
   if (mode === "idle" && (current || pending.length)) return;
   if (mode === "count") {
-    // 아직 말하지 못한 앞 숫자는 버리고 이 숫자로
-    for (let i = pending.length - 1; i >= 0; i--) if (pending[i].count) pending.splice(i, 1);
+    // 숫자는 차례로 센다. 너무 밀려 셋 이상 쌓이면 가장 오래된 숫자를 버린다
     pending.push({ text, sticky: false, count: true });
+    const waiting = pending.filter((p) => p.count);
+    if (waiting.length > 2) pending.splice(pending.indexOf(waiting[0]), 1);
     pump();
     return;
   }
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
-    // 아직 말하지 못한 초 세기(많아야 하나)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
+    // 아직 말하지 못한 초 세기(많아야 둘)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
     const keep = pending.filter((p) => p.sticky || p.count);
     pending.length = 0;
     pending.push(...keep);
