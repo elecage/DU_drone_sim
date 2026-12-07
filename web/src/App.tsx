@@ -89,6 +89,7 @@ import {
   type Week,
 } from "./curriculum/curriculum";
 import { Replay } from "./replay/replay";
+import { pushDone, syncProgress } from "./data/progress";
 import { SPLIT_VIEWS } from "./scene/scene";
 
 interface Hud {
@@ -926,6 +927,12 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
   };
 
+  // 로그인하면 회차 진도를 DB와 맞춘다(다른 PC에서 한 것도 이어지게)
+  const progressUid = account.session?.user.id;
+  useEffect(() => {
+    if (progressUid) void syncProgress(progressUid).catch(() => {});
+  }, [progressUid]);
+
   // 로그인하고 돌아왔을 때: 오류가 있었으면 로그인 창을 열어 이유를 보여 주고, 성공했으면 알린다
   useEffect(() => {
     if (account.notice) {
@@ -1413,7 +1420,7 @@ export default function App() {
     };
     if (step >= lesson.week.steps.length) {
       setLesson({ ...lesson, step: lesson.week.steps.length - 1, done: true });
-      markDone(lesson.week.id);
+      void pushDone(account.session?.user.id, lesson.week.id, markDone(lesson.week.id));
       speak(`${lesson.week.week}회차 연습의 모든 단계를 마쳤습니다. 잘했습니다.`);
     } else {
       setLesson({ ...lesson, step, done: false });

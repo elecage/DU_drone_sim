@@ -19,10 +19,15 @@ export function loadDone(): Record<string, string> {
     return {};
   }
 }
-export function markDone(id: string) {
-  const d = loadDone();
-  d[id] = new Date().toISOString();
+export function saveDone(d: Record<string, string>) {
   localStorage.setItem(DONE_KEY, JSON.stringify(d));
+}
+/** 회차를 마친 것으로 적는다(이미 마쳤으면 처음 날짜를 둔다). 적은 날짜를 돌려준다 */
+export function markDone(id: string): string {
+  const d = loadDone();
+  d[id] ??= new Date().toISOString();
+  saveDone(d);
+  return d[id];
 }
 
 const FN_NAME: Record<string, string> = {
