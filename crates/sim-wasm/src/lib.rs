@@ -68,6 +68,64 @@ impl WasmSim {
         })
     }
 
+    /// 기체를 바꾼다(FPV 기체 ↔ 방제기). 지금 위치·기수 그대로 지상에 놓는다
+    pub fn set_airframe(&mut self, airframe_json: &str) -> Result<(), JsError> {
+        let airframe = AirframeConfig::from_json(airframe_json)?;
+        let p = self.sim.state.position;
+        let h = self.sim.state.heading_rad().to_degrees();
+        self.sim.spray = None;
+        self.sim.airframe = airframe;
+        self.reset(p.x, p.y, h);
+        Ok(())
+    }
+
+    /// 아크로(레이트) 모드 켜기·끄기(끄면 자세모드)
+    pub fn set_acro(&mut self, on: bool) {
+        self.sim.mode = if on {
+            FlightMode::Acro
+        } else {
+            FlightMode::Atti
+        };
+    }
+
+    /// FPV 코스: 게이트 기둥을 장애물로 두고 기록을 시작한다(시험장 장애물은 치운다)
+    pub fn fpv_setup(&mut self, course_json: &str) -> Result<(), JsError> {
+        let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
+        self.obstacles = course.obstacles();
+        self.sim.obstacles = self.obstacles.clone();
+        self.sim.fpv = Some(sim_core::fpv::FpvRun::new(course));
+        Ok(())
+    }
+
+    pub fn fpv_off(&mut self) {
+        self.sim.fpv = None;
+    }
+
+    /// FPV 기록: [켜짐, 다음 게이트, 게이트 수, 마친 랩, 목표 랩, 지금 랩 시간(출발 전 -1), 최고 랩(-1), 끝남]
+    pub fn fpv_state(&self) -> Vec<f64> {
+        match &self.sim.fpv {
+            None => vec![0.0; 8],
+            Some(r) => {
+                let mut v = vec![1.0];
+                v.extend(r.state(self.sim.tick as f64 * sim_core::sim::DT));
+                v
+            }
+        }
+    }
+
+    /// FPV 랩 기록(JSON): {laps: [s], splits: [s], finished}
+    pub fn fpv_laps(&self) -> Result<String, JsError> {
+        match &self.sim.fpv {
+            Some(r) => Ok(serde_json::to_string(&serde_json::json!({
+                "laps": r.laps,
+                "splits": r.splits,
+                "finished": r.finished,
+                "best": r.best(),
+            }))?),
+            None => Ok("null".into()),
+        }
+    }
+
     /// 충돌 판정용 시험장 장애물(콘·풍향계·조종자·감독관)을 규정팩 좌표로 둔다
     pub fn set_field(&mut self, rules_json: &str) -> Result<(), JsError> {
         let rules = RulesPack::from_json(rules_json)?;
@@ -88,6 +146,11 @@ impl WasmSim {
         let mode = self.sim.mode;
         // 방제 교육: 살포 장치·약액·필지 살포량은 그대로 둔다(이착륙장으로 옮겨 놓는 것일 뿐)
         let spray = self.sim.spray.take();
+        // FPV: 코스는 그대로, 기록은 처음부터
+        let fpv = self.sim.fpv.take().map(|mut r| {
+            r.restart();
+            r
+        });
         self.sim = Sim::new(
             self.sim.airframe.clone(),
             [start_x, start_y],
@@ -99,6 +162,7 @@ impl WasmSim {
             self.sim.airframe.mass_kg = sp.mass_kg();
             self.sim.spray = Some(sp);
         }
+        self.sim.fpv = fpv;
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;

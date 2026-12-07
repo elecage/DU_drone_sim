@@ -84,6 +84,13 @@ pub struct Limits {
     /// GPS 모드 최대 수평 속도(m/s)와 가감속 한계(m/s²)
     pub max_horizontal_mps: f64,
     pub max_horizontal_accel_mps2: f64,
+    /// 아크로 모드에서 스틱 끝까지 밀었을 때 롤·피치 각속도(도/s)
+    #[serde(default = "default_acro_rate")]
+    pub acro_rate_dps: f64,
+}
+
+fn default_acro_rate() -> f64 {
+    400.0
 }
 
 /// 비행제어기 이득. 실기체 비행 감각에 맞춰 교관 검증 단계에서 조정한다.

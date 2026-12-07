@@ -40,6 +40,8 @@ pub enum ObstacleKind {
     Pole = 2,
     Windsock = 3,
     Person = 4,
+    /// FPV 코스 게이트 기둥
+    Gate = 5,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

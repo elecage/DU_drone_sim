@@ -132,7 +132,9 @@ impl DemoPilot {
             )
         };
         let (pitch, roll) = match sim.effective_mode() {
-            FlightMode::Atti => self.atti_hand(sim, &r, dt, skid_alt, tilt_stick),
+            FlightMode::Atti | FlightMode::Acro => {
+                self.atti_hand(sim, &r, dt, skid_alt, tilt_stick)
+            }
             FlightMode::Gps => {
                 // GPS 모드: FC가 바람을 버티므로 스틱은 원하는 속도만 준다
                 self.seen.clear();
