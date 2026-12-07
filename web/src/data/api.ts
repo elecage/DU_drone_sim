@@ -261,6 +261,8 @@ export interface ExamSummary {
   hovers: { segment: number; label: string; longest_hold_s: number; pass: boolean; faults: string[] }[];
   moves: { segment: number; label: string; faults: string[] }[];
   preflight?: PreflightScore;
+  /** 이 비행의 코스 방향(없으면 기본: 삼각 B부터·원주 시계·비상 우) */
+  variant?: import("../sim/variant").ExamVariant;
 }
 
 function examSummary(e: ExamScore): ExamSummary {
@@ -282,6 +284,7 @@ function examSummary(e: ExamScore): ExamSummary {
       .filter((m) => m.faults.length > 0)
       .map((m) => ({ segment: m.segment, label: m.label, faults: m.faults })),
     preflight: e.preflight,
+    variant: e.variant,
   };
 }
 

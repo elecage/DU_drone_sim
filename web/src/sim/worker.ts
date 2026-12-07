@@ -21,17 +21,19 @@ const MAX_CATCHUP_STEPS = 50;
 let sim: WasmSim | null = null;
 let airframe: unknown = null;
 let rulesJson = "";
+/** 지금 코스 방향(JSON). 기준 경로·데모·방금 끝난 기록의 채점이 따른다 */
+let variantJson = "";
 let demoOn = false;
 let damageCount = 0;
 let paused = false;
 let last = 0;
 let carry = 0;
 
-function analyze(data: Float32Array): Analysis {
+function analyze(data: Float32Array, v = variantJson): Analysis {
   return {
-    comparison: JSON.parse(compare_log(rulesJson, data)),
-    perSample: compare_log_samples(rulesJson, data),
-    exam: JSON.parse(score_log(rulesJson, data)),
+    comparison: JSON.parse(compare_log(rulesJson, v, data)),
+    perSample: compare_log_samples(rulesJson, v, data),
+    exam: JSON.parse(score_log(rulesJson, v, data)),
   };
 }
 
@@ -74,11 +76,12 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         const meta = JSON.parse(json) as AirframeInfo;
         airframe = meta;
         rulesJson = msg.rulesJson;
+        variantJson = JSON.stringify(msg.variant);
         sim = new WasmSim(json, msg.start[0], msg.start[1], msg.headingDeg);
         sim.set_field(rulesJson);
         last = performance.now();
         setInterval(tick, 4);
-        const refPath = reference_path(rulesJson);
+        const refPath = reference_path(rulesJson, variantJson);
         ctx.postMessage(
           {
             type: "ready",
@@ -87,7 +90,21 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
             airframe: meta,
             motorLayout: Array.from(sim.motor_layout()),
             refPath,
-            segments: JSON.parse(course_segments(rulesJson)),
+            segments: JSON.parse(course_segments(rulesJson, variantJson)),
+          } satisfies FromWorker,
+          [refPath.buffer],
+        );
+        break;
+      }
+      case "course": {
+        variantJson = JSON.stringify(msg.variant);
+        if (!rulesJson) break;
+        const refPath = reference_path(rulesJson, variantJson);
+        ctx.postMessage(
+          {
+            type: "course",
+            refPath,
+            segments: JSON.parse(course_segments(rulesJson, variantJson)),
           } satisfies FromWorker,
           [refPath.buffer],
         );
@@ -103,7 +120,7 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         if (!sim) break;
         if (msg.on) {
           if (sim.is_recording()) post({ type: "recording", on: false });
-          sim.start_demo(rulesJson);
+          sim.start_demo(rulesJson, variantJson);
         } else sim.stop_demo();
         break;
       case "lessonDemo": {
@@ -163,7 +180,7 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         break;
       case "analyze": {
         if (!rulesJson) throw new Error("시뮬레이터 준비 전");
-        const a = analyze(msg.data);
+        const a = analyze(msg.data, msg.variant ? JSON.stringify(msg.variant) : variantJson);
         ctx.postMessage(
           {
             type: "analyzed",

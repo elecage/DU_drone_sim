@@ -123,6 +123,19 @@ export class PathOverlay {
     this.build(path, segments, radius, band, this.examRef, this.examZone);
   }
 
+  /** 코스 방향이 바뀌어 시험 코스 기준 경로·허용 범위를 다시 만든다 */
+  replaceReference(path: Float32Array, segments: CourseSegment[]) {
+    for (const n of [this.examRef, this.examZone]) for (const c of n.getChildren()) c.dispose(false, true);
+    this.examPath = path;
+    if (!this.lessonRef) this.refPath = path;
+    this.build(path, segments, this.tol.radius, this.tol.band, this.examRef, this.examZone);
+    this.applyVisibility();
+    if (this.lessonRef) {
+      this.examRef.setEnabled(false);
+      this.examZone.setEnabled(false);
+    }
+  }
+
   /** 회차 데모 중: 그 회차 경로만 보이게 바꾼다 */
   showLesson(path: Float32Array, segments: CourseSegment[]) {
     this.clearLesson();

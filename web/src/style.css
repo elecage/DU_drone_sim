@@ -241,7 +241,10 @@ button.x {
   margin-top: 8px;
 }
 .wind-panel {
-  top: 108px;
+  /* 툴바(줄 수가 창 너비에 따라 바뀜) 바로 아래 */
+  top: calc(var(--controls-bottom, 100px) + 8px);
+  max-height: calc(100% - var(--controls-bottom, 100px) - 24px);
+  overflow-y: auto;
   right: 12px;
   width: 280px;
   z-index: 4;
@@ -1471,4 +1474,33 @@ button.danger {
   gap: 3px;
   border-color: #6b8796;
   color: #e8f1ff;
+}
+
+.state-chip.variant {
+  border-color: #8a7bd8;
+  color: #d6cffd;
+}
+.variant-row {
+  border: 1px solid #3a434b;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 4px 0;
+}
+.wind-ctl .variant-row label.choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.variant-row legend {
+  font-size: 12px;
+  color: #b7c0c7;
+}
+.exam-confirm .choice {
+  display: block;
+  margin: 3px 0;
+  cursor: pointer;
+}
+.exam-confirm .choice + .row {
+  margin-top: 8px;
 }

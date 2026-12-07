@@ -28,6 +28,18 @@ import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } fr
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
+import { VariantPanel } from "./ui/Variant";
+import {
+  loadVariant,
+  parseVariant,
+  randomVariant,
+  sameVariant,
+  saveVariant,
+  variantShort,
+  variantSpeech,
+  variantText,
+  type ExamVariant,
+} from "./sim/variant";
 import { GpsControl, GpsStatus, MiniMap, type GpsHud } from "./ui/Gps";
 import { Checklist, emptyResult, loadResult, phaseStatus, saveResult, type ChecklistResult } from "./ui/Checklist";
 import {
@@ -199,7 +211,19 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastRef = useRef<(text: string, tone?: Toast["tone"]) => void>(() => {});
   /** 모의 평가 진행 중이면 시작 시각 */
-  const [exam, setExam] = useState<{ startedAt: number } | null>(null);
+  const [exam, setExam] = useState<{ startedAt: number; variant: ExamVariant } | null>(null);
+  // 코스 방향(삼각비행 시작 쪽·원주 방향·비상착륙장). 연습·데모는 이 설정, 모의 평가는 시작할 때 정한 방향
+  const [variant, setVariantState] = useState<ExamVariant>(() => loadVariant());
+  const setVariant = (v: ExamVariant) => {
+    setVariantState(v);
+    saveVariant(v);
+  };
+  const activeVariant = exam?.variant ?? variant;
+  const activeVariantRef = useRef(activeVariant);
+  activeVariantRef.current = activeVariant;
+  /** 기록을 시작할 때의 코스 방향(채점·저장에 붙인다) */
+  const recordVariantRef = useRef<ExamVariant>(activeVariant);
+  const [examRandom, setExamRandom] = useState(true);
   const examRef = useRef(exam);
   examRef.current = exam;
   const [examConfirm, setExamConfirm] = useState(false);
@@ -253,8 +277,9 @@ export default function App() {
   const windRef = useRef(wind);
   windRef.current = wind;
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
-  const [openPanel, setOpenPanel] = useState<"wind" | "gps" | "display" | null>(null);
-  const togglePanel = (p: "wind" | "gps" | "display") => setOpenPanel((o) => (o === p ? null : p));
+  type PanelId = "wind" | "gps" | "display" | "variant";
+  const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
+  const togglePanel = (p: PanelId) => setOpenPanel((o) => (o === p ? null : p));
   // 설정 창은 닫기 버튼 말고도 3D 화면을 누르면 닫힌다(Esc는 아래 공통 처리)
   useEffect(() => {
     if (!openPanel) return;
@@ -314,6 +339,8 @@ export default function App() {
   const demoRef = useRef(false);
   const recordedDemoRef = useRef(false);
   const [course, setCourse] = useState<{ refPath: Float32Array; segments: CourseSegment[] } | null>(null);
+  const courseRef = useRef(course);
+  courseRef.current = course;
   const account = useAccount();
   const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
   // 리플레이: 화면 루프가 읽는 값은 ref, 화면 표시는 state(10Hz로 갱신)
@@ -345,7 +372,15 @@ export default function App() {
       airframeInfoRef.current = info.airframe;
       scene.setup(info.airframe, info.motorLayout, info.refPath, info.segments);
       setCourse({ refPath: info.refPath, segments: info.segments });
+      courseRef.current = { refPath: info.refPath, segments: info.segments };
       sim.setWind(windRef.current);
+    };
+    // 코스 방향이 바뀌면 기준 경로·허용 범위를 다시 그린다
+    sim.onCourse = (refPath, segments) => {
+      scene.overlay?.replaceReference(refPath, segments);
+      courseRef.current = { refPath, segments };
+      setCourse({ refPath, segments });
+      for (const done of courseWaiters.current.splice(0)) done();
     };
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
@@ -401,6 +436,8 @@ export default function App() {
         discardRef.current = false;
         return;
       }
+      // 이 비행의 코스 방향을 채점 결과에 붙인다(저장·리플레이가 같은 방향으로 다시 채점)
+      r = { ...r, exam: { ...r.exam, variant: recordVariantRef.current } };
       // 모의 평가: 비행 전 기체 점검 결과를 채점 결과에 붙인다
       const pre = recordKindRef.current === "mock_exam" ? examPreRef.current : null;
       examPreRef.current = null;
@@ -436,7 +473,13 @@ export default function App() {
         rules.tolerances.altitude_band_m,
       );
     };
-    sim.init(`${import.meta.env.BASE_URL}airframes/generic-1jong.json`, RULES_JSON, coursePoint("H"));
+    sim.init(
+      `${import.meta.env.BASE_URL}airframes/generic-1jong.json`,
+      RULES_JSON,
+      coursePoint("H"),
+      0,
+      activeVariantRef.current,
+    );
 
     keyboard.attach();
     let lastFrame = performance.now();
@@ -745,6 +788,23 @@ export default function App() {
       window.removeEventListener("resize", update);
     };
   }, []);
+  /** 리플레이: 그 비행의 코스 방향으로 연습 설정을 맞추고, 새 기준 경로가 올 때까지 기다린다 */
+  const courseWaiters = useRef<(() => void)[]>([]);
+  const matchVariant = (v: ExamVariant) =>
+    new Promise<void>((resolve) => {
+      if (sameVariant(v, activeVariantRef.current)) return resolve();
+      courseWaiters.current.push(resolve);
+      setVariant(v);
+      activeVariantRef.current = v;
+      simRef.current?.setVariant(v);
+      toastRef.current(`이 기록의 코스 방향으로 바꿨습니다: ${variantShort(v)}`);
+      setTimeout(resolve, 3000); // 혹시 응답이 없어도 멈추지 않게
+    });
+  // 코스 방향이 바뀌면 시뮬레이터(기준 경로·데모·채점)에 알린다. 모의 평가가 끝나면 연습 설정으로 돌아간다
+  const variantKey = JSON.stringify(activeVariant);
+  useEffect(() => {
+    simRef.current?.setVariant(JSON.parse(variantKey) as ExamVariant);
+  }, [variantKey]);
   // 점검 창을 닫으면 연습용으로 심은 이상 모양을 치운다(평가 중에는 그대로 두고, 연습은 다시 열 때 다시 보여 줌)
   useEffect(() => {
     if (!inspect && !examPreRef.current) sceneRef.current?.setDefect(null);
@@ -928,6 +988,10 @@ export default function App() {
     simRef.current?.rth(false);
     simRef.current?.reset(coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
+    // 시험관이 정하듯 코스 방향을 정한다(무작위 또는 지금 설정)
+    const v = examRandom ? randomVariant() : variant;
+    simRef.current?.setVariant(v);
+    recordVariantRef.current = v;
     recordStartRef.current = new Date();
     recordedDemoRef.current = false;
     recordKindRef.current = "mock_exam";
@@ -935,7 +999,9 @@ export default function App() {
     recDamageRef.current = [];
     recordingRef.current = true;
     simRef.current?.record(true);
-    setExam({ startedAt: performance.now() });
+    setExam({ startedAt: performance.now(), variant: v });
+    speak(`모의 평가를 시작합니다. ${variantSpeech(v)}`, { mode: "interrupt", keep: true });
+    toastRef.current(`코스: ${variantText(v)}`);
     resetChecklist(); // 평가마다 새 점검표
     // 실제 시험처럼 비행 전 기체 점검부터(구호는 학생이 직접). 결과는 채점 결과에 붙는다
     const sc = sceneRef.current;
@@ -1054,7 +1120,7 @@ export default function App() {
       sceneRef.current?.overlay?.clearTrails();
       setRecorded(null);
       setLesson(null);
-      setDemoTitle("시험 코스 전체");
+      setDemoTitle(`시험 코스 전체 · ${variantShort(variant)}`);
       setShowChecklist(false);
       setInspect(null);
       // 실제 비행처럼 기체 점검부터 하고, 바람 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
@@ -1063,7 +1129,7 @@ export default function App() {
       void runDemoInspection(gen).then(() => {
         if (gen !== briefingGen.current) return;
         const brief = windBriefing(wind, gps);
-        if (brief) speak(brief, { mode: "interrupt" });
+        speak(`이번 데모는 ${variantSpeech(variant)} ${brief ?? ""}`, { mode: "interrupt" });
         startAfterBriefing(() => simRef.current?.demo(true));
       });
     }
@@ -1195,6 +1261,7 @@ export default function App() {
       recordStartRef.current = new Date();
       recordedDemoRef.current = demoRef.current;
       recordKindRef.current = "practice";
+      recordVariantRef.current = activeVariant;
       discardRef.current = false;
       recDamageRef.current = [];
       recordingRef.current = true;
@@ -1241,6 +1308,8 @@ export default function App() {
     damage: DamageEvent[] = [],
   ) => {
     const scene = sceneRef.current;
+    // 코스 방향을 막 바꿨으면 state보다 ref가 먼저 새 기준 경로를 갖는다
+    const course = courseRef.current;
     if (!scene || !course) return;
     // 데모 안내 중에 리플레이를 열면 데모를 시작하지 않는다
     cancelBriefing();
@@ -1304,7 +1373,10 @@ export default function App() {
     if (!row.log_path) throw new Error("이 기록에는 원본 로그가 없습니다");
     if (!simRef.current) return;
     const raw = await downloadFlightLog(row.log_path);
-    const { data, analysis } = await simRef.current.analyze(raw);
+    // 이 비행의 코스 방향으로 다시 채점하고 기준 경로도 그 방향으로 보여 준다
+    const v = parseVariant(row.auto_score?.exam?.variant);
+    await matchVariant(v);
+    const { data, analysis } = await simRef.current.analyze(raw, v);
     const who = row.profiles?.display_name ? `${row.profiles.display_name} · ` : "";
     setRecorded(null);
     openReplay(
@@ -1366,6 +1438,11 @@ export default function App() {
             <span className={`state-chip ${armed ? "armed" : ""}`}>{armed ? "시동 켜짐" : "시동 꺼짐"}</span>
             <span className={`state-chip ${hud.gps.active ? "gps" : "atti"}`}>{hud.gps.active ? "GPS" : "ATTI"}</span>
             <WindChip wx={hud.windX} wy={hud.windY} />
+            {exam && (
+              <span className="state-chip variant" title={`시험관 지시: ${variantText(exam.variant)}`}>
+                🧭 {variantShort(exam.variant)}
+              </span>
+            )}
           </>
         )}
       </div>
@@ -1417,6 +1494,15 @@ export default function App() {
               </li>
               <li>현재 바람: {wind.speed > 0 ? `${wind.speed} m/s, ${windFromName(wind.fromDeg)}에서` : "없음"}</li>
             </ul>
+            <div className="small">코스 방향(삼각비행 시작 쪽·원주비행 방향·비상착륙장)</div>
+            <label className="choice">
+              <input type="radio" checked={examRandom} onChange={() => setExamRandom(true)} /> 시험관 지시처럼 무작위로
+              정하기(시작할 때 알려 줌)
+            </label>
+            <label className="choice">
+              <input type="radio" checked={!examRandom} onChange={() => setExamRandom(false)} /> 지금 설정대로:{" "}
+              {variantShort(variant)}
+            </label>
             <div className="row">
               <button className="on" onClick={startExam}>
                 시작
@@ -1544,6 +1630,13 @@ export default function App() {
                   {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
                 </button>
                 <button
+                  className={openPanel === "variant" ? "on" : ""}
+                  onClick={() => togglePanel("variant")}
+                  title={`코스 방향: ${variantText(variant)}`}
+                >
+                  🧭 코스 방향
+                </button>
+                <button
                   className={openPanel === "display" ? "on" : ""}
                   onClick={() => togglePanel("display")}
                   title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
@@ -1646,6 +1739,22 @@ export default function App() {
           }}
           onClose={() => setInspect(null)}
         />
+      )}
+      {openPanel === "variant" && !rp && !exam && (
+        <div className="panel wind-panel">
+          <VariantPanel
+            value={variant}
+            onChange={setVariant}
+            locked={
+              recording
+                ? "기록 중에는 바꿀 수 없습니다(기록을 마친 뒤 바꾸세요)"
+                : demo || briefing
+                  ? "데모 비행 중에는 바꿀 수 없습니다"
+                  : undefined
+            }
+            onClose={() => setOpenPanel(null)}
+          />
+        </div>
       )}
       {openPanel === "wind" && !rp && (
         <div className="panel wind-panel" role="dialog" aria-label="바람 설정">
@@ -1827,7 +1936,9 @@ export default function App() {
               <span className="muted">{supabase ? "로그인하면 저장할 수 있습니다" : "오프라인 모드: 저장 안 됨"}</span>
             )}
             <button
-              onClick={() =>
+              onClick={async () => {
+                // 모의 평가가 끝나 연습 방향으로 돌아왔으면, 이 비행의 코스 방향으로 기준 경로를 맞춘 뒤 연다
+                await matchVariant(parseVariant(recorded.exam.variant));
                 openReplay(
                   recorded.data,
                   recorded.meta.fields.length,
@@ -1836,8 +1947,8 @@ export default function App() {
                   recorded.wind,
                   `방금 기록한 비행${recorded.demo ? " (데모)" : ""}`,
                   recorded.damage,
-                )
-              }
+                );
+              }}
             >
               ▶ 리플레이
             </button>
