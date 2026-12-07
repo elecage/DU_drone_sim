@@ -100,6 +100,13 @@ export type ToWorker =
   | { type: "sprayClear" }
   | { type: "sprayLink"; on: boolean; planSpeed: number }
   | { type: "sprayLiquid"; liters: number }
+  /** 기체를 바꾼다(FPV 쿼드 ↔ 방제기) */
+  | { type: "airframe"; url: string }
+  /** 아크로(레이트) 모드 */
+  | { type: "acro"; on: boolean }
+  /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
+  | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
+  | { type: "fpvLaps" }
   | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
   | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }
@@ -147,7 +154,15 @@ export type FromWorker =
       /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
     }
   /** spray: 방제 교육 중이면 살포 상태(칸 순서는 SPRAY) */
-  | { type: "state"; state: Float64Array; spray?: Float64Array }
+  | { type: "state"; state: Float64Array; spray?: Float64Array; fpv?: Float64Array }
+  | {
+      type: "airframe";
+      airframeName: string;
+      provisional: boolean;
+      airframe: AirframeInfo;
+      motorLayout: number[];
+    }
+  | { type: "fpvLaps"; laps: FpvLaps | null }
   /** 방제 살포량 격자와 결과 */
   | { type: "sprayGrid"; grid: Float32Array; info: import("../scene/sprayfield").SprayGridInfo; stats: SprayStats }
   | { type: "error"; message: string }
@@ -319,6 +334,26 @@ export interface FlightSummary {
   max_horizontal_speed_mps: number;
   distance_m: number;
   atti_ratio: number;
+}
+
+/** WasmSim.fpv_state() 칸 순서 */
+export const FPV = {
+  active: 0,
+  next: 1,
+  gates: 2,
+  laps: 3,
+  target: 4,
+  lapTime: 5,
+  best: 6,
+  finished: 7,
+} as const;
+
+/** WasmSim.fpv_laps() */
+export interface FpvLaps {
+  laps: number[];
+  splits: number[];
+  finished: boolean;
+  best: number | null;
 }
 
 /** WasmSim.spray_state() 칸 순서 */

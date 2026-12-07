@@ -1,0 +1,140 @@
+// FPV 화면 조각: 화면 위 OSD(랩·시간·다음 게이트·속도·고도·모드), 카메라 설정(위로 든 각·시야각), 랩 기록.
+import { FPV, type FpvLaps } from "../sim/protocol";
+
+const sec = (v: number) => (v < 0 ? "--.-" : v.toFixed(1));
+
+/** 화면 위 OSD. fp = fpv_state() */
+export function FpvOsd({ fp, speed, alt, acro }: { fp: number[]; speed: number; alt: number; acro: boolean }) {
+  const gates = fp[FPV.gates];
+  const next = fp[FPV.next];
+  const laps = fp[FPV.laps];
+  const target = fp[FPV.target];
+  const started = fp[FPV.lapTime] >= 0;
+  const finished = fp[FPV.finished] > 0.5;
+  return (
+    <div className="fpv-osd" aria-label="FPV 화면 정보">
+      <div className="osd-top">
+        <span>{finished ? "🏁 완주" : started ? `랩 ${Math.min(laps + 1, target)}/${target}` : "출발 전"}</span>
+        <span className="osd-time">{sec(fp[FPV.lapTime])}s</span>
+        <span>최고 {sec(fp[FPV.best])}s</span>
+      </div>
+      {!finished && (
+        <div className="osd-next">
+          다음 게이트 {next === 0 ? (started ? "S(결승)" : "S(출발)") : next} / {gates - 1}
+        </div>
+      )}
+      <div className="osd-bottom">
+        <span>{acro ? "ACRO" : "ANGLE"}</span>
+        <span>{(speed * 3.6).toFixed(0)} km/h</span>
+        <span>{alt.toFixed(1)} m</span>
+      </div>
+    </div>
+  );
+}
+
+/** FPV 카메라: 위로 든 각과 시야각 */
+export function FpvCameraPanel({
+  tilt,
+  fov,
+  onChange,
+  onClose,
+}: {
+  tilt: number;
+  fov: number;
+  onChange: (c: { tilt: number; fov: number }) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="wind-ctl" role="dialog" aria-label="FPV 카메라">
+      <div className="row">
+        <strong>📷 FPV 카메라</strong>
+        <button onClick={onClose} aria-label="닫기">
+          ✕
+        </button>
+      </div>
+      <label>
+        카메라 각도(위로) {tilt}°
+        <input
+          type="range"
+          min={0}
+          max={50}
+          step={5}
+          value={tilt}
+          onChange={(e) => onChange({ tilt: Number(e.target.value), fov })}
+        />
+      </label>
+      <div className="muted small">
+        빨리 날수록 기체가 많이 숙여지므로 카메라를 위로 더 듭니다(처음 20~30°). 0°면 정지비행 때 앞이 수평으로
+        보입니다.
+      </div>
+      <label>
+        시야각 {fov}°
+        <input
+          type="range"
+          min={70}
+          max={140}
+          step={5}
+          value={fov}
+          onChange={(e) => onChange({ tilt, fov: Number(e.target.value) })}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** 랩 기록 */
+export function FpvResult({
+  laps,
+  target,
+  onRetry,
+  onClose,
+}: {
+  laps: FpvLaps | null;
+  target: number;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  const list = laps?.laps ?? [];
+  const best = laps?.best ?? null;
+  return (
+    <div className="panel result fpv-result" role="dialog" aria-label="랩 기록">
+      <div className="row">
+        <strong>⏱ 랩 기록</strong>
+        {laps?.finished && <span className="ok">🏁 {target}랩 완주</span>}
+        <button onClick={onClose}>닫기</button>
+      </div>
+      {list.length === 0 ? (
+        <div className="muted">
+          아직 마친 랩이 없습니다. S 게이트부터 번호 순서로 지나 다시 S 게이트로 돌아오면 한 랩입니다.
+        </div>
+      ) : (
+        <table className="list">
+          <tbody>
+            {list.map((t, i) => (
+              <tr key={i}>
+                <td>{i + 1}랩</td>
+                <td className={t === best ? "num ok" : "num"}>
+                  {t.toFixed(2)}초{t === best ? " (최고)" : ""}
+                </td>
+              </tr>
+            ))}
+            {list.length > 1 && (
+              <tr>
+                <td>합계</td>
+                <td className="num">{list.reduce((a, b) => a + b, 0).toFixed(2)}초</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+      <div className="row">
+        <button className="on" onClick={onRetry}>
+          출발점에서 다시
+        </button>
+      </div>
+      <div className="muted small">
+        게이트 기둥에 부딪히면 튕기고, 세게 부딪히면 추락합니다. 게이트는 번호 순서대로만 셉니다.
+      </div>
+    </div>
+  );
+}

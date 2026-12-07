@@ -7,6 +7,10 @@ export class SimClient {
   latest: Float64Array | null = null;
   /** 방제 교육 중이면 살포 상태(칸 순서는 SPRAY), 아니면 null */
   latestSpray: Float64Array | null = null;
+  /** FPV 코스 기록(FPV 칸 순서), FPV가 아니면 null */
+  latestFpv: Float64Array | null = null;
+  onAirframe?: (m: Extract<FromWorker, { type: "airframe" }>) => void;
+  onFpvLaps?: (laps: import("./protocol").FpvLaps | null) => void;
   onSprayGrid?: (g: Extract<FromWorker, { type: "sprayGrid" }>) => void;
   onReady?: (info: Msg<"ready">) => void;
   onError?: (message: string) => void;
@@ -34,7 +38,10 @@ export class SimClient {
       if (m.type === "state") {
         this.latest = m.state;
         this.latestSpray = m.spray ?? null;
+        this.latestFpv = m.fpv ?? null;
       } else if (m.type === "sprayGrid") this.onSprayGrid?.(m);
+      else if (m.type === "airframe") this.onAirframe?.(m);
+      else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "ready") this.onReady?.(m);
       else if (m.type === "error") {
         // 분석 중 오류면 기다리던 요청을 끝낸다
@@ -93,6 +100,24 @@ export class SimClient {
   /** 탱크 약액을 이 양으로(비우기·일부만 채우기) */
   sprayLiquid(liters: number) {
     this.send({ type: "sprayLiquid", liters });
+  }
+  /** 기체를 바꾼다(airframes/*.json 주소). 끝나면 onAirframe */
+  setAirframe(url: string) {
+    this.send({ type: "airframe", url });
+  }
+  acro(on: boolean) {
+    this.send({ type: "acro", on });
+  }
+  fpvOn(courseJson: string, start: [number, number], headingDeg = 0) {
+    this.send({ type: "fpv", on: true, courseJson, start, headingDeg });
+  }
+  fpvOff(start: [number, number]) {
+    this.latestFpv = null;
+    this.send({ type: "fpv", on: false, start });
+  }
+  /** 랩 기록을 요청한다(onFpvLaps로 온다) */
+  fpvLaps() {
+    this.send({ type: "fpvLaps" });
   }
   sprayClear() {
     this.send({ type: "sprayClear" });

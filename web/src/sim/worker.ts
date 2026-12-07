@@ -29,6 +29,7 @@ let demoOn = false;
 let damageCount = 0;
 let paused = false;
 let sprayOn = false;
+let fpvOn = false;
 let last = 0;
 let carry = 0;
 
@@ -56,6 +57,7 @@ function tick() {
     sim.step(steps);
     const state = sim.state();
     if (sprayOn) post({ type: "state", state, spray: Float64Array.from(sim.spray_state()) });
+    else if (fpvOn) post({ type: "state", state, fpv: Float64Array.from(sim.fpv_state()) });
     else post({ type: "state", state });
     const dc = state[STATE.damageCount];
     if (dc !== damageCount) {
@@ -70,8 +72,13 @@ function tick() {
   }
 }
 
-ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
-  const msg = ev.data;
+// 메시지는 받은 순서대로 하나씩 처리한다(기체 바꾸기처럼 기다리는 일 뒤에 온 설정이 먼저 처리되지 않게)
+let queue: Promise<void> = Promise.resolve();
+ctx.onmessage = (ev: MessageEvent<ToWorker>) => {
+  queue = queue.then(() => handle(ev.data));
+};
+
+async function handle(msg: ToWorker) {
   try {
     switch (msg.type) {
       case "init": {
@@ -128,6 +135,43 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
         break;
       case "sprayLiquid":
         sim?.spray_set_liquid(msg.liters);
+        break;
+      case "airframe": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        const json = await (await fetch(msg.url)).text();
+        const meta = JSON.parse(json) as AirframeInfo;
+        sim.set_airframe(json);
+        sprayOn = false;
+        airframe = meta;
+        post({
+          type: "airframe",
+          airframeName: meta.name,
+          provisional: meta.provisional,
+          airframe: meta,
+          motorLayout: Array.from(sim.motor_layout()),
+        });
+        break;
+      }
+      case "acro":
+        sim?.set_acro(msg.on);
+        break;
+      case "fpv": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        if (msg.on) {
+          sim.fpv_setup(msg.courseJson ?? "");
+          fpvOn = true;
+        } else {
+          sim.fpv_off();
+          sim.set_field(rulesJson);
+          fpvOn = false;
+        }
+        sim.reset(msg.start[0], msg.start[1], msg.headingDeg ?? 0);
+        break;
+      }
+      case "fpvLaps":
+        if (sim) post({ type: "fpvLaps", laps: JSON.parse(sim.fpv_laps()) });
         break;
       case "sprayClear":
         sim?.spray_clear();
@@ -264,4 +308,4 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
   } catch (e) {
     post({ type: "error", message: e instanceof Error ? e.message : String(e) });
   }
-};
+}
