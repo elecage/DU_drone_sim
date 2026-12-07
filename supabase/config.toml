@@ -1,0 +1,9 @@
+# Supabase CLI 설정(Edge Function 배포용). 실제 프로젝트는 배포할 때 --project-ref 로 정한다
+# (.github/workflows/functions.yml).
+project_id = "du-drone-sim"
+
+[functions.score]
+# 로그인한 사람만 부를 수 있다(함수 안에서 그 사람 권한으로 기록을 읽는다)
+verify_jwt = true
+# 서버용 sim-core WASM(배포 때 빌드)을 함께 올린다
+static_files = ["./functions/score/wasm/*.wasm"]
