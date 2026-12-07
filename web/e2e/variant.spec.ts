@@ -12,6 +12,7 @@ const setMirrored = async (page: import("@playwright/test").Page) => {
 
 test("코스 방향을 고르면 기억되고, 데모 비행이 그 방향을 알려 준다", async ({ page, errors }) => {
   void errors;
+  test.slow(); // 데모 시작 전 기체 점검·안내를 거친다
   await open(page);
   await setMirrored(page);
   await page.reload();

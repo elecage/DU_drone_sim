@@ -5,6 +5,8 @@ import init, {
   compare_log,
   compare_log_samples,
   course_segments,
+  guide_reference_path,
+  guide_segments,
   lesson_reference_path,
   reference_path,
   score_log,
@@ -91,6 +93,19 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
             motorLayout: Array.from(sim.motor_layout()),
             refPath,
             segments: JSON.parse(course_segments(rulesJson, variantJson)),
+          } satisfies FromWorker,
+          [refPath.buffer],
+        );
+        break;
+      }
+      case "guide": {
+        const v = JSON.stringify(msg.variant);
+        const refPath = guide_reference_path(rulesJson, msg.maneuver, v);
+        ctx.postMessage(
+          {
+            type: "guide",
+            segments: JSON.parse(guide_segments(rulesJson, msg.maneuver, v)),
+            refPath,
           } satisfies FromWorker,
           [refPath.buffer],
         );

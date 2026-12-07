@@ -92,6 +92,8 @@ export type ToWorker =
       headingDeg: number;
       variant: import("./variant").ExamVariant;
     }
+  /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
+  | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }
   /** 코스 방향을 바꾼다(기준 경로·데모·채점이 따른다). 바뀐 기준 경로를 "course"로 돌려준다 */
   | { type: "course"; variant: import("./variant").ExamVariant }
   | { type: "wind"; wind: WindSetting }
@@ -123,6 +125,8 @@ export type FromWorker =
       refPath: Float32Array;
       segments: CourseSegment[];
     }
+  /** 가이드 비행 코스: 구간(경로 모양 포함)과 기준 경로 */
+  | { type: "guide"; segments: import("../guide/guide").GuideSegment[]; refPath: Float32Array }
   /** 코스 방향이 바뀐 기준 경로·구간 */
   | { type: "course"; refPath: Float32Array; segments: CourseSegment[] }
   /** 충돌·추락·파손 기록이 바뀜(리셋하면 빈 목록) */

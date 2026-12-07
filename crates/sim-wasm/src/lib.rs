@@ -385,6 +385,61 @@ pub fn course_segments(rules_json: &str, variant_json: &str) -> Result<String, J
     Ok(serde_json::to_string(&course.segments)?)
 }
 
+/// 가이드 비행 코스: `maneuver`가 빈 문자열이면 시험 코스 전체, 아니면 그 기동 하나(이착륙장에서 시동부터)
+fn guide_course_from(
+    rules_json: &str,
+    maneuver: &str,
+    variant_json: &str,
+) -> Result<Course, JsError> {
+    let (rules, full) = course_from(rules_json, variant_json)?;
+    if maneuver.is_empty() {
+        return Ok(full);
+    }
+    let variant: ExamVariant = if variant_json.trim().is_empty() {
+        ExamVariant::default()
+    } else {
+        serde_json::from_str(variant_json)?
+    };
+    let ops = vec![DemoOp::Maneuver {
+        id: maneuver.to_string(),
+    }];
+    lesson_course(
+        &rules,
+        &ops,
+        CourseOptions {
+            variant,
+            ..CourseOptions::default()
+        },
+    )
+    .map_err(|e| JsError::new(&e))
+}
+
+/// 가이드 비행 구간 목록(JSON, 경로 모양·시작 위치 포함)
+#[wasm_bindgen]
+pub fn guide_segments(
+    rules_json: &str,
+    maneuver: &str,
+    variant_json: &str,
+) -> Result<String, JsError> {
+    Ok(serde_json::to_string(
+        &guide_course_from(rules_json, maneuver, variant_json)?.segments,
+    )?)
+}
+
+/// 가이드 비행 기준 경로 점(형식은 `reference_path`와 같다)
+#[wasm_bindgen]
+pub fn guide_reference_path(
+    rules_json: &str,
+    maneuver: &str,
+    variant_json: &str,
+) -> Result<Vec<f32>, JsError> {
+    Ok(polyline_f32(&guide_course_from(
+        rules_json,
+        maneuver,
+        variant_json,
+    )?))
+}
+
 /// 비행 기록을 기준 경로와 비교한 결과(JSON, 기동별 편차)
 #[wasm_bindgen]
 pub fn compare_log(rules_json: &str, variant_json: &str, data: &[f32]) -> Result<String, JsError> {
@@ -441,6 +496,21 @@ mod tests {
         let json = include_str!("../../../web/public/airframes/generic-1jong.json");
         let s = super::WasmSim::new(json, 0.0, -7.5, 0.0).ok().unwrap();
         assert_eq!(s.state().len(), super::STATE_LEN);
+    }
+
+    #[test]
+    fn guide_course_for_one_maneuver_starts_on_the_pad() {
+        let rules = include_str!("../../../rules/ts-1jong.json");
+        let v = r#"{"triangle_right_first":true}"#;
+        let segs: serde_json::Value =
+            serde_json::from_str(&super::guide_segments(rules, "triangle", v).ok().unwrap())
+                .unwrap();
+        let segs = segs.as_array().unwrap();
+        assert_eq!(segs[0]["maneuver"], "takeoff", "이착륙장에서 시동부터");
+        assert!(segs.iter().any(|s| s["label"] == "수평 비행 A → D"));
+        let full: serde_json::Value =
+            serde_json::from_str(&super::guide_segments(rules, "", "").ok().unwrap()).unwrap();
+        assert!(full.as_array().unwrap().len() > segs.len());
     }
 
     #[test]

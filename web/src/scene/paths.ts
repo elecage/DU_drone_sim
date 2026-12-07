@@ -92,6 +92,8 @@ export class PathOverlay {
   private demo: Trail;
   private analyzed: LinesMesh | null = null;
   private ghost: Mesh;
+  /** 가이드 비행의 다음 목표(기둥 + 고리), 상태에 따라 색이 바뀐다 */
+  private target: { root: TransformNode; ring: Mesh; beam: Mesh; mat: StandardMaterial } | null = null;
   private refPath: Float32Array = new Float32Array();
   private trailVisible = true;
 
@@ -121,6 +123,38 @@ export class PathOverlay {
     this.examPath = path;
     this.refPath = path;
     this.build(path, segments, radius, band, this.examRef, this.examZone);
+  }
+
+  /** 가이드 비행 목표 표시. pos = [x, y, 스키드 고도], null이면 숨김 */
+  setGuideTarget(pos: [number, number, number] | null, status: "ok" | "warn" | "bad" = "ok") {
+    if (!pos) {
+      this.target?.root.setEnabled(false);
+      return;
+    }
+    if (!this.target) {
+      const root = new TransformNode("guideTarget", this.scene);
+      const mat = new StandardMaterial("guideTargetMat", this.scene);
+      mat.disableLighting = true;
+      mat.alpha = 0.55;
+      const ring = CreateTorus("guideRing", { diameter: 1.4, thickness: 0.06, tessellation: 40 }, this.scene);
+      ring.material = mat;
+      ring.parent = root;
+      ring.isPickable = false;
+      const beam = CreateCylinder("guideBeam", { diameter: 0.05, height: 1 }, this.scene);
+      beam.material = mat;
+      beam.parent = root;
+      beam.isPickable = false;
+      this.target = { root, ring, beam, mat };
+    }
+    const t = this.target;
+    t.root.setEnabled(true);
+    const z = pos[2] + this.skidHeight;
+    t.ring.position = enu(pos[0], pos[1], z);
+    // 땅에서 목표 높이까지 세운 기둥: 멀리서도 어디로 가야 하는지 보인다
+    const h = Math.max(0.3, z);
+    t.beam.scaling.y = h;
+    t.beam.position = enu(pos[0], pos[1], h / 2);
+    t.mat.emissiveColor = Color3.FromHexString(status === "ok" ? "#3fd46a" : status === "warn" ? "#f0c232" : "#ff5a4f");
   }
 
   /** 코스 방향이 바뀌어 시험 코스 기준 경로·허용 범위를 다시 만든다 */

@@ -11,6 +11,8 @@ export class SimClient {
   onRecorded?: (r: Msg<"recorded">) => void;
   onDamage?: (events: import("./protocol").DamageEvent[]) => void;
   onDemo?: (on: boolean, segments?: import("./protocol").CourseSegment[], refPath?: Float32Array) => void;
+  private guideWaiter:
+    ((g: { segments: import("../guide/guide").GuideSegment[]; refPath: Float32Array }) => void) | null = null;
   /** 코스 방향이 바뀌어 기준 경로가 새로 왔다 */
   onCourse?: (refPath: Float32Array, segments: import("./protocol").CourseSegment[]) => void;
   private nextId = 1;
@@ -38,7 +40,10 @@ export class SimClient {
       else if (m.type === "damage") this.onDamage?.(m.events);
       else if (m.type === "demo") this.onDemo?.(m.on, m.segments, m.refPath);
       else if (m.type === "course") this.onCourse?.(m.refPath, m.segments);
-      else if (m.type === "analyzed") {
+      else if (m.type === "guide") {
+        this.guideWaiter?.({ segments: m.segments, refPath: m.refPath });
+        this.guideWaiter = null;
+      } else if (m.type === "analyzed") {
         this.pending.get(m.id)?.resolve(m);
         this.pending.delete(m.id);
       }
@@ -57,6 +62,16 @@ export class SimClient {
     variant: import("./variant").ExamVariant,
   ) {
     this.send({ type: "init", airframeUrl, rulesJson, start, headingDeg, variant });
+  }
+  /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체) */
+  guideCourse(
+    maneuver: string,
+    variant: import("./variant").ExamVariant,
+  ): Promise<{ segments: import("../guide/guide").GuideSegment[]; refPath: Float32Array }> {
+    return new Promise((resolve) => {
+      this.guideWaiter = resolve;
+      this.send({ type: "guide", maneuver, variant });
+    });
   }
   /** 코스 방향(삼각·원주·비상착륙장)을 바꾼다 */
   setVariant(variant: import("./variant").ExamVariant) {
