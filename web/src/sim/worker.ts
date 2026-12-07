@@ -28,6 +28,7 @@ let variantJson = "";
 let demoOn = false;
 let damageCount = 0;
 let paused = false;
+let sprayOn = false;
 let last = 0;
 let carry = 0;
 
@@ -54,7 +55,8 @@ function tick() {
   if (steps > 0) {
     sim.step(steps);
     const state = sim.state();
-    post({ type: "state", state });
+    if (sprayOn) post({ type: "state", state, spray: Float64Array.from(sim.spray_state()) });
+    else post({ type: "state", state });
     const dc = state[STATE.damageCount];
     if (dc !== damageCount) {
       damageCount = dc;
@@ -95,6 +97,46 @@ ctx.onmessage = async (ev: MessageEvent<ToWorker>) => {
             segments: JSON.parse(course_segments(rulesJson, variantJson)),
           } satisfies FromWorker,
           [refPath.buffer],
+        );
+        break;
+      }
+      case "spray": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        if (msg.on) {
+          sim.spray_setup(msg.mapJson ?? "", msg.sprayRulesJson ?? "");
+          sprayOn = true;
+        } else {
+          sim.spray_off();
+          sim.set_field(rulesJson);
+          sprayOn = false;
+        }
+        sim.reset(msg.start[0], msg.start[1], 0);
+        break;
+      }
+      case "sprayFill":
+        sim?.spray_fill(msg.liters);
+        break;
+      case "spraySwitch":
+        sim?.spray_switch(msg.on);
+        break;
+      case "sprayFlow":
+        sim?.spray_set_flow(msg.lpm);
+        break;
+      case "sprayClear":
+        sim?.spray_clear();
+        break;
+      case "sprayGrid": {
+        if (!sim || !sprayOn) break;
+        const grid = sim.spray_grid();
+        ctx.postMessage(
+          {
+            type: "sprayGrid",
+            grid,
+            info: JSON.parse(sim.spray_grid_info()),
+            stats: JSON.parse(sim.spray_stats()),
+          } satisfies FromWorker,
+          [grid.buffer],
         );
         break;
       }

@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { SimClient } from "./sim/client";
 import {
   MAX_MOTORS,
+  SPRAY,
   STATE,
   type CourseSegment,
   type DamageEvent,
   type ExamScore,
+  type SprayStats,
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
+import sprayMapJson from "../../maps/practice-paddy.json";
+import sprayRulesJson from "../../rules/spray-basic.json";
+import type { SprayMap } from "./scene/sprayfield";
+import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/Spray";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -181,6 +187,13 @@ function hudFrom(s: Float64Array): Hud {
   };
 }
 
+// 방제 연습장(지도·운용 기준). 지도는 maps/, 기준은 rules/
+const SPRAY_MAP = sprayMapJson as unknown as SprayMap;
+const SPRAY_MAP_JSON = JSON.stringify(sprayMapJson);
+const SPRAY_RULES_JSON = JSON.stringify(sprayRulesJson);
+const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m));
+const inSprayField = (x: number, y: number) => SPRAY_MAP.fields.some((f) => inside(f.polygon, x, y));
+
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
 const RULES_JSON = JSON.stringify(rules);
 
@@ -188,6 +201,12 @@ const VIEWS: { id: ViewMode; label: string }[] = [
   { id: "pilot", label: "일반 조종" },
   { id: "fpv", label: "FPV" },
   { id: "examiner", label: "시험감독관" },
+];
+/** 방제 교육에서는 살포 줄·살포량 지도를 보기 좋게 따라가기·위에서 시점을 더한다 */
+const SPRAY_VIEWS: { id: ViewMode; label: string }[] = [
+  ...VIEWS,
+  { id: "chase", label: "따라가기" },
+  { id: "top", label: "위에서" },
 ];
 
 /** 기체 소리 크기 저장 키("off" | SoundLevel) */
@@ -287,7 +306,7 @@ export default function App() {
   const windRef = useRef(wind);
   windRef.current = wind;
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
-  type PanelId = "wind" | "gps" | "display" | "variant";
+  type PanelId = "wind" | "gps" | "display" | "variant" | "spray";
   const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
   const togglePanel = (p: PanelId) => setOpenPanel((o) => (o === p ? null : p));
   // 설정 창은 닫기 버튼 말고도 3D 화면을 누르면 닫힌다(Esc는 아래 공통 처리)
@@ -368,6 +387,15 @@ export default function App() {
   const [showExam, setShowExam] = useState(true);
   const closeReplayRef = useRef<() => void>(() => {});
   const togglePathRef = useRef<(k: "refLine" | "zones") => void>(() => {});
+  // ── 방제 교육 ──
+  const [sprayMode, setSprayMode] = useState(false);
+  const sprayModeRef = useRef(false);
+  /** spray_state()(0.1초마다), 방제 모드가 아니면 null */
+  const [sprayHud, setSprayHud] = useState<number[] | null>(null);
+  const [sprayStats, setSprayStats] = useState<SprayStats | null>(null);
+  const [sprayResult, setSprayResult] = useState(false);
+  const [sprayHeat, setSprayHeat] = useState(true);
+  const toggleSprayRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -405,6 +433,10 @@ export default function App() {
       }
     };
     sim.onError = setError;
+    sim.onSprayGrid = (g) => {
+      scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, SPRAY_CROP_TOP);
+      setSprayStats(g.stats);
+    };
     sim.onRecording = (on) => {
       recordingRef.current = on;
       setRecording(on);
@@ -540,6 +572,18 @@ export default function App() {
       scene.sound.setLive(!live.session || live.playing);
       if (s) {
         scene.applyState(s);
+        // 방제: 분무 모양(그 자리 작물 높이 = 스키드 고도 - 작물 위 높이)
+        const sp = live.session ? null : sim.latestSpray;
+        if (sp)
+          scene.spray?.updateMist(
+            s[STATE.x],
+            s[STATE.y],
+            s[STATE.skidAlt],
+            sp[SPRAY.flowing] > 0.5,
+            sp[SPRAY.swathM],
+            s[STATE.skidAlt] - sp[SPRAY.heightAboveCrop],
+          );
+        else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
         if (!live.session && !demoRef.current) {
           const armed = s[STATE.armed] > 0.5;
           const onGround = s[STATE.onGround] > 0.5;
@@ -579,6 +623,7 @@ export default function App() {
         if (hudTimer > 0.1) {
           hudTimer = 0;
           setHud(hudFrom(s));
+          setSprayHud(sp ? Array.from(sp) : null);
           if (live.session) setRpT(live.t);
         }
       }
@@ -611,6 +656,7 @@ export default function App() {
       if (!live.session && !typing && !e.repeat) {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") setGps((g) => !g);
+        else if (e.code === "KeyF") toggleSprayRef.current();
       }
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyM") setMenuFolded((v) => !v);
       // R: 기준 경로, T: 허용 범위 (비행·리플레이 모두, 모의 평가 중에는 막힘)
@@ -660,6 +706,41 @@ export default function App() {
   const shown = exam ? EXAM_LIKE : display;
   const hudRef = useRef(hud);
   hudRef.current = hud;
+
+  // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
+  useEffect(() => {
+    if (!sprayMode) return;
+    const id = setInterval(() => simRef.current?.sprayGrid(), 500);
+    return () => clearInterval(id);
+  }, [sprayMode]);
+  useEffect(() => sceneRef.current?.spray?.setHeatVisible(sprayHeat), [sprayHeat, sprayMode]);
+  const sprayWarn =
+    sprayHud && hud && !hud.crashed
+      ? sprayWarnings(sprayHud, hud.speed, Math.hypot(hud.windX, hud.windY), inSprayField(hud.x, hud.y))[0]
+      : undefined;
+  const sprayWarnRt = useRef({ last: -1e9, said: {} as Record<string, number> });
+  useEffect(() => {
+    if (!sprayWarn) return;
+    // 약액이 떨어지면 펌프를 끈다(실기체처럼). 경고는 한 번만 나온다
+    if (sprayWarn.key === "empty") simRef.current?.spraySwitch(false);
+    const now = performance.now();
+    const r = sprayWarnRt.current;
+    // 말이 겹치지 않게 4초에 하나, 같은 경고는 10초에 한 번
+    if (now - r.last < 4000 || now - (r.said[sprayWarn.key] ?? -1e9) < 10_000) return;
+    r.last = now;
+    r.said[sprayWarn.key] = now;
+    speak(sprayWarn.say, { mode: "interrupt" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sprayWarn?.key, hud?.t]);
+  // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
+  const sprayArmedRef = useRef(false);
+  useEffect(() => {
+    const was = sprayArmedRef.current;
+    sprayArmedRef.current = !!hud?.armed;
+    if (sprayMode && was && hud && !hud.armed && !hud.crashed && (sprayHud?.[SPRAY.sprayedL] ?? 0) > 0.05)
+      showSprayResult(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed]);
 
   // 단계 안내: 조건을 정해진 시간 동안 지키면 다음 단계로
   useEffect(() => {
@@ -832,10 +913,11 @@ export default function App() {
   }, [hud?.armed, demo, exam, rp, hud?.crashed]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
-    o?.setReferenceVisible(shown.refLine);
-    o?.setZonesVisible(shown.zones);
+    // 방제 연습장에는 시험 코스 기준 경로·허용 범위가 없다
+    o?.setReferenceVisible(shown.refLine && !sprayMode);
+    o?.setZonesVisible(shown.zones && !sprayMode);
     o?.setTrailVisible(shown.trail);
-  }, [shown, course]);
+  }, [shown, course, sprayMode]);
 
   const toastId = useRef(0);
   toastRef.current = (text, tone = "info") => {
@@ -1371,8 +1453,67 @@ export default function App() {
   const resetToPad = (opts: { ask?: boolean } = {}) => {
     if (!finishRecordingFirst(opts.ask ?? true)) return;
     cancelBriefing();
-    simRef.current?.reset(coursePoint("H"));
+    simRef.current?.reset(sprayModeRef.current ? SPRAY_MAP.pad : coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
+  };
+
+  /** 방제 교육으로: 하던 연습·데모·가이드를 멈추고 방제 연습장(논)으로 옮긴다 */
+  const enterSpray = () => {
+    if (!finishRecordingFirst(true)) return;
+    if (guideRef.current) stopGuide({ discard: true });
+    cancelBriefing();
+    if (demo) simRef.current?.demo(false);
+    stopSpeaking();
+    setLesson(null);
+    setInspect(null);
+    setRecorded(null);
+    setShowCurriculum(false);
+    setOpenPanel(null);
+    sceneRef.current?.overlay?.clearTrails();
+    simRef.current?.sprayOn(SPRAY_MAP_JSON, SPRAY_RULES_JSON, SPRAY_MAP.pad);
+    sceneRef.current?.enterSpray(SPRAY_MAP);
+    sceneRef.current?.spray?.setHeatVisible(sprayHeat);
+    sprayModeRef.current = true;
+    setSprayMode(true);
+    setSprayStats(null);
+    setSprayResult(false);
+    // 방제는 보통 GPS 모드로 위치를 잡고 줄을 맞춰 난다
+    setGps(true);
+    setOpenPanel("spray");
+    toastRef.current("방제 연습장 — 약액을 채우고, 시동 후 논 위 2~3m로 날며 F 키로 살포를 켜세요", "ok");
+    speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
+      mode: "interrupt",
+    });
+  };
+  /** 실기시험장으로 돌아간다 */
+  const exitSpray = () => {
+    stopSpeaking();
+    simRef.current?.sprayOff(coursePoint("H"));
+    sceneRef.current?.exitSpray();
+    sceneRef.current?.overlay?.clearTrails();
+    sprayModeRef.current = false;
+    setSprayMode(false);
+    if (view === "chase" || view === "top") setView("pilot");
+    setSprayHud(null);
+    setSprayStats(null);
+    setSprayResult(false);
+    setOpenPanel(null);
+  };
+  /** 살포 스위치(F 키) */
+  const toggleSpraySwitch = () => {
+    const sp = simRef.current?.latestSpray;
+    if (!sp) return;
+    const on = sp[SPRAY.switchOn] < 0.5;
+    if (on && sp[SPRAY.liquidL] <= 0.01) {
+      toastRef.current("약액이 비어 있습니다 — 착륙해 시동을 끄고 '방제 설정'에서 채우세요", "warn");
+      return;
+    }
+    simRef.current?.spraySwitch(on);
+  };
+  toggleSprayRef.current = toggleSpraySwitch;
+  const showSprayResult = (on: boolean) => {
+    if (on) simRef.current?.sprayGrid();
+    setSprayResult(on);
   };
 
   const toggleRecord = () => {
@@ -1397,6 +1538,7 @@ export default function App() {
   escRef.current = () => {
     if (rp) return false;
     if (examConfirm) setExamConfirm(false);
+    else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
     else if (inspect) setInspect(null);
     else if (showChecklist) setShowChecklist(false);
@@ -1525,9 +1667,10 @@ export default function App() {
     }
   };
 
-  const session = rp ? "replay" : exam ? "exam" : demo ? "demo" : lesson ? "lesson" : "practice";
+  const session = rp ? "replay" : exam ? "exam" : sprayMode ? "spray" : demo ? "demo" : lesson ? "lesson" : "practice";
   const SESSION_LABEL = {
     replay: "리플레이",
+    spray: "방제 연습",
     exam: "모의 평가",
     demo: demoTitle?.match(/^(\d+회차)/) ? `${demoTitle.match(/^(\d+회차)/)![1]} 데모` : "데모 비행",
     lesson: lesson ? `${lesson.week.week}회차 연습` : "",
@@ -1544,6 +1687,54 @@ export default function App() {
       : "",
     home: hud ? (Number.isFinite(hud.gps.homeX) ? "기록됨" : "아직 없음(시동할 때 기록)") : "",
   };
+
+  const sprayOn = !!sprayHud && sprayHud[SPRAY.switchOn] > 0.5;
+  const sprayCfg = (airframeInfoRef.current as { spray?: { swath_m: number; max_flow_lpm: number } } | null)?.spray;
+  const keySensGroup = (
+    <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
+      {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
+        <button key={k} className={keySens === k ? "on" : ""} onClick={() => setKeySens(k)}>
+          {k === "low" ? "키 감도 " : ""}
+          {KEY_SENSITIVITY[k].label}
+        </button>
+      ))}
+    </div>
+  );
+  const voiceBtn = voiceSupported && (
+    <button
+      className={voiceOn ? "on" : ""}
+      onClick={() => {
+        setVoice(!voiceOn);
+        setVoiceOn(!voiceOn);
+      }}
+      title="데모 해설과 단계 안내를 음성으로 읽어 줍니다"
+    >
+      {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
+    </button>
+  );
+  const soundBtn = (
+    <button
+      className={sound !== "off" ? "on" : ""}
+      onClick={() => setSound(SOUND_NEXT[sound])}
+      title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
+    >
+      {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
+    </button>
+  );
+  const displayBtn = (
+    <button
+      className={openPanel === "display" ? "on" : ""}
+      onClick={() => togglePanel("display")}
+      title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
+    >
+      ⚙ 화면 표시
+    </button>
+  );
+  const windBtn = (
+    <button className={openPanel === "wind" ? "on" : ""} onClick={() => togglePanel("wind")}>
+      바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
+    </button>
+  );
 
   return (
     <div className="app">
@@ -1648,7 +1839,7 @@ export default function App() {
         ) : (
           <>
             <div className="group">
-              {VIEWS.map((v) => (
+              {(sprayMode ? SPRAY_VIEWS : VIEWS).map((v) => (
                 <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
                   {v.label}
                 </button>
@@ -1685,8 +1876,41 @@ export default function App() {
                 모드 1
               </button>
             </div>
-            <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />
-            {exam ? (
+            {!sprayMode && <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />}
+            {sprayMode ? (
+              <>
+                {keySensGroup}
+                <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
+                <button
+                  className={sprayOn ? "on" : ""}
+                  disabled={!sprayHud}
+                  onClick={toggleSpraySwitch}
+                  title="살포 스위치(F 키). 켜 두어도 날고 있을 때만 뿌려집니다"
+                >
+                  💧 {sprayOn ? "살포 끄기" : "살포 켜기"}
+                </button>
+                <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
+                  🛢 방제 설정
+                </button>
+                <button className={sprayResult ? "on" : ""} onClick={() => showSprayResult(!sprayResult)}>
+                  📊 살포 결과
+                </button>
+                <button
+                  className={sprayHeat ? "on" : ""}
+                  onClick={() => setSprayHeat((v) => !v)}
+                  title="논 위에 뿌려진 양을 색으로 보여 줍니다(파랑 미살포 · 초록 적정 · 빨강 과다)"
+                >
+                  🗺 살포 지도
+                </button>
+                {windBtn}
+                {voiceBtn}
+                {soundBtn}
+                {displayBtn}
+                <button onClick={exitSpray} title="실기시험장(시험 코스)으로 돌아갑니다">
+                  🎓 실기시험으로
+                </button>
+              </>
+            ) : exam ? (
               <>
                 <button
                   className={inspect ? "on" : ""}
@@ -1703,14 +1927,7 @@ export default function App() {
               </>
             ) : (
               <>
-                <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
-                  {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
-                    <button key={k} className={keySens === k ? "on" : ""} onClick={() => setKeySens(k)}>
-                      {k === "low" ? "키 감도 " : ""}
-                      {KEY_SENSITIVITY[k].label}
-                    </button>
-                  ))}
-                </div>
+                {keySensGroup}
                 <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
                 <button
                   className={demo || briefing ? "on" : ""}
@@ -1739,25 +1956,8 @@ export default function App() {
                 >
                   📚 회차별 과정
                 </button>
-                {voiceSupported && (
-                  <button
-                    className={voiceOn ? "on" : ""}
-                    onClick={() => {
-                      setVoice(!voiceOn);
-                      setVoiceOn(!voiceOn);
-                    }}
-                    title="데모 해설과 단계 안내를 음성으로 읽어 줍니다"
-                  >
-                    {voiceOn ? "🔊 음성 켬" : "🔇 음성 끔"}
-                  </button>
-                )}
-                <button
-                  className={sound !== "off" ? "on" : ""}
-                  onClick={() => setSound(SOUND_NEXT[sound])}
-                  title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
-                >
-                  {sound === "off" ? "🔈" : sound === "high" ? "🔊" : "🔉"} 기체 소리 {SOUND_LABEL[sound]}
-                </button>
+                {voiceBtn}
+                {soundBtn}
                 <button
                   className={openPanel === "variant" ? "on" : ""}
                   onClick={() => togglePanel("variant")}
@@ -1765,13 +1965,7 @@ export default function App() {
                 >
                   🧭 코스 방향
                 </button>
-                <button
-                  className={openPanel === "display" ? "on" : ""}
-                  onClick={() => togglePanel("display")}
-                  title="보조 창(상태 정보·미니맵 등)과 기준 경로·허용 범위·궤적 표시를 켜고 끕니다"
-                >
-                  ⚙ 화면 표시
-                </button>
+                {displayBtn}
                 <button className={openPanel === "gps" ? "on" : ""} onClick={() => togglePanel("gps")}>
                   GPS 설정
                 </button>
@@ -1794,11 +1988,16 @@ export default function App() {
                 <button className={phaseStatus(check, "pre").done ? "" : "attn"} onClick={() => setShowChecklist(true)}>
                   점검표 {phaseStatus(check, "pre").done ? "✓" : ""}
                 </button>
-                <button className={openPanel === "wind" ? "on" : ""} onClick={() => togglePanel("wind")}>
-                  바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
-                </button>
+                {windBtn}
                 <button className={recording ? "rec on" : "rec"} onClick={toggleRecord}>
                   {recording ? "■ 기록 종료" : "● 기록 시작"}
+                </button>
+                <button
+                  className="attn"
+                  onClick={enterSpray}
+                  title="논 위에서 약제를 뿌리는 방제 비행을 연습합니다(살포량 지도·비산·운용 기준 채점)"
+                >
+                  🌾 방제 교육
                 </button>
               </>
             )}
@@ -1895,6 +2094,36 @@ export default function App() {
             <button onClick={() => setOpenPanel(null)}>닫기</button>
           </div>
         </div>
+      )}
+      {openPanel === "spray" && sprayMode && !rp && (
+        <div className="panel wind-panel">
+          <SprayPanel
+            swath={sprayCfg?.swath_m ?? 5}
+            maxFlow={sprayCfg?.max_flow_lpm ?? 2}
+            flowNow={sprayHud?.[SPRAY.flowLpm] ?? 0}
+            tank={sprayHud?.[SPRAY.tankL] ?? 10}
+            liquid={sprayHud?.[SPRAY.liquidL] ?? 0}
+            canFill={!!hud && hud.onGround && !hud.armed && !hud.crashed}
+            onFlow={(lpm) => {
+              simRef.current?.sprayFlow(lpm);
+              toastRef.current(`유량 ${lpm.toFixed(2)} L/min으로 맞췄습니다`, "ok");
+            }}
+            onFill={() => {
+              simRef.current?.sprayFill(1000);
+              toastRef.current("약액을 가득 채웠습니다 — 기체가 그만큼 무거워집니다", "ok");
+            }}
+            onClear={() => {
+              simRef.current?.sprayClear();
+              simRef.current?.sprayGrid();
+              setSprayResult(false);
+              toastRef.current("살포 지도를 지웠습니다 — 새 작업을 시작합니다", "info");
+            }}
+            onClose={() => setOpenPanel(null)}
+          />
+        </div>
+      )}
+      {sprayResult && sprayMode && sprayStats && !rp && (
+        <SprayResult s={sprayStats} onClose={() => setSprayResult(false)} />
       )}
       {briefing && !demo && !inspect && (
         <div className="panel demo-banner">
@@ -2011,7 +2240,7 @@ export default function App() {
       <SidePanel
         account={account}
         flightsVersion={flightsVersion}
-        onReplay={course && !exam ? replaySaved : undefined}
+        onReplay={course && !exam && !sprayMode ? replaySaved : undefined}
         open={sideOpen}
         onOpenChange={setSideOpen}
       />
@@ -2131,14 +2360,18 @@ export default function App() {
           )}
         </div>
       )}
-      {!rp && !shown.hud && hud && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error) && (
-        <div className="panel alerts">
-          {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
-          {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
-          {hud.gps.rthAborted && <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>}
-          {error && <div className="error">오류: {error}</div>}
-        </div>
-      )}
+      {!rp &&
+        !shown.hud &&
+        hud &&
+        (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error || sprayWarn) && (
+          <div className="panel alerts">
+            {sprayWarn && <div className="bad">⚠ {sprayWarn.text}</div>}
+            {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
+            {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
+            {hud.gps.rthAborted && <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>}
+            {error && <div className="error">오류: {error}</div>}
+          </div>
+        )}
       <div className={`panel hud${hudFolded ? " folded" : ""}`} hidden={!!rp || !shown.hud || sideOpen}>
         <button
           className="hud-fold"
@@ -2153,6 +2386,8 @@ export default function App() {
           <div className="hud-mini">
             상태 정보{hud?.crashed ? <span className="bad"> · 추락</span> : hud?.armed ? " · 시동 켜짐" : ""}
             {hud && !hud.onGround && ` · 고도 ${hud.alt.toFixed(1)} m`}
+            {sprayHud && ` · 약액 ${sprayHud[SPRAY.liquidL].toFixed(1)} L`}
+            {sprayWarn && <span className="bad"> · ⚠ {sprayWarn.text}</span>}
           </div>
         ) : hud ? (
           <>
@@ -2173,7 +2408,10 @@ export default function App() {
             </div>
             <WindIndicator wx={hud.windX} wy={hud.windY} />
             <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
-            {hud.armed && !phaseStatus(check, "pre").done && (
+            {sprayHud && (
+              <SprayHud sp={sprayHud} speed={hud.speed} wind={Math.hypot(hud.windX, hud.windY)} warn={sprayWarn} />
+            )}
+            {hud.armed && !sprayMode && !phaseStatus(check, "pre").done && (
               <div className="warn">비행 전 점검을 마치지 않고 시동했습니다</div>
             )}
           </>
@@ -2194,7 +2432,7 @@ export default function App() {
         )}
         {error && <div className="error">오류: {error}</div>}
       </div>
-      {hud && !rp && shown.minimap && (
+      {hud && !rp && shown.minimap && !sprayMode && (
         <div className="panel map-panel">
           <MiniMap
             x={hud.x}
@@ -2214,6 +2452,12 @@ export default function App() {
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
         끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · <kbd>M</kbd> 메뉴 숨기기 · 줌 휠
         또는 +/−
+        {sprayMode && (
+          <>
+            {" · "}
+            <kbd>F</kbd> 살포 켜기/끄기
+          </>
+        )}
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
     </div>

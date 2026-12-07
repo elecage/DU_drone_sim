@@ -92,6 +92,13 @@ export type ToWorker =
       headingDeg: number;
       variant: import("./variant").ExamVariant;
     }
+  /** 방제 교육 켜기(지도·운용 기준, 기체를 start로)·끄기(실기시험장으로, start = H) */
+  | { type: "spray"; on: boolean; mapJson?: string; sprayRulesJson?: string; start: [number, number] }
+  | { type: "sprayFill"; liters: number }
+  | { type: "spraySwitch"; on: boolean }
+  | { type: "sprayFlow"; lpm: number }
+  | { type: "sprayClear" }
+  | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
   | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }
   /** 코스 방향을 바꾼다(기준 경로·데모·채점이 따른다). 바뀐 기준 경로를 "course"로 돌려준다 */
@@ -137,7 +144,10 @@ export type FromWorker =
       /** 수업 데모의 구간 목록(없으면 시험 코스) */ segments?: CourseSegment[];
       /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
     }
-  | { type: "state"; state: Float64Array }
+  /** spray: 방제 교육 중이면 살포 상태(칸 순서는 SPRAY) */
+  | { type: "state"; state: Float64Array; spray?: Float64Array }
+  /** 방제 살포량 격자와 결과 */
+  | { type: "sprayGrid"; grid: Float32Array; info: import("../scene/sprayfield").SprayGridInfo; stats: SprayStats }
   | { type: "error"; message: string }
   /** 기록 상태가 바뀜(리셋하면 진행 중 기록은 버려진다) */
   | { type: "recording"; on: boolean }
@@ -307,4 +317,44 @@ export interface FlightSummary {
   max_horizontal_speed_mps: number;
   distance_m: number;
   atti_ratio: number;
+}
+
+/** WasmSim.spray_state() 칸 순서 */
+export const SPRAY = {
+  active: 0,
+  liquidL: 1,
+  tankL: 2,
+  switchOn: 3,
+  flowing: 4,
+  flowLpm: 5,
+  heightAboveCrop: 6,
+  swathM: 7,
+  sprayedL: 8,
+  massKg: 9,
+} as const;
+
+/** crates/sim-core/src/spray.rs 의 SprayStats */
+export interface SprayStats {
+  field_area_m2: number;
+  target_rate_lpha: number;
+  mean_rate_lpha: number;
+  cv: number;
+  ok_ratio: number;
+  under_ratio: number;
+  over_ratio: number;
+  sprayed_l: number;
+  in_field_l: number;
+  outside_l: number;
+  zones: { id: string; name: string; kind: string; liters: number }[];
+  log: {
+    spraying_s: number;
+    alt_low_s: number;
+    alt_high_s: number;
+    fast_s: number;
+    wind_s: number;
+    stop_s: number;
+    turn_s: number;
+    outside_s: number;
+  };
+  pass: boolean;
 }

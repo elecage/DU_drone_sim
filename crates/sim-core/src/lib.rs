@@ -20,6 +20,7 @@ pub mod rth;
 pub mod rules;
 pub mod scoring;
 pub mod sim;
+pub mod spray;
 pub mod wind;
 
 pub use airframe::AirframeConfig;

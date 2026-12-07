@@ -22,6 +22,9 @@ pub struct AirframeConfig {
     pub aero: Aero,
     pub limits: Limits,
     pub gains: Gains,
+    /// 살포 장치(방제 교육). 없으면 살포 기능을 쓰지 않는다
+    #[serde(default)]
+    pub spray: Option<crate::spray::SprayConfig>,
 }
 
 /// 모터·프로펠러. 모터는 X형으로 균등 배치되고 회전 방향이 번갈아 바뀐다고 가정한다.
