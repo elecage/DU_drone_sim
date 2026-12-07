@@ -52,7 +52,7 @@ test("기체 점검: 부위마다 구호를 외치고 결과가 점검표에 표
   await panel.getByRole("button", { name: "✗ 불량" }).click();
   await expect(panel).toContainText("✗ 불량으로 표시함");
   await expect(panel.getByRole("button", { name: "🔧 수리" })).toBeVisible();
-  await expect.poll(() => said(page)).toContain("1번 암·모터·프로펠러 불량!");
+  await expect.poll(() => said(page)).toContain("일번 암·모터·프로펠러 불량!");
   await panel.getByRole("button", { name: "다음 ▶" }).click();
   await expect(panel).toContainText("2번 암·모터·프로펠러");
 
@@ -291,11 +291,11 @@ test("데모 점검에서 이상이 나오면 불량을 외치고 정비한 뒤 
   // 음성은 문장마다 나눠 읽는다
   await expect
     .poll(() => said(page))
-    .toEqual(expect.arrayContaining(["1번 암·모터·프로펠러 불량!", "1번 프로펠러 날 끝 파손."]));
+    .toEqual(expect.arrayContaining(["일번 암·모터·프로펠러 불량!", "일번 프로펠러 날 끝 파손."]));
   await expect(panel).toContainText("🔧 수리 완료: 프로펠러 교체", { timeout: 15_000 });
-  await expect.poll(() => said(page), { timeout: 15_000 }).toContain("1번 암, 모터, 프로펠러 이상 무!");
+  await expect.poll(() => said(page), { timeout: 15_000 }).toContain("일번 암, 모터, 프로펠러 이상 무!");
   const all = await said(page);
-  expect(all.indexOf("다시 확인합니다.")).toBeLessThan(all.indexOf("1번 암, 모터, 프로펠러 이상 무!"));
+  expect(all.indexOf("다시 확인합니다.")).toBeLessThan(all.indexOf("일번 암, 모터, 프로펠러 이상 무!"));
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 });
@@ -436,4 +436,22 @@ test("점검표는 '새 점검표'로 비운다", async ({ page, errors }) => {
   await page.reload();
   await page.locator(".panel.controls button", { hasText: "점검표" }).click();
   await expect(page.getByRole("dialog", { name: "기체 점검표" }).locator(".mark-btn.on")).toHaveCount(0);
+});
+
+test("음성은 '1번'을 '일번'으로 읽는다(윈도우 음성이 '한번'으로 읽지 않게), 화면 글은 그대로", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await open(page);
+  const voice = page.getByRole("button", { name: /음성 끔/ });
+  if (await voice.count()) await voice.click();
+  await page.getByRole("button", { name: "🔍 기체 점검" }).click();
+  const panel = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  for (const next of ["프레임(중앙)", "1번 암·모터·프로펠러", "2번 암·모터·프로펠러"]) {
+    await panel.getByRole("button", { name: "✓ 이상 무" }).click();
+    await expect(panel.locator(".coach-say")).toContainText(next);
+  }
+  await expect.poll(() => said(page)).toContain("일번 암, 모터, 프로펠러 이상 무!");
+  expect((await said(page)).some((t) => /\d번/.test(t))).toBe(false);
 });
