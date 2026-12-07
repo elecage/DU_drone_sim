@@ -272,7 +272,9 @@ export function saveVoiceName(name: string | null) {
 /**
  * 쓸 한국어 음성. 고른 음성이 있으면 그것, 없으면 자동:
  * 1) 엣지의 자연스러운 음성(이름에 Natural·Online) — 윈도우에서 가장 매끄럽다
- * 2) 컴퓨터에 깔린 음성(localService) — 크롬 온라인 음성은 네트워크를 타서 끊기기 쉽다
+ * 2) 크롬의 구글 음성("Google 한국의") — 윈도우 크롬에서 깔린 음성(Heami 등)보다 끊김 없이 잘 들린다(교수 확인).
+ *    한 번에 넘기는 문장을 짧게 나눠서 온라인 음성의 15초 잘림도 걸리지 않는다
+ * 3) 컴퓨터에 깔린 음성(localService)
  */
 export function koVoice(): SpeechSynthesisVoice | undefined {
   const ko = koVoices();
@@ -280,6 +282,7 @@ export function koVoice(): SpeechSynthesisVoice | undefined {
   return (
     (want ? ko.find((v) => v.name === want) : undefined) ??
     ko.find((v) => /natural|online/i.test(v.name)) ??
+    ko.find((v) => /google/i.test(v.name)) ??
     ko.find((v) => v.localService) ??
     ko[0]
   );
