@@ -1634,3 +1634,89 @@ tr.comment-row td {
 .guide-wind {
   color: #cfe3ff;
 }
+
+/* 교육 과정(시나리오) 버튼·고르기 */
+.scenario-chip {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-weight: 600;
+  background: #263038;
+  border: 1px solid #4a5a66;
+}
+.scenario-chip:hover:not(:disabled) {
+  border-color: #8fb8ff;
+}
+.scenario-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 16, 0.78);
+}
+.panel.scenario-picker {
+  position: relative;
+  width: min(1000px, 94vw);
+  background: #151b20;
+  padding: 18px 20px;
+  max-height: 88vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scenario-picker > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.scenario-picker h3 {
+  margin: 0 0 4px;
+}
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.scenario-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #1e262c;
+  border: 1px solid #3a4248;
+}
+.scenario-card.now {
+  border-color: #6fa8ff;
+}
+.scenario-card.soon {
+  opacity: 0.6;
+}
+.scenario-card ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.scenario-card button {
+  margin-top: auto;
+}
+.sc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sc-icon {
+  font-size: 22px;
+}
+.sc-badge {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #3a4248;
+}
+.sc-badge.now {
+  background: #2c4a7a;
+}
