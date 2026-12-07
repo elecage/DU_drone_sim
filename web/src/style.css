@@ -38,7 +38,8 @@ body,
   gap: 12px;
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: 70%;
+  /* 왼쪽 위 상태 줄(시동·모드·바람)을 덮지 않는다 */
+  max-width: calc(100% - var(--top-right, 30%) - 24px);
 }
 .group {
   display: flex;
@@ -717,6 +718,13 @@ tr.is-bad td {
   flex-direction: column;
   gap: 6px;
   background: rgba(20, 24, 28, 0.86);
+}
+.replay-bar.folded {
+  width: auto;
+}
+.rp-fold {
+  min-width: 0;
+  padding: 2px 8px;
 }
 .rp-row {
   display: flex;
@@ -1456,4 +1464,11 @@ button.danger {
 }
 .controls.folded {
   padding: 4px;
+}
+.state-chip.wind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-color: #6b8796;
+  color: #e8f1ff;
 }

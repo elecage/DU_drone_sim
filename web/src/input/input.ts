@@ -54,6 +54,19 @@ export const SKYDROID_PROFILE: GamepadProfile = {
   deadzone: 0.03,
 };
 
+/**
+ * Flysky FS-i6: USB 단자가 없어, 뒤쪽 트레이너 포트에 시뮬레이터 동글(FS-SM100 등)을 꽂으면 PC 조이스틱으로 잡힌다.
+ * 채널 1~4(에일러론·엘리베이터·스로틀·러더)가 축 0~3. 플라이스카이 기본 방향은 엘리베이터를 밀면 값이 작아지므로
+ * 엘리베이터만 뒤집는다. 동글마다 축 순서·방향이 다를 수 있어 보정 마법사로 확인한다.
+ */
+export const FLYSKY_I6_PROFILE: GamepadProfile = {
+  id: "flysky-i6",
+  name: "Flysky FS-i6 (트레이너 포트 시뮬레이터 동글)",
+  kind: "functions",
+  axes: { roll: axis(0), pitch: axis(1, true), throttle: axis(2), yaw: axis(3) },
+  deadzone: 0.03,
+};
+
 /** EdgeTX/OpenTX 송신기의 USB 조이스틱 모드(기본 채널 순서 AETR) */
 export const EDGETX_PROFILE: GamepadProfile = {
   id: "edgetx",
@@ -72,7 +85,7 @@ export const GAMEPAD_PROFILE: GamepadProfile = {
   deadzone: 0.05,
 };
 
-export const BUILTIN_PROFILES = [SKYDROID_PROFILE, EDGETX_PROFILE, GAMEPAD_PROFILE];
+export const BUILTIN_PROFILES = [SKYDROID_PROFILE, FLYSKY_I6_PROFILE, EDGETX_PROFILE, GAMEPAD_PROFILE];
 /** 기본 조종기: 학교 실습 조종기(Skydroid T12/H12) */
 export const DEFAULT_PROFILE = SKYDROID_PROFILE;
 

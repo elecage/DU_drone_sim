@@ -84,3 +84,16 @@ test("읽는 문장은 끝 부호로 끝난다(윈도우 음성이 끝을 자르
   for (const t of await said(page)) expect(t, t).toMatch(/[.!?…]$/);
   await page.getByText("■ 데모 중지").click();
 });
+
+test("화면 표시 창에서 음성을 고르고 '들어 보기'로 구호와 초 세기를 듣는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "⚙ 화면 표시" }).click();
+  const panel = page.getByRole("dialog", { name: "화면 표시 설정" });
+  await expect(panel.getByRole("combobox", { name: "음성 고르기" })).toBeVisible();
+  await panel.getByRole("button", { name: /들어 보기/ }).click();
+  await expect.poll(() => said(page)).toContain("이륙비행, 시동.");
+  await expect.poll(() => said(page), { timeout: 10_000 }).toContain("다섯.");
+  const counts = (await said(page)).filter((t) => /^(하나|둘|셋|넷|다섯)\.$/.test(t));
+  expect(counts).toEqual(["하나.", "둘.", "셋.", "넷.", "다섯."]);
+});

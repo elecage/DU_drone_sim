@@ -319,6 +319,19 @@ export function ControllerPanel({
           </ol>
         </details>
       )}
+      {profile.id === "flysky-i6" && (
+        <details className="small">
+          <summary>Flysky FS-i6 연결 방법</summary>
+          <ol>
+            <li>
+              FS-i6에는 USB 단자가 없습니다. 뒤쪽 트레이너 포트에 시뮬레이터 동글(FS-SM100 등)을 꽂고, 동글을 PC USB에
+              꽂습니다.
+            </li>
+            <li>조종기를 켜고, 설정(SYSTEM)에서 손 모드가 모드 2인지 확인합니다.</li>
+            <li>막대가 움직이는지 본 뒤, 축 순서나 방향이 다르면 [보정 시작]으로 맞춥니다(동글마다 다를 수 있음).</li>
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

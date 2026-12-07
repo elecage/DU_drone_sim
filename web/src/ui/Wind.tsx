@@ -90,6 +90,36 @@ export function WindControl({ value, onChange }: { value: WindSetting; onChange:
   );
 }
 
+/**
+ * 위쪽 상태 줄의 작은 풍향·풍속 표시(상태 정보 창을 접거나 모의 평가에서도 보인다 — 실제 시험장의 풍향계처럼).
+ * 화살표는 바람이 흘러가는 방향, 위 = 전방(E지점).
+ */
+export function WindChip({ wx, wy }: { wx: number; wy: number }) {
+  const speed = Math.hypot(wx, wy);
+  const deg = (Math.atan2(wx, wy) * 180) / Math.PI;
+  const from = ((Math.atan2(-wx, -wy) * 180) / Math.PI + 360) % 360;
+  const calm = speed < 0.1;
+  return (
+    <span
+      className="state-chip wind"
+      title={`풍향·풍속: ${calm ? "무풍" : `${windFromName(from)}에서 ${speed.toFixed(1)} m/s`} (화살표는 바람이 흘러가는 방향, 위 = 전방 E지점)`}
+      aria-label={`바람 ${calm ? "무풍" : `${windFromName(from)}에서 ${speed.toFixed(1)} m/s`}`}
+    >
+      {calm ? (
+        "바람 없음"
+      ) : (
+        <>
+          <svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden style={{ transform: `rotate(${deg}deg)` }}>
+            <line x1="0" y1="5" x2="0" y2="-3" stroke="currentColor" strokeWidth="1.6" />
+            <polygon points="0,-6 3.2,-1.5 -3.2,-1.5" fill="currentColor" />
+          </svg>{" "}
+          {speed.toFixed(1)} m/s
+        </>
+      )}
+    </span>
+  );
+}
+
 /** 풍향 나침반: 위 = 전방(E지점). 화살표는 바람이 흘러가는 방향. */
 export function WindIndicator({ wx, wy }: { wx: number; wy: number }) {
   const speed = Math.hypot(wx, wy);

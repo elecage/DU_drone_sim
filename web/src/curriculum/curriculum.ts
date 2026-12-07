@@ -253,13 +253,46 @@ export function splitSentences(text: string, max = 80): string[] {
   return out;
 }
 
+/** 이 브라우저의 한국어 음성들 */
+export function koVoices(): SpeechSynthesisVoice[] {
+  if (!voiceSupported) return [];
+  return speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().replace("_", "-").startsWith("ko"));
+}
+
+const VOICE_NAME_KEY = "du-drone-sim.voiceName";
+/** 고른 음성 이름(없으면 자동) */
+export function loadVoiceName(): string | null {
+  return localStorage.getItem(VOICE_NAME_KEY);
+}
+export function saveVoiceName(name: string | null) {
+  if (name) localStorage.setItem(VOICE_NAME_KEY, name);
+  else localStorage.removeItem(VOICE_NAME_KEY);
+}
+
 /**
- * 한국어 음성. 컴퓨터에 깔린 음성(localService)을 먼저 쓴다:
- * 크롬의 온라인 음성("Google 한국의")은 네트워크를 타서 윈도우에서 자주 끊기고 15초쯤에서 잘린다
+ * 쓸 한국어 음성. 고른 음성이 있으면 그것, 없으면 자동:
+ * 1) 엣지의 자연스러운 음성(이름에 Natural·Online) — 윈도우에서 가장 매끄럽다
+ * 2) 컴퓨터에 깔린 음성(localService) — 크롬 온라인 음성은 네트워크를 타서 끊기기 쉽다
  */
-function koVoice(): SpeechSynthesisVoice | undefined {
-  const ko = speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().replace("_", "-").startsWith("ko"));
-  return ko.find((v) => v.localService) ?? ko[0];
+export function koVoice(): SpeechSynthesisVoice | undefined {
+  const ko = koVoices();
+  const want = loadVoiceName();
+  return (
+    (want ? ko.find((v) => v.name === want) : undefined) ??
+    ko.find((v) => /natural|online/i.test(v.name)) ??
+    ko.find((v) => v.localService) ??
+    ko[0]
+  );
+}
+
+/** 음성 시험: 시험 구호와 1초마다 초 세기(정지비행과 같은 방식) */
+export function speakTest() {
+  speak("이륙비행, 시동.", { mode: "interrupt", force: true });
+  void whenQuiet(6000).then(() => {
+    KO_COUNT.slice(0, 5).forEach((w, k) =>
+      window.setTimeout(() => speak(w, { mode: "count", force: true }), 400 + k * 1000),
+    );
+  });
 }
 
 function pump() {
@@ -280,12 +313,19 @@ function pump() {
   const v = koVoice();
   if (v) u.voice = v;
   const gen = generation;
+  const sentAt = performance.now();
+  let startedAt = sentAt;
+  u.onstart = () => {
+    startedAt = performance.now();
+  };
+  // 어림한 소리 길이: 끝 알림이 소리보다 일찍 와도(윈도우) 다음 말이 앞 말을 자르지 않게 이만큼은 기다린다
+  const estMs = 100 + (u.text.length * 110) / u.rate;
   const done = () => {
     // 취소된 뒤 늦게 온 끝 알림은 무시한다
     if (gen !== generation || current !== u) return;
     clearTimeout(watchdog);
     current = null;
-    endedAt = performance.now();
+    endedAt = Math.max(performance.now(), startedAt + estMs);
     pump();
   };
   u.onend = done;

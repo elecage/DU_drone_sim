@@ -122,6 +122,9 @@ export function ReplayBar({
     return out;
   }, [replay, segOf, segments]);
 
+  // 아래 화면(4분할의 아래 칸 등)을 보려고 접을 수 있다. 접으면 재생·시간·펼치기만 남는다(브라우저에 기억)
+  const [folded, setFolded] = useState(() => localStorage.getItem("du-drone-sim.replayFolded") === "1");
+  useEffect(() => localStorage.setItem("du-drone-sim.replayFolded", folded ? "1" : "0"), [folded]);
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = barRef.current;
@@ -144,9 +147,45 @@ export function ReplayBar({
   const rel = t - replay.t0;
   const frame = 1 / 50;
 
+  if (folded)
+    return (
+      <div ref={barRef} className="panel replay-bar folded" role="region" aria-label="리플레이">
+        <div className="rp-row">
+          <button
+            className="rp-fold"
+            aria-expanded={false}
+            aria-label="리플레이 창 펼치기"
+            title="리플레이 창 펼치기"
+            onClick={() => setFolded(false)}
+          >
+            ▲
+          </button>
+          <strong>리플레이</strong>
+          <button className="play" onClick={() => onPlay(!playing)} title="재생/일시정지 (스페이스)">
+            {playing ? "⏸" : "▶"}
+          </button>
+          <span className="num">
+            {fmt(rel)} / {fmt(replay.duration)}
+          </span>
+          <button onClick={onClose} title="리플레이를 닫고 비행 화면으로 돌아갑니다 (Esc)">
+            닫기 ✕
+          </button>
+        </div>
+      </div>
+    );
+
   return (
     <div ref={barRef} className="panel replay-bar" role="region" aria-label="리플레이">
       <div className="rp-row">
+        <button
+          className="rp-fold"
+          aria-expanded={true}
+          aria-label="리플레이 창 접기"
+          title="리플레이 창 접기 — 아래 화면을 가리지 않게"
+          onClick={() => setFolded(true)}
+        >
+          ▼
+        </button>
         <strong>리플레이</strong>
         <span className="muted">{title}</span>
         <span className="spacer" />

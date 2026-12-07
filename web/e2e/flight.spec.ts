@@ -141,3 +141,41 @@ test("리플레이를 일시정지하면 기체 소리가 잦아든다", async (
   await page.keyboard.press("Space");
   await expect.poll(async () => (await audio()).loud, { timeout: 5000 }).toBeLessThan(0.001);
 });
+
+test("리플레이 창은 ▼로 접어 아래 화면을 보이게 하고, ▲로 펼친다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByText("● 기록 시작").click();
+  await takeOff(page);
+  await page.waitForTimeout(2000);
+  await page.getByText("■ 기록 종료").click();
+  await page.locator(".panel.result").getByRole("button", { name: "▶ 리플레이" }).click();
+  const bar = page.locator(".replay-bar");
+  await expect(bar).toBeVisible();
+  const tall = (await bar.boundingBox())!.height;
+  await bar.getByRole("button", { name: "리플레이 창 접기" }).click();
+  await expect(bar.getByRole("button", { name: "리플레이 창 펼치기" })).toBeVisible();
+  expect((await bar.boundingBox())!.height).toBeLessThan(tall / 2);
+  // 접어도 재생·일시정지는 된다
+  await expect(bar.locator("button.play")).toBeVisible();
+  await bar.getByRole("button", { name: "리플레이 창 펼치기" }).click();
+  await expect(bar.getByRole("button", { name: "채점표" })).toBeVisible();
+});
+
+test("위쪽 상태 줄에 풍향·풍속이 늘 보이고, 모의 평가 중에도 보인다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  const top = page.locator(".panel.top");
+  await expect(top.locator(".state-chip.wind")).toContainText("바람 없음");
+  await page.getByRole("button", { name: /바람 없음/ }).click();
+  await page.locator(".wind-panel input[type=range]").first().fill("5");
+  await page.keyboard.press("Escape");
+  await expect(top.locator(".state-chip.wind")).toContainText(/\d\.\d m\/s/, { timeout: 10_000 });
+  // 메뉴가 상태 줄을 덮지 않는다
+  const t = (await top.boundingBox())!;
+  const c = (await page.locator(".panel.controls").boundingBox())!;
+  expect(c.x).toBeGreaterThanOrEqual(t.x + t.width);
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  await expect(top.locator(".state-chip.wind")).toContainText("m/s");
+});
