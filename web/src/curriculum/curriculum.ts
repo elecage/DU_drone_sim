@@ -209,9 +209,29 @@ const pending: { text: string; sticky: boolean }[] = [];
 let current: SpeechSynthesisUtterance | null = null;
 let generation = 0;
 let watchdog = 0;
+// 크롬(특히 윈도우)은 cancel() 직후 바로 speak()하면 새 문장이 잘리거나 사라지기도 한다: 잠깐 쉬고 말한다
+let cancelledAt = 0;
+let pumpTimer = 0;
+const AFTER_CANCEL_MS = 150;
+let keepAlive = 0;
+
+const SINO = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+const sino = (n: number) =>
+  n === 0
+    ? "영"
+    : n >= 100
+      ? String(n)
+      : `${n >= 20 ? SINO[Math.floor(n / 10)] : ""}${n >= 10 ? "십" : ""}${SINO[n % 10]}`;
+/**
+ * 화면 글을 읽기 좋게 고친다. 윈도우 한국어 음성은 "1번"을 "하나번"으로 읽으므로 "일번"처럼 한자어 수로 바꾼다
+ * ("첫 번째"의 "번째"는 그대로).
+ */
+export function speechText(t: string): string {
+  return t.replace(/(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+}
 
 /** 문장(마침표·물음표·느낌표·줄바꿈) 단위로 자르고, 너무 긴 문장은 쉼표에서 한 번 더 자른다 */
-export function splitSentences(text: string, max = 110): string[] {
+export function splitSentences(text: string, max = 80): string[] {
   const out: string[] = [];
   for (const raw of text.split(/(?<=[.!?。])\s+|\n+/)) {
     let t = raw.trim();
@@ -226,14 +246,28 @@ export function splitSentences(text: string, max = 110): string[] {
   return out;
 }
 
+/**
+ * 한국어 음성. 컴퓨터에 깔린 음성(localService)을 먼저 쓴다:
+ * 크롬의 온라인 음성("Google 한국의")은 네트워크를 타서 윈도우에서 자주 끊기고 15초쯤에서 잘린다
+ */
 function koVoice(): SpeechSynthesisVoice | undefined {
-  return speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith("ko"));
+  const ko = speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().replace("_", "-").startsWith("ko"));
+  return ko.find((v) => v.localService) ?? ko[0];
 }
 
 function pump() {
   if (current || pending.length === 0) return;
+  const wait = cancelledAt + AFTER_CANCEL_MS - performance.now();
+  if (wait > 0) {
+    if (!pumpTimer)
+      pumpTimer = window.setTimeout(() => {
+        pumpTimer = 0;
+        pump();
+      }, wait);
+    return;
+  }
   const { text } = pending.shift()!;
-  const u = new SpeechSynthesisUtterance(text);
+  const u = new SpeechSynthesisUtterance(speechText(text));
   u.lang = "ko-KR";
   u.rate = 1.05;
   const v = koVoice();
@@ -251,6 +285,14 @@ function pump() {
   // 참조를 잡아 두지 않으면 일부 브라우저에서 끝 알림이 오지 않는다(가비지 수집)
   current = u;
   speechSynthesis.speak(u);
+  // 크롬이 말하는 도중 저절로 멈춰 버리는 경우가 있어, 말하는 동안 멈춰 있으면 다시 이어 간다
+  if (!keepAlive)
+    keepAlive = window.setInterval(() => {
+      if (!current) {
+        clearInterval(keepAlive);
+        keepAlive = 0;
+      } else if (speechSynthesis.paused) speechSynthesis.resume();
+    }, 1000);
   // 끝 알림이 끝내 오지 않으면 문장 길이로 어림한 시간 뒤 다음으로
   clearTimeout(watchdog);
   watchdog = window.setTimeout(done, 4000 + text.length * 180);
@@ -291,5 +333,8 @@ export function stopSpeaking() {
   pending.length = 0;
   current = null;
   clearTimeout(watchdog);
+  clearTimeout(pumpTimer);
+  pumpTimer = 0;
+  cancelledAt = performance.now();
   speechSynthesis.cancel();
 }
