@@ -199,13 +199,15 @@ export function setVoice(on: boolean) {
  *   끝까지 읽으며, 그동안 들어온 자동 안내는 그 뒤에 말한다
  * - `next`: 지금 말하는 문장은 끝까지 듣고, 아직 말하지 않은 앞 안내는 버린 뒤 말한다(자동 안내의 기본)
  * - `queue`: 앞 안내를 모두 말한 뒤 이어서 말한다
- * - `idle`: 아무 말도 하고 있지 않을 때만 말한다(초 세기처럼 늦으면 의미 없는 말)
+ * - `idle`: 아무 말도 하고 있지 않을 때만 말한다
+ * - `count`: 초 세기("하나, 둘 …"). 하던 말은 끊지 않고 그 뒤에 말하되, 아직 말하지 못한 앞 숫자는 버리고 새 숫자로 바꾼다
+ *   (말이 조금 밀려도 숫자가 빠지지 않고, 많이 밀리면 최신 숫자만)
  */
-export type SpeakMode = "interrupt" | "next" | "queue" | "idle";
+export type SpeakMode = "interrupt" | "next" | "queue" | "idle" | "count";
 
 /** 브라우저에 한 번에 한 문장씩만 넘긴다. 긴 글을 한 번에 넘기면 크롬은 15초쯤에서 끊는다 */
 /** sticky: 뒤에 온 자동 안내(`next`)가 버리지 못하는 문장(버튼으로 들은 설명, 긴급 안내) */
-const pending: { text: string; sticky: boolean }[] = [];
+const pending: { text: string; sticky: boolean; count?: boolean }[] = [];
 let current: SpeechSynthesisUtterance | null = null;
 let generation = 0;
 let watchdog = 0;
@@ -213,6 +215,9 @@ let watchdog = 0;
 let cancelledAt = 0;
 let pumpTimer = 0;
 const AFTER_CANCEL_MS = 150;
+// 윈도우 크롬은 소리가 다 나오기 전에 "끝"을 알려, 곧바로 다음 문장을 넘기면 앞 말의 끝이 잘린다: 조금 쉬고 넘긴다
+let endedAt = 0;
+const AFTER_END_MS = 250;
 let keepAlive = 0;
 
 const SINO = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
@@ -257,7 +262,7 @@ function koVoice(): SpeechSynthesisVoice | undefined {
 
 function pump() {
   if (current || pending.length === 0) return;
-  const wait = cancelledAt + AFTER_CANCEL_MS - performance.now();
+  const wait = Math.max(cancelledAt + AFTER_CANCEL_MS, endedAt + AFTER_END_MS) - performance.now();
   if (wait > 0) {
     if (!pumpTimer)
       pumpTimer = window.setTimeout(() => {
@@ -266,10 +271,10 @@ function pump() {
       }, wait);
     return;
   }
-  const { text } = pending.shift()!;
+  const { text, count } = pending.shift()!;
   const u = new SpeechSynthesisUtterance(speechText(text));
   u.lang = "ko-KR";
-  u.rate = 1.05;
+  u.rate = count ? 1.3 : 1.05; // 초 세기는 1초 안에 끝나게 조금 빠르게
   const v = koVoice();
   if (v) u.voice = v;
   const gen = generation;
@@ -278,6 +283,7 @@ function pump() {
     if (gen !== generation || current !== u) return;
     clearTimeout(watchdog);
     current = null;
+    endedAt = performance.now();
     pump();
   };
   u.onend = done;
@@ -304,9 +310,17 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   if (!voiceSupported || (!voiceOn && !opts.force)) return;
   const mode = opts.mode ?? "next";
   if (mode === "idle" && (current || pending.length)) return;
+  if (mode === "count") {
+    // 아직 말하지 못한 앞 숫자는 버리고 이 숫자로
+    for (let i = pending.length - 1; i >= 0; i--) if (pending[i].count) pending.splice(i, 1);
+    pending.push({ text, sticky: false, count: true });
+    pump();
+    return;
+  }
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
-    const keep = pending.filter((p) => p.sticky);
+    // 아직 말하지 못한 초 세기(많아야 하나)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
+    const keep = pending.filter((p) => p.sticky || p.count);
     pending.length = 0;
     pending.push(...keep);
   }
