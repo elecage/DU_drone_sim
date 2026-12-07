@@ -1,0 +1,280 @@
+// 방제 교육 화면 조각: 방제 상태(약액·유량·살포·작물 위 고도·속도·풍속), 방제 설정(목표 살포량·계획 속도 → 유량,
+// 약액 채우기, 새 작업), 살포 결과(적정·미살포·과다·균일도·비산·운용 기준 위반).
+import { useState } from "react";
+import sprayRules from "../../../rules/spray-basic.json";
+import { SPRAY, type SprayStats } from "../sim/protocol";
+import { rateColor } from "../scene/sprayfield";
+
+const OPS = sprayRules.operation;
+const Q = sprayRules.quality;
+
+/** 목표 살포량(L/ha)·속도(m/s)·살포폭(m) → 유량(L/min) */
+export const flowFor = (rateLpha: number, speed: number, swath: number) => (rateLpha * speed * swath * 60) / 10_000;
+
+/** 점이 다각형 안에 있는지(짝홀 규칙) */
+export function inside(poly: [number, number][], x: number, y: number) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+export interface SprayWarn {
+  key: string;
+  /** 화면 문구 */
+  text: string;
+  /** 음성 문구 */
+  say: string;
+}
+
+/** 살포 중 운용 기준을 벗어난 것(급한 것부터). sp = spray_state() */
+export function sprayWarnings(sp: number[], speed: number, wind: number, inField: boolean): SprayWarn[] {
+  const out: SprayWarn[] = [];
+  const on = sp[SPRAY.switchOn] > 0.5;
+  if (on && sp[SPRAY.liquidL] <= 0.01)
+    out.push({
+      key: "empty",
+      text: "약액이 떨어졌습니다 — 돌아와 착륙하세요",
+      say: "약액이 떨어졌습니다. 돌아와 착륙하세요.",
+    });
+  if (sp[SPRAY.flowing] < 0.5) return out;
+  const h = sp[SPRAY.heightAboveCrop];
+  const [lo, hi] = OPS.alt_above_crop_m;
+  if (wind > OPS.wind_max_mps)
+    out.push({
+      key: "wind",
+      text: `풍속 ${wind.toFixed(1)} m/s — ${OPS.wind_max_mps} m/s를 넘으면 살포를 멈춥니다`,
+      say: "바람이 너무 셉니다. 살포를 멈추세요.",
+    });
+  if (!inField)
+    out.push({ key: "out", text: "필지 밖에서 뿌리고 있습니다 — 살포를 끄세요", say: "필지 밖입니다. 살포를 끄세요." });
+  if (speed < OPS.stop_speed_mps)
+    out.push({
+      key: "stop",
+      text: "멈춘 채 뿌리고 있습니다 — 한곳에 너무 많이 뿌려집니다",
+      say: "멈춘 채 뿌리고 있습니다. 살포를 끄거나 움직이세요.",
+    });
+  if (h < lo)
+    out.push({ key: "low", text: `작물 위 ${h.toFixed(1)} m — 더 올라가세요`, say: "너무 낮습니다. 조금 올라가세요." });
+  else if (h > hi)
+    out.push({
+      key: "high",
+      text: `작물 위 ${h.toFixed(1)} m — 내려가세요(바람에 날림)`,
+      say: "너무 높습니다. 조금 내려가세요.",
+    });
+  if (speed > OPS.speed_max_mps)
+    out.push({ key: "fast", text: `속도 ${speed.toFixed(1)} m/s — 천천히`, say: "너무 빠릅니다. 속도를 줄이세요." });
+  return out;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const css = (rgb: [number, number, number]) => `rgb(${rgb.join(",")})`;
+
+/** 방제 상태(상태 정보 창 안). sp = spray_state(), speed·wind = 지금 수평 속도·풍속 */
+export function SprayHud({ sp, speed, wind, warn }: { sp: number[]; speed: number; wind: number; warn?: SprayWarn }) {
+  const liquid = sp[SPRAY.liquidL];
+  const tank = sp[SPRAY.tankL];
+  const h = sp[SPRAY.heightAboveCrop];
+  const flowing = sp[SPRAY.flowing] > 0.5;
+  const on = sp[SPRAY.switchOn] > 0.5;
+  const [lo, hi] = OPS.alt_above_crop_m;
+  return (
+    <div className="spray-hud">
+      <div className="row">
+        <span>
+          약액 {liquid.toFixed(1)} / {tank} L
+        </span>
+        <span className={flowing ? "ok" : on ? "warn" : "muted"}>
+          {flowing ? "💧 살포 중" : on ? "살포 켜짐(대기)" : "살포 꺼짐"}
+        </span>
+      </div>
+      <div className="spray-tank" aria-hidden>
+        <div style={{ width: `${(liquid / Math.max(1, tank)) * 100}%` }} />
+      </div>
+      <div className="small">
+        유량 {sp[SPRAY.flowLpm].toFixed(2)} L/min · 살포폭 {sp[SPRAY.swathM].toFixed(1)} m · 뿌린 양{" "}
+        {sp[SPRAY.sprayedL].toFixed(2)} L · 기체 {sp[SPRAY.massKg].toFixed(1)} kg
+      </div>
+      <div className="small">
+        <span className={h < lo || h > hi ? "bad" : "ok"}>
+          작물 위 {h.toFixed(1)} m ({lo}~{hi})
+        </span>{" "}
+        · <span className={speed > OPS.speed_max_mps ? "bad" : ""}>속도 {speed.toFixed(1)} m/s</span> ·{" "}
+        <span className={wind > OPS.wind_max_mps ? "bad" : ""}>풍속 {wind.toFixed(1)} m/s</span>
+      </div>
+      {warn && <div className="bad spray-warn">⚠ {warn.text}</div>}
+    </div>
+  );
+}
+
+/** 방제 설정: 목표 살포량·계획 속도로 유량을 정하고, 약액을 채우고, 새 작업을 시작한다 */
+export function SprayPanel({
+  swath,
+  maxFlow,
+  flowNow,
+  tank,
+  liquid,
+  canFill,
+  onFlow,
+  onFill,
+  onClear,
+  onClose,
+}: {
+  swath: number;
+  /** 펌프 최대 유량(L/min) */
+  maxFlow: number;
+  /** 지금 맞춰진 유량 */
+  flowNow: number;
+  tank: number;
+  liquid: number;
+  /** 지상·시동 꺼짐일 때만 채운다 */
+  canFill: boolean;
+  onFlow: (lpm: number) => void;
+  onFill: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const [rate, setRate] = useState(Q.target_rate_lpha);
+  const [speed, setSpeed] = useState(4);
+  const flow = flowFor(rate, speed, swath);
+  return (
+    <div className="wind-ctl" role="dialog" aria-label="방제 설정">
+      <div className="row">
+        <strong>💧 방제 설정</strong>
+        <button onClick={onClose} aria-label="닫기">
+          ✕
+        </button>
+      </div>
+      <label>
+        목표 살포량 {rate} L/ha
+        <input type="range" min={4} max={20} step={1} value={rate} onChange={(e) => setRate(Number(e.target.value))} />
+      </label>
+      <label>
+        계획 속도 {speed.toFixed(1)} m/s ({(speed * 3.6).toFixed(0)} km/h, 기준 {OPS.speed_max_mps} m/s 이하)
+        <input
+          type="range"
+          min={1}
+          max={6}
+          step={0.5}
+          value={speed}
+          onChange={(e) => setSpeed(Number(e.target.value))}
+        />
+      </label>
+      <div className="small">
+        유량 = 살포량 × 속도 × 살포폭({swath} m) × 60 ÷ 10,000 = <strong>{flow.toFixed(2)} L/min</strong>
+        <span className="muted"> (지금 {flowNow.toFixed(2)})</span>
+      </div>
+      {flow > maxFlow && (
+        <div className="bad small">
+          펌프 최대 유량({maxFlow} L/min)을 넘습니다 — 속도를 낮추거나 두 번 나눠 뿌리세요
+        </div>
+      )}
+      <div className="muted small">
+        같은 유량이면 계획보다 빨리 날면 적게, 느리게 날면 많이 뿌려집니다. 줄 간격은 살포폭({swath} m)에 맞춥니다.
+      </div>
+      <div className="row">
+        <button className="on" onClick={() => onFlow(Math.min(flow, maxFlow))}>
+          유량 적용
+        </button>
+        <button disabled={!canFill || liquid >= tank} onClick={onFill} title="이착륙장에 시동을 끈 채 있을 때">
+          🛢 약액 채우기({tank} L)
+        </button>
+      </div>
+      {!canFill && <div className="muted small">약액은 착륙해 시동을 끈 뒤 채울 수 있습니다.</div>}
+      <button onClick={onClear} title="살포량 지도와 기록을 지우고 새로 시작합니다">
+        새 작업(살포 지도 지우기)
+      </button>
+    </div>
+  );
+}
+
+/** 살포 결과 */
+export function SprayResult({ s, onClose }: { s: SprayStats; onClose: () => void }) {
+  const lg = s.log;
+  const sec = (v: number) => `${v.toFixed(1)}초`;
+  const viol: [string, number][] = [
+    [`작물 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s],
+    [`작물 위 ${OPS.alt_above_crop_m[1]}m보다 높게`, lg.alt_high_s],
+    [`속도 ${OPS.speed_max_mps}m/s 초과`, lg.fast_s],
+    [`풍속 ${OPS.wind_max_mps}m/s 초과 중 살포`, lg.wind_s],
+    ["정지 중 살포", lg.stop_s],
+    ["선회 중 살포", lg.turn_s],
+    ["필지 밖 살포", lg.outside_s],
+  ];
+  return (
+    <div className="panel result spray-result" role="dialog" aria-label="살포 결과">
+      <div className="row">
+        <strong>📊 살포 결과</strong>
+        <span className={s.pass ? "ok" : "bad"}>{s.pass ? "✓ 기준 통과" : "✗ 기준 미달"}</span>
+        <button onClick={onClose}>닫기</button>
+      </div>
+      <div className="spray-bars" aria-label="면적 비율">
+        <div style={{ width: pct(s.under_ratio), background: css(rateColor(0.3)) }} title="미살포" />
+        <div
+          style={{
+            width: pct(Math.max(0, 1 - s.under_ratio - s.ok_ratio - s.over_ratio)),
+            background: css(rateColor(0.6)),
+          }}
+          title="부족·많음"
+        />
+        <div style={{ width: pct(s.ok_ratio), background: css(rateColor(1)) }} title="적정" />
+        <div style={{ width: pct(s.over_ratio), background: css(rateColor(2)) }} title="과다" />
+      </div>
+      <table className="list">
+        <tbody>
+          <tr>
+            <td>적정(목표 ±{pct(Q.ok_band)})</td>
+            <td className={s.ok_ratio >= Q.pass_ok_area ? "num ok" : "num bad"}>
+              {pct(s.ok_ratio)} <span className="muted">(기준 {pct(Q.pass_ok_area)} 이상)</span>
+            </td>
+          </tr>
+          <tr>
+            <td>미살포(목표의 {pct(Q.under_ratio)} 미만)</td>
+            <td className={s.under_ratio <= Q.pass_under_area ? "num" : "num bad"}>
+              {pct(s.under_ratio)} <span className="muted">(기준 {pct(Q.pass_under_area)} 이하)</span>
+            </td>
+          </tr>
+          <tr>
+            <td>과다(목표의 {pct(Q.over_ratio)} 초과)</td>
+            <td className="num">{pct(s.over_ratio)}</td>
+          </tr>
+          <tr>
+            <td>평균 살포량 · 균일도(변동계수)</td>
+            <td className="num">
+              {s.mean_rate_lpha.toFixed(1)} / {s.target_rate_lpha} L/ha · {s.cv.toFixed(2)}
+            </td>
+          </tr>
+          <tr>
+            <td>뿌린 양 · 필지 안 · 필지 밖(비산)</td>
+            <td className="num">
+              {s.sprayed_l.toFixed(2)} · {s.in_field_l.toFixed(2)} ·{" "}
+              <span className={s.outside_l > 0.05 * Math.max(0.01, s.sprayed_l) ? "warn" : ""}>
+                {s.outside_l.toFixed(2)} L
+              </span>
+            </td>
+          </tr>
+          {s.zones.map((z) => (
+            <tr key={z.id}>
+              <td>{z.name}(민감 구역)로 날아감</td>
+              <td className={z.liters > 0.005 ? "num bad" : "num ok"}>{(z.liters * 1000).toFixed(0)} mL</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="small">운용 기준 위반(살포하는 동안, 총 살포 {sec(lg.spraying_s)})</div>
+      <ul className="spray-viol">
+        {viol.map(([t, v]) => (
+          <li key={t} className={v > 0.5 ? "bad" : "ok"}>
+            {v > 0.5 ? "✗" : "✓"} {t}: {sec(v)}
+          </li>
+        ))}
+      </ul>
+      <div className="muted small">
+        기준값은 초안입니다(교수 검수 후 확정). 살포량 지도: 파랑 미살포 · 초록 적정 · 빨강 과다.
+      </div>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
@@ -57,8 +58,14 @@ export class Course {
   private strands: Strand[] = [];
   private sock: Sock;
   private time = 0;
+  /** 시험장 물체(방제 교육에서는 숨김). 바깥 땅(around)·풍향계는 빼고 */
+  private examMeshes: AbstractMesh[] = [];
+  /** 풍향계 중 피벗에 달리지 않은 것(기둥·글자): 옮길 때 같이 옮긴다 */
+  private sockLoose: AbstractMesh[] = [];
+  private sockAt: [number, number] = [6, 18];
 
   constructor(private scene: Scene) {
+    const before = new Set(scene.meshes);
     this.buildField();
     for (const name of ["A", "B", "C", "D", "E"]) {
       const [x, y] = coursePoint(name);
@@ -66,7 +73,25 @@ export class Course {
     }
     // 풍향계: 코스 앞쪽 오른편(조종자 시선에서 약 8°). 조종자 시점이 기체를 따라 B·D·비상착륙장 쪽으로 돌아도
     // 화면에 남고, 직진 경로(x=0)·원주·삼각 경로에서는 충분히 떨어져 있다
-    this.sock = this.windsock(6, 18);
+    const beforeSock = new Set(scene.meshes);
+    this.sock = this.windsock(...this.sockAt);
+    const sockMeshes = scene.meshes.filter((m) => !beforeSock.has(m));
+    this.sockLoose = sockMeshes.filter((m) => !m.parent);
+    this.examMeshes = scene.meshes.filter((m) => !before.has(m) && m.name !== "around" && !sockMeshes.includes(m));
+  }
+
+  /** 시험장(콘·이착륙장·경로선·엠블럼…)을 보이거나 숨긴다 */
+  setExamVisible(on: boolean) {
+    for (const m of this.examMeshes) m.setEnabled(on);
+  }
+
+  /** 풍향계를 (x, y)로 옮긴다(방제 연습장 등) */
+  placeWindsock(x: number, y: number) {
+    const [ox, oy] = this.sockAt;
+    const d = enu(x - ox, y - oy, 0);
+    for (const m of this.sockLoose) m.position.addInPlace(d);
+    this.sock.pivot.position.addInPlace(d);
+    this.sockAt = [x, y];
   }
 
   /**

@@ -26,6 +26,7 @@ import { PathOverlay } from "./paths";
 import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
 import { DroneSound } from "./sound";
+import { SprayField, type SprayMap } from "./sprayfield";
 
 export { coursePoint };
 /** 비행 중 시점: 일반 조종·FPV·시험감독관. 리플레이 분석에는 추적·위·옆 시점이 더 있다 */
@@ -371,6 +372,35 @@ export class SimScene {
 
   get overlay() {
     return this.paths;
+  }
+
+  // ── 방제 교육 ──
+  private sprayField: SprayField | null = null;
+  get spray() {
+    return this.sprayField;
+  }
+  /** 방제 연습장으로: 시험장을 숨기고 지도의 논·하우스를 만들고, 조종자·감독관 시점을 지도 위치로 옮긴다 */
+  enterSpray(map: SprayMap) {
+    this.exitSpray();
+    this.course.setExamVisible(false);
+    if (map.windsock) this.course.placeWindsock(...map.windsock);
+    this.sprayField = new SprayField(this.scene, map, this.shadows);
+    this.placeObservers(map.pilot[0], map.pilot[1]);
+  }
+  /** 실기시험장으로 되돌린다 */
+  exitSpray() {
+    if (!this.sprayField) return;
+    this.sprayField.dispose();
+    this.sprayField = null;
+    this.course.setExamVisible(true);
+    this.course.placeWindsock(6, 18);
+    const [px, py] = coursePoint("P");
+    this.placeObservers(px, py);
+  }
+  private placeObservers(px: number, py: number) {
+    this.cameras.pilot.position = enu(px, py, EYE_HEIGHT);
+    const off = rules.course.examiner_offset_from_p_m;
+    this.cameras.examiner.position = enu(px + off, py - 0.8, EYE_HEIGHT);
   }
 
   /** 고정 시점은 기체를 바라보게, 따라가는 시점은 기체 위치로 옮긴다 */

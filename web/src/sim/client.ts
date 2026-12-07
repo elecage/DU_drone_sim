@@ -5,6 +5,9 @@ type Msg<T extends FromWorker["type"]> = Extract<FromWorker, { type: T }>;
 export class SimClient {
   private worker: Worker;
   latest: Float64Array | null = null;
+  /** 방제 교육 중이면 살포 상태(칸 순서는 SPRAY), 아니면 null */
+  latestSpray: Float64Array | null = null;
+  onSprayGrid?: (g: Extract<FromWorker, { type: "sprayGrid" }>) => void;
   onReady?: (info: Msg<"ready">) => void;
   onError?: (message: string) => void;
   onRecording?: (on: boolean) => void;
@@ -28,7 +31,10 @@ export class SimClient {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
-      if (m.type === "state") this.latest = m.state;
+      if (m.type === "state") {
+        this.latest = m.state;
+        this.latestSpray = m.spray ?? null;
+      } else if (m.type === "sprayGrid") this.onSprayGrid?.(m);
       else if (m.type === "ready") this.onReady?.(m);
       else if (m.type === "error") {
         // 분석 중 오류면 기다리던 요청을 끝낸다
@@ -62,6 +68,30 @@ export class SimClient {
     variant: import("./variant").ExamVariant,
   ) {
     this.send({ type: "init", airframeUrl, rulesJson, start, headingDeg, variant });
+  }
+  // ── 방제 교육 ──
+  sprayOn(mapJson: string, sprayRulesJson: string, start: [number, number]) {
+    this.send({ type: "spray", on: true, mapJson, sprayRulesJson, start });
+  }
+  sprayOff(start: [number, number]) {
+    this.latestSpray = null;
+    this.send({ type: "spray", on: false, start });
+  }
+  sprayFill(liters: number) {
+    this.send({ type: "sprayFill", liters });
+  }
+  spraySwitch(on: boolean) {
+    this.send({ type: "spraySwitch", on });
+  }
+  sprayFlow(lpm: number) {
+    this.send({ type: "sprayFlow", lpm });
+  }
+  sprayClear() {
+    this.send({ type: "sprayClear" });
+  }
+  /** 살포량 격자·결과를 요청한다(onSprayGrid로 온다) */
+  sprayGrid() {
+    this.send({ type: "sprayGrid" });
   }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체) */
   guideCourse(
