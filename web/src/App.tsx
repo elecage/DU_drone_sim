@@ -639,7 +639,7 @@ export default function App() {
     const held = ok ? hud.t - rt.holdStart : 0;
     // 버텨야 하는 시간이 3초 이상이면 시험처럼 초를 센다(조건이 깨지면 다시 하나부터)
     const sec = need >= 3 && need <= KO_COUNT.length ? Math.min(Math.floor(need), Math.floor(held)) : 0;
-    if (sec > rt.counted) speak(KO_COUNT[sec - 1], { mode: "idle" });
+    if (sec > rt.counted) speak(KO_COUNT[sec - 1], { mode: "count" });
     rt.counted = sec;
     setCoachView({ items, hold: need > 0 ? Math.min(1, held / need) : ok ? 1 : 0 });
     if (ok && held >= need) lessonGoto(lesson.step + 1);
@@ -671,8 +671,8 @@ export default function App() {
     const k = Math.min(total, Math.floor(hud.demoT - seg.t0 + 1e-6));
     if (k > countRef.current.n) {
       countRef.current.n = k;
-      // "하나"는 구호("정지") 뒤에 이어서, 나머지는 말이 밀리면 건너뛴다
-      speak(KO_COUNT[k - 1], { mode: k === 1 ? "queue" : "idle" });
+      // 구호("정지") 뒤에 이어서 센다. 말이 밀리면 아직 못 센 앞 숫자 대신 새 숫자를 센다
+      speak(KO_COUNT[k - 1], { mode: "count" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
