@@ -16,7 +16,7 @@
 | `rules/spray-basic.json` | 방제 운용 기준·살포 품질 기준 초안(풍속·작물 위 고도·속도·목표 살포량·합격 기준) |
 | `maps/practice-paddy.json` | 방제 연습장 지도(논 필지·시설하우스·이착륙장·조종자 위치) |
 | `supabase/migrations` | DB 스키마와 행 수준 보안(RLS) 정책 |
-| `supabase/functions/score` | 공식 채점 Edge Function(뼈대) |
+| `supabase/functions/score` | 공식 채점 Edge Function(원본 로그 서버 재채점) |
 
 좌표계는 ENU입니다. 원점은 A지점 지면이고 +y가 E지점 방향, +x가 조종자 기준 오른쪽, +z가 위입니다.
 
@@ -285,6 +285,22 @@ Supabase가 로그인 오류를 돌려주면 왼쪽 위 창이 열리고 이유�
 
 **비행 기록 삭제**(`0006_flight_delete.sql`, `0007_protect_finalized_logs.sql` 필요): "내 기록"·"반 관리" 목록의 🗑 버튼을 누르고 한 번 더 확인하면 기록과 원본 로그 파일을 함께 지웁니다.
 학생은 본인 기록을 지울 수 있고(교수가 점수를 확정한 기록은 제외), 교수는 담당 반 학생의 기록, 관리자는 모든 기록을 지울 수 있습니다.
+
+### 공식 채점(서버 재채점)
+
+학생 PC가 올린 채점 결과를 그대로 믿지 않도록, 저장한 뒤 서버 함수 `supabase/functions/score`가 원본 로그를 받아
+브라우저와 같은 sim-core WASM으로 다시 채점해 `flights.server_score`에 씁니다. 이 칸은 서버만 쓸 수 있습니다(`0009_server_score.sql`의 트리거).
+
+1. SQL Editor에서 `0009_server_score.sql`을 실행합니다(안 해도 앱은 동작하고, 서버 채점만 꺼져 있습니다).
+2. 저장소 **Settings → Secrets and variables → Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정 → Access Tokens)과
+   `SUPABASE_PROJECT_REF`(프로젝트 주소 `https://<이 값>.supabase.co`)를 넣고, Actions에서 **공식 채점 함수 배포**를 실행합니다.
+   이후에는 `main`에 채점·함수 코드가 바뀔 때마다 자동 배포됩니다. 함수가 쓰는 service_role 키는 Supabase가 함수에만 넣어 주므로 저장소·사이트에는 두지 않습니다.
+3. 저장하면 결과 창에 **서버 채점 확인 ✓**(또는 화면과 다른 곳 수)가 나오고, 기록 목록의 정지비행 칸에 ✓·≠ 표시가 붙습니다.
+   반 현황의 모의 평가 통과 수는 서버 채점이 있으면 그것을 씁니다. 모의 평가의 최종 점수는 교수가 확정합니다.
+
+서버는 기록된 비행 궤적을 다시 채점할 뿐, 궤적 자체를 다시 비행해 보지는 않습니다(입력 기록이 없어서). 로컬 테스트:
+`wasm-pack build crates/sim-wasm --release --target deno --out-dir ../../supabase/functions/score/wasm --out-name sim_wasm --no-pack` 후
+`deno test --allow-read supabase/functions/score/rescore_test.ts`.
 
 비행 기록 원본은 `flight-logs` 버킷에 `{사용자 id}/{비행 id}.f32.gz`로 저장됩니다. 50Hz, 15칸(f32) 평면 배열이며 칸 순서는 `crates/sim-core/src/record.rs`의 `FIELDS`입니다.
 

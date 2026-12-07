@@ -18,10 +18,13 @@ export interface StudentStat {
   last: string | null;
 }
 
+/** 채점 결과: 서버가 다시 채점했으면 그것(공식), 아니면 브라우저 채점 */
+const examOf = (f: FlightRow) => f.server_score?.exam ?? f.auto_score?.exam;
+
 /** 모의 평가 한 번이 통과 기준을 넘었는지(자동 채점 기준, 참고용) */
 export function mockPassed(f: FlightRow): boolean {
   const a = f.auto_score;
-  const e = a?.exam;
+  const e = examOf(f);
   if (!a || !e || a.crashed) return false;
   return e.hover_total > 0 && e.hover_pass === e.hover_total && e.stops === 0 && (e.mode_faults ?? 0) === 0;
 }
@@ -63,7 +66,7 @@ export function classStats(members: MemberRow[], flights: FlightRow[]): StudentS
     if (f.kind === "mock_exam") {
       s.mockExams++;
       if (mockPassed(f)) s.mockPassed++;
-      const e = f.auto_score?.exam;
+      const e = examOf(f);
       if (e && !f.auto_score?.crashed && (!s.bestHover || e.hover_pass > s.bestHover[0]))
         s.bestHover = [e.hover_pass, e.hover_total];
     }

@@ -59,7 +59,23 @@ export interface FlightRow {
       })
     | null;
   final_score: unknown;
+  /** 서버가 원본 로그로 다시 채점한 결과(0009, 공식 채점 함수가 씀). 아직 안 됐으면 null */
+  server_score?: ServerScore | null;
   profiles?: { display_name: string } | null;
+}
+
+/** supabase/functions/score/rescore.ts 의 ServerScore(화면에 쓰는 칸만) */
+export interface ServerScore {
+  exam: {
+    hover_pass: number;
+    hover_total: number;
+    hesitations: number;
+    stops: number;
+    heading_faults: number;
+    mode_faults: number;
+  };
+  mismatches: { field: string; client: number | null; server: number }[];
+  auto_pass: boolean;
 }
 
 function db() {
@@ -312,26 +328,45 @@ export async function deleteFlight(f: Pick<FlightRow, "id" | "log_path">): Promi
   return "기록을 지웠습니다";
 }
 
+const FLIGHT_COLS = "id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score";
+
+type Res = { data: unknown; error: { message: string; code?: string } | null };
+/** server_score 칸(0009)이 아직 없는 DB면 그 칸 없이 다시 읽는다 */
+const noServerCol = (r: Res) => !!r.error && (r.error.code === "42703" || /server_score/.test(r.error.message));
+
 export async function myFlights(userId: string, limit = 20): Promise<FlightRow[]> {
-  return check(
-    await db()
-      .from("flights")
-      .select("id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score")
-      .eq("user_id", userId)
-      .order("started_at", { ascending: false })
-      .limit(limit),
-  ) as FlightRow[];
+  const q = (cols: string) =>
+    db().from("flights").select(cols).eq("user_id", userId).order("started_at", { ascending: false }).limit(limit);
+  let r: Res = await q(`${FLIGHT_COLS}, server_score`);
+  if (noServerCol(r)) r = await q(FLIGHT_COLS);
+  return check(r) as FlightRow[];
 }
 
 export async function classFlights(classId: string, limit = 50): Promise<FlightRow[]> {
-  return check(
-    await db()
+  const q = (cols: string) =>
+    db()
       .from("flights")
-      .select("id, user_id, kind, started_at, duration_s, log_path, auto_score, final_score, profiles(display_name)")
+      .select(`${cols}, profiles(display_name)`)
       .eq("class_id", classId)
       .order("started_at", { ascending: false })
-      .limit(limit),
-  ) as unknown as FlightRow[];
+      .limit(limit);
+  let r: Res = await q(`${FLIGHT_COLS}, server_score`);
+  if (noServerCol(r)) r = await q(FLIGHT_COLS);
+  return check(r) as FlightRow[];
+}
+
+/**
+ * 공식 채점 함수(supabase/functions/score)에 다시 채점을 맡긴다. 함수가 아직 배포되지 않았거나
+ * 실패하면 null(저장은 이미 끝났으므로 조용히 넘어간다).
+ */
+export async function requestServerScore(flightId: string): Promise<ServerScore | null> {
+  try {
+    const r = await db().functions.invoke("score", { body: { flight_id: flightId } });
+    if (r.error || !r.data || typeof r.data !== "object" || !("exam" in r.data)) return null;
+    return r.data as ServerScore;
+  } catch {
+    return null;
+  }
 }
 
 // ── 관리자: 회원 관리 ─────────────────────────────────

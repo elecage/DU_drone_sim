@@ -327,6 +327,16 @@ function FlightList({
                 <td title={examTitle(f)}>
                   {f.auto_score?.crashed ? (
                     <span className="bad">추락</span>
+                  ) : f.server_score ? (
+                    <>
+                      {`${f.server_score.exam.hover_pass}/${f.server_score.exam.hover_total}`}{" "}
+                      <span
+                        className={f.server_score.mismatches.length ? "warn" : "ok"}
+                        aria-label={f.server_score.mismatches.length ? "서버 채점이 화면과 다름" : "서버 채점 확인"}
+                      >
+                        {f.server_score.mismatches.length ? "≠" : "✓"}
+                      </span>
+                    </>
                   ) : f.auto_score?.exam ? (
                     `${f.auto_score.exam.hover_pass}/${f.auto_score.exam.hover_total}`
                   ) : (
@@ -397,11 +407,27 @@ function FlightList({
 function examTitle(f: FlightRow) {
   const e = f.auto_score?.exam;
   if (!e) return "";
+  const sv = f.server_score;
+  const server = !sv
+    ? " · 서버 채점 전(화면 채점 결과)"
+    : sv.mismatches.length
+      ? ` · 서버 채점(공식)이 화면과 다름: ${sv.mismatches.map((m) => `${MISMATCH_NAME[m.field] ?? m.field} 화면 ${m.client ?? "-"} → 서버 ${m.server}`).join(", ")}`
+      : " · 서버 채점 확인 ✓";
   const pre = e.preflight
     ? ` · 비행 전 점검 ${e.preflight.total - e.preflight.skipped.length}/${e.preflight.total}${e.preflight.armed_before_done ? "(마치기 전 시동)" : ""}${!e.preflight.defect ? "" : !e.preflight.defect.found ? " · 이상 놓침" : e.preflight.defect.repaired ? " · 이상 발견·수리" : " · 이상 발견(수리 안 함)"}`
     : "";
-  return `정지비행 ${e.hover_pass}/${e.hover_total} 통과 · 머뭇거림 ${e.hesitations} · 멈춤 ${e.stops} · 기수 이탈 ${e.heading_faults}${pre}`;
+  const x = sv?.exam ?? e;
+  return `정지비행 ${x.hover_pass}/${x.hover_total} 통과 · 머뭇거림 ${x.hesitations} · 멈춤 ${x.stops} · 기수 이탈 ${x.heading_faults}${pre}${server}`;
 }
+
+const MISMATCH_NAME: Record<string, string> = {
+  hover_pass: "정지비행 통과",
+  hover_total: "정지비행 수",
+  hesitations: "머뭇거림",
+  stops: "멈춤",
+  heading_faults: "기수 이탈",
+  mode_faults: "모드 위반",
+};
 
 function FlightsTab({
   account,

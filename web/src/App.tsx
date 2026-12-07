@@ -30,7 +30,7 @@ import {
   type StickMode,
 } from "./input/input";
 import { supabase } from "./supabase";
-import { downloadFlightLog, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
+import { downloadFlightLog, requestServerScore, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
@@ -1659,9 +1659,22 @@ export default function App() {
     if (!recorded || !uid) return;
     setSaveState({ busy: true });
     try {
-      await saveFlight(uid, account.approvedClassId, recorded);
+      const id = await saveFlight(uid, account.approvedClassId, recorded);
       setSaveState({ busy: false, ok: true, msg: "저장했습니다" });
       setFlightsVersion((v) => v + 1);
+      // 공식 채점: 서버가 원본 로그로 다시 채점한다(함수가 배포되지 않았으면 조용히 넘어감)
+      const server = await requestServerScore(id);
+      if (server) {
+        setSaveState({
+          busy: false,
+          ok: true,
+          msg:
+            server.mismatches.length === 0
+              ? "저장했습니다 · 서버 채점 확인 ✓"
+              : `저장했습니다 · 서버 채점 결과가 화면과 ${server.mismatches.length}곳 다릅니다(서버 결과가 공식)`,
+        });
+        setFlightsVersion((v) => v + 1);
+      }
     } catch (e) {
       setSaveState({ busy: false, ok: false, msg: e instanceof Error ? e.message : String(e) });
     }

@@ -1,0 +1,52 @@
+name: 공식 채점 함수 배포
+
+# Supabase Edge Function `score`(서버 재채점)를 배포한다. 직접 실행하거나, main에 채점·함수 코드가 바뀌면 돈다.
+# 저장소 Settings → Secrets and variables → Actions 에 다음 두 값이 있어야 한다(없으면 배포를 건너뛴다):
+#   SUPABASE_ACCESS_TOKEN — Supabase 계정의 Access Token(Account → Access Tokens)
+#   SUPABASE_PROJECT_REF  — 프로젝트 주소 https://<이 값>.supabase.co
+# 함수 안에서 쓰는 SUPABASE_URL·SUPABASE_ANON_KEY·SUPABASE_SERVICE_ROLE_KEY 는 Supabase가 자동으로 넣어 준다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "supabase/functions/**"
+
+concurrency:
+  group: functions-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: 배포 설정 확인
+        id: cfg
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ]; then
+            echo "SUPABASE_ACCESS_TOKEN·SUPABASE_PROJECT_REF Secret이 없어 배포를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.skip != 'true'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          targets: wasm32-unknown-unknown
+      - name: 서버용 WASM 빌드(deno 대상)
+        if: steps.cfg.outputs.skip != 'true'
+        run: |
+          curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          wasm-pack build crates/sim-wasm --release --target deno --out-dir ../../supabase/functions/score/wasm --out-name sim_wasm --no-pack
+          rm -f supabase/functions/score/wasm/.gitignore
+      - uses: supabase/setup-cli@v1
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          version: latest
+      - name: 배포
+        if: steps.cfg.outputs.skip != 'true'
+        run: supabase functions deploy score --project-ref "$SUPABASE_PROJECT_REF" --use-api

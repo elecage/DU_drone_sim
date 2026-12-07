@@ -34,4 +34,12 @@ jobs:
       - name: 웹 빌드 (WASM 포함)
         working-directory: web
         run: npm run build
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: 공식 채점 함수 테스트 (Deno, 서버용 WASM)
+        run: |
+          wasm-pack build crates/sim-wasm --release --target deno --out-dir ../../supabase/functions/score/wasm --out-name sim_wasm --no-pack
+          deno check supabase/functions/score/index.ts
+          deno test --allow-read supabase/functions/score/rescore_test.ts
       # 웹 E2E는 40분쯤 걸려 PR 검사에서 뺐다: e2e.yml(main에 머지된 뒤, 또는 직접 실행)
