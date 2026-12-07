@@ -35,6 +35,14 @@
     "max_horizontal_mps": 7.0,
     "max_horizontal_accel_mps2": 3.0
   },
+  "spray": {
+    "tank_l": 10.0,
+    "max_flow_lpm": 2.0,
+    "swath_m": 5.0,
+    "ref_height_m": 2.5,
+    "droplet_um": 200.0,
+    "fine_fraction": 0.08
+  },
   "gains": {
     "angle_p": 5.0,
     "rate_p": 18.0,

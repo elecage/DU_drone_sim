@@ -8,6 +8,7 @@ use sim_core::pilot::DemoPilot;
 use sim_core::record::{self, Recorder};
 use sim_core::rules::RulesPack;
 use sim_core::sim::DEFAULT_RTH_ALT_M;
+use sim_core::spray::{Spray, SprayMap, SprayRules};
 use sim_core::wind::WindConfig;
 use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
@@ -85,6 +86,8 @@ impl WasmSim {
         self.recorder = None;
         self.demo = None;
         let mode = self.sim.mode;
+        // 방제 교육: 살포 장치·약액·필지 살포량은 그대로 둔다(이착륙장으로 옮겨 놓는 것일 뿐)
+        let spray = self.sim.spray.take();
         self.sim = Sim::new(
             self.sim.airframe.clone(),
             [start_x, start_y],
@@ -92,6 +95,10 @@ impl WasmSim {
         );
         self.sim.mode = mode;
         self.sim.obstacles = self.obstacles.clone();
+        if let Some(sp) = spray {
+            self.sim.airframe.mass_kg = sp.mass_kg();
+            self.sim.spray = Some(sp);
+        }
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;
@@ -334,6 +341,111 @@ impl WasmSim {
         v
     }
 
+    // ── 방제 교육 ──
+
+    /// 방제 교육 시작: 실습 지도·운용 기준을 넣고 살포 장치를 단다(기체 제원에 `spray`가 있어야 한다).
+    /// 탱크는 비어 있고(빈 기체 무게), 시험장 장애물(콘 등)은 치운다
+    pub fn spray_setup(&mut self, map_json: &str, rules_json: &str) -> Result<(), JsError> {
+        let cfg = self
+            .sim
+            .airframe
+            .spray
+            .ok_or_else(|| JsError::new("이 기체에는 살포 장치 제원(spray)이 없습니다"))?;
+        let map = SprayMap::from_json(map_json)?;
+        let rules = SprayRules::from_json(rules_json)?;
+        let full = match &self.sim.spray {
+            Some(sp) => sp.dry_mass_kg + sp.cfg.tank_l,
+            None => self.sim.airframe.mass_kg,
+        };
+        let sp = Spray::new(cfg, map, rules, full);
+        self.sim.airframe.mass_kg = sp.mass_kg();
+        self.sim.spray = Some(sp);
+        self.obstacles.clear();
+        self.sim.obstacles.clear();
+        Ok(())
+    }
+
+    /// 실기시험으로 돌아간다: 살포 장치를 떼고 원래 무게(약제 가득)로
+    pub fn spray_off(&mut self) {
+        if let Some(sp) = self.sim.spray.take() {
+            self.sim.airframe.mass_kg = sp.dry_mass_kg + sp.cfg.tank_l;
+        }
+    }
+
+    /// 탱크에 약액을 채운다(L, 가득까지)
+    pub fn spray_fill(&mut self, liters: f64) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.fill(liters);
+            self.sim.airframe.mass_kg = sp.mass_kg();
+        }
+    }
+
+    /// 살포 스위치
+    pub fn spray_switch(&mut self, on: bool) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.on = on;
+        }
+    }
+
+    /// 유량(L/min, 펌프 최대까지)
+    pub fn spray_set_flow(&mut self, lpm: f64) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.flow_lpm = lpm.clamp(0.0, sp.cfg.max_flow_lpm);
+        }
+    }
+
+    /// 새 작업: 필지 살포량·기록을 지운다
+    pub fn spray_clear(&mut self) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.clear();
+        }
+    }
+
+    /// [살포 장치 있음(1/0), 약액(L), 탱크(L), 스위치(1/0), 나오는 중(1/0), 유량(L/min),
+    ///  작물 위 높이(m), 지금 살포폭(m), 뿌린 양(L), 기체 무게(kg)]
+    pub fn spray_state(&self) -> Vec<f64> {
+        match &self.sim.spray {
+            None => vec![0.0; 10],
+            Some(sp) => vec![
+                1.0,
+                sp.liquid_l,
+                sp.cfg.tank_l,
+                if sp.on { 1.0 } else { 0.0 },
+                if sp.flowing { 1.0 } else { 0.0 },
+                sp.flow_lpm,
+                sp.height_above_crop,
+                sp.swath_now_m,
+                sp.sprayed_l,
+                sp.mass_kg(),
+            ],
+        }
+    }
+
+    /// 필지 살포량 격자(칸마다 L, 행 우선 nx × ny). 격자 정보는 `spray_grid_info`
+    pub fn spray_grid(&self) -> Vec<f32> {
+        self.sim
+            .spray
+            .as_ref()
+            .map(|sp| sp.grid.l.clone())
+            .unwrap_or_default()
+    }
+
+    /// 격자 정보(JSON): {x0, y0, cell, nx, ny}
+    pub fn spray_grid_info(&self) -> Result<String, JsError> {
+        match &self.sim.spray {
+            Some(sp) => Ok(serde_json::to_string(&sp.grid)?),
+            None => Ok("null".into()),
+        }
+    }
+
+    /// 살포 결과(JSON): 적정·미살포·과다 면적 비율, 균일도, 비산, 운용 기준 위반 시간 …
+    pub fn spray_stats(&self) -> Result<String, JsError> {
+        match &self.sim.spray {
+            Some(sp) => Ok(serde_json::to_string(&sp.stats())?),
+            None => Ok("null".into()),
+        }
+    }
+
     /// 기체 프로펠러 배치: [x, y, cw(1/0)] × 모터 수 (기체 좌표, x = 오른쪽, y = 앞)
     pub fn motor_layout(&self) -> Vec<f64> {
         self.sim
@@ -511,6 +623,33 @@ mod tests {
         let full: serde_json::Value =
             serde_json::from_str(&super::guide_segments(rules, "", "").ok().unwrap()).unwrap();
         assert!(full.as_array().unwrap().len() > segs.len());
+    }
+
+    #[test]
+    fn spray_mode_fills_sprays_and_survives_reset() {
+        let json = include_str!("../../../web/public/airframes/generic-1jong.json");
+        let map = include_str!("../../../maps/practice-paddy.json");
+        let rules = include_str!("../../../rules/spray-basic.json");
+        let mut s = super::WasmSim::new(json, 0.0, -2.0, 0.0).ok().unwrap();
+        assert!(s.spray_setup(map, rules).is_ok());
+        assert_eq!(s.spray_state()[9], 18.0, "빈 탱크 무게");
+        s.spray_fill(10.0);
+        assert_eq!(s.spray_state()[9], 28.0);
+        s.spray_switch(true);
+        assert!(s.arm(true));
+        s.set_sticks(0.7, 0.0, 0.0, 0.0);
+        s.step(4000);
+        let st = s.spray_state();
+        assert_eq!(st[4], 1.0, "비행 중 살포");
+        assert!(st[8] > 0.0 && st[9] < 28.0, "뿌린 만큼 가벼워짐");
+        let sprayed = st[8];
+        s.reset(0.0, -2.0, 0.0);
+        assert_eq!(s.spray_state()[8], sprayed, "리셋해도 살포량·약액 유지");
+        let stats: serde_json::Value =
+            serde_json::from_str(&s.spray_stats().ok().unwrap()).unwrap();
+        assert!(stats["sprayed_l"].as_f64().unwrap() > 0.0);
+        s.spray_off();
+        assert_eq!(s.spray_state()[0], 0.0);
     }
 
     #[test]

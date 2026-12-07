@@ -35,6 +35,8 @@ pub struct Sim {
     pub obstacles: Vec<Obstacle>,
     /// 충돌·추락·파손 기록
     pub damage: Damage,
+    /// 방제 교육: 살포 장치·필지 살포량(없으면 실기시험)
+    pub spray: Option<crate::spray::Spray>,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -62,6 +64,7 @@ impl Sim {
             tick: 0,
             obstacles: Vec::new(),
             damage: Damage::default(),
+            spray: None,
         }
     }
 
@@ -168,6 +171,21 @@ impl Sim {
             &self.obstacles,
             self.tick as f64 * DT,
         );
+        // 살포: 약액을 뿌리고 그만큼 기체가 가벼워진다
+        if let Some(sp) = self.spray.as_mut() {
+            let skid = self.state.position.z - self.airframe.skid_height_m;
+            sp.step(
+                self.state.position,
+                self.state.velocity,
+                self.state.heading_rad(),
+                self.state.on_ground,
+                self.controller.armed,
+                skid,
+                self.wind.velocity(),
+                DT,
+            );
+            self.airframe.mass_kg = sp.mass_kg();
+        }
         // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)
         if self.controller.armed && !was_armed {
             self.home = None;
