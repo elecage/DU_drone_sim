@@ -79,6 +79,7 @@ import {
   curriculum,
   KO_COUNT,
   evaluate,
+  weekForVariant,
   loadVoiceOn,
   setVoice,
   speak,
@@ -1253,7 +1254,8 @@ export default function App() {
     setWeekId(id);
     localStorage.setItem("du-drone-sim.curriculum.week", id);
   };
-  const lessonDemo = (w: Week) => {
+  const lessonDemo = (base: Week) => {
+    const w = weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
@@ -1417,7 +1419,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud]);
 
-  const startLesson = (w: Week) => {
+  const startLesson = (base: Week) => {
+    // 방향이 있는 회차(삼각·원주·비상·측풍)는 🧭 코스 방향에 맞춘다
+    const w = weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setShowCurriculum(false);
@@ -2267,7 +2271,7 @@ export default function App() {
           mode={stickMode}
           onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
-          onRestart={() => startLesson(lesson.week)}
+          onRestart={() => startLesson(curriculum.weeks.find((x) => x.id === lesson.week.id) ?? lesson.week)}
           onStop={() => {
             setLesson(null);
             stopSpeaking();
@@ -2282,6 +2286,7 @@ export default function App() {
         <CurriculumPanel
           selected={weekId}
           onSelect={selectWeek}
+          variant={variant}
           mode={stickMode}
           onDemo={lessonDemo}
           onPractice={startLesson}

@@ -2,6 +2,7 @@
 import data from "../../../rules/curriculum-1jong.json";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
+import type { ExamVariant } from "../sim/variant";
 
 export type StickFn = "throttle" | "yaw" | "pitch" | "roll" | "csc" | "all";
 
@@ -31,10 +32,15 @@ export interface StepCheck {
   inspect?: boolean;
 }
 
+/** 회차·단계가 따르는 코스 방향 종류(🧭) */
+export type VariantKind = "triangle" | "circle" | "emergency" | "crosswind";
+
 export interface LessonStep {
   say: string;
   check: StepCheck;
   hold_s?: number;
+  /** 이 단계가 따르는 코스 방향(없으면 회차의 variant) */
+  variant?: VariantKind;
 }
 
 export interface Week {
@@ -56,6 +62,76 @@ export interface Week {
   demo_inspect?: boolean;
   /** 이 회차의 데모·연습 점검에서 기체 이상이 나올 확률(없으면 rules 기본값) */
   defect_chance?: number;
+  /** 이 회차가 따르는 코스 방향(🧭): 반대 방향이면 단계의 지점·기수·말을 좌우로 바꾼다 */
+  variant?: VariantKind;
+}
+
+const VARIANT_FLAG: Record<VariantKind, keyof ExamVariant> = {
+  triangle: "triangle_right_first",
+  circle: "circle_ccw",
+  emergency: "emergency_left",
+  crosswind: "crosswind_left",
+};
+/** 반대 방향일 때 바꾸는 지점 */
+const SWAP_POINT: Record<VariantKind, Record<string, string>> = {
+  triangle: { B: "D", D: "B" },
+  circle: { B: "D", D: "B" },
+  emergency: { F_right: "F_left", F_left: "F_right" },
+  crosswind: { B: "D", D: "B" },
+};
+const TEXT_SWAP: Record<string, string> = {
+  B: "D",
+  D: "B",
+  "시계 방향": "반시계 방향",
+  "반시계 방향": "시계 방향",
+  왼쪽: "오른쪽",
+  오른쪽: "왼쪽",
+  좌측: "우측",
+  우측: "좌측",
+};
+
+/** 이 종류가 지금 코스 방향에서 반대(기본과 좌우가 바뀜)인지 */
+const flipped = (k: VariantKind | undefined, v: ExamVariant): k is VariantKind => !!k && v[VARIANT_FLAG[k]];
+
+/** 좌우를 바꾼 말: B↔D(지점 이름), 왼쪽↔오른쪽, 좌측↔우측, 시계↔반시계(비상착륙은 좌우 말만) */
+function mirrorText(t: string, k: VariantKind): string {
+  const re =
+    k === "emergency"
+      ? /왼쪽|오른쪽|좌측|우측/g
+      : /반시계 방향|시계 방향|왼쪽|오른쪽|좌측|우측|(?<![A-Za-z0-9])[BD](?![A-Za-z0-9])/g;
+  return t.replace(re, (m) => TEXT_SWAP[m] ?? m);
+}
+
+function mirrorStep(st: LessonStep, k: VariantKind): LessonStep {
+  const c = { ...st.check };
+  if (c.at) c.at = SWAP_POINT[k][c.at] ?? c.at;
+  // 원주비행·측풍접근은 기수도 반대쪽(왼쪽 90° ↔ 오른쪽 90°)
+  if ((k === "circle" || k === "crosswind") && c.heading) c.heading = -c.heading;
+  if (c.offset) c.offset = [-c.offset[0], c.offset[1]];
+  return { ...st, check: c, say: mirrorText(st.say, k) };
+}
+
+/**
+ * 회차를 지금 코스 방향(🧭)에 맞춘다: 반대 방향인 단계는 지점(B↔D, F_right↔F_left)·기수·말을 바꾸고,
+ * 회차 전체가 한 기동이면 시작 지점·안내 글·측풍 방향도 바꾼다. 기본 방향이면 그대로 돌려준다.
+ * (회차 데모는 sim-core lesson_course가 같은 방향으로 난다)
+ */
+export function weekForVariant(w: Week, v: ExamVariant): Week {
+  const steps = w.steps.map((st) => {
+    const k = st.variant ?? w.variant;
+    return flipped(k, v) ? mirrorStep(st, k) : st;
+  });
+  if (!flipped(w.variant, v)) return steps.some((st, i) => st !== w.steps[i]) ? { ...w, steps } : w;
+  const k = w.variant;
+  const wind = k === "crosswind" ? { ...w.setup.wind, fromDeg: (360 - w.setup.wind.fromDeg) % 360 } : w.setup.wind;
+  return {
+    ...w,
+    steps,
+    summary: mirrorText(w.summary, k),
+    guide: w.guide.map((g) => mirrorText(g, k)),
+    tips: w.tips.map((g) => mirrorText(g, k)),
+    setup: { ...w.setup, start: SWAP_POINT[k][w.setup.start] ?? w.setup.start, wind },
+  };
 }
 
 export const curriculum = data as unknown as { title: string; version: string; status: string; weeks: Week[] };

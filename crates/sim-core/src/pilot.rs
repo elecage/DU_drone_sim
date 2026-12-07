@@ -419,9 +419,24 @@ mod tests {
         assert_eq!(landings, 3);
     }
 
-    /// 커리큘럼 회차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지
+    /// 커리큘럼 회차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지(기본 방향, 모두 반대 방향)
     #[test]
     fn curriculum_demos_fly() {
+        use crate::course::ExamVariant;
+        for variant in [
+            ExamVariant::default(),
+            ExamVariant {
+                triangle_right_first: true,
+                circle_ccw: true,
+                emergency_left: true,
+                crosswind_left: true,
+            },
+        ] {
+            curriculum_demos_fly_with(variant);
+        }
+    }
+
+    fn curriculum_demos_fly_with(variant: crate::course::ExamVariant) {
         use crate::course::{lesson_course, DemoOp};
         let rules = test_rules();
         let cur: serde_json::Value =
@@ -429,7 +444,11 @@ mod tests {
         for w in cur["weeks"].as_array().unwrap() {
             let id = w["id"].as_str().unwrap();
             let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).expect(id);
-            let course = lesson_course(&rules, &ops, CourseOptions::default()).expect(id);
+            let o = CourseOptions {
+                variant,
+                ..CourseOptions::default()
+            };
+            let course = lesson_course(&rules, &ops, o).expect(id);
             let s0 = &course.segments[0];
             let mut sim = Sim::new(
                 test_airframe(),
@@ -438,9 +457,16 @@ mod tests {
             );
             sim.obstacles = crate::damage::obstacles_from_rules(&rules);
             let wind = &w["setup"]["wind"];
+            // 측풍접근 회차는 왼쪽에서 접근하면 바람도 왼쪽에서(웹 앱이 회차 설정을 이렇게 바꾼다)
+            let from = wind["fromDeg"].as_f64().unwrap();
+            let from = if variant.crosswind_left && w["variant"] == "crosswind" {
+                (360.0 - from) % 360.0
+            } else {
+                from
+            };
             sim.set_wind(WindConfig {
                 speed_mps: wind["speed"].as_f64().unwrap(),
-                from_deg: wind["fromDeg"].as_f64().unwrap(),
+                from_deg: from,
                 gust_mps: wind["gust"].as_f64().unwrap(),
                 ..WindConfig::default()
             });

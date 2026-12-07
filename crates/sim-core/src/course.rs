@@ -692,13 +692,21 @@ pub enum DemoOp {
 }
 
 /// 수업 데모 경로. 첫 동작이 `start`가 아니면 H지점 지상에서 시작한다.
+/// 코스 방향(`o.variant`)을 따른다: 시험 기동(`maneuver`)은 그 방향으로 날고, 비상착륙을 왼쪽으로 하면
+/// 회차가 적은 비상착륙장(F_right)도 왼쪽(F_left)으로 바꿔 읽는다.
 pub fn lesson_course(
     rules: &RulesPack,
     ops: &[DemoOp],
     o: CourseOptions,
 ) -> Result<Course, String> {
     let c = Ctx::new(rules, &o);
+    let emergency_left = o.variant.emergency_left;
     let point = |n: &str| {
+        let n = match n {
+            "F_right" if emergency_left => "F_left",
+            "F_left" if emergency_left => "F_right",
+            _ => n,
+        };
         rules
             .point(n)
             .ok_or_else(|| format!("규정팩에 {n}지점이 없습니다"))
