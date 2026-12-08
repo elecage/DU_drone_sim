@@ -1,5 +1,7 @@
 // 회차별 과정: 회차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
+import { useState } from "react";
 import type { StickMode } from "../input/input";
+import { HideBtn, ShowBtn } from "./Fold";
 import type { Sticks as StickValues } from "../sim/protocol";
 export type { StickValues };
 import { variantText, type ExamVariant } from "../sim/variant";
@@ -421,6 +423,16 @@ export function LessonCoach({
 }) {
   const s = week.steps[step];
   const need = s?.hold_s ?? 0;
+  const [hidden, setHidden] = useState(false);
+  if (hidden)
+    return (
+      <div className="panel coach folded">
+        <ShowBtn
+          label={done ? `${week.week}회차 완료` : `${week.week}회차 단계 ${step + 1}/${week.steps.length}`}
+          onClick={() => setHidden(false)}
+        />
+      </div>
+    );
   return (
     <div className="panel coach" aria-live="polite">
       <div className="row coach-head">
@@ -428,6 +440,7 @@ export function LessonCoach({
           {week.week}회차 · {week.title}
         </strong>
         <span className="muted small">{done ? "완료" : `단계 ${step + 1} / ${week.steps.length}`}</span>
+        <HideBtn label="단계 안내" onClick={() => setHidden(true)} />
       </div>
       {done ? (
         <>

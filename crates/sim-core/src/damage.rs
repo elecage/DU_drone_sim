@@ -191,6 +191,12 @@ impl Damage {
         });
     }
 
+    /// 건물(상자)에 로터가 닿음: 추락
+    pub fn hit_building(&mut self, s: &mut BodyState, t: f64) {
+        let speed = s.velocity.length();
+        self.crash(s, t, ObstacleKind::Building, speed);
+    }
+
     /// 프로펠러가 전선에 걸림: 추락
     pub fn wire_strike(&mut self, s: &mut BodyState, t: f64) {
         let speed = s.velocity.length();

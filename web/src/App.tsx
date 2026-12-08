@@ -60,7 +60,8 @@ import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
-import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
+import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
+import { HideBtn } from "./ui/Fold";
 import reconMapJson from "../../maps/recon-site.json";
 import type { ReconMap } from "./scene/reconfield";
 import { ReconBar, ReconIdentify, ReconResult } from "./ui/Recon";
@@ -75,6 +76,7 @@ import {
 } from "./scenario/scenarios";
 import { expandDemo } from "./scenario/demos";
 import { generateRecon } from "./scenario/reconGen";
+import { generateCity } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -270,6 +272,8 @@ const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], 
 // 정찰 구역
 /** 정찰 기본 지도(무작위 임무를 끄면 이 지도, 켜면 이 지도의 운용 값으로 새 배치를 만든다) */
 const RECON_BASE = reconMapJson as unknown as ReconMap;
+/** 무작위를 끄면 쓰는 고정 시가지 */
+const RECON_FIXED_CITY = 7;
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 
@@ -511,6 +515,8 @@ export default function App() {
   const reconMapRef = useRef<ReconMap>(RECON_BASE);
   reconMapRef.current = reconMap;
   const reconSeedRef = useRef(0);
+  /** 시가지(경찰 상황) 임무인지(아니면 예전 정찰 지도 — 예전 기록 재생용) */
+  const reconCityRef = useRef(true);
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
   const [reconPanel, setReconPanel] = useState<"identify" | "result" | null>(null);
@@ -540,6 +546,27 @@ export default function App() {
   const [searchResult, setSearchResult] = useState(false);
   const [gimbal, setGimbalState] = useState({ pitch: 45, zoom: 1 });
   const gimbalRef = useRef(gimbal);
+  /** 짐벌 보조 화면: 숨김, 미니맵이 차지한 자리(겹치면 보조 화면이 피함), 창 크기 */
+  const [gimbalHidden, setGimbalHidden] = useState(false);
+  const [miniRect, setMiniRect] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
+  const [winSize, setWinSize] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const on = () => setWinSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  // 3D 화면은 창 전체를 채운다
+  const pip = useMemo(
+    (): PipRect =>
+      pipAvoiding([0.69, 0.1, 0.3, 0.32], miniRect, { left: 0, top: 0, width: winSize.w, height: winSize.h }),
+    [miniRect, winSize],
+  );
+  useEffect(() => {
+    sceneRef.current?.setGimbalViewport(...pip);
+  }, [pip]);
+  useEffect(() => {
+    sceneRef.current?.setGimbalShown(!gimbalHidden);
+  }, [gimbalHidden]);
   const [thermal, setThermalState] = useState(false);
   const thermalRef = useRef(false);
   /** 열화상: 보조 화면(흑백)과 sim-core 판정(숲에서 잎 사이로 일부 보임)을 함께 */
@@ -785,7 +812,7 @@ export default function App() {
     sim.onReconStats = setReconStats;
     sim.onReconAnswer = (_poi, result) => {
       if (result === 0) sim.reconStats();
-      else if (result === 2) toastRef.current("이미 답한 지점입니다 — 한 번 고른 답은 바꿀 수 없습니다", "warn");
+      else if (result === 2) toastRef.current("이미 답한 문항입니다 — 한 번 고른 답은 바꿀 수 없습니다", "warn");
       else toastRef.current("아직 충분히 관찰하지 않은 지점입니다 — 카메라로 더 가까이·오래 보세요", "warn");
     };
     sim.onSearchReport = (r) => {
@@ -1556,7 +1583,7 @@ export default function App() {
           ? {
               wp: reconHud[RECON.nextWp],
               observed: reconHud[RECON.observed],
-              correct: reconStats?.pois.filter((p) => p.correct).length ?? 0,
+              correct: reconStats?.correct_n ?? reconStats?.pois.filter((p) => p.correct).length ?? 0,
               battery: reconHud[RECON.battery],
               pass: !!reconStats?.pass,
             }
@@ -1888,6 +1915,11 @@ export default function App() {
     if (step && inspect?.results[step.key] === "bad") setStepResult("fixed");
   };
   // 경로 표시 바로 켜기/끄기(R·T 키, 툴바 버튼)
+  /** 창의 숨기기 버튼: 화면 표시 설정에서 끈다(☼ 화면 표시에서 다시 켬) */
+  const hideShown = (k: "demoBanner" | "help", name: string) => {
+    setDisplay((d) => ({ ...d, [k]: false }));
+    toastRef.current(`${name}를 숨겼습니다 — ☼ 화면 표시에서 다시 켤 수 있습니다`, "info");
+  };
   const togglePath = (k: "refLine" | "zones") => {
     if (exam) {
       toastRef.current("모의 평가 중에는 경로 표시를 켤 수 없습니다", "warn");
@@ -3018,19 +3050,24 @@ export default function App() {
     batteryWarned.current = 0;
     setView("chase");
     toastRef.current(
-      `정찰 임무 — 경로점 ${reconMapRef.current.waypoints.length}개를 순서대로, 관심 지점 ${reconMapRef.current.pois.length}곳을 식별하고 귀환`,
+      `정찰 임무 — 112 신고 ${reconMapRef.current.pois.length}건: 경로점 ${reconMapRef.current.waypoints.length}개를 따라 신고 지점을 살펴 상황 보고(F 키) 후 귀환`,
       "ok",
     );
     speak(
-      `정찰 임무입니다. 경로점을 순서대로 지나며 관심 지점 ${reconMapRef.current.pois.length}곳을 카메라로 식별하고, 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하세요.`,
+      `정찰 임무입니다. 112 신고 ${reconMapRef.current.pois.length}건이 들어왔습니다. 경로점을 따라 신고 지점마다 카메라로 현장을 살펴 상황을 보고하고, 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하세요. 건물보다 높이 나세요.`,
       { mode: "interrupt" },
     );
     return true;
   };
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
-  const loadReconMission = (seed: number) => {
-    const map = seed ? generateRecon(RECON_BASE, seed) : RECON_BASE;
+  const loadReconMission = (seed: number, city = true) => {
+    const map = city
+      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY)
+      : seed
+        ? generateRecon(RECON_BASE, seed)
+        : RECON_BASE;
     reconSeedRef.current = seed;
+    reconCityRef.current = city;
     reconMapRef.current = map;
     setReconMap(map);
     simRef.current?.reconOn(JSON.stringify(map), map.start);
@@ -3049,9 +3086,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     if (!opts.quiet)
       toastRef.current(
-        reconRandomRef.current
-          ? "새 정찰 임무 — 건물·차량·경로점과 문제 정답이 바뀌었습니다"
-          : "새 정찰 임무(기본 지도)",
+        reconRandomRef.current ? "새 정찰 임무 — 시가지·신고 상황·경로점이 바뀌었습니다" : "새 정찰 임무(기본 시가지)",
         "info",
       );
   };
@@ -3130,6 +3165,7 @@ export default function App() {
               searchTerrainSeed: sc === "search" ? searchTerrainSeedRef.current : undefined,
               spraySite: isSprayScenario(sc) ? site().id : undefined,
               reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
+              reconCity: sc === "recon" ? reconCityRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
             });
       setRecorded(null);
@@ -3275,8 +3311,12 @@ export default function App() {
       loadSpraySite(wantSite);
       await wait(1200);
     }
-    // 정찰: 그때의 임무 배치(이 기능 전 기록은 기본 지도)
-    if (m.scenario === "recon" && (m.reconSeed ?? 0) !== reconSeedRef.current) loadReconMission(m.reconSeed ?? 0);
+    // 정찰: 그때의 임무 배치(무작위 전 기록은 기본 지도, 시가지 전 기록은 예전 정찰 지도)
+    if (
+      m.scenario === "recon" &&
+      ((m.reconSeed ?? 0) !== reconSeedRef.current || !!m.reconCity !== reconCityRef.current)
+    )
+      loadReconMission(m.reconSeed ?? 0, !!m.reconCity);
     if (m.scenario === "search") {
       const map = searchMapById(m.searchMap);
       if (map && map.id !== searchMapRef.current.id) chooseSearchMap(map);
@@ -3648,7 +3688,7 @@ export default function App() {
     return (
       <CourseAnalysis
         title="정찰 분석"
-        subtitle="경로점·관심 지점과 비행 선, 배터리 변화를 함께 봅니다"
+        subtitle="경로점·신고 지점과 비행 선, 배터리 변화를 함께 봅니다"
         bounds={reconBounds(reconMapRef.current)}
         drawBase={(ctx, v) =>
           drawRecon(
@@ -3682,18 +3722,27 @@ export default function App() {
           </table>
         </section>
         <section>
-          <h4>관심 지점</h4>
+          <h4>신고(관심) 지점</h4>
           <table className="list">
             <tbody>
-              {(rs?.pois ?? []).map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td className="num">관찰 {p.observed_s.toFixed(1)}초</td>
-                  <td className={p.answered === null ? "num muted" : p.correct ? "num ok" : "num bad"}>
-                    {p.answered === null ? "답 안 함" : p.correct ? "✓ 맞음" : "✗ 틀림"}
-                  </td>
-                </tr>
-              ))}
+              {(rs?.pois ?? []).map((p) => {
+                const n = (p.answers ?? [p.answered]).filter((a) => a != null).length;
+                return (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td className="num">관찰 {p.observed_s.toFixed(1)}초</td>
+                    <td className={n === 0 ? "num muted" : p.correct ? "num ok" : "num bad"}>
+                      {n === 0
+                        ? "답 안 함"
+                        : p.questions_n
+                          ? `${p.correct_n}/${p.questions_n} 맞음`
+                          : p.correct
+                            ? "✓ 맞음"
+                            : "✗ 틀림"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -3710,6 +3759,7 @@ export default function App() {
 
   const minimap = sprayMode ? (
     <Minimap
+      onRect={setMiniRect}
       bounds={sprayBounds(site().map)}
       getFrame={minimapFrame}
       draw={(ctx, v) => {
@@ -3739,6 +3789,7 @@ export default function App() {
     />
   ) : scenario === "fpv" ? (
     <Minimap
+      onRect={setMiniRect}
       bounds={fpvBounds(fpvCourse)}
       getFrame={minimapFrame}
       radius={30}
@@ -3747,6 +3798,7 @@ export default function App() {
     />
   ) : scenario === "search" ? (
     <Minimap
+      onRect={setMiniRect}
       bounds={searchBounds(searchMapRef.current)}
       getFrame={minimapFrame}
       draw={(ctx, v) =>
@@ -3763,6 +3815,7 @@ export default function App() {
     />
   ) : scenario === "recon" ? (
     <Minimap
+      onRect={setMiniRect}
       bounds={reconBounds(reconMapRef.current)}
       getFrame={minimapFrame}
       draw={(ctx, v) =>
@@ -3774,7 +3827,7 @@ export default function App() {
           reconStats?.pois.map((p) => p.observed),
         )
       }
-      legend={<span className="muted">초록 = 다음 경로점 · ◆ 관심 지점</span>}
+      legend={<span className="muted">초록 = 다음 경로점 · ◆ 신고 지점</span>}
     />
   ) : null;
 
@@ -4495,7 +4548,16 @@ export default function App() {
       {fpvMode && fpvHud && hud && (!rp || rp.mission) && (
         <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />
       )}
-      {(searchMode || reconMode) && !rp && <GimbalFrame pitch={gimbal.pitch} zoom={gimbal.zoom} thermal={thermal} />}
+      {(searchMode || reconMode) && !rp && (
+        <GimbalFrame
+          pitch={gimbal.pitch}
+          zoom={gimbal.zoom}
+          thermal={thermal}
+          rect={pip}
+          hidden={gimbalHidden}
+          onHidden={setGimbalHidden}
+        />
+      )}
       {reconMode && reconHud && (!rp || rp.mission) && (
         <ReconBar rs={reconHud} reserve={reconMapRef.current.reserve_pct} />
       )}
@@ -4503,7 +4565,7 @@ export default function App() {
         <ReconIdentify
           map={reconMapRef.current}
           stats={reconStats}
-          onAnswer={(poi, choice) => simRef.current?.reconAnswer(poi, choice)}
+          onAnswer={(poi, q, choice) => simRef.current?.reconAnswer(poi, q, choice)}
           onClose={() => setReconPanel(null)}
         />
       )}
@@ -4628,6 +4690,7 @@ export default function App() {
       )}
       {demo && !rp && shown.demoBanner && hud && hud.demoT >= 0 && demoSegList && (
         <div className="panel demo-banner">
+          <HideBtn label="데모 안내" onClick={() => hideShown("demoBanner", "데모 안내")} />
           {/* 창 크기가 구간마다 바뀌지 않게 줄 수·폭을 고정한다(긴 글은 말줄임, 마우스를 올리면 전체) */}
           <div className="muted db-line">
             {demoTitle ?? "데모 비행"}
@@ -4997,6 +5060,7 @@ export default function App() {
         </div>
       )}
       <div className="panel help muted" hidden={!!rp || !shown.help}>
+        <HideBtn label="조작 안내 줄" onClick={() => hideShown("help", "조작 안내")} />
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
         끔 · <kbd>G</kbd> {fpvMode ? "앵글/아크로" : "GPS/ATTI"} · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 ·{" "}
         <kbd>M</kbd> 메뉴 숨기기 · 줌 휠 또는 +/−

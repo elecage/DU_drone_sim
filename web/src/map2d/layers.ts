@@ -1,4 +1,5 @@
-// 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 정찰 도로·건물·경로점·관심 지점.
+// 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 정찰 도로·건물·경로점·관심(신고) 지점.
+import type { CityData } from "../scenario/cityGen";
 import type { SprayMap } from "../scene/sprayfield";
 import { rateColor } from "../scene/sprayfield";
 import type { FpvCourse } from "../scene/fpvfield";
@@ -260,6 +261,14 @@ export function reconBounds(m: ReconMap, margin = 8): Bounds {
 
 export function drawRecon(ctx: CanvasRenderingContext2D, v: MapView, m: ReconMap, next: number, observed?: boolean[]) {
   const roadW = Math.max(2, 6 * v.scale);
+  const city = (m as { city?: CityData }).city;
+  if (city) {
+    for (const [x, y, w, d, k] of city.open)
+      drawPoly(ctx, v, rect(x, y, w, d), { fill: k === 0 ? "#3f7a3a" : "#b9b4a8" });
+    for (const [x, y, w, d] of city.sidewalks) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#8f9194" });
+    for (const s of city.streets) drawPoly(ctx, v, rect(...s.rect), { fill: "#45484d" });
+    for (const [x, y, w, d] of city.junctions) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#45484d" });
+  }
   for (const r of m.roads) drawPoly(ctx, v, r, { stroke: "#5b5e63", width: roadW }, false);
   for (const [x, y, w, d] of m.lots) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#5b5e63" });
   for (const [x, y, w, d] of m.buildings) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#9aa0a6", stroke: "#2b2f33" });

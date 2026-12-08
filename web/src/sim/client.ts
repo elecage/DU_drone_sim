@@ -146,8 +146,8 @@ export class SimClient {
   reconCamera(pitch: number, zoom: number) {
     this.send({ type: "reconCamera", pitch, zoom });
   }
-  reconAnswer(poi: number, choice: number) {
-    this.send({ type: "reconAnswer", poi, choice });
+  reconAnswer(poi: number, q: number, choice: number) {
+    this.send({ type: "reconAnswer", poi, q, choice });
   }
   reconStats() {
     this.send({ type: "reconStats" });

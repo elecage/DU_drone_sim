@@ -226,7 +226,7 @@ async function handle(msg: ToWorker) {
         sim?.recon_camera(msg.pitch, msg.zoom);
         break;
       case "reconAnswer":
-        if (sim) post({ type: "reconAnswer", poi: msg.poi, result: sim.recon_answer(msg.poi, msg.choice) });
+        if (sim) post({ type: "reconAnswer", poi: msg.poi, result: sim.recon_answer(msg.poi, msg.q, msg.choice) });
         break;
       case "reconStats":
         if (sim) post({ type: "reconStats", stats: JSON.parse(sim.recon_stats()) });

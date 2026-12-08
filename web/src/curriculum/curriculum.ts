@@ -543,12 +543,12 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({ label: `경로점 ${c.wp_min}개 통과 (지금 ${rc?.wp ?? 0}개)`, ok: (rc?.wp ?? 0) >= c.wp_min });
   if (c.observed_min !== undefined)
     out.push({
-      label: `관심 지점 ${c.observed_min}곳 관찰 (지금 ${rc?.observed ?? 0}곳)`,
+      label: `신고 지점 ${c.observed_min}곳 관찰 (지금 ${rc?.observed ?? 0}곳)`,
       ok: (rc?.observed ?? 0) >= c.observed_min,
     });
   if (c.correct_min !== undefined)
     out.push({
-      label: `${c.correct_min}곳 맞게 식별 (지금 ${rc?.correct ?? 0}곳)`,
+      label: `상황 보고 ${c.correct_min}문항 맞힘 (지금 ${rc?.correct ?? 0}문항)`,
       ok: (rc?.correct ?? 0) >= c.correct_min,
     });
   if (c.battery_min !== undefined)

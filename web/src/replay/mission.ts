@@ -26,6 +26,8 @@ export interface MissionContext {
   spraySite?: SpraySiteId;
   /** 정찰: 무작위 임무 seed(없거나 0이면 기본 지도) */
   reconSeed?: number;
+  /** 시가지(경찰 상황) 정찰 임무 */
+  reconCity?: boolean;
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */
   sprayGrid?: { info: SprayGridInfo; grid: number[]; targetLpha: number };

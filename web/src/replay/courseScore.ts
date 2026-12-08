@@ -19,10 +19,11 @@ export function courseSummary(
   if (!f) return null;
   if (f.recon) {
     const r = f.recon;
-    const ok = r.pois.filter((p) => p.correct).length;
+    const ok = r.correct_n ?? r.pois.filter((p) => p.correct).length;
+    const all = r.questions_n ?? r.pois.length;
     return {
       pass: r.pass,
-      text: `${r.pass ? "임무 완수" : "임무 미완"} · 경로점 ${r.waypoints_done}/${r.waypoints_total} · 식별 ${ok}/${r.pois.length} · 출발점 착륙 ${r.landed_home ? "✓" : "✗"}`,
+      text: `${r.pass ? "임무 완수" : "임무 미완"} · 경로점 ${r.waypoints_done}/${r.waypoints_total} · 상황 보고 ${ok}/${all}문항 · 출발점 착륙 ${r.landed_home ? "✓" : "✗"}`,
     };
   }
   if (f.search) {

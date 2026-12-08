@@ -4,20 +4,60 @@
 //! 배터리는 프로펠러가 만드는 추력에서 유도 동력(운동량 이론, T^1.5 / √(2ρA))을 효율로 나눠 계산하고,
 //! 전자 장비 소비를 더한다. 실제 기체의 수치는 교수 검수 후 맞춘다(지금은 교육용 가정).
 
-use crate::damage::{Obstacle, ObstacleKind};
-use crate::search::{aim_point, camera_sees, Camera};
+use crate::damage::Obstacle;
+use crate::search::{aim_point, camera_sees3, Camera};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
+/// 상황 보고 문항: 질문, 보기, 정답 번호
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Question {
+    pub text: String,
+    pub options: Vec<String>,
+    pub answer: usize,
+}
+
+/// 관심 지점(사건 현장): 관찰한 뒤 상황 보고 문항에 답한다
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Poi {
     pub id: String,
     pub name: String,
     pub pos: [f64; 2],
-    /// 식별 문제와 보기, 정답 번호
+    /// 식별 문제와 보기, 정답 번호(문항이 하나일 때. 여러 문항이면 `questions`)
+    #[serde(default)]
     pub question: String,
+    #[serde(default)]
     pub options: Vec<String>,
+    #[serde(default)]
     pub answer: usize,
+    /// 상황 보고 문항들(있으면 위 한 문항 대신)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Question>,
+    /// 사건 종류(traffic_accident·suspicious·crime·terror·traffic …), 화면 표시용
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// 보아야 할 높이(m, 지면 위): 건물에 가리는지 이 높이로 따진다
+    #[serde(default = "default_poi_h")]
+    pub h: f64,
+}
+
+fn default_poi_h() -> f64 {
+    1.0
+}
+
+impl Poi {
+    /// 이 지점의 문항들(한 문항짜리 예전 형식도)
+    pub fn qs(&self) -> Vec<Question> {
+        if self.questions.is_empty() {
+            vec![Question {
+                text: self.question.clone(),
+                options: self.options.clone(),
+                answer: self.answer,
+            }]
+        } else {
+            self.questions.clone()
+        }
+    }
 }
 
 /// 정찰 지도(`maps/recon-*.json`)
@@ -35,7 +75,7 @@ pub struct ReconMap {
     #[serde(default = "default_wp_alt_tol")]
     pub waypoint_alt_tol_m: f64,
     pub pois: Vec<Poi>,
-    /// 건물: [x, y, 가로, 세로, 높이] (충돌은 원기둥으로 어림)
+    /// 건물: [x, y, 가로(동서), 세로(남북), 높이] — 축에 맞춘 상자(충돌·시야 가림)
     #[serde(default)]
     pub buildings: Vec<[f64; 5]>,
     /// 배터리 용량(Wh), 귀환 기준(%)
@@ -75,19 +115,60 @@ impl ReconMap {
     pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(s)
     }
+    /// 원기둥 장애물(건물은 상자로 따로 판정하므로 없음)
     pub fn obstacles(&self) -> Vec<Obstacle> {
-        self.buildings
-            .iter()
-            .map(|b| Obstacle {
-                kind: ObstacleKind::Building,
-                base: 0.0,
-                x: b[0],
-                y: b[1],
-                radius: b[2].max(b[3]) / 2.0,
-                height: b[4],
-            })
-            .collect()
+        vec![]
     }
+
+    /// 선분 a–b가 어느 건물(상자)을 지나는지: 카메라에서 관심 지점이 가리는지
+    /// 카메라 a에서 대상 b까지 건물이 가리는지. 대상이 서 있는 건물(대상 발밑이 그 건물 바닥 안: 옥상 시설 등)은 빼고 본다
+    pub fn blocked(&self, a: DVec3, b: DVec3) -> bool {
+        self.buildings.iter().any(|bx| {
+            let under = (b.x - bx[0]).abs() <= bx[2] / 2.0 && (b.y - bx[1]).abs() <= bx[3] / 2.0;
+            !under && segment_hits_box(a, b, bx)
+        })
+    }
+}
+
+/// 선분과 축 정렬 상자[x, y, 가로, 세로, 높이](바닥 0)의 교차(슬랩 방식). 끝점이 상자에 붙어 있으면 무시하도록 조금 줄임
+pub fn segment_hits_box(a: DVec3, b: DVec3, bx: &[f64; 5]) -> bool {
+    let lo = [bx[0] - bx[2] / 2.0, bx[1] - bx[3] / 2.0, 0.0];
+    let hi = [bx[0] + bx[2] / 2.0, bx[1] + bx[3] / 2.0, bx[4]];
+    let (pa, d) = (a.to_array(), (b - a).to_array());
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for i in 0..3 {
+        if d[i].abs() < 1e-12 {
+            if pa[i] < lo[i] || pa[i] > hi[i] {
+                return false;
+            }
+            continue;
+        }
+        let (mut u0, mut u1) = ((lo[i] - pa[i]) / d[i], (hi[i] - pa[i]) / d[i]);
+        if u0 > u1 {
+            std::mem::swap(&mut u0, &mut u1);
+        }
+        t0 = t0.max(u0);
+        t1 = t1.min(u1);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    // 길이 비율로 0.02~0.98 안에서 겹칠 때만(관심 지점이 건물 옥상에 있으면 끝점이 닿아도 가림 아님)
+    t1 > 0.02 && t0 < 0.98
+}
+
+/// 점과 상자 사이 거리(m, 상자 안이면 0)
+pub fn box_distance(p: DVec3, bx: &[f64; 5]) -> f64 {
+    let dx = ((p.x - bx[0]).abs() - bx[2] / 2.0).max(0.0);
+    let dy = ((p.y - bx[1]).abs() - bx[3] / 2.0).max(0.0);
+    let dz = if p.z > bx[4] {
+        p.z - bx[4]
+    } else if p.z < 0.0 {
+        -p.z
+    } else {
+        0.0
+    };
+    (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
 /// 추력으로 소비 전력(W): 로터마다 유도 동력 T^1.5/√(2ρA) ÷ 효율(0.5) + 전자 장비
@@ -113,8 +194,14 @@ pub struct PoiResult {
     /// 식별 거리 안에서 화면에 담은 시간(s)
     pub observed_s: f64,
     pub observed: bool,
+    /// 첫 문항 답(예전 형식)
     pub answered: Option<usize>,
+    /// 문항을 모두 맞혔는지
     pub correct: bool,
+    /// 문항마다 답, 맞힌 문항 수, 문항 수
+    pub answers: Vec<Option<usize>>,
+    pub correct_n: usize,
+    pub questions_n: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +211,9 @@ pub struct ReconStats {
     /// 경로점마다 지난 시각(s)
     pub waypoint_times: Vec<f64>,
     pub pois: Vec<PoiResult>,
+    /// 모든 문항 중 맞힌 수·문항 수
+    pub correct_n: usize,
+    pub questions_n: usize,
     pub battery_pct: f64,
     pub used_wh: f64,
     /// 출발점 3m 안에 착륙했는지(마지막 기록, 추락은 착륙이 아님)
@@ -140,7 +230,8 @@ pub struct ReconRun {
     pub next_wp: usize,
     pub wp_times: Vec<f64>,
     pub observed_s: Vec<f64>,
-    pub answers: Vec<Option<usize>>,
+    /// 관심 지점마다 문항별 답
+    pub answers: Vec<Vec<Option<usize>>>,
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
@@ -153,13 +244,14 @@ const VIEW_EVERY: u32 = 100;
 impl ReconRun {
     pub fn new(map: ReconMap) -> Self {
         let n = map.pois.len();
+        let answers = map.pois.iter().map(|p| vec![None; p.qs().len()]).collect();
         Self {
             map,
             camera: Camera::default(),
             next_wp: 0,
             wp_times: vec![],
             observed_s: vec![0.0; n],
-            answers: vec![None; n],
+            answers,
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
@@ -219,7 +311,11 @@ impl ReconRun {
         }
         let range = self.detect_range();
         for (k, p) in self.map.pois.iter().enumerate() {
-            if camera_sees(pos, heading_rad, self.camera, p.pos, range) {
+            let target = [p.pos[0], p.pos[1], p.h];
+            // 화면 안·식별 거리 안이고, 사이에 건물이 없어야 본 것으로 친다
+            if camera_sees3(pos, heading_rad, self.camera, target, range)
+                && !self.map.blocked(pos, DVec3::from(target))
+            {
                 self.observed_s[k] += VIEW_EVERY as f64 * dt;
             }
         }
@@ -227,17 +323,20 @@ impl ReconRun {
 
     /// 관찰을 마친(식별 시간 이상) 관심 지점이면 답을 받는다. 한 번 고른 답은 바꿀 수 없다
     /// (결과 창의 정답을 보고 고치지 못하게).
-    pub fn answer(&mut self, poi: usize, choice: usize) -> AnswerResult {
+    pub fn answer(&mut self, poi: usize, q: usize, choice: usize) -> AnswerResult {
         let Some(&seen) = self.observed_s.get(poi) else {
             return AnswerResult::NotObserved;
         };
-        if self.answers[poi].is_some() {
+        let Some(slot) = self.answers[poi].get(q) else {
+            return AnswerResult::NotObserved;
+        };
+        if slot.is_some() {
             return AnswerResult::AlreadyAnswered;
         }
         if seen < self.map.observe_s {
             return AnswerResult::NotObserved;
         }
-        self.answers[poi] = Some(choice);
+        self.answers[poi][q] = Some(choice);
         AnswerResult::Accepted
     }
 
@@ -257,17 +356,31 @@ impl ReconRun {
             .pois
             .iter()
             .enumerate()
-            .map(|(k, p)| PoiResult {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                observed_s: self.observed_s[k],
-                observed: self.observed_s[k] >= self.map.observe_s,
-                answered: self.answers[k],
-                correct: self.answers[k] == Some(p.answer),
+            .map(|(k, p)| {
+                let qs = p.qs();
+                let correct_n = qs
+                    .iter()
+                    .zip(&self.answers[k])
+                    .filter(|(q, a)| **a == Some(q.answer))
+                    .count();
+                PoiResult {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    observed_s: self.observed_s[k],
+                    observed: self.observed_s[k] >= self.map.observe_s,
+                    answered: self.answers[k].first().copied().flatten(),
+                    correct: correct_n == qs.len(),
+                    answers: self.answers[k].clone(),
+                    correct_n,
+                    questions_n: qs.len(),
+                }
             })
             .collect();
         let all_wp = self.next_wp >= self.map.waypoints.len();
-        let all_ok = pois.iter().all(|p| p.correct);
+        let correct_n: usize = pois.iter().map(|p| p.correct_n).sum();
+        let questions_n: usize = pois.iter().map(|p| p.questions_n).sum();
+        // 상황 보고: 문항의 80% 이상을 맞히면(문항이 하나씩이면 모두 맞혀야)
+        let all_ok = pois.iter().all(|p| p.observed) && correct_n * 5 >= questions_n * 4;
         ReconStats {
             waypoints_done: self.next_wp,
             waypoints_total: self.map.waypoints.len(),
@@ -278,6 +391,8 @@ impl ReconRun {
             below_reserve: self.below_reserve,
             pass: all_wp && all_ok && self.landed_home && !self.below_reserve,
             pois,
+            correct_n,
+            questions_n,
         }
     }
 }
@@ -376,7 +491,10 @@ mod tests {
         }
         assert_eq!(run.next_wp, map.waypoints.len());
         // 관찰 전에는 답을 받지 않는다
-        assert_eq!(run.answer(0, map.pois[0].answer), AnswerResult::NotObserved);
+        assert_eq!(
+            run.answer(0, 0, map.pois[0].answer),
+            AnswerResult::NotObserved
+        );
         // 관심 지점 바로 위 15m에서 아래를 4초 보면 관찰 완료
         run.camera = Camera {
             pitch_deg: 90.0,
@@ -397,9 +515,9 @@ mod tests {
             );
         }
         assert!(run.observed_s[0] >= map.observe_s);
-        assert_eq!(run.answer(0, map.pois[0].answer), AnswerResult::Accepted);
+        assert_eq!(run.answer(0, 0, map.pois[0].answer), AnswerResult::Accepted);
         // 한 번 고른 답은 바꿀 수 없다
-        assert_eq!(run.answer(0, 0), AnswerResult::AlreadyAnswered);
+        assert_eq!(run.answer(0, 0, 0), AnswerResult::AlreadyAnswered);
         let st = run.stats();
         assert!(st.pois[0].correct && !st.pois[1].observed);
         assert!(!st.pass, "다른 지점·귀환이 남음");
@@ -420,5 +538,97 @@ mod tests {
         run.step(0.0, at, 2.0, 0.0, true, false, 1000.0, 0.001);
         run.step(0.0, at, 0.0, 0.0, false, true, 1000.0, 0.001);
         assert!(!run.landed_home, "추락은 귀환 착륙이 아님");
+    }
+
+    /// 시가지: 사이에 건물이 있으면 관심 지점을 본 것으로 치지 않고, 여러 문항은 따로 답한다
+    #[test]
+    fn buildings_block_the_view_and_questions_are_separate() {
+        let mut map = test_map();
+        map.buildings = vec![];
+        map.pois = vec![Poi {
+            id: "acc".into(),
+            name: "교통사고".into(),
+            pos: [0.0, 30.0],
+            question: String::new(),
+            options: vec![],
+            answer: 0,
+            questions: vec![
+                Question {
+                    text: "차 몇 대".into(),
+                    options: vec!["1".into(), "2".into()],
+                    answer: 1,
+                },
+                Question {
+                    text: "지원".into(),
+                    options: vec!["경찰".into(), "구급".into()],
+                    answer: 1,
+                },
+            ],
+            kind: "traffic_accident".into(),
+            h: 1.0,
+        }];
+        let watch = |map: &ReconMap| {
+            let mut run = ReconRun::new(map.clone());
+            run.camera = Camera {
+                pitch_deg: 45.0,
+                zoom: 2.0,
+                ..run.camera
+            };
+            for _ in 0..5000 {
+                // 남쪽 20m 높이 21m에서 북쪽(관심 지점)을 45° 아래로
+                run.step(
+                    0.0,
+                    DVec3::new(0.0, 10.0, 21.0),
+                    20.5,
+                    0.0,
+                    true,
+                    false,
+                    100.0,
+                    0.001,
+                );
+            }
+            run
+        };
+        let mut run = watch(&map);
+        assert!(
+            run.observed_s[0] >= map.observe_s,
+            "가림이 없으면 보인다: {}",
+            run.observed_s[0]
+        );
+        assert_eq!(run.answer(0, 0, 1), AnswerResult::Accepted);
+        assert_eq!(run.answer(0, 1, 0), AnswerResult::Accepted);
+        let st = run.stats();
+        assert_eq!((st.correct_n, st.questions_n), (1, 2));
+        assert!(!st.pois[0].correct);
+        // 사이에 높은 건물(y 18~24, 높이 30m)이 있으면 보지 못한다
+        map.buildings = vec![[0.0, 21.0, 20.0, 6.0, 30.0]];
+        let run = watch(&map);
+        assert_eq!(run.observed_s[0], 0.0);
+        // 대상이 서 있는 건물(옥상 시설)은 가리지 않는다
+        map.buildings = vec![[0.0, 30.0, 10.0, 10.0, 12.0]];
+        let run = watch(&map);
+        assert!(
+            run.observed_s[0] >= map.observe_s,
+            "옥상 대상: {}",
+            run.observed_s[0]
+        );
+    }
+
+    #[test]
+    fn box_distance_and_segment() {
+        let b = [0.0, 0.0, 10.0, 10.0, 20.0];
+        assert_eq!(box_distance(DVec3::new(0.0, 0.0, 10.0), &b), 0.0);
+        assert!((box_distance(DVec3::new(8.0, 0.0, 10.0), &b) - 3.0).abs() < 1e-9);
+        assert!((box_distance(DVec3::new(0.0, 0.0, 25.0), &b) - 5.0).abs() < 1e-9);
+        assert!(segment_hits_box(
+            DVec3::new(-20.0, 0.0, 5.0),
+            DVec3::new(20.0, 0.0, 5.0),
+            &b
+        ));
+        assert!(!segment_hits_box(
+            DVec3::new(-20.0, 0.0, 25.0),
+            DVec3::new(20.0, 0.0, 25.0),
+            &b
+        ));
     }
 }

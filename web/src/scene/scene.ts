@@ -36,6 +36,8 @@ import { FpvDroneModel } from "./fpvdrone";
 import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { ReconField, type ReconMap } from "./reconfield";
+import { CityField } from "./cityfield";
+import type { CityMap } from "../scenario/cityGen";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
 
 export { coursePoint };
@@ -437,7 +439,7 @@ export class SimScene {
   }
 
   // ── 정찰·감시(짐벌 보조 화면을 함께 쓴다) ──
-  private reconField: ReconField | null = null;
+  private reconField: ReconField | CityField | null = null;
   get recon() {
     return this.reconField;
   }
@@ -445,7 +447,10 @@ export class SimScene {
     this.leaveFields();
     this.course.setExamVisible(false);
     this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
-    this.reconField = new ReconField(this.scene, map, this.shadows);
+    this.reconField =
+      "city" in map
+        ? new CityField(this.scene, map as CityMap, this.shadows)
+        : new ReconField(this.scene, map, this.shadows);
     this.placeObservers(map.pilot[0], map.pilot[1]);
     this.openGimbal();
   }
@@ -475,10 +480,24 @@ export class SimScene {
     const cam = new UniversalCamera("gimbal", new Vector3(0, 0, 0), this.scene);
     cam.minZ = 0.1;
     cam.inputs.clear();
-    cam.viewport = SimScene.PIP;
+    cam.viewport = this.pip;
     cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER;
     this.gimbal = cam;
     this.setGimbal(45, 1);
+    this.applyCameras();
+  }
+  /** 짐벌 보조 화면 자리(다른 창을 피해 옮김) */
+  private pip = SimScene.PIP;
+  private gimbalShown = true;
+  setGimbalViewport(x: number, y: number, w: number, h: number) {
+    const p = this.pip;
+    if (p.x === x && p.y === y && p.width === w && p.height === h) return;
+    this.pip = new Viewport(x, y, w, h);
+    if (this.gimbal) this.gimbal.viewport = this.pip;
+  }
+  /** 짐벌 보조 화면 보이기/숨기기(관찰 판정은 그대로) */
+  setGimbalShown(on: boolean) {
+    this.gimbalShown = on;
     this.applyCameras();
   }
   private closeGimbal() {
@@ -596,7 +615,7 @@ export class SimScene {
   /** 보조 화면이 있으면 [지금 시점, 짐벌] 두 카메라로 그린다 */
   private applyCameras() {
     if (this.split) return;
-    this.scene.activeCameras = this.gimbal ? [this.cameras[this.view], this.gimbal] : [];
+    this.scene.activeCameras = this.gimbal && this.gimbalShown ? [this.cameras[this.view], this.gimbal] : [];
     this.scene.activeCamera = this.cameras[this.view];
   }
 

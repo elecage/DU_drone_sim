@@ -26,7 +26,18 @@ export interface ReconPoi {
   question: string;
   options: string[];
   answer: number;
+  /** 상황 보고 문항들(있으면 위 한 문항 대신) */
+  questions?: { text: string; options: string[]; answer: number }[];
+  /** 사건 종류(traffic_accident·suspicious·crime·terror·traffic) */
+  kind?: string;
+  /** 보아야 할 높이(m) */
+  h?: number;
+  /** 112 신고 내용(무엇을 보러 가는지) */
+  report?: string;
 }
+/** 관심 지점의 문항들(한 문항짜리 예전 형식도) */
+export const poiQuestions = (p: ReconPoi) =>
+  p.questions?.length ? p.questions : [{ text: p.question, options: p.options, answer: p.answer }];
 export interface ReconMap {
   id: string;
   title: string;

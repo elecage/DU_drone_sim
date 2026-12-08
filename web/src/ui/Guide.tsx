@@ -1,5 +1,6 @@
 // 가이드 비행 화면: 시작 창(기동·안내 수준 고르기), 비행 중 안내 창(지금 할 일·조작법·구호·편차), 끝나면 기동별 결과.
 import { useState } from "react";
+import { HideBtn, ShowBtn } from "./Fold";
 import rules from "../../../rules/ts-1jong.json";
 import { curriculum } from "../curriculum/curriculum";
 import { DETAIL_LABEL, PRACTICE_WEEK, maneuverName, weak, type Detail, type ManeuverResult } from "../guide/guide";
@@ -122,6 +123,16 @@ export function GuidePanel({
 }) {
   const s = view.step;
   const d = view.dev;
+  const [hidden, setHidden] = useState(false);
+  if (hidden)
+    return (
+      <div className="panel coach guide-panel folded">
+        <ShowBtn
+          label={`가이드 비행 ${view.done ? "완료" : `${view.index + 1}/${view.total}`}`}
+          onClick={() => setHidden(false)}
+        />
+      </div>
+    );
   return (
     <div className="panel coach guide-panel" role="region" aria-label="가이드 비행" aria-live="polite">
       <div className="row coach-head">
@@ -131,6 +142,7 @@ export function GuidePanel({
           {view.reduced && <span title="잘하고 있어 조작법 설명을 줄였습니다">✨ 안내 줄임 · </span>}
           {view.done ? "완료" : `${view.index + 1} / ${view.total}`}
         </span>
+        <HideBtn label="가이드 비행 안내" onClick={() => setHidden(true)} />
       </div>
       <div className="guide-progress" aria-hidden>
         <div style={{ width: `${(view.done ? 1 : view.index / Math.max(1, view.total)) * 100}%` }} />
