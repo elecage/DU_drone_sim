@@ -438,6 +438,13 @@ mod tests {
             serde_json::from_str(include_str!("../../../rules/curriculum-spray.json")).unwrap();
         for w in cur["weeks"].as_array().unwrap() {
             let id = w["id"].as_str().unwrap();
+            // 심화(자동 비행) 회차의 데모({op: "auto_demo"})는 웹이 작업 계획으로 풀어 쓴다(E2E가 확인)
+            if w["demo"]
+                .as_array()
+                .is_some_and(|d| d.iter().any(|op| op["op"] == "auto_demo"))
+            {
+                continue;
+            }
             let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).expect(id);
             if ops.is_empty() {
                 continue;
@@ -518,7 +525,6 @@ mod tests {
             include_str!("../../../rules/curriculum-1jong.json"),
             include_str!("../../../rules/curriculum-spray.json"),
             include_str!("../../../rules/curriculum-forest.json"),
-            include_str!("../../../rules/curriculum-sprayauto.json"),
             include_str!("../../../rules/curriculum-fpv.json"),
             include_str!("../../../rules/curriculum-search.json"),
             include_str!("../../../rules/curriculum-recon.json"),

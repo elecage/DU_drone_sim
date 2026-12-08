@@ -2,7 +2,6 @@
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
 import forestData from "../../../rules/curriculum-forest.json";
-import sprayAutoData from "../../../rules/curriculum-sprayauto.json";
 import { euro, site, type SprayGoal } from "../spray/site";
 import fpvData from "../../../rules/curriculum-fpv.json";
 import searchData from "../../../rules/curriculum-search.json";
@@ -303,10 +302,8 @@ export interface Course {
 }
 
 export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Course, "course">) } as Course;
-/** 방제 실무 과정(rules/curriculum-spray.json) */
+/** 방제 실무 과정(rules/curriculum-spray.json): 실무 1~8회차 뒤에 심화(자동 비행) 9~15회차 */
 export const sprayCurriculum = sprayData as unknown as Course;
-/** 방제 심화(자동 비행) 과정(rules/curriculum-sprayauto.json) */
-export const sprayAutoCurriculum = sprayAutoData as unknown as Course;
 /** 산림 방제 과정(rules/curriculum-forest.json) */
 export const forestCurriculum = forestData as unknown as Course;
 /** FPV 비행 과정(rules/curriculum-fpv.json) */
@@ -318,14 +315,15 @@ export const reconCurriculum = reconData as unknown as Course;
 export const CURRICULA: Record<ScenarioId, Course> = {
   exam1: curriculum,
   spray: sprayCurriculum,
-  sprayauto: sprayAutoCurriculum,
+  // 예전 방제 심화 과정: 방제 실무에 합쳐졌다(예전 기록·선택이 열리도록 같은 과정)
+  sprayauto: sprayCurriculum,
   forest: forestCurriculum,
   fpv: fpvCurriculum,
   search: searchCurriculum,
   recon: reconCurriculum,
 };
 /** 모든 과정의 회차 */
-export const allWeeks = () => Object.values(CURRICULA).flatMap((c) => c.weeks);
+export const allWeeks = () => [...new Set(Object.values(CURRICULA))].flatMap((c) => c.weeks);
 /** 회차 id → 과정 id(진도 저장용) */
 export const courseOfWeek = (weekId: string) =>
   (Object.values(CURRICULA).find((c) => c.weeks.some((w) => w.id === weekId)) ?? curriculum).course;

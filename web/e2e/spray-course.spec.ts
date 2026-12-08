@@ -17,7 +17,8 @@ test("방제 과정: 8회차 목록, 약량 계산 문제를 맞히고 약액을
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   const cur = page.getByRole("dialog", { name: "회차별 과정" });
   await expect(cur).toContainText("드론 방제 실무 과정");
-  await expect(cur.locator(".cur-weeks li")).toHaveCount(8);
+  // 실무 1~8회차 + 심화(자동 비행) 9~15회차
+  await expect(cur.locator(".cur-weeks li")).toHaveCount(15);
   await cur.getByRole("button", { name: /2회 농약과 약량 계산/ }).click();
   // 데모가 없는 회차는 데모 버튼 대신 도구 버튼
   await expect(cur.getByRole("button", { name: "▶ 데모 보기" })).toHaveCount(0);
