@@ -187,6 +187,12 @@ impl Damage {
         });
     }
 
+    /// 건물(상자)에 로터가 닿음: 추락
+    pub fn hit_building(&mut self, s: &mut BodyState, t: f64) {
+        let speed = s.velocity.length();
+        self.crash(s, t, ObstacleKind::Building, speed);
+    }
+
     /// 날고 있는데 배터리가 다 됨: 모터가 멈춰 추락
     pub fn battery_out(&mut self, s: &mut BodyState, t: f64) {
         self.crash(s, t, ObstacleKind::Battery, 0.0);

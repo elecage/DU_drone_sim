@@ -33,6 +33,8 @@ pub struct Sim {
     pub tick: u64,
     /// 충돌 판정용 장애물(콘·풍향계·사람)
     pub obstacles: Vec<Obstacle>,
+    /// 상자 장애물(시가지 건물 [x, y, 가로, 세로, 높이]): 로터가 닿으면 추락
+    pub boxes: Vec<[f64; 5]>,
     /// 충돌·추락·파손 기록
     pub damage: Damage,
     /// 방제 교육: 살포 장치·필지 살포량(없으면 실기시험)
@@ -73,6 +75,7 @@ impl Sim {
             rth_aborted: false,
             tick: 0,
             obstacles: Vec::new(),
+            boxes: Vec::new(),
             damage: Damage::default(),
             spray: None,
             fpv: None,
@@ -202,6 +205,23 @@ impl Sim {
             t_now,
             water.map_or(ground, |w| w.max(ground)),
         );
+        // 시가지 건물(상자): 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 추락
+        if !self.boxes.is_empty() && !self.state.crashed && !self.state.on_ground {
+            let reach = self
+                .layout
+                .iter()
+                .map(|m| m.x.hypot(m.y))
+                .fold(0.0, f64::max)
+                + self.airframe.rotors.prop_diameter_m * 0.5;
+            let p = self.state.position;
+            if self
+                .boxes
+                .iter()
+                .any(|b| crate::recon::box_distance(p, b) < reach)
+            {
+                self.damage.hit_building(&mut self.state, t_now);
+            }
+        }
         // 내려앉은 자리에 물이 차오르면(밀물) 기체가 잠겨 추락
         if let Some(w) = water {
             if self.state.on_ground && !self.state.crashed && w > ground + 0.05 {

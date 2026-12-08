@@ -303,6 +303,7 @@ impl WasmSim {
         let map = sim_core::recon::ReconMap::from_json(map_json)?;
         self.obstacles = map.obstacles();
         self.sim.obstacles = self.obstacles.clone();
+        self.sim.boxes = map.buildings.clone();
         let cam = self.sim.recon.as_ref().map(|r| r.camera);
         let mut run = sim_core::recon::ReconRun::new(map);
         if let Some(c) = cam {
@@ -314,6 +315,7 @@ impl WasmSim {
 
     pub fn recon_off(&mut self) {
         self.sim.recon = None;
+        self.sim.boxes.clear();
     }
 
     pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64) {
@@ -356,11 +358,11 @@ impl WasmSim {
     }
 
     /// 식별 문제 답: 0 받음, 1 아직 관찰 못 함(또는 정찰 아님), 2 이미 답함(바꿀 수 없음)
-    pub fn recon_answer(&mut self, poi: u32, choice: u32) -> u8 {
-        self.sim
-            .recon
-            .as_mut()
-            .map_or(1, |r| r.answer(poi as usize, choice as usize) as u8)
+    /// 상황 보고: 관심 지점 poi의 q번째 문항에 choice로 답한다(0 받음, 1 아직 관찰 안 함, 2 이미 답함)
+    pub fn recon_answer(&mut self, poi: u32, q: u32, choice: u32) -> u8 {
+        self.sim.recon.as_mut().map_or(1, |r| {
+            r.answer(poi as usize, q as usize, choice as usize) as u8
+        })
     }
 
     /// 정찰 결과(JSON)
