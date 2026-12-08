@@ -29,6 +29,8 @@ import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
+import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
+import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
 
 export { coursePoint };
 /** 비행 중 시점: 일반 조종·FPV·시험감독관. 리플레이 분석에는 추적·위·옆 시점이 더 있다 */
@@ -394,6 +396,70 @@ export class SimScene {
     this.cameras.fpv.fov = fov;
   }
 
+  // ── 수색·구조: 짐벌 카메라 보조 화면(오른쪽 아래) ──
+  private searchField: SearchField | null = null;
+  private gimbal: UniversalCamera | null = null;
+  private gimbalPitch = 45;
+  private thermal: BlackAndWhitePostProcess | null = null;
+  /** 보조 화면 자리(화면 비율, 아래에서): App의 화면 틀(.gimbal-frame)과 같게 */
+  static readonly PIP = new Viewport(0.69, 0.1, 0.3, 0.32);
+  get search() {
+    return this.searchField;
+  }
+  enterSearch(map: SearchMap) {
+    this.exitSearch();
+    this.exitFpv();
+    this.exitSpray();
+    this.course.setExamVisible(false);
+    this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
+    this.searchField = new SearchField(this.scene, map, this.shadows);
+    this.placeObservers(map.pilot[0], map.pilot[1]);
+    const cam = new UniversalCamera("gimbal", new Vector3(0, 0, 0), this.scene);
+    cam.minZ = 0.1;
+    cam.inputs.clear();
+    cam.viewport = SimScene.PIP;
+    cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER;
+    this.gimbal = cam;
+    this.setGimbal(45, 1);
+    this.applyCameras();
+  }
+  exitSearch() {
+    if (!this.searchField) return;
+    this.searchField.dispose();
+    this.searchField = null;
+    this.thermal?.dispose();
+    this.thermal = null;
+    this.gimbal?.dispose();
+    this.gimbal = null;
+    this.applyCameras();
+    this.course.setExamVisible(true);
+    this.course.placeWindsock(6, 18);
+    const [px, py] = coursePoint("P");
+    this.placeObservers(px, py);
+  }
+  /** 짐벌: 아래로 든 각(도), 줌(세로 화각 60° ÷ 줌) */
+  setGimbal(pitchDeg: number, zoom: number) {
+    this.gimbalPitch = pitchDeg;
+    if (this.gimbal) this.gimbal.fov = ((60 / Math.max(1, zoom)) * Math.PI) / 180;
+  }
+  /** 열화상: 흑백 + 사람 열 덩어리만 하얗게(보조 화면만) */
+  setThermal(on: boolean) {
+    const cam = this.gimbal;
+    if (!cam) return;
+    if (on && !this.thermal) this.thermal = new BlackAndWhitePostProcess("thermal", 1.0, cam);
+    if (!on && this.thermal) {
+      this.thermal.dispose(cam);
+      this.thermal = null;
+    }
+    cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER;
+  }
+  /** 보조 화면이 있으면 [지금 시점, 짐벌] 두 카메라로 그린다 */
+  private applyCameras() {
+    if (this.split) return;
+    this.scene.activeCameras = this.gimbal ? [this.cameras[this.view], this.gimbal] : [];
+    this.scene.activeCamera = this.cameras[this.view];
+  }
+
   // ── FPV 비행 ──
   private fpvField: FpvField | null = null;
   get fpv() {
@@ -401,6 +467,7 @@ export class SimScene {
   }
   enterFpv(course: FpvCourse) {
     this.exitFpv();
+    this.exitSearch();
     this.exitSpray();
     this.course.setExamVisible(false);
     this.course.placeWindsock(course.pilot[0] - 4, course.pilot[1] + 2);
@@ -425,6 +492,8 @@ export class SimScene {
   /** 방제 연습장으로: 시험장을 숨기고 지도의 논·하우스를 만들고, 조종자·감독관 시점을 지도 위치로 옮긴다 */
   enterSpray(map: SprayMap) {
     this.exitSpray();
+    this.exitSearch();
+    this.exitFpv();
     this.course.setExamVisible(false);
     if (map.windsock) this.course.placeWindsock(...map.windsock);
     this.sprayField = new SprayField(this.scene, map, this.shadows);
@@ -466,12 +535,21 @@ export class SimScene {
     c.top.setTarget(p);
     c.side.position.set(p.x + 14, p.y + 0.3, p.z);
     c.side.setTarget(p);
+    // 짐벌 카메라: 기체 아래에 달려 기수 방향을 보고, 롤·피치 흔들림은 짐벌이 잡는다
+    if (this.gimbal) {
+      // 스키드보다 아래(자기 다리가 화면을 가리지 않게)
+      this.gimbal.position.set(p.x, p.y - (this.airframe?.skid_height_m ?? 0.5) - 0.12, p.z);
+      this.gimbal.rotation.set((this.gimbalPitch * Math.PI) / 180, h, 0);
+    }
   }
 
   setView(v: ViewMode) {
     this.view = v;
     if (this.inspecting) return; // 점검이 끝나면 이 시점으로 돌아간다
-    if (!this.split) this.scene.activeCamera = this.cameras[v];
+    if (!this.split) {
+      this.scene.activeCamera = this.cameras[v];
+      if (this.gimbal) this.applyCameras();
+    }
     // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
     this.drone?.root.setEnabled(this.split || v !== "fpv");
   }

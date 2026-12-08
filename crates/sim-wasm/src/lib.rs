@@ -97,6 +97,106 @@ impl WasmSim {
         Ok(())
     }
 
+    /// 수색·구조: 나무를 장애물로 두고 `seed`로 대상 자리를 골라 새 수색을 시작한다
+    pub fn search_setup(&mut self, map_json: &str, seed: u32) -> Result<(), JsError> {
+        let map = sim_core::search::SearchMap::from_json(map_json)?;
+        self.obstacles = map.obstacles();
+        self.sim.obstacles = self.obstacles.clone();
+        let cam = self.sim.search.as_ref().map(|r| r.camera);
+        let mut run = sim_core::search::SearchRun::new(map, seed as u64);
+        if let Some(c) = cam {
+            run.camera = c;
+        }
+        self.sim.search = Some(run);
+        Ok(())
+    }
+
+    pub fn search_off(&mut self) {
+        self.sim.search = None;
+    }
+
+    /// 짐벌 카메라: 아래로 기울인 각(도), 줌 배율
+    pub fn search_camera(&mut self, pitch_deg: f64, zoom: f64) {
+        if let Some(r) = self.sim.search.as_mut() {
+            r.camera = sim_core::search::Camera {
+                pitch_deg: pitch_deg.clamp(0.0, 90.0),
+                zoom: zoom.max(1.0),
+            };
+        }
+    }
+
+    /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m)]
+    pub fn search_state(&self) -> Vec<f64> {
+        match &self.sim.search {
+            None => vec![0.0; 9],
+            Some(r) => {
+                let st = r.stats();
+                let aim = sim_core::search::aim_point(
+                    self.sim.state.position,
+                    self.sim.state.heading_rad(),
+                    r.camera,
+                );
+                vec![
+                    1.0,
+                    st.coverage,
+                    st.found as f64,
+                    st.total as f64,
+                    st.false_reports as f64,
+                    aim.map_or(0.0, |a| a[0]),
+                    aim.map_or(0.0, |a| a[1]),
+                    if aim.is_some() { 1.0 } else { 0.0 },
+                    r.detect_range(),
+                ]
+            }
+        }
+    }
+
+    /// 발견 보고: 맞힌 대상 번호, 오보면 -1, 조준점이 땅에 없으면(하늘) -2
+    pub fn search_report(&mut self) -> i32 {
+        let t = self.sim.tick as f64 * DT;
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        match self.sim.search.as_mut() {
+            None => -2,
+            Some(r) => {
+                if sim_core::search::aim_point(pos, h, r.camera).is_none() {
+                    return -2;
+                }
+                r.report(t, pos, h).map_or(-1, |k| k as i32)
+            }
+        }
+    }
+
+    /// 수색 결과(JSON): 커버리지·찾은 수·오보·대상(위치·발견 시각·오차)·보고 목록
+    pub fn search_stats(&self) -> Result<String, JsError> {
+        match &self.sim.search {
+            Some(r) => Ok(serde_json::to_string(&r.stats())?),
+            None => Ok("null".into()),
+        }
+    }
+
+    /// 본 칸(1)·안 본 칸(0), 행 우선 nx × ny. 정보는 `search_grid_info`
+    pub fn search_grid(&self) -> Vec<u8> {
+        self.sim
+            .search
+            .as_ref()
+            .map(|r| r.seen.clone())
+            .unwrap_or_default()
+    }
+
+    /// 격자 정보(JSON): {x0, y0, cell, nx, ny}
+    pub fn search_grid_info(&self) -> Result<String, JsError> {
+        match &self.sim.search {
+            Some(r) => {
+                let (x0, y0, cell, nx, ny) = r.grid_info();
+                Ok(serde_json::to_string(
+                    &serde_json::json!({"x0": x0, "y0": y0, "cell": cell, "nx": nx, "ny": ny}),
+                )?)
+            }
+            None => Ok("null".into()),
+        }
+    }
+
     pub fn fpv_off(&mut self) {
         self.sim.fpv = None;
     }
@@ -151,6 +251,8 @@ impl WasmSim {
             r.restart();
             r
         });
+        // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
+        let search = self.sim.search.take();
         self.sim = Sim::new(
             self.sim.airframe.clone(),
             [start_x, start_y],
@@ -163,6 +265,7 @@ impl WasmSim {
             self.sim.spray = Some(sp);
         }
         self.sim.fpv = fpv;
+        self.sim.search = search;
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;

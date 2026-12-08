@@ -9,6 +9,10 @@ export class SimClient {
   latestSpray: Float64Array | null = null;
   /** FPV 코스 기록(FPV 칸 순서), FPV가 아니면 null */
   latestFpv: Float64Array | null = null;
+  /** 수색 상태(SEARCH 칸 순서), 수색이 아니면 null */
+  latestSearch: Float64Array | null = null;
+  onSearchReport?: (result: number) => void;
+  onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
   onAirframe?: (m: Extract<FromWorker, { type: "airframe" }>) => void;
   onFpvLaps?: (laps: import("./protocol").FpvLaps | null) => void;
   onSprayGrid?: (g: Extract<FromWorker, { type: "sprayGrid" }>) => void;
@@ -39,9 +43,12 @@ export class SimClient {
         this.latest = m.state;
         this.latestSpray = m.spray ?? null;
         this.latestFpv = m.fpv ?? null;
+        this.latestSearch = m.search ?? null;
       } else if (m.type === "sprayGrid") this.onSprayGrid?.(m);
       else if (m.type === "airframe") this.onAirframe?.(m);
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
+      else if (m.type === "searchReport") this.onSearchReport?.(m.result);
+      else if (m.type === "searchGrid") this.onSearchGrid?.(m);
       else if (m.type === "ready") this.onReady?.(m);
       else if (m.type === "error") {
         // 분석 중 오류면 기다리던 요청을 끝낸다
@@ -114,6 +121,25 @@ export class SimClient {
   fpvOff(start: [number, number]) {
     this.latestFpv = null;
     this.send({ type: "fpv", on: false, start });
+  }
+  /** 수색·구조 켜기(seed로 대상 자리를 고른다) */
+  searchOn(mapJson: string, seed: number, start: [number, number]) {
+    this.send({ type: "search", on: true, mapJson, seed, start });
+  }
+  searchOff(start: [number, number]) {
+    this.latestSearch = null;
+    this.send({ type: "search", on: false, start });
+  }
+  searchCamera(pitch: number, zoom: number) {
+    this.send({ type: "searchCamera", pitch, zoom });
+  }
+  /** 발견 보고(onSearchReport로 결과) */
+  searchReport() {
+    this.send({ type: "searchReport" });
+  }
+  /** 본 칸 격자·결과(onSearchGrid로 온다) */
+  searchGrid() {
+    this.send({ type: "searchGrid" });
   }
   /** 랩 기록을 요청한다(onFpvLaps로 온다) */
   fpvLaps() {

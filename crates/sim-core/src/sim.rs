@@ -39,6 +39,8 @@ pub struct Sim {
     pub spray: Option<crate::spray::Spray>,
     /// FPV 비행: 게이트 코스 기록
     pub fpv: Option<crate::fpv::FpvRun>,
+    /// 수색·구조: 카메라 커버리지·대상 발견
+    pub search: Option<crate::search::SearchRun>,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -68,6 +70,7 @@ impl Sim {
             damage: Damage::default(),
             spray: None,
             fpv: None,
+            search: None,
         }
     }
 
@@ -194,6 +197,14 @@ impl Sim {
         // FPV: 게이트 통과·랩 시간
         if let Some(run) = self.fpv.as_mut() {
             run.step(self.tick as f64 * DT, self.state.position);
+        }
+        // 수색: 카메라 시야로 본 칸·대상
+        if let Some(run) = self.search.as_mut() {
+            run.step(
+                self.state.position,
+                self.state.heading_rad(),
+                !self.state.on_ground,
+            );
         }
         // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)
         if self.controller.armed && !was_armed {

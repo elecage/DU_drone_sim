@@ -4,7 +4,7 @@ import { MAX_MOTORS, STATE, STATE_LEN, type AirframeInfo, type DamageEvent, type
 
 /** STATE.lastDamageKind·lastDamageWhat 번호(crates/sim-core/src/damage.rs) */
 const KIND_NO = { hard_landing: 1, prop_strike: 2, collision: 3, tip_over: 4, crash: 5 } as const;
-const WHAT_NO = { ground: 0, cone: 1, pole: 2, windsock: 3, person: 4, gate: 5 } as const;
+const WHAT_NO = { ground: 0, cone: 1, pole: 2, windsock: 3, person: 4, gate: 5, tree: 6 } as const;
 
 /** 기록 칸 번호(crates/sim-core/src/record.rs FIELDS) */
 const F = {
