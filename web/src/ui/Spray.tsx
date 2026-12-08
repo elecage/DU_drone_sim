@@ -114,6 +114,16 @@ export function SprayHud({ sp, speed, wind, warn }: { sp: number[]; speed: numbe
       <div className="spray-tank" aria-hidden>
         <div style={{ width: `${(liquid / Math.max(1, tank)) * 100}%` }} />
       </div>
+      {(sp[SPRAY.batteryPct] ?? -1) >= 0 && (
+        <div className="small">
+          <span
+            className={sp[SPRAY.batteryPct] < sp[SPRAY.reservePct] ? "bad" : sp[SPRAY.batteryPct] < 50 ? "warn" : ""}
+          >
+            🔋 배터리 {Math.round(sp[SPRAY.batteryPct])}%
+          </span>{" "}
+          <span className="muted">(귀환 기준 {sp[SPRAY.reservePct]}%)</span>
+        </div>
+      )}
       <div className="small">
         유량 {sp[SPRAY.flowLpm].toFixed(2)} L/min · 살포폭 {sp[SPRAY.swathM].toFixed(1)} m · 뿌린 양{" "}
         {sp[SPRAY.sprayedL].toFixed(2)} L · 기체 {sp[SPRAY.massKg].toFixed(1)} kg
@@ -143,6 +153,8 @@ export function SprayPanel({
   onLink,
   onEmpty,
   onFill,
+  battery,
+  onBattery,
   onClear,
   onClose,
 }: {
@@ -161,6 +173,10 @@ export function SprayPanel({
   onLink: (on: boolean, planSpeed: number) => void;
   onEmpty: () => void;
   onFill: () => void;
+  /** 배터리 남은 양(%), 배터리를 따지지 않으면 null */
+  battery?: number | null;
+  /** 배터리 교체(가득 찬 배터리로) */
+  onBattery?: () => void;
   onClear: () => void;
   onClose: () => void;
 }) {
@@ -211,8 +227,17 @@ export function SprayPanel({
         <button disabled={!canFill || liquid >= tank} onClick={onFill} title="이착륙장에 시동을 끈 채 있을 때">
           🛢 약액 채우기({tank} L)
         </button>
+        {battery != null && onBattery && (
+          <button
+            disabled={!canFill || battery >= 99.5}
+            onClick={onBattery}
+            title="이착륙장에 시동을 끈 채 있을 때 가득 찬 배터리로 바꿉니다"
+          >
+            🔋 배터리 교체({Math.round(battery)}%)
+          </button>
+        )}
       </div>
-      {!canFill && <div className="muted small">약액은 착륙해 시동을 끈 뒤 채울 수 있습니다.</div>}
+      {!canFill && <div className="muted small">약액·배터리는 착륙해 시동을 끈 뒤 채우고 바꿀 수 있습니다.</div>}
       <label className="choice">
         <input type="checkbox" checked={link} onChange={(e) => onLink(e.target.checked, speed)} /> 속도 연동
         유량(느려지면 적게, 멈추면 끔)

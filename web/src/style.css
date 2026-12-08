@@ -2186,3 +2186,15 @@ tr.comment-row td {
 .mission-end.fail {
   border-left-color: #ff5a5a;
 }
+
+/* 방제 자동 비행 중단점(약액 소진·배터리 부족으로 돌아옴): 아래 가운데, 임무 종료 띠보다 위 */
+.break-bar {
+  bottom: 140px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-left: 5px solid #e0a030;
+  z-index: 29;
+}

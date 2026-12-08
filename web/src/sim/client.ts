@@ -104,6 +104,10 @@ export class SimClient {
   sprayFill(liters: number) {
     this.send({ type: "sprayFill", liters });
   }
+  /** 방제 배터리를 이 남은 양(%)으로(교체 100) */
+  sprayBattery(pct: number) {
+    this.send({ type: "sprayBattery", pct });
+  }
   spraySwitch(on: boolean) {
     this.send({ type: "spraySwitch", on });
   }

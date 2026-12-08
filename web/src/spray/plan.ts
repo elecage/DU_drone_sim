@@ -159,3 +159,36 @@ export function autoOps(
   }
   return ops;
 }
+
+/** 중단점이 놓인 줄: 점에서 가장 가까운 줄(선분)의 번호 */
+export function lineAt(lines: PlanLine[], at: [number, number]): number {
+  let best = 0;
+  let bestD = Infinity;
+  lines.forEach((ln, k) => {
+    const dx = ln.b[0] - ln.a[0];
+    const dy = ln.b[1] - ln.a[1];
+    const L2 = dx * dx + dy * dy || 1;
+    const t = Math.min(1, Math.max(0, ((at[0] - ln.a[0]) * dx + (at[1] - ln.a[1]) * dy) / L2));
+    const d = Math.hypot(ln.a[0] + t * dx - at[0], ln.a[1] + t * dy - at[1]);
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  });
+  return best;
+}
+
+/** 중단점에서 이어 할 줄: 멈춘 줄은 중단점(줄 위로 옮긴 점)부터 끝까지, 그 뒤 줄은 모두 */
+export function resumeLines(lines: PlanLine[], line: number, at: [number, number]): PlanLine[] {
+  const ln = lines[line];
+  if (!ln) return [];
+  const dx = ln.b[0] - ln.a[0];
+  const dy = ln.b[1] - ln.a[1];
+  const L2 = dx * dx + dy * dy || 1;
+  const t = Math.min(1, Math.max(0, ((at[0] - ln.a[0]) * dx + (at[1] - ln.a[1]) * dy) / L2));
+  const rest = lines.slice(line + 1);
+  // 줄 끝에서 1m도 안 남았으면 그 줄은 끝난 것으로 본다
+  if ((1 - t) * Math.sqrt(L2) < 1) return rest;
+  const p: [number, number] = [ln.a[0] + t * dx, ln.a[1] + t * dy];
+  return [{ a: p, b: ln.b }, ...rest];
+}

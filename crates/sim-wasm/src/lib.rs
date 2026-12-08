@@ -813,7 +813,7 @@ impl WasmSim {
     ///  작물 위 높이(m), 지금 살포폭(m), 뿌린 양(L), 기체 무게(kg)]
     pub fn spray_state(&self) -> Vec<f64> {
         match &self.sim.spray {
-            None => vec![0.0; 14],
+            None => vec![0.0; 12],
             Some(sp) => vec![
                 1.0,
                 sp.liquid_l,
@@ -825,7 +825,21 @@ impl WasmSim {
                 sp.swath_now_m,
                 sp.sprayed_l,
                 sp.mass_kg(),
+                // 배터리(%)와 귀환 기준(%): 배터리를 따지지 않는 기체면 -1
+                sp.battery_pct().unwrap_or(-1.0),
+                if sp.cfg.battery_wh.is_some() {
+                    sp.cfg.reserve_pct
+                } else {
+                    -1.0
+                },
             ],
+        }
+    }
+
+    /// 방제 배터리를 이 남은 양(%)으로(교체하면 100, 회차 준비로 낮게)
+    pub fn spray_set_battery(&mut self, pct: f64) {
+        if let Some(sp) = self.sim.spray.as_mut() {
+            sp.set_battery_pct(pct);
         }
     }
 

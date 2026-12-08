@@ -15,6 +15,7 @@ const WHAT_NO = {
   building: 7,
   flag: 8,
   water: 9,
+  battery: 10,
 } as const;
 
 /** 기록 칸 번호(crates/sim-core/src/record.rs FIELDS) */

@@ -37,7 +37,7 @@ import {
 } from "./map2d/layers";
 import { SprayCalc } from "./ui/SprayCalc";
 import { SprayPlanPanel } from "./ui/SprayPlan";
-import { autoOps, type PlanLine } from "./spray/plan";
+import { autoOps, lineAt, resumeLines, type PlanLine } from "./spray/plan";
 import type { AutoLive } from "./curriculum/curriculum";
 import { CourseAnalysis, type AnalysisMark } from "./ui/CourseAnalysis";
 import { MissionEndBanner } from "./ui/MissionEnd";
@@ -593,6 +593,18 @@ export default function App() {
     autoInfoRef.current = v;
     setAutoInfoState(v);
   };
+  /** 배터리 교체 횟수(회차 단계 확인) */
+  const [batterySwaps, setBatterySwaps] = useState(0);
+  /** 지금 자동 비행의 계획(중단점에서 이어 할 때 다시 쓴다) */
+  const autoPlanRef = useRef<{ lines: PlanLine[]; speed: number; height: number; kind: "auto" | "ab" } | null>(null);
+  /** 약액·배터리가 모자라 남긴 중단점(몇 번째 줄의 어디) */
+  const [breakPt, setBreakPt] = useState<{
+    line: number;
+    at: [number, number];
+    reason: "liquid" | "battery";
+  } | null>(null);
+  /** 지금 자동 비행이 중단점을 남기고 돌아오는 비행인지 */
+  const returningRef = useRef(false);
   /** 사람 접근 알림 시각(ms, performance.now), 자동 비행 시작 시각(sim s) */
   const intrusionRt = useRef({ at: 0, startT: 0 });
   const onAutoPausedRef = useRef<() => void>(() => {});
@@ -654,10 +666,20 @@ export default function App() {
       else {
         setDemoSegs(null);
         setDemoTitle(null);
-        if (autoRef.current) {
+        if (autoRef.current && returningRef.current) {
+          // 중단점을 남기고 돌아오는 비행이 끝남: 작업은 아직
+          autoRef.current = null;
+          setAutoState(null);
+          returningRef.current = false;
+          toastRef.current(
+            "이착륙장에 돌아왔습니다 — 시동을 끄고 약액을 채우거나 배터리를 바꾼 뒤, 이륙해 '중단점에서 이어 하기'를 누르세요",
+            "info",
+          );
+        } else if (autoRef.current) {
           autoRef.current = null;
           setAutoState(null);
           setAutoInfo({ ...autoInfoRef.current, done: true });
+          setBreakPt(null);
           sceneRef.current?.spray?.showIntruder(null);
           toastRef.current("자동 비행을 마쳤습니다", "ok");
         }
@@ -1324,6 +1346,54 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
 
+  // 자동 비행 비상: GPS 끊김 → 자동 비행 중지(직접 조종), 약액 소진·배터리 부족 → 중단점을 남기고 귀환
+  useEffect(() => {
+    // 상태(autoState)는 한 박자 늦을 수 있어 ref로 본다: 귀환을 마치고 내린 직전 화면이 또 귀환을 걸지 않게
+    const au = autoRef.current;
+    if (!au || au.paused || returningRef.current || !hud || hud.onGround || !sprayHud) return;
+    if (!hud.gps.signal) {
+      simRef.current?.demo(false);
+      setAuto(null);
+      setAutoInfo({ ...autoInfoRef.current, gps: "lost" });
+      toastRef.current(
+        "GPS 끊김 — 자동 비행이 멈췄습니다. 자세모드로 직접 조종해 이착륙장에 내리고 시동을 끄세요",
+        "bad",
+      );
+      speak("GPS 끊김. 자동 비행 중지. 직접 조종해 착륙하세요.", { mode: "interrupt" });
+      return;
+    }
+    const batt = sprayHud[SPRAY.batteryPct] ?? -1;
+    if (batt >= 0 && batt < sprayHud[SPRAY.reservePct]) breakAndReturn("battery");
+    else if (sprayHud[SPRAY.liquidL] <= 0.02) breakAndReturn("liquid");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
+
+  // 회차: 자동 비행을 시작하고 정해진 시간이 지나면 GPS가 끊긴다. 끊긴 뒤 이착륙장에 내려 시동을 끄면 신호가 돌아온다
+  useEffect(() => {
+    if (!hud || !sprayMode) return;
+    const ai = autoInfoRef.current;
+    const after = lesson?.week.setup.gps_loss_after_s;
+    if (
+      after !== undefined &&
+      autoState &&
+      !autoState.paused &&
+      ai.gps !== "lost" &&
+      ai.gps !== "landed" &&
+      gpsSignal &&
+      hud.t - intrusionRt.current.startT > after
+    )
+      setGpsSignal(false);
+    if (ai.gps === "lost" && hud.onGround && !hud.armed) {
+      const pad = site().map.pad;
+      if (Math.hypot(hud.x - pad[0], hud.y - pad[1]) <= 3) {
+        setAutoInfo({ ...ai, gps: "landed" });
+        setGpsSignal(true);
+        toastRef.current("잘 내렸습니다 — GPS 신호가 돌아왔습니다", "ok");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
+
   // 방제 심화: 자동 비행을 시작하고 25초 넘게 지나 살포 중이면 사람이 논으로 들어온다 → 3초 안에 멈춰야
   useEffect(() => {
     if (!lesson?.week.setup.intrusion || !autoState || autoState.paused || !hud || !sprayHud) return;
@@ -1395,7 +1465,7 @@ export default function App() {
               zoneMl: (sprayStats?.zones ?? []).reduce((n, z) => n + z.liters, 0) * 1000,
               calcPassed: sprayQuiz.calc,
               judgePassed: sprayQuiz.judge,
-              auto: autoInfo,
+              auto: { ...autoInfo, swaps: batterySwaps },
             }
           : undefined,
         camera: searchMode || reconMode ? { pitch: gimbal.pitch, zoom: gimbal.zoom, thermal } : undefined,
@@ -1928,9 +1998,12 @@ export default function App() {
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
     if (sprayModeRef.current) {
       setAutoInfo(NO_AUTO);
+      setBreakPt(null);
+      setBatterySwaps(0);
       sceneRef.current?.spray?.showIntruder(null);
       const sim = simRef.current;
       if (w.setup.liquid !== undefined) sim?.sprayLiquid(w.setup.liquid);
+      sim?.sprayBattery(w.setup.battery ?? 100);
       const link = !!w.setup.speed_link;
       setSprayLink(link);
       sim?.sprayLink(link, site().planSpeed);
@@ -2404,10 +2477,18 @@ export default function App() {
   };
 
   /** 방제 자동 비행 시작(작업 계획의 줄): 지금 자리에서 줄마다 살포하며 날고 이착륙장으로 돌아와 착륙 */
-  const startAuto = (lines: PlanLine[], speed: number, height: number, kind: "auto" | "ab" = "auto") => {
+  const startAuto = (
+    lines: PlanLine[],
+    speed: number,
+    height: number,
+    kind: "auto" | "ab" = "auto",
+    opts: { resume?: boolean } = {},
+  ) => {
     const sim = simRef.current;
     const s = sim?.latest;
     if (!sim || !s || s[STATE.onGround] > 0.5) return;
+    if (!opts.resume) autoPlanRef.current = { lines, speed, height, kind };
+    returningRef.current = false;
     const f = site().map.fields[0];
     const tr = searchTerrainRef.current;
     const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
@@ -2435,12 +2516,69 @@ export default function App() {
     setOpenPanel(null);
     setDemoTitle(`자동 비행 · ${lines.length}줄`);
     setAuto({ paused: false });
-    setAutoInfo({ started: kind, done: false, intrusion: "none" });
+    setAutoInfo(
+      opts.resume
+        ? { ...autoInfoRef.current, done: false, resumed: true }
+        : { started: kind, done: false, intrusion: "none", gps: autoInfoRef.current.gps },
+    );
+    if (!opts.resume) setBreakPt(null);
     intrusionRt.current = { at: 0, startT: s[STATE.t] };
     sim.autoStart(JSON.stringify(ops));
-    speak(`자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`, {
-      mode: "interrupt",
-    });
+    speak(
+      opts.resume
+        ? `중단점에서 이어 합니다. 남은 ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다.`
+        : `자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`,
+      { mode: "interrupt" },
+    );
+  };
+  /** 비행 고도 함수와 이착륙장·안전 고도(자동 비행 경로용) */
+  const autoGeom = (height: number) => {
+    const f = site().map.fields[0];
+    const tr = searchTerrainRef.current;
+    const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
+    const z = (x: number, y: number) => ground(x, y) + f.crop_height_m + height;
+    const pad = site().map.pad;
+    return { z, pad, safe: site().map.safe_alt_m ?? z(pad[0], pad[1]) };
+  };
+  /** 약액이 떨어지거나 배터리가 귀환 기준 아래로: 중단점을 남기고 이착륙장으로 돌아와 착륙(실제 방제 드론처럼) */
+  const breakAndReturn = (reason: "liquid" | "battery") => {
+    const sim = simRef.current;
+    const s = sim?.latest;
+    const plan = autoPlanRef.current;
+    if (!sim || !s || !plan || !autoRef.current || returningRef.current || s[STATE.onGround] > 0.5) return;
+    const at: [number, number] = [s[STATE.x], s[STATE.y]];
+    // 이어 하는 비행에서 또 멈추면 원래 계획에서 지금 자리의 줄을 찾는다
+    setBreakPt({ line: lineAt(plan.lines, at), at, reason });
+    setAutoInfo({ ...autoInfoRef.current, broke: reason });
+    const g = autoGeom(plan.height);
+    const ops = autoOps(
+      { x: at[0], y: at[1], alt: s[STATE.skidAlt], heading: s[STATE.headingDeg] },
+      [],
+      plan.speed,
+      g.z,
+      g.pad,
+      g.safe,
+    );
+    returningRef.current = true;
+    sim.spraySwitch(false);
+    setAuto({ paused: false });
+    setDemoTitle(reason === "liquid" ? "귀환 · 약액 소진(중단점 저장)" : "귀환 · 배터리 부족(중단점 저장)");
+    sim.autoStart(JSON.stringify(ops));
+    const why = reason === "liquid" ? "약액이 떨어졌습니다" : "배터리가 귀환 기준 아래로 내려갔습니다";
+    toastRef.current(`${why} — 중단점을 저장하고 이착륙장으로 돌아옵니다`, "warn");
+    speak(`${why}. 중단점을 저장하고 돌아옵니다.`, { mode: "interrupt" });
+  };
+  /** 중단점에서 이어 하기: 이륙한 뒤 남은 줄을 같은 속도·높이로 */
+  const resumeFromBreak = () => {
+    const plan = autoPlanRef.current;
+    if (!plan || !breakPt) return;
+    const lines = resumeLines(plan.lines, breakPt.line, breakPt.at);
+    if (!lines.length) {
+      setBreakPt(null);
+      toastRef.current("남은 줄이 없습니다 — 작업이 끝났습니다", "info");
+      return;
+    }
+    startAuto(lines, plan.speed, plan.height, plan.kind, { resume: true });
   };
   const pauseAuto = (on: boolean) => {
     simRef.current?.autoPause(on);
@@ -4103,6 +4241,12 @@ export default function App() {
               simRef.current?.sprayLiquid(0);
               toastRef.current("탱크를 비웠습니다", "info");
             }}
+            battery={(sprayHud?.[SPRAY.batteryPct] ?? -1) >= 0 ? sprayHud![SPRAY.batteryPct] : null}
+            onBattery={() => {
+              simRef.current?.sprayBattery(100);
+              setBatterySwaps((n) => n + 1);
+              toastRef.current("배터리를 가득 찬 것으로 바꿨습니다", "ok");
+            }}
             onFill={() => {
               simRef.current?.sprayFill(1000);
               toastRef.current("약액을 가득 채웠습니다 — 기체가 그만큼 무거워집니다", "ok");
@@ -4334,6 +4478,22 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {sprayMode && breakPt && !autoState && !rp && (
+        <div className="panel break-bar" role="region" aria-label="중단점">
+          <span>
+            ⏯ 중단점: {breakPt.line + 1}번째 줄({breakPt.reason === "liquid" ? "약액 소진" : "배터리 부족"})
+          </span>
+          <button
+            className="on"
+            disabled={!hud || hud.onGround}
+            title={hud?.onGround ? "약액을 채우고(배터리를 바꾸고) 이륙한 뒤 누르세요" : undefined}
+            onClick={resumeFromBreak}
+          >
+            중단점에서 이어 하기
+          </button>
+          <button onClick={() => setBreakPt(null)}>지우기</button>
         </div>
       )}
       {guideStartOpen && (

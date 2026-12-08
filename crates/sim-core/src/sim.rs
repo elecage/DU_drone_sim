@@ -222,6 +222,26 @@ impl Sim {
                 DT,
             );
             self.airframe.mass_kg = sp.mass_kg();
+            // 배터리: 시동이 걸려 있으면 추력만큼(정찰과 같은 모델), 꺼져 있으면 전자 장비만
+            if sp.cfg.battery_wh.is_some() {
+                let p = if self.controller.armed {
+                    let kt = self.airframe.k_thrust();
+                    let n = self.layout.len();
+                    let thrusts: Vec<f64> =
+                        self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
+                    crate::recon::power_w(
+                        &thrusts,
+                        self.airframe.rotors.prop_diameter_m,
+                        sp.cfg.electronics_w,
+                    )
+                } else {
+                    sp.cfg.electronics_w * 0.2
+                };
+                sp.drain(p, !self.state.on_ground, DT);
+                if sp.battery_pct() == Some(0.0) && !self.state.on_ground && !self.state.crashed {
+                    self.damage.battery_out(&mut self.state, t_now);
+                }
+            }
         }
         // FPV: 게이트 통과·랩 시간
         if let Some(run) = self.fpv.as_mut() {

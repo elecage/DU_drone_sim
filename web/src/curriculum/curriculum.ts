@@ -68,6 +68,14 @@ export interface StepCheck {
   auto_done?: boolean;
   /** 사람 접근 알림에 정해진 시간(3초) 안에 자동 비행을 멈췄다 */
   intrusion_ok?: boolean;
+  /** 약액이 떨어져(liquid)·배터리가 귀환 기준 아래로(battery) 중단점을 남기고 돌아왔다 */
+  auto_break?: "liquid" | "battery";
+  /** 중단점에서 이어 하기로 자동 비행을 끝까지 마쳤다 */
+  auto_resumed?: boolean;
+  /** 배터리를 바꿨다 */
+  battery_swapped?: boolean;
+  /** 자동 비행 중 GPS가 끊긴 뒤 직접 조종해 이착륙장에 내려 시동을 껐다 */
+  gps_loss_landed?: boolean;
   // ── FPV 과정 ──
   /** 시점(FPV 고글 화면) */
   view?: "fpv";
@@ -132,6 +140,14 @@ export interface AutoLive {
   done: boolean;
   /** none 아직, pending 알림 중, ok 3초 안에 멈춤, late 늦음 */
   intrusion: "none" | "pending" | "ok" | "late";
+  /** 약액·배터리가 모자라 자동으로 중단점을 남기고 돌아온 이유(없으면 null) */
+  broke?: "liquid" | "battery" | null;
+  /** 중단점에서 이어 한 자동 비행 */
+  resumed?: boolean;
+  /** 자동 비행 중 GPS가 끊겼고(lost), 직접 조종해 이착륙장에 내려 시동을 껐다(landed) */
+  gps?: "none" | "lost" | "landed";
+  /** 이번 연습에서 배터리를 바꾼 횟수 */
+  swaps?: number;
 }
 
 /** 수색·정찰 단계 확인에 쓰는 상태(짐벌·수색 기록·정찰 기록) */
@@ -183,6 +199,10 @@ export interface Week {
     terrain?: string;
     /** 방제 심화: 자동 비행 중 사람이 논으로 들어온다(알림 → 3초 안에 멈춰야) */
     intrusion?: boolean;
+    /** 방제: 시작 배터리(%) — 낮게 주면 작업 중 귀환 기준 아래로 내려간다 */
+    battery?: number;
+    /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
+    gps_loss_after_s?: number;
     /** 수색: 밤, 날씨 */
     night?: boolean;
     weather?: "clear" | "fog" | "rain";
@@ -356,6 +376,18 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       ok: au?.started === c.auto_started,
     });
   if (c.auto_done) out.push({ label: "자동 비행을 끝까지 마침", ok: !!au?.done });
+  if (c.auto_break)
+    out.push({
+      label:
+        c.auto_break === "liquid"
+          ? "약액이 떨어져 중단점을 남기고 이착륙장으로 돌아옴"
+          : "배터리가 귀환 기준 아래로 내려가 중단점을 남기고 돌아옴",
+      ok: au?.broke === c.auto_break,
+    });
+  if (c.battery_swapped) out.push({ label: "배터리 교체", ok: (au?.swaps ?? 0) > 0 });
+  if (c.auto_resumed) out.push({ label: "중단점에서 이어 해 끝까지 마침", ok: !!au?.resumed && !!au?.done });
+  if (c.gps_loss_landed)
+    out.push({ label: "GPS가 끊긴 뒤 직접 조종해 이착륙장에 착륙·시동 끔", ok: au?.gps === "landed" });
   if (c.intrusion_ok)
     out.push({
       label:
