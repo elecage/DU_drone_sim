@@ -546,8 +546,9 @@ export default function App() {
       setSearchStats(g.stats);
     };
     sim.onReconStats = setReconStats;
-    sim.onReconAnswer = (_poi, ok) => {
-      if (ok) sim.reconStats();
+    sim.onReconAnswer = (_poi, result) => {
+      if (result === 0) sim.reconStats();
+      else if (result === 2) toastRef.current("이미 답한 지점입니다 — 한 번 고른 답은 바꿀 수 없습니다", "warn");
       else toastRef.current("아직 충분히 관찰하지 않은 지점입니다 — 카메라로 더 가까이·오래 보세요", "warn");
     };
     sim.onSearchReport = (r) => {
@@ -1752,6 +1753,12 @@ export default function App() {
       fpvModeRef.current ? (FPV_COURSE.start_heading_deg ?? 0) : 0,
     );
     sceneRef.current?.overlay?.clearTrails();
+    // 정찰은 리셋하면 임무를 처음부터(배터리 새로): 경고·지난 결과도 처음부터
+    if (reconModeRef.current) {
+      batteryWarned.current = 0;
+      setReconStats(null);
+      setReconPanel(null);
+    }
   };
 
   /** 방제 실무로: 하던 연습·데모·가이드를 멈추고 방제 연습장(논)으로 옮긴다. 기록 중에 취소하면 false */
@@ -2847,16 +2854,7 @@ export default function App() {
         />
       )}
       {reconMode && reconPanel === "result" && reconStats && !rp && (
-        <ReconResult
-          map={RECON_MAP}
-          s={reconStats}
-          onRetry={() => {
-            setReconPanel(null);
-            batteryWarned.current = 0;
-            resetToPad();
-          }}
-          onClose={() => setReconPanel(null)}
-        />
+        <ReconResult map={RECON_MAP} s={reconStats} onRetry={() => resetToPad()} onClose={() => setReconPanel(null)} />
       )}
       {searchMode && searchHud && !rp && <SearchBar ss={searchHud} />}
       {searchResult && searchMode && searchStats && !rp && (

@@ -66,7 +66,7 @@ export const MAX_MOTORS = 8;
 export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
-export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree";
+export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;
@@ -173,7 +173,7 @@ export type FromWorker =
       search?: Float64Array;
       recon?: Float64Array;
     }
-  | { type: "reconAnswer"; poi: number; ok: boolean }
+  | { type: "reconAnswer"; poi: number; result: number }
   | { type: "reconStats"; stats: ReconStats | null }
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }

@@ -247,12 +247,12 @@ impl WasmSim {
         }
     }
 
-    /// 식별 문제 답: 관찰을 마친 지점이면 받고 true
-    pub fn recon_answer(&mut self, poi: u32, choice: u32) -> bool {
+    /// 식별 문제 답: 0 받음, 1 아직 관찰 못 함(또는 정찰 아님), 2 이미 답함(바꿀 수 없음)
+    pub fn recon_answer(&mut self, poi: u32, choice: u32) -> u8 {
         self.sim
             .recon
             .as_mut()
-            .is_some_and(|r| r.answer(poi as usize, choice as usize))
+            .map_or(1, |r| r.answer(poi as usize, choice as usize) as u8)
     }
 
     /// 정찰 결과(JSON)

@@ -40,17 +40,22 @@ export function ReconIdentify({
       </div>
       <div className="muted small">
         관심 지점을 짐벌 카메라로 식별 거리 안에서 {map.observe_s}초 넘게 담으면 답할 수 있습니다. 줌을 쓰면 더 멀리서
-        식별합니다.
+        식별합니다. 한 번 고른 답은 바꿀 수 없습니다.
       </div>
       <ol className="judge-cases">
         {map.pois.map((p, i) => {
           const r = stats?.pois[i];
           const observed = !!r?.observed;
+          const answered = r?.answered != null;
           return (
             <li key={p.id} role="group" aria-label={`관심 지점 ${p.name}`}>
               <strong>{p.name}</strong>{" "}
               <span className={observed ? "ok small" : "muted small"}>
-                {observed ? "✓ 관찰함" : `관찰 ${(r?.observed_s ?? 0).toFixed(1)} / ${map.observe_s}초`}
+                {answered
+                  ? "✓ 답함"
+                  : observed
+                    ? "✓ 관찰함"
+                    : `관찰 ${(r?.observed_s ?? 0).toFixed(1)} / ${map.observe_s}초`}
               </span>
               <div className="small">{p.question}</div>
               {p.options.map((o, k) => (
@@ -58,7 +63,7 @@ export function ReconIdentify({
                   <input
                     type="radio"
                     name={`poi-${i}`}
-                    disabled={!observed}
+                    disabled={!observed || answered}
                     checked={r?.answered === k}
                     onChange={() => onAnswer(i, k)}
                   />{" "}

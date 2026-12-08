@@ -222,6 +222,7 @@ impl Sim {
                 skid,
                 self.state.heading_rad(),
                 !self.state.on_ground,
+                self.state.crashed,
                 if self.controller.armed { p } else { 5.0 },
                 DT,
             );

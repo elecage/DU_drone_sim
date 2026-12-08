@@ -14,7 +14,8 @@ export class SimClient {
   onSearchReport?: (result: number) => void;
   /** 정찰 상태(RECON 칸 순서), 정찰이 아니면 null */
   latestRecon: Float64Array | null = null;
-  onReconAnswer?: (poi: number, ok: boolean) => void;
+  /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
+  onReconAnswer?: (poi: number, result: number) => void;
   onReconStats?: (stats: import("./protocol").ReconStats | null) => void;
   onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
   onAirframe?: (m: Extract<FromWorker, { type: "airframe" }>) => void;
@@ -53,7 +54,7 @@ export class SimClient {
       else if (m.type === "airframe") this.onAirframe?.(m);
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "searchReport") this.onSearchReport?.(m.result);
-      else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.ok);
+      else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
       else if (m.type === "ready") this.onReady?.(m);

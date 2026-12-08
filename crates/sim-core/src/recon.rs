@@ -85,6 +85,14 @@ pub fn power_w(thrusts_n: &[f64], prop_diameter_m: f64) -> f64 {
     rotor / 0.5 + 40.0
 }
 
+/// 식별 답을 받았는지
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerResult {
+    Accepted = 0,
+    NotObserved = 1,
+    AlreadyAnswered = 2,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PoiResult {
     pub id: String,
@@ -105,7 +113,7 @@ pub struct ReconStats {
     pub pois: Vec<PoiResult>,
     pub battery_pct: f64,
     pub used_wh: f64,
-    /// 출발점 3m 안에 착륙했는지(마지막 기록)
+    /// 출발점 3m 안에 착륙했는지(마지막 기록, 추락은 착륙이 아님)
     pub landed_home: bool,
     /// 배터리가 귀환 기준 아래로 내려간 적이 있는지
     pub below_reserve: bool,
@@ -164,6 +172,7 @@ impl ReconRun {
         skid_alt: f64,
         heading_rad: f64,
         airborne: bool,
+        crashed: bool,
         power_w: f64,
         dt: f64,
     ) {
@@ -182,7 +191,7 @@ impl ReconRun {
             }
         } else if self.was_airborne {
             let s = self.map.start;
-            self.landed_home = (pos.x - s[0]).hypot(pos.y - s[1]) <= 3.0;
+            self.landed_home = !crashed && (pos.x - s[0]).hypot(pos.y - s[1]) <= 3.0;
         }
         self.was_airborne = airborne;
         self.ticks += 1;
@@ -201,16 +210,20 @@ impl ReconRun {
         }
     }
 
-    /// 관찰을 마친(식별 시간 이상) 관심 지점이면 답을 받는다
-    pub fn answer(&mut self, poi: usize, choice: usize) -> bool {
-        let ok = self
-            .observed_s
-            .get(poi)
-            .is_some_and(|&s| s >= self.map.observe_s);
-        if ok {
-            self.answers[poi] = Some(choice);
+    /// 관찰을 마친(식별 시간 이상) 관심 지점이면 답을 받는다. 한 번 고른 답은 바꿀 수 없다
+    /// (결과 창의 정답을 보고 고치지 못하게).
+    pub fn answer(&mut self, poi: usize, choice: usize) -> AnswerResult {
+        let Some(&seen) = self.observed_s.get(poi) else {
+            return AnswerResult::NotObserved;
+        };
+        if self.answers[poi].is_some() {
+            return AnswerResult::AlreadyAnswered;
         }
-        ok
+        if seen < self.map.observe_s {
+            return AnswerResult::NotObserved;
+        }
+        self.answers[poi] = Some(choice);
+        AnswerResult::Accepted
     }
 
     pub fn aim(&self, pos: DVec3, heading_rad: f64) -> Option<[f64; 2]> {
@@ -280,6 +293,7 @@ mod tests {
             w1[2],
             0.0,
             true,
+            false,
             1000.0,
             dt,
         );
@@ -291,13 +305,14 @@ mod tests {
                 w[2],
                 0.0,
                 true,
+                false,
                 1000.0,
                 dt,
             );
         }
         assert_eq!(run.next_wp, map.waypoints.len());
         // 관찰 전에는 답을 받지 않는다
-        assert!(!run.answer(0, map.pois[0].answer));
+        assert_eq!(run.answer(0, map.pois[0].answer), AnswerResult::NotObserved);
         // 관심 지점 바로 위 15m에서 아래를 4초 보면 관찰 완료
         run.camera = Camera {
             pitch_deg: 90.0,
@@ -311,16 +326,34 @@ mod tests {
                 15.0,
                 0.0,
                 true,
+                false,
                 1000.0,
                 dt,
             );
         }
         assert!(run.observed_s[0] >= map.observe_s);
-        assert!(run.answer(0, map.pois[0].answer));
+        assert_eq!(run.answer(0, map.pois[0].answer), AnswerResult::Accepted);
+        // 한 번 고른 답은 바꿀 수 없다
+        assert_eq!(run.answer(0, 0), AnswerResult::AlreadyAnswered);
         let st = run.stats();
         assert!(st.pois[0].correct && !st.pois[1].observed);
         assert!(!st.pass, "다른 지점·귀환이 남음");
         // 배터리: 1000W로 지금까지 쓴 만큼 줄었다
         assert!(st.battery_pct < 100.0 && st.used_wh > 1.0);
+    }
+
+    #[test]
+    fn landing_home_counts_but_crash_does_not() {
+        let map = test_map();
+        let s = map.start;
+        let at = DVec3::new(s[0] + 1.0, s[1], 0.5);
+        let mut run = ReconRun::new(map.clone());
+        run.step(0.0, at, 2.0, 0.0, true, false, 1000.0, 0.001);
+        run.step(0.0, at, 0.0, 0.0, false, false, 1000.0, 0.001);
+        assert!(run.landed_home);
+        let mut run = ReconRun::new(map);
+        run.step(0.0, at, 2.0, 0.0, true, false, 1000.0, 0.001);
+        run.step(0.0, at, 0.0, 0.0, false, true, 1000.0, 0.001);
+        assert!(!run.landed_home, "추락은 귀환 착륙이 아님");
     }
 }
