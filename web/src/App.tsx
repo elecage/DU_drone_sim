@@ -36,6 +36,7 @@ import {
   sprayBounds,
 } from "./map2d/layers";
 import { SprayCalc } from "./ui/SprayCalc";
+import { CourseAnalysis, type AnalysisMark } from "./ui/CourseAnalysis";
 import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { MissionRecorder, missionAt, type MissionLog } from "./replay/mission";
@@ -560,6 +561,15 @@ export default function App() {
   /** 지나온 길(0.1초마다, 과정 연습장에서만): 미니맵·살포 분석 */
   const trailRef = useRef<TrailPt[]>([]);
   const [analysisTrail, setAnalysisTrail] = useState<TrailPt[]>([]);
+  /** FPV·수색·정찰 비행 분석 창 */
+  const [courseAnalysis, setCourseAnalysis] = useState(false);
+  const openCourseAnalysis = () => {
+    simRef.current?.searchGrid();
+    simRef.current?.reconStats();
+    simRef.current?.fpvLaps();
+    setAnalysisTrail(trailRef.current.slice());
+    setCourseAnalysis(true);
+  };
   /** 수색: 본 곳 격자(미니맵) */
   const searchSeenRef = useRef<{ grid: Uint8Array; info: GridInfo } | null>(null);
   const [sprayHeat, setSprayHeat] = useState(true);
@@ -947,7 +957,11 @@ export default function App() {
             }
             const last = tr[tr.length - 1];
             if (!last || Math.hypot(x - last.x, y - last.y) > 0.05 || on !== !!last.on) {
-              tr.push({ x, y, t: s[STATE.t], on, warn });
+              // 시간 그래프용 값: 수색은 본 면적(%), 정찰은 배터리(%)
+              const sv = sim.latestSearch?.[SEARCH.coverage];
+              const rv = sim.latestRecon?.[RECON.battery];
+              const v = sv !== undefined ? sv * 100 : rv;
+              tr.push({ x, y, t: s[STATE.t], on, warn, v });
               if (tr.length > 60_000) tr.splice(0, 10_000);
             }
           }
@@ -2595,6 +2609,7 @@ export default function App() {
     trailRef.current.length = 0;
     searchSeenRef.current = null;
     setSprayAnalysis(false);
+    setCourseAnalysis(false);
     resetMission();
     const ok =
       id === "spray" || id === "forest"
@@ -2652,6 +2667,7 @@ export default function App() {
     else if (sprayTool) setSprayTool(null);
     else if (fpvResult) setFpvResult(false);
     else if (sprayAnalysis) setSprayAnalysis(false);
+    else if (courseAnalysis) setCourseAnalysis(false);
     else if (fpvEditing) setFpvEditing(null);
     else if (fpvCoursesOpen) setFpvCoursesOpen(false);
     else if (searchMapsOpen) setSearchMapsOpen(false);
@@ -2926,6 +2942,218 @@ export default function App() {
     if (!st) return null;
     return { x: st[STATE.x], y: st[STATE.y], heading: st[STATE.headingDeg], trail: trailRef.current };
   };
+  /** FPV·수색·정찰 비행 분석(지도·시간 그래프·과정별 표) */
+  const renderCourseAnalysis = () => {
+    const close = () => setCourseAnalysis(false);
+    const tr = analysisTrail;
+    const seriesOf = (name: string, unit: string, ref?: { v: number; label: string }) => {
+      const pts = tr.filter((p) => p.v !== undefined).map((p) => [p.t, p.v!] as [number, number]);
+      return pts.length > 1 ? { name, unit, points: pts, refLine: ref } : undefined;
+    };
+    const fmtS = (v: number) => `${v.toFixed(2)}초`;
+    if (fpvMode) {
+      const laps = fpvLaps?.laps ?? [];
+      const best = laps.length ? Math.min(...laps) : null;
+      const speeds = tr.slice(1).map((p, i) => {
+        const a = tr[i];
+        const dt = p.t - a.t;
+        return [p.t, dt > 1e-3 && dt < 2 ? Math.hypot(p.x - a.x, p.y - a.y) / dt : 0] as [number, number];
+      });
+      return (
+        <CourseAnalysis
+          title="FPV 비행 분석"
+          subtitle="랩 기록과 코스 위 비행 선을 함께 봅니다(빠른 곳 짙은 주황)"
+          bounds={fpvBounds(fpvCourse)}
+          drawBase={(ctx, v) => drawFpv(ctx, v, fpvCourse, -1)}
+          trail={tr}
+          series={speeds.length > 1 ? { name: "속도", unit: "m/s", points: speeds } : undefined}
+          onClose={close}
+        >
+          <section>
+            <h4>랩</h4>
+            {laps.length ? (
+              <table className="list">
+                <tbody>
+                  {laps.map((t, i) => (
+                    <tr key={i}>
+                      <td>{i + 1}랩</td>
+                      <td className={t === best ? "num ok" : "num"}>{fmtS(t)}</td>
+                      <td className="num muted">
+                        {best !== null && t !== best ? `+${(t - best).toFixed(2)}` : "최고"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="muted small">아직 마친 랩이 없습니다.</div>
+            )}
+          </section>
+          <section>
+            <h4>지금 랩 게이트 구간</h4>
+            {fpvLaps?.splits.length ? (
+              <table className="list">
+                <tbody>
+                  {fpvLaps.splits.map((t, i) => (
+                    <tr key={i}>
+                      <td>{i + 1}번 게이트</td>
+                      <td className="num">{fmtS(t)}</td>
+                      <td className="num muted">{i ? `+${(t - fpvLaps.splits[i - 1]).toFixed(2)}` : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="muted small">출발 게이트를 지나면 게이트마다 시간이 쌓입니다.</div>
+            )}
+            <div className="muted small">
+              비행 선이 게이트 사이에서 크게 휘거나 느려지는(옅은 색) 곳이 시간을 잃는 곳입니다.
+            </div>
+          </section>
+        </CourseAnalysis>
+      );
+    }
+    if (searchMode) {
+      const st = searchStatsRef.current;
+      const marks: AnalysisMark[] = [
+        ...(st?.targets ?? []).map(
+          (t) => ({ x: t.pos[0], y: t.pos[1], kind: t.found_at !== null ? "ok" : "bad" }) as AnalysisMark,
+        ),
+        ...(st?.reports ?? [])
+          .filter((r) => r.target === null)
+          .map((r) => ({ x: r.aim[0], y: r.aim[1], kind: "info", label: "오보" }) as AnalysisMark),
+      ];
+      return (
+        <CourseAnalysis
+          title="수색 분석"
+          subtitle="본 곳(파랑)·놓친 실종자(빨강)·찾은 실종자(초록)·오보(흰 점)와 비행 선을 함께 봅니다"
+          bounds={searchBounds(searchMapRef.current)}
+          drawBase={(ctx, v) =>
+            drawSearch(
+              ctx,
+              v,
+              searchMapRef.current,
+              searchSeenRef.current,
+              searchTerrainRef.current,
+              simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
+            )
+          }
+          trail={tr}
+          marks={marks}
+          series={seriesOf("본 면적", "%")}
+          onClose={close}
+        >
+          <section>
+            <h4>요약</h4>
+            <table className="list">
+              <tbody>
+                <tr>
+                  <td>본 면적</td>
+                  <td className="num">{Math.round((st?.coverage ?? 0) * 100)}%</td>
+                </tr>
+                <tr>
+                  <td>찾은 실종자</td>
+                  <td className="num">
+                    {st?.found ?? 0} / {st?.total ?? 0}
+                  </td>
+                </tr>
+                <tr>
+                  <td>오보</td>
+                  <td className={st?.false_reports ? "num bad" : "num"}>{st?.false_reports ?? 0}</td>
+                </tr>
+                <tr>
+                  <td>보고도 지나친 실종자</td>
+                  <td className={st?.missed_seen ? "num bad" : "num"}>{st?.missed_seen ?? 0}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          <section>
+            <h4>실종자</h4>
+            <table className="list">
+              <tbody>
+                {(st?.targets ?? []).map((t, i) => (
+                  <tr key={i}>
+                    <td>
+                      {i + 1}. {["누움", "앉음", "서서 손짓", "걷기"][t.pose] ?? ""}
+                    </td>
+                    <td className={t.found_at !== null ? "num ok" : "num bad"}>
+                      {t.found_at !== null ? `${t.found_at.toFixed(0)}초에 발견` : t.seen ? "보고 지나침" : "못 봄"}
+                    </td>
+                    <td className="num muted">{t.error_m !== null ? `오차 ${t.error_m.toFixed(1)}m` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="muted small">
+              빨간 점 둘레에 파란(본 곳) 칸이 없으면 그곳을 보지 않은 것, 파란 칸 안에 있으면 보고도 알아보지 못한
+              것입니다.
+            </div>
+          </section>
+        </CourseAnalysis>
+      );
+    }
+    const rs = reconStats;
+    return (
+      <CourseAnalysis
+        title="정찰 분석"
+        subtitle="경로점·관심 지점과 비행 선, 배터리 변화를 함께 봅니다"
+        bounds={reconBounds(RECON_MAP)}
+        drawBase={(ctx, v) =>
+          drawRecon(
+            ctx,
+            v,
+            RECON_MAP,
+            -1,
+            rs?.pois.map((p) => p.observed),
+          )
+        }
+        trail={tr}
+        series={seriesOf("배터리", "%", { v: RECON_MAP.reserve_pct, label: `귀환 기준 ${RECON_MAP.reserve_pct}%` })}
+        onClose={close}
+      >
+        <section>
+          <h4>경로점</h4>
+          <table className="list">
+            <tbody>
+              {Array.from({ length: rs?.waypoints_total ?? 0 }, (_, i) => (
+                <tr key={i}>
+                  <td>{i + 1}번</td>
+                  <td className={rs?.waypoint_times[i] !== undefined ? "num ok" : "num muted"}>
+                    {rs?.waypoint_times[i] !== undefined ? `${rs.waypoint_times[i].toFixed(0)}초` : "안 지남"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h4>관심 지점</h4>
+          <table className="list">
+            <tbody>
+              {(rs?.pois ?? []).map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td className="num">관찰 {p.observed_s.toFixed(1)}초</td>
+                  <td className={p.answered === null ? "num muted" : p.correct ? "num ok" : "num bad"}>
+                    {p.answered === null ? "답 안 함" : p.correct ? "✓ 맞음" : "✗ 틀림"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h4>배터리</h4>
+          <div className="small">
+            남음 {Math.round(rs?.battery_pct ?? 0)}% · 쓴 양 {(rs?.used_wh ?? 0).toFixed(1)} Wh
+            {rs?.below_reserve && <span className="bad"> · 귀환 기준 아래로 내려감</span>}
+          </div>
+        </section>
+      </CourseAnalysis>
+    );
+  };
+
   const minimap = sprayMode ? (
     <Minimap
       bounds={sprayBounds(site().map)}
@@ -3207,6 +3435,9 @@ export default function App() {
                 >
                   📋 임무 결과
                 </button>
+                <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
+                  🔬 비행 분석
+                </button>
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -3262,6 +3493,9 @@ export default function App() {
                 <button className={searchResult ? "on" : ""} onClick={() => showSearchResult(!searchResult)}>
                   📋 수색 결과
                 </button>
+                <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
+                  🔬 비행 분석
+                </button>
                 <button onClick={newSearch}>🔄 새 수색</button>
                 <button
                   className={searchMapsOpen ? "on" : "attn"}
@@ -3301,6 +3535,9 @@ export default function App() {
                   title="난이도별 코스·내 코스 고르기, 코스 편집기"
                 >
                   🏁 코스: {fpvCourse.level || "내 코스"} ▾
+                </button>
+                <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
+                  🔬 비행 분석
                 </button>
                 <button
                   className={demo || briefing ? "on" : ""}
@@ -3732,7 +3969,8 @@ export default function App() {
           onClose={() => setSprayAnalysis(false)}
         />
       )}
-      {scenario !== "exam1" && !rp && !sprayAnalysis && minimap}
+      {courseAnalysis && !rp && (fpvMode || searchMode || reconMode) && renderCourseAnalysis()}
+      {scenario !== "exam1" && !rp && !sprayAnalysis && !courseAnalysis && minimap}
       {mission && scenario !== "exam1" && !rp && (
         <MissionEndBanner
           end={mission}

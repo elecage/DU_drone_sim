@@ -25,6 +25,8 @@ export interface TrailPt {
   t: number;
   on?: boolean;
   warn?: string;
+  /** 시간 그래프 값(수색 본 면적 %, 정찰 배터리 %) */
+  v?: number;
 }
 
 export function boundsOf(points: XY[], margin = 0): Bounds {
