@@ -1072,7 +1072,10 @@ export default function App() {
               view,
               acro,
               laps: fpvHud[FPV.laps],
-              gatesPassed: fpvHud[FPV.laps] * fpvHud[FPV.gates] + fpvHud[FPV.next],
+              // 마지막 게이트를 지나면 next가 0(결승 S)으로 돌아가므로, 랩이 시작된 뒤 next 0은 이번 랩 게이트를 모두 지난 것
+              gatesPassed:
+                fpvHud[FPV.laps] * fpvHud[FPV.gates] +
+                (fpvHud[FPV.next] === 0 && fpvHud[FPV.lapTime] >= 0 ? fpvHud[FPV.gates] : fpvHud[FPV.next]),
             }
           : undefined,
       },
@@ -3114,7 +3117,8 @@ export default function App() {
           course={fpvEditing}
           onSaved={(c, fly) => {
             setFpvEditing(null);
-            if (fly) chooseFpvCourse(c);
+            // 지금 날고 있는 코스를 고쳤으면 그냥 저장해도 바로 바꾼다
+            if (fly || c.id === fpvCourseRef.current.id) chooseFpvCourse(c);
             else toastRef.current(`"${c.title}" 코스를 저장했습니다(🏁 코스에서 고름)`, "ok");
           }}
           onClose={() => setFpvEditing(null)}

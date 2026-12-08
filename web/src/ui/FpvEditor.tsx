@@ -438,7 +438,7 @@ export function FpvEditor({
                     15,
                   )}
                   {num("방향(°)", g.heading_deg, (v) => setGate(sel.i, (q) => ({ ...q, heading_deg: wrap(v) })), 5)}
-                  {num("폭", g.width, (v) => setGate(sel.i, (q) => ({ ...q, width: v })), 0.1, 0.8, 6)}
+                  {num("폭", g.width, (v) => setGate(sel.i, (q) => ({ ...q, width: v })), 0.1, 1, 6)}
                   {num("높이", g.height, (v) => setGate(sel.i, (q) => ({ ...q, height: v })), 0.1, 0.8, 4)}
                 </div>
                 <div className="row">

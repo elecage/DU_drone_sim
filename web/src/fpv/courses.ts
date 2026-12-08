@@ -42,7 +42,8 @@ export function checkCourse(c: unknown): string | null {
   for (const g of o.gates as Record<string, unknown>[]) {
     if (!g || !nums(g.center, 3) || !num(g.heading_deg) || !num(g.width) || !num(g.height))
       return "게이트 모양이 잘못되었습니다";
-    if ((g.width as number) < 0.6 || (g.height as number) < 0.6) return "게이트가 너무 작습니다(0.6m 이상)";
+    // 1m보다 좁으면 기체(220mm급·프로펠러 포함 약 0.35m)가 지나기 어렵고 데모도 기둥을 피해 돌아간다
+    if ((g.width as number) < 1 || (g.height as number) < 0.8) return "게이트가 너무 작습니다(폭 1m·높이 0.8m 이상)";
   }
   if (o.poles !== undefined && (!Array.isArray(o.poles) || !o.poles.every((p) => nums(p, 4))))
     return "깃발 기둥 모양이 잘못되었습니다";

@@ -175,7 +175,7 @@ impl FpvCourse {
 }
 
 /// a → b 직선이 기둥(깃발 여유 0.9m, 문 기둥 0.45m — 문 가운데로 지나는 선은 막히지 않게)에 막히면 옆으로 돌아가는 경유점(없으면 빈 목록)
-fn detour(obstacles: &[Obstacle], a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]> {
+pub fn detour(obstacles: &[Obstacle], a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]> {
     let clear = |p: [f64; 3], q: [f64; 3]| {
         obstacles.iter().all(|o| {
             let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
@@ -206,12 +206,30 @@ fn detour(obstacles: &[Obstacle], a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]> {
         (a[1] + b[1]) / 2.0,
         (a[2] + b[2]) / 2.0,
     ];
-    for off in [2.5, -2.5, 4.0, -4.0, 6.0, -6.0, 9.0, -9.0] {
+    let offsets = [
+        2.5, -2.5, 4.0, -4.0, 6.0, -6.0, 9.0, -9.0, 13.0, -13.0, 18.0, -18.0,
+    ];
+    for off in offsets {
         let v = [m[0] + px * off, m[1] + py * off, m[2]];
         if clear(a, v) && clear(v, b) {
             return vec![v];
         }
     }
+    // 긴 줄(깃발 여러 개)이면 두 경유점(1/4·3/4 지점을 옆으로)
+    for off in offsets {
+        let at = |t: f64| {
+            [
+                a[0] + (b[0] - a[0]) * t + px * off,
+                a[1] + (b[1] - a[1]) * t + py * off,
+                a[2] + (b[2] - a[2]) * t,
+            ]
+        };
+        let (v, w) = (at(0.25), at(0.75));
+        if clear(a, v) && clear(v, w) && clear(w, b) {
+            return vec![v, w];
+        }
+    }
+    // 돌아갈 길이 없으면 곧장(편집기 점검이 막힌 구간을 알려 준다)
     vec![]
 }
 
@@ -450,6 +468,37 @@ mod tests {
             );
             assert_eq!(run.laps.len(), 1, "{}: 다음 게이트 {}", course.id, run.next);
         }
+    }
+
+    /// 두 게이트 사이를 깃발 줄(24m)이 막아도 코스 데모는 돌아가 1랩을 마친다
+    #[test]
+    fn course_demo_goes_around_a_row_of_flags() {
+        use crate::course::{lesson_course, CourseOptions};
+        use crate::pilot::DemoPilot;
+        let mut course =
+            FpvCourse::from_json(include_str!("../../../maps/fpv-1-intro.json")).unwrap();
+        course.poles = (0..17)
+            .map(|i| [-4.0 + 1.5 * i as f64, 19.0, 0.1, 4.0])
+            .collect();
+        let rules = crate::rules::test_rules();
+        let demo =
+            lesson_course(&rules, &course.demo_ops(1, 4.0), CourseOptions::default()).unwrap();
+        let mut sim = fpv_sim();
+        sim.arm(false);
+        sim.obstacles = course.obstacles();
+        sim.fpv = Some(FpvRun::new(course.clone()));
+        let mut pilot = DemoPilot::new(demo);
+        while !pilot.finished() {
+            let k = pilot.step(&sim, crate::sim::DT);
+            sim.set_sticks(k);
+            sim.step();
+        }
+        assert!(
+            !sim.state.crashed && sim.damage.events.is_empty(),
+            "{:?}",
+            sim.damage.events
+        );
+        assert_eq!(sim.fpv.as_ref().unwrap().laps.len(), 1);
     }
 
     #[test]
