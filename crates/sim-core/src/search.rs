@@ -1,0 +1,448 @@
+//! 수색·구조: 짐벌 카메라 시야로 수색 구역을 훑은 면적(커버리지)과, 숨은 대상(실종자) 발견 보고를 채점한다.
+//!
+//! 카메라는 기체 기수 방향을 보고 아래로 `pitch_deg`(0 = 수평, 90 = 바로 아래) 기울어 있으며 짐벌이 롤·피치 흔들림을 잡는다.
+//! 화각은 줌 배율로 좁아지고, 사람을 알아볼 수 있는 거리(`detect_range_m` × 줌)까지만 "본 것"으로 센다.
+//! 학생이 화면 가운데(조준점)에 대상을 두고 발견을 보고하면 조준점과 대상 거리로 판정한다.
+
+use crate::damage::{Obstacle, ObstacleKind};
+use crate::spray::inside;
+use glam::DVec3;
+use serde::{Deserialize, Serialize};
+
+/// 수색 지도(`maps/search-*.json`)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchMap {
+    pub id: String,
+    pub title: String,
+    pub pilot: [f64; 2],
+    pub start: [f64; 2],
+    /// 수색 구역(다각형, m)
+    pub area: Vec<[f64; 2]>,
+    /// 커버리지 격자 칸 크기(m)
+    #[serde(default = "default_cell")]
+    pub cell_m: f64,
+    /// 대상이 숨을 수 있는 자리 후보(이 중 `target_count`개를 고른다)
+    pub candidates: Vec<[f64; 2]>,
+    pub target_count: usize,
+    /// 나무: [x, y, 줄기 반지름(충돌), 높이]
+    #[serde(default)]
+    pub trees: Vec<[f64; 4]>,
+    /// 줌 1배일 때 사람을 알아볼 수 있는 거리(m)
+    #[serde(default = "default_detect")]
+    pub detect_range_m: f64,
+    /// 발견 보고로 인정하는 조준점-대상 거리(m)
+    #[serde(default = "default_report")]
+    pub report_radius_m: f64,
+}
+
+fn default_cell() -> f64 {
+    2.0
+}
+fn default_detect() -> f64 {
+    30.0
+}
+fn default_report() -> f64 {
+    5.0
+}
+
+impl SearchMap {
+    pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(s)
+    }
+    pub fn obstacles(&self) -> Vec<Obstacle> {
+        self.trees
+            .iter()
+            .map(|t| Obstacle {
+                kind: ObstacleKind::Tree,
+                x: t[0],
+                y: t[1],
+                radius: t[2],
+                height: t[3],
+            })
+            .collect()
+    }
+}
+
+/// 짐벌 카메라 설정
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Camera {
+    /// 아래로 기울인 각(도)
+    pub pitch_deg: f64,
+    /// 줌 배율(1 이상)
+    pub zoom: f64,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            pitch_deg: 45.0,
+            zoom: 1.0,
+        }
+    }
+}
+
+/// 줌 1배 화각(도): 가로, 세로
+pub const HFOV_DEG: f64 = 80.0;
+pub const VFOV_DEG: f64 = 60.0;
+
+/// 카메라 축: 앞, 오른쪽, 위(월드 ENU)
+fn axes(heading_rad: f64, pitch_deg: f64) -> (DVec3, DVec3, DVec3) {
+    let p = pitch_deg.to_radians();
+    let (sh, ch) = heading_rad.sin_cos();
+    let f = DVec3::new(sh * p.cos(), ch * p.cos(), -p.sin());
+    let r = DVec3::new(ch, -sh, 0.0);
+    let u = r.cross(f);
+    (f, r, u)
+}
+
+/// 화면 가운데(조준점)가 땅에 닿는 곳. 하늘을 보면 None
+pub fn aim_point(pos: DVec3, heading_rad: f64, cam: Camera) -> Option<[f64; 2]> {
+    let (f, _, _) = axes(heading_rad, cam.pitch_deg);
+    if f.z >= -1e-3 || pos.z <= 0.0 {
+        return None;
+    }
+    let t = -pos.z / f.z;
+    let p = pos + f * t;
+    Some([p.x, p.y])
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Target {
+    pub pos: [f64; 2],
+    /// 발견 보고한 시각(s)
+    pub found_at: Option<f64>,
+    /// 보고한 조준점과의 거리(m)
+    pub error_m: Option<f64>,
+    /// 카메라에 알아볼 수 있게 잡힌 적이 있는지(보고를 놓쳤는지 알려 주기용)
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub t: f64,
+    pub aim: [f64; 2],
+    /// 맞힌 대상 번호(오보면 None)
+    pub target: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchStats {
+    /// 수색 구역 중 알아볼 수 있게 본 면적 비율
+    pub coverage: f64,
+    pub found: usize,
+    pub total: usize,
+    pub false_reports: usize,
+    /// 카메라에 잡혔지만 보고하지 않은 대상 수
+    pub missed_seen: usize,
+    pub targets: Vec<Target>,
+    pub reports: Vec<Report>,
+}
+
+/// 한 번의 수색 기록
+#[derive(Debug, Clone)]
+pub struct SearchRun {
+    pub map: SearchMap,
+    pub camera: Camera,
+    pub targets: Vec<Target>,
+    pub reports: Vec<Report>,
+    /// 격자: 원점(왼쪽 아래), 칸 수
+    x0: f64,
+    y0: f64,
+    nx: usize,
+    ny: usize,
+    /// 칸마다 구역 안(1)·밖(0), 본 적 있음(1)
+    in_area: Vec<u8>,
+    pub seen: Vec<u8>,
+    area_cells: usize,
+    seen_cells: usize,
+    ticks: u32,
+}
+
+/// 몇 스텝마다 시야를 계산할지(1kHz → 10Hz)
+const VIEW_EVERY: u32 = 100;
+
+impl SearchRun {
+    /// `seed`로 후보 자리 중 대상 자리를 고른다(같은 seed면 같은 자리)
+    pub fn new(map: SearchMap, seed: u64) -> Self {
+        let xs = map.area.iter().map(|p| p[0]);
+        let ys = map.area.iter().map(|p| p[1]);
+        let x0 = xs.clone().fold(f64::MAX, f64::min);
+        let x1 = xs.fold(f64::MIN, f64::max);
+        let y0 = ys.clone().fold(f64::MAX, f64::min);
+        let y1 = ys.fold(f64::MIN, f64::max);
+        let c = map.cell_m;
+        let nx = ((x1 - x0) / c).ceil().max(1.0) as usize;
+        let ny = ((y1 - y0) / c).ceil().max(1.0) as usize;
+        let mut in_area = vec![0u8; nx * ny];
+        for j in 0..ny {
+            for i in 0..nx {
+                let (cx, cy) = (x0 + (i as f64 + 0.5) * c, y0 + (j as f64 + 0.5) * c);
+                if inside(&map.area, cx, cy) {
+                    in_area[j * nx + i] = 1;
+                }
+            }
+        }
+        let area_cells = in_area.iter().filter(|&&v| v == 1).count();
+        // 후보를 섞어 앞에서 target_count개(작은 LCG, 결정적)
+        let mut idx: Vec<usize> = (0..map.candidates.len()).collect();
+        let mut s = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        for i in (1..idx.len()).rev() {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let j = ((s >> 33) as usize) % (i + 1);
+            idx.swap(i, j);
+        }
+        let targets = idx
+            .iter()
+            .take(map.target_count.min(map.candidates.len()))
+            .map(|&k| Target {
+                pos: map.candidates[k],
+                found_at: None,
+                error_m: None,
+                seen: false,
+            })
+            .collect();
+        Self {
+            map,
+            camera: Camera::default(),
+            targets,
+            reports: vec![],
+            x0,
+            y0,
+            nx,
+            ny,
+            in_area,
+            seen: vec![0; nx * ny],
+            area_cells,
+            seen_cells: 0,
+            ticks: 0,
+        }
+    }
+
+    pub fn grid_info(&self) -> (f64, f64, f64, usize, usize) {
+        (self.x0, self.y0, self.map.cell_m, self.nx, self.ny)
+    }
+
+    /// 알아볼 수 있는 거리(m)
+    pub fn detect_range(&self) -> f64 {
+        self.map.detect_range_m * self.camera.zoom.max(1.0)
+    }
+
+    /// 점이 지금 카메라 화면 안에 알아볼 수 있게 들어오는지
+    fn in_view(&self, pos: DVec3, heading_rad: f64, p: [f64; 2], range: f64) -> bool {
+        let d = DVec3::new(p[0], p[1], 0.0) - pos;
+        if d.length() > range {
+            return false;
+        }
+        let (f, r, u) = axes(heading_rad, self.camera.pitch_deg);
+        let z = d.dot(f);
+        if z <= 0.0 {
+            return false;
+        }
+        let th = (HFOV_DEG / 2.0).to_radians().tan() / self.camera.zoom.max(1.0);
+        let tv = (VFOV_DEG / 2.0).to_radians().tan() / self.camera.zoom.max(1.0);
+        (d.dot(r) / z).abs() <= th && (d.dot(u) / z).abs() <= tv
+    }
+
+    /// 매 스텝: 날고 있으면 10Hz로 카메라 시야 안의 칸을 "봄"으로 표시한다
+    pub fn step(&mut self, pos: DVec3, heading_rad: f64, airborne: bool) {
+        self.ticks += 1;
+        if self.ticks < VIEW_EVERY {
+            return;
+        }
+        self.ticks = 0;
+        if !airborne {
+            return;
+        }
+        let range = self.detect_range();
+        let c = self.map.cell_m;
+        let i0 = (((pos.x - range - self.x0) / c).floor().max(0.0)) as usize;
+        let i1 = (((pos.x + range - self.x0) / c).ceil().max(0.0) as usize).min(self.nx);
+        let j0 = (((pos.y - range - self.y0) / c).floor().max(0.0)) as usize;
+        let j1 = (((pos.y + range - self.y0) / c).ceil().max(0.0) as usize).min(self.ny);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let k = j * self.nx + i;
+                if self.in_area[k] == 0 || self.seen[k] == 1 {
+                    continue;
+                }
+                let p = [
+                    self.x0 + (i as f64 + 0.5) * c,
+                    self.y0 + (j as f64 + 0.5) * c,
+                ];
+                if self.in_view(pos, heading_rad, p, range) {
+                    self.seen[k] = 1;
+                    self.seen_cells += 1;
+                }
+            }
+        }
+        for k in 0..self.targets.len() {
+            if !self.targets[k].seen && self.in_view(pos, heading_rad, self.targets[k].pos, range) {
+                self.targets[k].seen = true;
+            }
+        }
+    }
+
+    /// 발견 보고: 조준점 가까이(report_radius_m)에 아직 못 찾은 대상이 있고 알아볼 수 있는 거리 안이면 발견, 아니면 오보.
+    /// 맞힌 대상 번호(오보·하늘이면 None)
+    pub fn report(&mut self, t: f64, pos: DVec3, heading_rad: f64) -> Option<usize> {
+        let aim = aim_point(pos, heading_rad, self.camera)?;
+        let range = self.detect_range();
+        let hit = self
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.found_at.is_none())
+            .map(|(k, g)| (k, (g.pos[0] - aim[0]).hypot(g.pos[1] - aim[1])))
+            .filter(|&(k, d)| {
+                d <= self.map.report_radius_m
+                    && self.in_view(pos, heading_rad, self.targets[k].pos, range)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((k, d)) = hit {
+            self.targets[k].found_at = Some(t);
+            self.targets[k].error_m = Some(d);
+        }
+        self.reports.push(Report {
+            t,
+            aim,
+            target: hit.map(|h| h.0),
+        });
+        hit.map(|h| h.0)
+    }
+
+    pub fn coverage(&self) -> f64 {
+        self.seen_cells as f64 / self.area_cells.max(1) as f64
+    }
+
+    pub fn stats(&self) -> SearchStats {
+        let found = self.targets.iter().filter(|g| g.found_at.is_some()).count();
+        SearchStats {
+            coverage: self.coverage(),
+            found,
+            total: self.targets.len(),
+            false_reports: self.reports.iter().filter(|r| r.target.is_none()).count(),
+            missed_seen: self
+                .targets
+                .iter()
+                .filter(|g| g.seen && g.found_at.is_none())
+                .count(),
+            targets: self.targets.clone(),
+            reports: self.reports.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn test_map() -> SearchMap {
+    SearchMap::from_json(include_str!("../../../maps/search-field.json")).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_axes_and_aim_point() {
+        // 기수 0(앞 = +y), 45° 아래, 고도 10m → 조준점은 10m 앞
+        let p = aim_point(DVec3::new(0.0, 0.0, 10.0), 0.0, Camera::default()).unwrap();
+        assert!((p[0]).abs() < 1e-9 && (p[1] - 10.0).abs() < 1e-9, "{p:?}");
+        // 기수 90°(오른쪽), 바로 아래
+        let cam = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+        };
+        let p = aim_point(DVec3::new(3.0, 4.0, 10.0), 90f64.to_radians(), cam).unwrap();
+        assert!((p[0] - 3.0).abs() < 1e-6 && (p[1] - 4.0).abs() < 1e-6);
+        // 수평이면 땅에 닿지 않음
+        let flat = Camera {
+            pitch_deg: 0.0,
+            zoom: 1.0,
+        };
+        assert!(aim_point(DVec3::new(0.0, 0.0, 10.0), 0.0, flat).is_none());
+    }
+
+    #[test]
+    fn coverage_grows_and_reports_score() {
+        let map = test_map();
+        let mut run = SearchRun::new(map.clone(), 7);
+        assert_eq!(run.targets.len(), map.target_count);
+        // 같은 seed면 같은 자리
+        let again = SearchRun::new(map.clone(), 7);
+        assert_eq!(run.targets[0].pos, again.targets[0].pos);
+        assert_eq!(run.coverage(), 0.0);
+        // 지상에서는 세지 않는다
+        for _ in 0..200 {
+            run.step(DVec3::new(0.0, 0.0, 0.05), 0.0, false);
+        }
+        assert_eq!(run.coverage(), 0.0);
+        // 대상 위 20m에서 바로 아래를 보면 그 대상이 보이고, 보고하면 발견
+        let g = run.targets[0].pos;
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+        };
+        let pos = DVec3::new(g[0] + 1.0, g[1], 20.0);
+        for _ in 0..200 {
+            run.step(pos, 0.0, true);
+        }
+        assert!(run.coverage() > 0.0);
+        assert!(run.targets[0].seen);
+        // 조준점이 대상에서 멀면 오보
+        let far = DVec3::new(g[0] + 30.0, g[1] + 30.0, 20.0);
+        assert_eq!(run.report(1.0, far, 0.0), None);
+        assert_eq!(run.report(2.0, pos, 0.0), Some(0));
+        let st = run.stats();
+        assert_eq!(st.found, 1);
+        assert_eq!(st.false_reports, 1);
+        assert!(st.targets[0].error_m.unwrap() < 1.5);
+        // 같은 대상을 다시 보고하면 오보
+        assert_eq!(run.report(3.0, pos, 0.0), None);
+    }
+
+    #[test]
+    fn lawnmower_pattern_covers_most_of_the_area() {
+        // 평행 수색: 고도 25m, 30° 아래 대신 바로 아래(90°)·줌 1, 줄 간격 = 화면 폭보다 조금 좁게
+        let map = test_map();
+        let mut run = SearchRun::new(map.clone(), 1);
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+        };
+        let alt = 25.0;
+        let width = 2.0 * alt * (HFOV_DEG / 2.0).to_radians().tan();
+        let xs: Vec<f64> = map.area.iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = map.area.iter().map(|p| p[1]).collect();
+        let (x0, x1) = (
+            xs.iter().cloned().fold(f64::MAX, f64::min),
+            xs.iter().cloned().fold(f64::MIN, f64::max),
+        );
+        let (y0, y1) = (
+            ys.iter().cloned().fold(f64::MAX, f64::min),
+            ys.iter().cloned().fold(f64::MIN, f64::max),
+        );
+        let mut x = x0 + width * 0.4;
+        let mut north = true;
+        while x < x1 + width * 0.4 {
+            let (ya, yb) = if north { (y0, y1) } else { (y1, y0) };
+            let n = 400;
+            for k in 0..=n {
+                let y = ya + (yb - ya) * k as f64 / n as f64;
+                for _ in 0..VIEW_EVERY {
+                    run.step(
+                        DVec3::new(x, y, alt),
+                        if north { 0.0 } else { std::f64::consts::PI },
+                        true,
+                    );
+                }
+            }
+            x += width * 0.8;
+            north = !north;
+        }
+        assert!(run.coverage() > 0.95, "커버리지 {}", run.coverage());
+        assert!(run.targets.iter().all(|g| g.seen));
+    }
+}
