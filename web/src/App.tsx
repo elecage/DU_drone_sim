@@ -26,6 +26,7 @@ import {
   drawFpv,
   drawRecon,
   drawSearch,
+  drawSearchGuide,
   drawSprayBase,
   drawSprayHeat,
   drawSprayOutlines,
@@ -62,6 +63,7 @@ import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
 import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
 import { HideBtn } from "./ui/Fold";
+import { PATTERN_NAME, PATTERN_REACH_M, patternPoints, patternSpacing, type PatternKind } from "./search/pattern";
 import reconMapJson from "../../maps/recon-site.json";
 import { poiQuestions, type ReconMap } from "./scene/reconfield";
 import { foundOrder, isFound, ReconBar, ReconCard, reconCoreOk, ReconResult } from "./ui/Recon";
@@ -511,6 +513,18 @@ export default function App() {
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
   const reconStatsRef = useRef<ReconStats | null>(null);
+  /** 수색 탐색 패턴 안내: 종류, 꺾는 점, 다음 점 번호 */
+  const [searchPattern, setSearchPatternState] = useState<{
+    kind: PatternKind;
+    points: [number, number][];
+    next: number;
+  } | null>(null);
+  const searchPatternRef = useRef<typeof searchPattern>(null);
+  const setSearchPattern = (p: typeof searchPattern) => {
+    searchPatternRef.current = p;
+    setSearchPatternState(p);
+    sceneRef.current?.search?.setGuide(p?.points ?? null, p?.next ?? 0);
+  };
   /** 숫자키로 보냈지만 아직 결과가 안 온 문항(상황:문항) */
   const pendingAnswers = useRef(new Set<string>());
   /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
@@ -857,6 +871,29 @@ export default function App() {
           "warn",
         );
       else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
+    };
+    // 구조 물품 투하(P): 떨어지는 모습을 보여 주고, 땅에 닿으면 결과를 알린다
+    sim.onSearchDrop = (d) => {
+      if (!d) {
+        toastRef.current("남은 구조 물품이 없습니다(2개)", "warn");
+        return;
+      }
+      scene.search?.addDrop(d.from, d.at, d.fall_s);
+      setTimeout(
+        () => {
+          sim.searchGrid();
+          const m = Number.isFinite(d.dist) ? `${d.dist.toFixed(1)}m` : "";
+          if (d.ok) {
+            toastRef.current(`구조 물품이 실종자 ${m} 옆에 떨어졌습니다 — 전달 성공`, "ok");
+            speak("구조 물품 전달 성공.", { mode: "interrupt" });
+          } else
+            toastRef.current(
+              `구조 물품이 가장 가까운 실종자에게서 ${m} 떨어진 곳에 떨어졌습니다(5m 안이어야 전달). 바람을 생각해 바람 부는 쪽에서 떨어뜨리세요`,
+              "warn",
+            );
+        },
+        Math.max(300, d.fall_s * 1000),
+      );
     };
     sim.onSearchReport = (r) => {
       sim.searchGrid();
@@ -1387,6 +1424,23 @@ export default function App() {
     if (reconLanded) setReconPanel("result");
   }, [reconLanded]);
 
+  // 수색 탐색 패턴: 다음 꺾는 점에 다가가면 다음으로(다 지나면 알림)
+  const hx = Math.round(hud?.x ?? 0);
+  const hy = Math.round(hud?.y ?? 0);
+  useEffect(() => {
+    const p = searchPatternRef.current;
+    if (!p || !hud || hud.onGround || p.next >= p.points.length) return;
+    const [px, py] = p.points[p.next];
+    if (Math.hypot(hud.x - px, hud.y - py) > PATTERN_REACH_M) return;
+    const next = p.next + 1;
+    setSearchPattern({ ...p, next });
+    if (next >= p.points.length) {
+      toastRef.current(`탐색 패턴(${PATTERN_NAME[p.kind]})을 마쳤습니다`, "ok");
+      speak("탐색 패턴을 마쳤습니다.", { mode: "next" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hx, hy]);
+
   // 수색: 본 곳 지도를 1초마다
   useEffect(() => {
     if (!searchMode) return;
@@ -1647,6 +1701,9 @@ export default function App() {
               coverage: searchHud[SEARCH.coverage],
               found: searchHud[SEARCH.found],
               falseReports: searchHud[SEARCH.falseReports],
+              pattern: searchPattern?.kind,
+              patternDone: searchPattern ? searchPattern.next / Math.max(1, searchPattern.points.length) : 0,
+              dropsOk: searchStats?.drops?.filter((d) => d.ok).length ?? 0,
             }
           : undefined,
         recon: reconHud
@@ -1717,6 +1774,7 @@ export default function App() {
       }
     }
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
+    if (seg.drop && searchModeRef.current) simRef.current?.searchDrop();
     if (seg.report && reconModeRef.current) simRef.current?.reconReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
@@ -2228,6 +2286,7 @@ export default function App() {
         simRef.current?.searchCamera(45, 1);
         sceneRef.current?.search?.reveal(null);
         setRevealed(false);
+        setSearchPattern(null);
         setSearchResult(false);
         setTimeout(() => simRef.current?.searchGrid(), 300);
       }
@@ -2983,6 +3042,7 @@ export default function App() {
     setGps(true);
     setThermal(false);
     setRevealed(false);
+    setSearchPattern(null);
     setSearchStats(null);
     setSearchResult(false);
     setView("chase");
@@ -2998,6 +3058,7 @@ export default function App() {
     return true;
   };
   const exitSearch = () => {
+    setSearchPattern(null);
     stopSpeaking();
     simRef.current?.searchOff(coursePoint("H"));
     simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
@@ -3067,6 +3128,7 @@ export default function App() {
     trailRef.current.length = 0;
     sceneRef.current?.overlay?.clearTrails();
     setRevealed(false);
+    setSearchPattern(null);
     setSearchResult(false);
     setTimeout(() => simRef.current?.searchGrid(), 400);
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
@@ -3085,6 +3147,7 @@ export default function App() {
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.search?.reveal(null);
     setRevealed(false);
+    setSearchPattern(null);
     setSearchResult(false);
     resetMission();
     setTimeout(() => simRef.current?.searchGrid(), 300);
@@ -3095,6 +3158,31 @@ export default function App() {
     setSearchResult(on);
   };
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
+  /** 탐색 패턴 안내(수색): 끔 → 평행 → 확장 사각형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
+  const cyclePattern = () => {
+    const order: (PatternKind | null)[] = [null, "parallel", "square", "sector"];
+    const cur = searchPatternRef.current?.kind ?? null;
+    const kind = order[(order.indexOf(cur) + 1) % order.length];
+    if (!kind) {
+      setSearchPattern(null);
+      toastRef.current("탐색 패턴 안내를 껐습니다", "info");
+      return;
+    }
+    const m = searchMapRef.current;
+    const xs = m.area.map((p) => p[0]);
+    const ys = m.area.map((p) => p[1]);
+    const area = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    const h = hudRef.current;
+    const start: [number, number] = h && !h.onGround ? [h.x, h.y] : [m.start[0], m.start[1]];
+    const s = patternSpacing(simRef.current?.latestSearch?.[SEARCH.detectRange] ?? m.detect_range_m);
+    const points = patternPoints(kind, start, area, s);
+    setSearchPattern({ kind, points, next: 0 });
+    toastRef.current(
+      `탐색 패턴: ${PATTERN_NAME[kind]} — 줄 간격 ${s}m, 꺾는 점 ${points.length}개. 노란 빛기둥으로 가세요`,
+      "ok",
+    );
+  };
+
   /** 선회(오빗, O 키): 짐벌 조준점을 중심으로 돈다. 다시 누르면 끝 */
   const toggleOrbit = () => {
     const rs = simRef.current?.latestRecon;
@@ -3132,6 +3220,8 @@ export default function App() {
         if (missionRef.current) toastRef.current("임무가 끝났습니다 — 🔄 새 임무나 출발점으로 리셋", "warn");
         else simRef.current?.reconReport();
       } else simRef.current?.searchReport();
+    } else if (code === "KeyP" && searchModeRef.current) {
+      simRef.current?.searchDrop();
     } else if (reconModeRef.current && card !== null && /^Digit[1-9]$/.test(code)) {
       // 보고 카드: 지금 문항(처음으로 답하지 않은 문항)에 숫자키로 답한다. 결과가 오기 전에 또 누르면 다음 문항으로
       const st = reconStatsRef.current;
@@ -3941,7 +4031,7 @@ export default function App() {
       onRect={setMiniRect}
       bounds={searchBounds(searchMapRef.current)}
       getFrame={minimapFrame}
-      draw={(ctx, v) =>
+      draw={(ctx, v) => {
         drawSearch(
           ctx,
           v,
@@ -3949,9 +4039,16 @@ export default function App() {
           searchCover ? searchSeenRef.current : null,
           searchTerrainRef.current,
           simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
-        )
-      }
-      legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
+        );
+        drawSearchGuide(
+          ctx,
+          v,
+          searchPatternRef.current?.points ?? null,
+          searchPatternRef.current?.next ?? 0,
+          searchStatsRef.current?.drops ?? [],
+        );
+      }}
+      legend={<span className="muted">파랑 = 카메라로 본 곳 · 노랑 = 탐색 패턴 · 주황 = 떨어뜨린 물품</span>}
     />
   ) : scenario === "recon" ? (
     <Minimap
@@ -4246,6 +4343,19 @@ export default function App() {
                 <button onClick={() => resetToPad()}>출발점으로 리셋</button>
                 <button className="attn" onClick={() => simRef.current?.searchReport()} title="F 키">
                   📍 발견 보고
+                </button>
+                <button
+                  onClick={() => simRef.current?.searchDrop()}
+                  title="구조 물품(구명조끼·구급 키트) 투하(P 키): 실종자 5m 안에 떨어지면 전달. 바람에 밀립니다"
+                >
+                  📦 투하({searchStats?.kits_left ?? 2})
+                </button>
+                <button
+                  className={searchPattern ? "on" : ""}
+                  onClick={() => cyclePattern()}
+                  title="탐색 패턴 안내: 끔 → 평행 → 확장 사각형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
+                >
+                  🧭 {searchPattern ? PATTERN_NAME[searchPattern.kind] : "패턴"}
                 </button>
                 <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
                   <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>
@@ -4748,7 +4858,28 @@ export default function App() {
           onClose={() => setReconPanel(null)}
         />
       )}
-      {searchMode && searchHud && (!rp || rp.mission) && <SearchBar ss={searchHud} />}
+      {searchMode && searchHud && (!rp || rp.mission) && (
+        <SearchBar
+          ss={searchHud}
+          kits={searchStats?.kits_left}
+          pattern={
+            searchPattern
+              ? {
+                  name: PATTERN_NAME[searchPattern.kind],
+                  next: searchPattern.next,
+                  total: searchPattern.points.length,
+                  dist:
+                    hud && searchPattern.next < searchPattern.points.length
+                      ? Math.hypot(
+                          hud.x - searchPattern.points[searchPattern.next][0],
+                          hud.y - searchPattern.points[searchPattern.next][1],
+                        )
+                      : -1,
+                }
+              : undefined
+          }
+        />
+      )}
       {searchEnvOpen && searchMode && !rp && (
         <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
       )}

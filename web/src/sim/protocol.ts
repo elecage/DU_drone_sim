@@ -132,6 +132,7 @@ export type ToWorker =
   /** 수색 지형(높이·물·나무)을 "searchTerrain"으로 */
   | { type: "searchTerrain" }
   | { type: "searchReport" }
+  | { type: "searchDrop" }
   | { type: "reconReport" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
@@ -205,6 +206,8 @@ export type FromWorker =
   | { type: "reconStats"; stats: ReconStats | null }
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }
+  /** 구조 물품 투하 결과(남은 물품이 없으면 null) */
+  | { type: "searchDrop"; drop: SearchDrop | null }
   /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
   | { type: "reconReport"; result: number }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
@@ -345,6 +348,8 @@ export interface CourseSegment {
   camera?: [number, number, number] | null;
   /** 수색 데모: 구간을 시작할 때 발견 보고 */
   report?: boolean;
+  /** 수색 데모: 이 구간을 시작할 때 구조 물품 투하 */
+  drop?: boolean;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */
@@ -511,6 +516,20 @@ export interface SearchStats {
     seen: boolean;
   }[];
   reports: { t: number; aim: [number, number]; target: number | null }[];
+  /** 구조 물품 투하, 남은 물품 수 */
+  drops?: SearchDrop[];
+  kits_left?: number;
+}
+
+/** crates/sim-core/src/search.rs 의 Drop */
+export interface SearchDrop {
+  t: number;
+  from: [number, number, number];
+  at: [number, number, number];
+  fall_s: number;
+  target: number | null;
+  dist: number;
+  ok: boolean;
 }
 
 /** WasmSim.fpv_state() 칸 순서 */

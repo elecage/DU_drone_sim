@@ -236,6 +236,7 @@ export class SearchField {
       if (heading !== null) p.root.rotation.y = heading;
       p.applyPose(time);
     });
+    this.stepDrops();
   }
 
   /** 실종자를 둔다: 자세(누움·앉음·손짓·걷기), 옷 색 여러 가지. 열화상에서는 사람 모양 그대로 하얗게 */
@@ -260,6 +261,81 @@ export class SearchField {
     if (p) this.aim.position = enu(p[0], p[1], z + 0.06);
   }
 
+  /** 구조 물품 투하: 떨어뜨린 자리에서 땅에 닿을 때까지 떨어지는 모습(주황 상자 + 작은 낙하산), 닿은 뒤에는 그 자리에 남음 */
+  addDrop(from: [number, number, number], at: [number, number, number], fallS: number) {
+    const node = new TransformNode("kit", this.scene);
+    node.parent = this.root;
+    const box = CreateBox("kitBox", { width: 0.45, height: 0.3, depth: 0.35 }, this.scene);
+    const m = new StandardMaterial("kitMat", this.scene);
+    m.diffuseColor = new Color3(1, 0.45, 0.05);
+    m.emissiveColor = new Color3(0.35, 0.12, 0);
+    box.material = m;
+    box.parent = node;
+    const chute = CreateSphere("kitChute", { diameter: 1.4, slice: 0.5, segments: 8 }, this.scene);
+    const cm = new StandardMaterial("kitChuteMat", this.scene);
+    cm.diffuseColor = new Color3(1, 1, 1);
+    cm.backFaceCulling = false;
+    chute.material = cm;
+    chute.position.y = 1.2;
+    chute.parent = node;
+    this.drops.push({ node, chute, from, at, t0: performance.now() / 1000, fall: Math.max(0.3, fallS) });
+  }
+  private drops: {
+    node: TransformNode;
+    chute: Mesh;
+    from: [number, number, number];
+    at: [number, number, number];
+    t0: number;
+    fall: number;
+  }[] = [];
+  /** 떨어지는 물품 움직이기(실제 시각으로 — 땅에 닿는 데 걸린 시간만큼) */
+  stepDrops() {
+    const now = performance.now() / 1000;
+    for (const d of this.drops) {
+      const f = Math.min(1, (now - d.t0) / d.fall);
+      // 수평은 고르게, 높이는 점점 빨리(자유 낙하에 가깝게)
+      const x = d.from[0] + (d.at[0] - d.from[0]) * f;
+      const y = d.from[1] + (d.at[1] - d.from[1]) * f;
+      const z = d.from[2] + (d.at[2] - d.from[2]) * f * f;
+      d.node.position = enu(x, y, z + 0.15);
+      d.chute.setEnabled(f < 1);
+    }
+  }
+
+  /** 탐색 패턴 안내: 남은 꺾는 점을 잇는 선과 다음 점의 빛기둥(바깥 화면에만). null이면 지운다 */
+  setGuide(points: [number, number][] | null, next: number) {
+    this.guideLine?.dispose();
+    this.guideLine = null;
+    this.guideBeacon?.dispose();
+    this.guideBeacon = null;
+    if (!points || next >= points.length) return;
+    const rest = points.slice(next);
+    if (rest.length > 1) {
+      this.guideLine = CreateLines(
+        "guideLine",
+        { points: rest.map(([x, y]) => enu(x, y, this.groundZ(x, y) + 1.5)) },
+        this.scene,
+      );
+      this.guideLine.color = new Color3(1, 0.85, 0.2);
+      this.guideLine.layerMask = OVERLAY_LAYER;
+      this.guideLine.parent = this.root;
+    }
+    const [x, y] = points[next];
+    const b = CreateCylinder("guideBeacon", { diameter: 3, height: 40, tessellation: 16 }, this.scene);
+    const m = new StandardMaterial("guideBeaconMat", this.scene);
+    m.diffuseColor = new Color3(1, 0.85, 0.2);
+    m.emissiveColor = new Color3(0.8, 0.6, 0.1);
+    m.alpha = 0.25;
+    b.material = m;
+    b.position = enu(x, y, this.groundZ(x, y) + 20);
+    b.layerMask = OVERLAY_LAYER;
+    b.isPickable = false;
+    b.parent = this.root;
+    this.guideBeacon = b;
+  }
+  private guideLine: import("@babylonjs/core/Meshes/linesMesh").LinesMesh | null = null;
+  private guideBeacon: Mesh | null = null;
+
   /** 정답 보기: 실종자 위에 깃발 */
   reveal(targets: SearchTarget[] | null) {
     const pos = targets?.map((t) => targetAt(t, this.time)) ?? null;
@@ -283,5 +359,8 @@ export class SearchField {
     this.root.dispose(false, true);
     this.people = [];
     this.flags = [];
+    this.drops = [];
+    this.guideLine = null;
+    this.guideBeacon = null;
   }
 }

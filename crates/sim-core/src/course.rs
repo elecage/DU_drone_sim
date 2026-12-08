@@ -67,6 +67,9 @@ pub struct Segment {
     /// 수색 데모: 이 구간을 시작할 때 발견 보고(화면 가운데 조준점)
     #[serde(default)]
     pub report: bool,
+    /// 수색 데모: 이 구간을 시작할 때 구조 물품 투하
+    #[serde(default)]
+    pub drop: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +145,7 @@ struct Builder {
     spray: bool,
     camera: Option<[f64; 3]>,
     report: bool,
+    drop: bool,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -242,6 +246,7 @@ impl Builder {
             spray: self.spray,
             camera: self.camera,
             report: std::mem::take(&mut self.report),
+            drop: std::mem::take(&mut self.drop),
         });
         self.t += duration;
         self.pos = end;
@@ -636,6 +641,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         spray: false,
         camera: None,
         report: false,
+        drop: false,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -727,6 +733,11 @@ pub enum DemoOp {
         #[serde(default)]
         label: Option<String>,
     },
+    /// 수색 데모: 제자리에서 구조 물품 투하
+    Drop {
+        #[serde(default)]
+        label: Option<String>,
+    },
     /// 기수 방위(도, 0 = 전방, 오른쪽 +)
     Yaw {
         deg: f64,
@@ -794,6 +805,7 @@ pub fn lesson_course(
         spray: false,
         camera: None,
         report: false,
+        drop: false,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -821,6 +833,7 @@ pub fn lesson_course(
             | DemoOp::Yaw { label, .. }
             | DemoOp::Fly { label, .. }
             | DemoOp::Report { label }
+            | DemoOp::Drop { label }
             | DemoOp::Land { label } => label.clone(),
             _ => None,
         };
@@ -838,6 +851,13 @@ pub fn lesson_course(
                 bd.call = Some(String::new());
                 bd.report = true;
                 bd.hover(2.5, &txt(label, "발견 보고"));
+            }
+            DemoOp::Drop { label } => {
+                bd.maneuver = "lesson".into();
+                bd.note = note;
+                bd.call = Some(String::new());
+                bd.drop = true;
+                bd.hover(3.0, &txt(label, "구조 물품 투하"));
             }
             DemoOp::Takeoff { alt, label } => {
                 bd.maneuver = "takeoff".into();

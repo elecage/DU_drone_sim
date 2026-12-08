@@ -253,6 +253,20 @@ impl WasmSim {
     }
 
     /// 발견 보고: 맞힌 대상 번호, 오보면 -1, 조준점이 땅에 없으면(하늘) -2
+    /// 구조 물품 투하(P): 떨어진 결과(JSON), 남은 물품이 없거나 수색이 아니면 빈 문자열
+    pub fn search_drop(&mut self) -> String {
+        let t = self.sim.terrain_time();
+        let pos = self.sim.state.position;
+        let vel = self.sim.state.velocity;
+        let wind = self.sim.wind.velocity();
+        self.sim
+            .search
+            .as_mut()
+            .and_then(|r| r.drop(t, pos, vel, wind))
+            .and_then(|d| serde_json::to_string(&d).ok())
+            .unwrap_or_default()
+    }
+
     pub fn search_report(&mut self) -> i32 {
         let t = self.sim.terrain_time();
         let pos = self.sim.state.position;

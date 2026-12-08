@@ -1,6 +1,7 @@
 // 수색·정찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
 // 회차 데모의 표시({op: "search_demo"}·{op: "recon_demo"})를 지금 지도·실종자 자리로 풀어 쓴다.
 import { abLines, autoOps, planFields } from "../spray/plan";
+import { patternPoints } from "../search/pattern";
 import type { SearchMap } from "../scene/searchfield";
 import type { ReconMap } from "../scene/reconfield";
 
@@ -25,6 +26,10 @@ export interface SearchDemoOptions {
   /** 보고할 실종자 수(앞에서부터) */
   reports: number;
   thermal?: boolean;
+  /** 탐색 패턴 안내를 따라 날기(평행 대신): 확장 사각형·섹터 */
+  pattern?: "square" | "sector";
+  /** 발견 보고한 실종자에게 구조 물품 투하 */
+  drop?: boolean;
 }
 
 /** 수색 데모: 이륙 → 평행 탐색(사다리) → 실종자마다 10m 앞에서 짐벌을 맞추고 발견 보고 → 귀환·착륙 */
@@ -65,14 +70,31 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
   };
   const lines: number[] = [];
   for (let x = x0 + LEG_SPACING / 2; x < x1; x += LEG_SPACING) lines.push(x);
+  // 줄은 15m씩 나눠 그 구간 지형·나무 위 일정한 높이로 난다(비탈에서 너무 높이 뜨지 않게: 실제 수색의 지형 추종)
+  const legPieces = (a: XY, b: XY, label: string) => {
+    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 15));
+    for (let k = 1; k <= n; k++)
+      fly([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n], top ? `${label} — 지형을 따라` : label);
+  };
   lines.slice(0, Math.max(0, o.legs)).forEach((x, i) => {
     const [a, b] = i % 2 === 0 ? [y0 + 3, y1 - 3] : [y1 - 3, y0 + 3];
     fly([x, a], `${i + 1}번째 줄 시작점으로`);
-    fly([x, b], `${i + 1}번째 줄 탐색(카메라 70° 아래)`);
+    legPieces([x, a], [x, b], `${i + 1}번째 줄 탐색(카메라 70° 아래)`);
   });
+  // 탐색 패턴(확장 사각형·섹터): 마지막으로 본 자리(첫 실종자 근처)를 시작점으로
+  if (o.pattern && targets[0]) {
+    const s = 20;
+    const c: XY = [targets[0][0] + 15, targets[0][1] - 10];
+    const pts = patternPoints(o.pattern, c, { x0, x1, y0, y1 }, s).slice(0, 9);
+    pts.forEach((p, i) =>
+      i === 0
+        ? fly(p, "패턴 시작점(마지막으로 본 자리)으로")
+        : legPieces(here as unknown as XY, p, `탐색 패턴 ${i}/${pts.length - 1}`),
+    );
+  }
   targets.slice(0, Math.max(0, o.reports)).forEach((t, i) => {
-    // 실종자 남쪽 7m 위로 가서 기수를 북쪽(실종자)으로, 짐벌을 실종자에게(나무 사이로 보이게 가파르게)
-    const d = top ? 6 : 10;
+    // 실종자 바로 남쪽 위로 가서 기수를 북쪽(실종자)으로, 짐벌을 거의 수직으로(비스듬하면 조준선이 나무 수관에 먼저 걸린다)
+    const d = top ? 1.5 : 10;
     fly([t[0], t[1] - d - 1], `${i + 1}번째 실종자 쪽으로`);
     fly([t[0], t[1] - d], "기수를 실종자에게", 1);
     const tz = o.ground ? o.ground(t[0], t[1]) + 0.3 : 0;
@@ -80,6 +102,11 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
     ops.push({ op: "camera", pitch, zoom: 2, thermal: !!o.thermal });
     ops.push({ op: "hover", s: 2, label: "화면 가운데 조준선에 실종자를 맞춤" });
     ops.push({ op: "report", label: "📍 발견 보고" });
+    if (o.drop) {
+      // 바로 위 낮은 곳에서 떨어뜨린다(바람에 덜 밀리게)
+      ops.push({ op: "hover", s: 1, label: "실종자 바로 위에서 멈춤" });
+      ops.push({ op: "drop", label: "📦 구조 물품 투하" });
+    }
     ops.push({ op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal });
   });
   fly([map.start[0], map.start[1]], "출발점 상공으로 귀환");
@@ -219,6 +246,8 @@ export function expandDemo(
         legs: Number(op.legs ?? 0),
         reports: Number(op.reports ?? 0),
         thermal: !!op.thermal,
+        pattern: op.pattern === "square" || op.pattern === "sector" ? op.pattern : undefined,
+        drop: !!op.drop,
         top: ctx.search.top,
         ground: ctx.search.ground,
       });

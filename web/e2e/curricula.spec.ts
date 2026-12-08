@@ -9,7 +9,7 @@ const pick = async (page: import("@playwright/test").Page, from: RegExp, name: s
     .click();
 };
 
-test("수색·구조 과정: 8회차, 4회차 데모가 실종자 1명을 찾아 보고한다", async ({ page, errors }) => {
+test("수색·구조 과정: 10회차, 4회차 데모가 실종자 1명을 찾아 보고한다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
@@ -17,7 +17,7 @@ test("수색·구조 과정: 8회차, 4회차 데모가 실종자 1명을 찾아
   const bar = page.getByLabel("수색 상태");
   await expect(bar).toContainText("찾음 0/3", { timeout: 20_000 });
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
-  await expect(page.locator(".cur-weeks button")).toHaveCount(8);
+  await expect(page.locator(".cur-weeks button")).toHaveCount(10);
   await page.locator(".cur-weeks button", { hasText: "발견 보고" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(page.getByText("4회차 데모 · 발견 보고")).toBeVisible({ timeout: 20_000 });

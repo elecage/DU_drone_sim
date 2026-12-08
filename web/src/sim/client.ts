@@ -12,6 +12,7 @@ export class SimClient {
   /** 수색 상태(SEARCH 칸 순서), 수색이 아니면 null */
   latestSearch: Float64Array | null = null;
   onSearchReport?: (result: number) => void;
+  onSearchDrop?: (d: import("./protocol").SearchDrop | null) => void;
   /** 정찰 상태(RECON 칸 순서), 정찰이 아니면 null */
   latestRecon: Float64Array | null = null;
   /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
@@ -56,6 +57,7 @@ export class SimClient {
       else if (m.type === "airframe") this.onAirframe?.(m);
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "searchReport") this.onSearchReport?.(m.result);
+      else if (m.type === "searchDrop") this.onSearchDrop?.(m.drop);
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconReport") this.onReconReport?.(m.result);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
@@ -185,6 +187,10 @@ export class SimClient {
   /** 정찰 발견 보고(짐벌 조준점) */
   reconReport() {
     this.send({ type: "reconReport" });
+  }
+  /** 구조 물품 투하(P) */
+  searchDrop() {
+    this.send({ type: "searchDrop" });
   }
   searchReport() {
     this.send({ type: "searchReport" });

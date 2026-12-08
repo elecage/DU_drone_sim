@@ -256,6 +256,12 @@ async function handle(msg: ToWorker) {
       case "reconReport":
         if (sim) post({ type: "reconReport", result: sim.recon_report() });
         break;
+      case "searchDrop":
+        if (sim) {
+          const j = sim.search_drop();
+          post({ type: "searchDrop", drop: j ? JSON.parse(j) : null });
+        }
+        break;
       case "searchReport":
         if (sim) post({ type: "searchReport", result: sim.search_report() });
         break;

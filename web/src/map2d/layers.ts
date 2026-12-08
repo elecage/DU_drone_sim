@@ -318,3 +318,21 @@ export function drawRecon(
   });
   drawMark(ctx, v, m.pilot[0], m.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
 }
+
+/** 수색 탐색 패턴: 꺾는 점을 잇는 점선(지난 곳은 흐리게), 다음 점은 노란 동그라미, 구조 물품 떨어진 자리(주황) */
+export function drawSearchGuide(
+  ctx: CanvasRenderingContext2D,
+  v: MapView,
+  points: XY[] | null,
+  next: number,
+  drops: { at: [number, number, number]; ok: boolean }[] = [],
+) {
+  if (points?.length) {
+    drawPoly(ctx, v, points.slice(0, next + 1), { stroke: "rgba(255,220,80,0.35)", width: 1.5 }, false);
+    drawPoly(ctx, v, points.slice(Math.max(0, next - 1)), { stroke: "#ffd23c", width: 1.5, dash: [4, 3] }, false);
+    if (next < points.length)
+      drawMark(ctx, v, points[next][0], points[next][1], { r: 6, fill: "#ffd23c", stroke: "#1b1f23", label: "" });
+  }
+  for (const d of drops)
+    drawMark(ctx, v, d.at[0], d.at[1], { r: 4, fill: d.ok ? "#3ddc84" : "#ff9f1c", stroke: "#1b1f23", label: "" });
+}
