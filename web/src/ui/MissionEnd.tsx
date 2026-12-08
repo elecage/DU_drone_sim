@@ -1,4 +1,4 @@
-// 임무 종료 알림: 종료 조건이 되면 화면 위쪽에 결과(완수·미완·실패)와 이유를 보여 준다.
+// 임무 종료 알림: 종료 조건이 되면 화면 아래 가운데에 결과(완수·미완·실패)와 이유를 보여 준다.
 import { OUTCOME_NAME, type MissionEnd } from "../scenario/mission";
 
 export function MissionEndBanner({

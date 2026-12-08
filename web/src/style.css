@@ -2163,9 +2163,9 @@ tr.comment-row td {
   box-sizing: border-box;
 }
 
-/* 임무 종료 알림(화면 위쪽 가운데) */
+/* 임무 종료 알림(화면 아래 가운데, 데모 안내 자리 — 데모 중에는 나오지 않음. 위쪽 툴바를 가리지 않게) */
 .mission-end {
-  top: 64px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   width: 420px;
