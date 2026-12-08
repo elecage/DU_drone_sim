@@ -26,7 +26,8 @@ export function makePad(scene: Scene, parent: TransformNode, x: number, y: numbe
   m.diffuseTexture = tex;
   m.specularColor = Color3.Black();
   const pad = CreateGround("landingPad", { width: size, height: size }, scene);
-  pad.position = enu(x, y, z + 0.03);
+  // 지형 위 길(임도 0.05m)·지면 메시보다 위에 보이게 0.1m 띄운다
+  pad.position = enu(x, y, z + 0.1);
   pad.material = m;
   pad.receiveShadows = true;
   pad.isPickable = false;
