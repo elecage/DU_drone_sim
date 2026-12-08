@@ -1,0 +1,119 @@
+// 수색·정찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
+// 회차 데모의 표시({op: "search_demo"}·{op: "recon_demo"})를 지금 지도·실종자 자리로 풀어 쓴다.
+import type { SearchMap } from "../scene/searchfield";
+import type { ReconMap } from "../scene/reconfield";
+
+type Op = Record<string, unknown>;
+type XY = [number, number];
+
+/** 수색 데모 높이(m): 나무(최고 8m) 위 */
+const SEARCH_ALT = 12;
+/** 평행 탐색 줄 간격(m): 12m 높이에서 70° 숙인 카메라가 알아볼 수 있게 덮는 폭보다 조금 좁게 */
+const LEG_SPACING = 20;
+
+export interface SearchDemoOptions {
+  /** 평행 탐색 줄 수(0 = 하지 않음, 큰 수 = 구역 전체) */
+  legs: number;
+  /** 보고할 실종자 수(앞에서부터) */
+  reports: number;
+  thermal?: boolean;
+}
+
+/** 수색 데모: 이륙 → 평행 탐색(사다리) → 실종자마다 10m 앞에서 짐벌을 맞추고 발견 보고 → 귀환·착륙 */
+export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOptions): Op[] {
+  const xs = map.area.map((p) => p[0]);
+  const ys = map.area.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const ops: Op[] = [
+    { op: "start", xy: map.start, heading: 0 },
+    { op: "takeoff", alt: SEARCH_ALT, label: `나무 위 ${SEARCH_ALT}m까지 상승` },
+    { op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal },
+  ];
+  const fly = (to: [number, number, number], label: string) => ops.push({ op: "fly", to, speed: 5, label });
+  const lines: number[] = [];
+  for (let x = x0 + LEG_SPACING / 2; x < x1; x += LEG_SPACING) lines.push(x);
+  lines.slice(0, Math.max(0, o.legs)).forEach((x, i) => {
+    const [a, b] = i % 2 === 0 ? [y0 + 3, y1 - 3] : [y1 - 3, y0 + 3];
+    fly([x, a, SEARCH_ALT], `${i + 1}번째 줄 시작점으로`);
+    fly([x, b, SEARCH_ALT], `${i + 1}번째 줄 탐색(카메라 70° 아래)`);
+  });
+  targets.slice(0, Math.max(0, o.reports)).forEach((t, i) => {
+    // 실종자 남쪽 11m → 10m로 조금 다가가며 기수를 북쪽(실종자)으로, 짐벌을 실종자에게
+    fly([t[0], t[1] - 11, SEARCH_ALT], `${i + 1}번째 실종자 쪽으로`);
+    ops.push({ op: "fly", to: [t[0], t[1] - 10, SEARCH_ALT], speed: 1, label: "기수를 실종자에게" });
+    const pitch = Math.round((Math.atan2(SEARCH_ALT + 0.2, 10) * 180) / Math.PI);
+    ops.push({ op: "camera", pitch, zoom: 2, thermal: !!o.thermal });
+    ops.push({ op: "hover", s: 2, label: "화면 가운데 조준선에 실종자를 맞춤" });
+    ops.push({ op: "report", label: "📍 발견 보고" });
+    ops.push({ op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal });
+  });
+  fly([map.start[0], map.start[1], SEARCH_ALT], "출발점 상공으로 귀환");
+  ops.push({ op: "land", label: "착륙" });
+  return ops;
+}
+
+export interface ReconDemoOptions {
+  /** 관심 지점을 짐벌·줌으로 관찰할지 */
+  observe: boolean;
+}
+
+/** 정찰 데모: 이륙 → 경로점 순서대로 → (관찰) 가까운 관심 지점마다 기수·짐벌·줌을 맞추고 4초 관찰 → 귀환·착륙 */
+export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
+  const ops: Op[] = [
+    { op: "start", xy: map.start, heading: 0 },
+    { op: "takeoff", alt: map.waypoints[0][2], label: `정찰 고도 ${map.waypoints[0][2]}m까지 상승` },
+    { op: "camera", pitch: 45, zoom: 1 },
+  ];
+  // 관심 지점은 가장 가까운 경로점에서 본다
+  const near = map.pois.map((p) => {
+    let best = 0;
+    map.waypoints.forEach((w, i) => {
+      const b = map.waypoints[best];
+      if (Math.hypot(w[0] - p.pos[0], w[1] - p.pos[1]) < Math.hypot(b[0] - p.pos[0], b[1] - p.pos[1])) best = i;
+    });
+    return best;
+  });
+  map.waypoints.forEach((w, i) => {
+    ops.push({ op: "fly", to: w, speed: 5, label: `경로점 ${i + 1}` });
+    if (!o.observe) return;
+    map.pois.forEach((p, k) => {
+      if (near[k] !== i) return;
+      const dx = p.pos[0] - w[0];
+      const dy = p.pos[1] - w[1];
+      const d = Math.max(1, Math.hypot(dx, dy));
+      // 관심 지점 쪽으로 1m 다가가며 기수를 맞춘다
+      const at: [number, number, number] = [w[0] + (dx / d) * 1, w[1] + (dy / d) * 1, w[2]];
+      ops.push({ op: "fly", to: at, speed: 1, label: `기수를 ${p.name} 쪽으로` });
+      const h = at[2] + 0.2;
+      const flat = Math.max(0.5, d - 1);
+      const pitch = Math.round((Math.atan2(h, flat) * 180) / Math.PI);
+      const slant = Math.hypot(h, flat);
+      const zoom = [1, 2, 4].find((z) => map.detect_range_m * z >= slant * 1.1) ?? 4;
+      ops.push({ op: "camera", pitch, zoom });
+      ops.push({ op: "hover", s: map.observe_s + 1.5, label: `관찰: ${p.name} (짐벌 ${pitch}°·줌 ${zoom}×)` });
+      ops.push({ op: "camera", pitch: 45, zoom: 1 });
+    });
+  });
+  const alt = map.waypoints[map.waypoints.length - 1][2];
+  ops.push({ op: "fly", to: [map.start[0], map.start[1], alt], speed: 5, label: "출발점 상공으로 귀환" });
+  ops.push({ op: "land", label: "출발점에 착륙" });
+  return ops;
+}
+
+/** 회차 데모의 표시를 풀어 쓴다(표시가 없으면 그대로) */
+export function expandDemo(
+  demo: unknown[],
+  ctx: { search?: { map: SearchMap; targets: XY[] }; recon?: ReconMap },
+): unknown[] {
+  return demo.flatMap((raw) => {
+    const op = raw as Op;
+    if (op.op === "search_demo" && ctx.search)
+      return searchDemoOps(ctx.search.map, ctx.search.targets, {
+        legs: Number(op.legs ?? 0),
+        reports: Number(op.reports ?? 0),
+        thermal: !!op.thermal,
+      });
+    if (op.op === "recon_demo" && ctx.recon) return reconDemoOps(ctx.recon, { observe: op.observe !== false });
+    return [raw];
+  });
+}

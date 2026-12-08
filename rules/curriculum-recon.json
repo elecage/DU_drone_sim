@@ -1,0 +1,461 @@
+{
+  "title": "정찰·감시 과정",
+  "version": "draft.1",
+  "status": "초안(교수 검수 필요)",
+  "course": "recon-basic",
+  "weeks": [
+    {
+      "week": 1,
+      "id": "rc01",
+      "title": "정찰 드론과 배터리",
+      "summary": "정찰 고도(20m)까지 올라가 머무르며 배터리가 줄어드는 것을 봅니다.",
+      "goals": [
+        "20m 이상으로 이륙·10초 머무르기",
+        "착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "400mm급 쿼드(74Wh)는 제자리에서 약 200W를 써 20분 안팎 납니다. 빨리 날거나 바람을 버티면 더 씁니다.",
+        "배터리가 귀환 기준(20%) 아래로 내려가기 전에 돌아와야 합니다."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [
+        "배터리를 보지 않고 멀리 가기"
+      ],
+      "demo": [
+        {
+          "op": "start",
+          "xy": [
+            0.0,
+            -2.0
+          ],
+          "heading": 0
+        },
+        {
+          "op": "takeoff",
+          "alt": 20,
+          "label": "정찰 고도 20m"
+        },
+        {
+          "op": "hover",
+          "s": 8,
+          "label": "제자리에서도 배터리는 줄어듭니다"
+        },
+        {
+          "op": "land"
+        }
+      ],
+      "steps": [
+        {
+          "say": "시동을 걸고 20m 이상으로 뜨세요. 위쪽 줄의 🔋를 보세요.",
+          "check": {
+            "airborne": true,
+            "alt_min": 18.0
+          },
+          "hold_s": 10
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "착륙"
+    },
+    {
+      "week": 2,
+      "id": "rc02",
+      "title": "경로점 비행",
+      "summary": "정해진 경로점을 순서대로 지납니다(다음 경로점은 초록 고리).",
+      "goals": [
+        "경로점 2개 통과",
+        "착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "경로점 높이(20~25m)도 맞춰야 지난 것으로 칩니다. 미니맵에서 다음 경로점을 보세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [
+        "건물 위로 너무 낮게 지나기"
+      ],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": false
+        }
+      ],
+      "steps": [
+        {
+          "say": "경로점 1, 2를 순서대로 지나세요. 고리 6m 안, 높이 ±3m.",
+          "check": {
+            "wp_min": 2
+          }
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "착륙"
+    },
+    {
+      "week": 3,
+      "id": "rc03",
+      "title": "짐벌로 관심 지점 관찰",
+      "summary": "관심 지점(◆)을 짐벌 카메라로 식별 거리 안에서 3초 넘게 담습니다.",
+      "goals": [
+        "관심 지점 1곳 관찰",
+        "착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "관찰은 짐벌 화면 안 + 식별 거리(줌 1× 25m) 안일 때만 시간이 쌓입니다. 🎯 식별 보고 창에서 관찰 시간을 볼 수 있습니다."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [
+        "멀리서 줌 없이 보기"
+      ],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": true
+        }
+      ],
+      "steps": [
+        {
+          "say": "관심 지점 하나를 짐벌 화면에 3초 넘게 담으세요(I·K로 짐벌, 기수로 방향).",
+          "check": {
+            "observed_min": 1
+          }
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "착륙"
+    },
+    {
+      "week": 4,
+      "id": "rc04",
+      "title": "줌으로 멀리서 관찰",
+      "summary": "줌으로 식별 거리를 늘려 높은 곳에서 여러 지점을 관찰합니다.",
+      "goals": [
+        "줌 2× 이상",
+        "관심 지점 2곳 관찰",
+        "착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "줌 2×면 50m, 4×면 100m까지 식별합니다. 화면 폭이 좁아지니 기수와 짐벌을 정확히 맞추세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": true
+        }
+      ],
+      "steps": [
+        {
+          "say": "줌을 2배 이상으로 올리세요.",
+          "check": {
+            "zoom_min": 2
+          }
+        },
+        {
+          "say": "관심 지점 2곳을 관찰하세요.",
+          "check": {
+            "observed_min": 2
+          }
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "착륙"
+    },
+    {
+      "week": 5,
+      "id": "rc05",
+      "title": "식별 보고",
+      "summary": "관찰한 지점의 문제(차 색·대수 등)에 답합니다. 한 번 고른 답은 바꿀 수 없습니다.",
+      "goals": [
+        "2곳 이상 맞게 식별",
+        "착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "답하기 전에 짐벌 화면을 크게 보고(줌) 확실할 때 고르세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [
+        "관찰 전에 짐작으로 답하기(답할 수 없음)"
+      ],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": true
+        }
+      ],
+      "steps": [
+        {
+          "say": "관찰한 지점을 🎯 식별 보고(F)에서 답하세요. 2곳 이상 맞히세요.",
+          "check": {
+            "correct_min": 2
+          }
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "착륙"
+    },
+    {
+      "week": 6,
+      "id": "rc06",
+      "title": "배터리 관리와 귀환",
+      "summary": "임무를 하며 배터리를 보고, 귀환 기준 전에 돌아와 출발점에 내립니다.",
+      "goals": [
+        "경로점 4개 통과",
+        "배터리 30% 이상 남기고 착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "돌아오는 길(거리·바람)을 생각해 배터리를 남깁니다. 30% 경고가 나오면 귀환을 준비하세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [
+        "경고를 듣고도 계속 관찰하기"
+      ],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": false
+        }
+      ],
+      "steps": [
+        {
+          "say": "경로점 4개를 모두 지나고 돌아와 착륙하세요. 배터리 30% 이상 남기기.",
+          "check": {
+            "wp_min": 4,
+            "battery_min": 30,
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "배터리 30% 이상 남기고 착륙"
+    },
+    {
+      "week": 7,
+      "id": "rc07",
+      "title": "바람 속 정찰",
+      "summary": "바람이 부는 날 경로·관찰·귀환을 해냅니다.",
+      "goals": [
+        "경로점 4개",
+        "관심 지점 4곳 관찰",
+        "출발점 착륙"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 5.0,
+          "fromDeg": 250,
+          "gust": 1.5
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "바람을 버티면 배터리를 더 씁니다. 맞바람 귀환을 생각하세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": true
+        }
+      ],
+      "steps": [
+        {
+          "say": "바람을 버티며 경로점 4개를 지나고 관심 지점 4곳을 관찰하세요.",
+          "check": {
+            "wp_min": 4,
+            "observed_min": 4
+          }
+        },
+        {
+          "say": "출발점으로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [
+              0.0,
+              -2.0
+            ],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false,
+            "xy_label": "출발점"
+          }
+        }
+      ],
+      "pass": "출발점 착륙"
+    },
+    {
+      "week": 8,
+      "id": "rc08",
+      "title": "평가: 정찰 임무 완수",
+      "summary": "경로점·관찰·식별·귀환을 모두 해 임무를 완수합니다.",
+      "goals": [
+        "임무 완수(경로점·식별 모두 맞힘·예비량 전에 출발점 착륙)"
+      ],
+      "setup": {
+        "gps": true,
+        "wind": {
+          "speed": 2.0,
+          "fromDeg": 200,
+          "gust": 0.5
+        },
+        "display": "all",
+        "start": "recon"
+      },
+      "guide": [
+        "📋 임무 결과에서 무엇이 모자랐는지 확인하세요."
+      ],
+      "sticks": [],
+      "tips": [],
+      "mistakes": [],
+      "demo": [
+        {
+          "op": "recon_demo",
+          "observe": true
+        }
+      ],
+      "steps": [
+        {
+          "say": "임무를 완수하세요: 경로점 4개, 관심 지점 4곳 모두 맞게 식별, 배터리 20% 전에 출발점 착륙.",
+          "check": {
+            "mission_pass": true
+          }
+        }
+      ],
+      "pass": "임무 완수(경로점·식별 모두 맞힘·예비량 전에 출발점 착륙)"
+    }
+  ]
+}

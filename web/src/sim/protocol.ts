@@ -306,6 +306,10 @@ export interface CourseSegment {
   call?: string;
   /** 수업 데모에서 회차가 붙인 설명 */
   note?: string;
+  /** 수색·정찰 데모: 짐벌 [아래로 숙인 각, 줌, 열화상 1/0] */
+  camera?: [number, number, number] | null;
+  /** 수색 데모: 구간을 시작할 때 발견 보고 */
+  report?: boolean;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */
