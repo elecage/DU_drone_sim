@@ -41,14 +41,22 @@ impl Orbit {
         }
     }
 
-    pub fn step(&mut self, s: &BodyState, gps: &Gps, a: &AirframeConfig, user: Sticks, dt: f64) -> OrbitStep {
+    pub fn step(
+        &mut self,
+        s: &BodyState,
+        gps: &Gps,
+        a: &AirframeConfig,
+        user: Sticks,
+        dt: f64,
+    ) -> OrbitStep {
         if !gps.has_fix() || user.yaw.abs() > 0.6 {
             return OrbitStep::Stop;
         }
         // 조종자: 엘리베이터 앞 = 반지름 줄임(초당 최대 4m), 에일러론 = 빠르기·방향
         self.radius = (self.radius - user.pitch * 4.0 * dt).clamp(MIN_RADIUS_M, MAX_RADIUS_M);
         if user.roll.abs() > 0.1 {
-            self.speed = (self.speed - user.roll * 3.0 * dt).clamp(-MAX_ORBIT_SPEED, MAX_ORBIT_SPEED);
+            self.speed =
+                (self.speed - user.roll * 3.0 * dt).clamp(-MAX_ORBIT_SPEED, MAX_ORBIT_SPEED);
         }
         let lim = &a.limits;
         let rel = gps.pos - self.center;
@@ -71,7 +79,6 @@ impl Orbit {
             yaw: ((herr * 2.0 + ff) / lim.max_yaw_rate_dps).clamp(-1.0, 1.0),
             pitch: v.dot(fwd) / vmax,
             roll: v.dot(right) / vmax,
-            ..Sticks::default()
         };
         OrbitStep::Fly(k.clamped())
     }

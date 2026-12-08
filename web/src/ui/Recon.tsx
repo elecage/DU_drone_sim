@@ -46,6 +46,8 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
       <span>{done ? "순찰 끝 → 귀환" : `순찰 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
       {!done && rs[RECON.wpDist] >= 0 && <WpGap rs={rs} />}
       <span>발견 {rs[RECON.observed]}건</span>
+      {(rs[RECON.orbitOn] ?? 0) > 0.5 && <span className="ok">🔄 선회 {Math.round(rs[RECON.orbitR])}m (O 끝)</span>}
+      {(rs[RECON.night] ?? 0) > 0.5 && <span className="muted">🌙 야간</span>}
       {falseN > 0 && <span className="warn">오보 {falseN}</span>}
       <span className={b < reserve ? "bad" : b < reserve + 10 ? "warn" : ""}>
         🔋 {b.toFixed(0)}% <span className="muted">(귀환 {reserve}%)</span>
@@ -151,6 +153,11 @@ export function ReconCard({
           </li>
         ))}
       </ol>
+      {p.path && (
+        <div className="small">
+          🚗 움직이는 대상 — 놓치지 말고 화면에 담아 따라가세요. 추적 {Math.round(stats?.pois[poi]?.track_s ?? 0)}초
+        </div>
+      )}
       {cur < 0 && <div className="ok small">✓ 이 상황은 보고를 마쳤습니다</div>}
     </div>
   );
@@ -249,9 +256,10 @@ export function ReconResult({
                     ? (p.t_start ?? 0) > 0
                       ? `${Math.round(p.t_start ?? 0)}초에 일어남`
                       : "놓침"
-                    : nAns === 0
-                      ? "답 안 함"
-                      : `${p.correct_n ?? (p.correct ? 1 : 0)}/${p.questions_n ?? qs.length} 맞음`}
+                    : (nAns === 0
+                        ? "답 안 함"
+                        : `${p.correct_n ?? (p.correct ? 1 : 0)}/${p.questions_n ?? qs.length} 맞음`) +
+                      (mp.path ? ` · 추적 ${Math.round(p.track_s ?? 0)}초` : "")}
                 </td>
               </tr>
             );

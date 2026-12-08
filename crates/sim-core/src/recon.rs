@@ -336,7 +336,11 @@ impl ReconRun {
     }
 
     pub fn detect_range(&self) -> f64 {
-        let night = if self.night && !self.camera.thermal { 0.5 } else { 1.0 };
+        let night = if self.night && !self.camera.thermal {
+            0.5
+        } else {
+            1.0
+        };
         self.map.detect_range_m * self.camera.zoom.max(1.0) * night
     }
 
@@ -713,6 +717,8 @@ mod tests {
             kind: "traffic_accident".into(),
             h: 1.0,
             t_start: 0.0,
+            path: vec![],
+            speed: 0.0,
         }];
         let watch = |map: &ReconMap| {
             let mut run = ReconRun::new(map.clone());
@@ -811,5 +817,76 @@ mod tests {
         let st = run.stats();
         assert_eq!((st.found_n, st.false_reports), (1, 2));
         assert!(st.pois[0].found_t.unwrap() >= 5.0);
+    }
+
+    /// 움직이는 대상: 고리 경로를 속도대로 돌고, 보고는 지금 자리 둘레에서만 되며, 찾은 뒤 화면에 담은 시간을 센다
+    #[test]
+    fn moving_target_follows_path_and_tracks() {
+        let path = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]];
+        assert_eq!(path_pos(&path, 10.0, 0.0), Some([0.0, 0.0]));
+        assert_eq!(path_pos(&path, 10.0, 5.0), Some([40.0, 10.0]));
+        assert_eq!(
+            path_pos(&path, 10.0, 16.0),
+            Some([0.0, 0.0]),
+            "한 바퀴(160m)면 처음 자리"
+        );
+        let mut map = test_map();
+        map.buildings = vec![];
+        map.pois.truncate(1);
+        map.pois[0].pos = [0.0, 0.0];
+        map.pois[0].path = path;
+        map.pois[0].speed = 10.0;
+        map.pois[0].t_start = 0.0;
+        let mut run = ReconRun::new(map);
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 2.0,
+            thermal: false,
+        };
+        // 5초 뒤 차는 (40, 10): 바로 위 30m에서 보면 찾고, 처음 자리(0,0) 위에서는 오보
+        for _ in 0..5000 {
+            run.step(
+                0.0,
+                DVec3::new(40.0, 10.0, 30.0),
+                29.5,
+                0.0,
+                true,
+                false,
+                100.0,
+                0.001,
+            );
+        }
+        assert_eq!(run.report(DVec3::new(0.5, 0.0, 30.0), 0.0), REPORT_FALSE);
+        assert_eq!(run.report(DVec3::new(40.0, 10.0, 30.0), 0.0), 0);
+        // 차를 따라가며(바로 위) 3초 담으면 추적 3초
+        for i in 0..3000 {
+            let at = run.poi_pos(0);
+            run.step(
+                i as f64,
+                DVec3::new(at[0], at[1], 30.0),
+                29.5,
+                0.0,
+                true,
+                false,
+                100.0,
+                0.001,
+            );
+        }
+        assert!(
+            run.stats().pois[0].track_s > 2.5,
+            "{}",
+            run.stats().pois[0].track_s
+        );
+    }
+
+    /// 야간: 열화상이 아니면 식별 거리가 반으로
+    #[test]
+    fn night_halves_range_without_thermal() {
+        let mut run = ReconRun::new(test_map());
+        let day = run.detect_range();
+        run.night = true;
+        assert!((run.detect_range() - day / 2.0).abs() < 1e-9);
+        run.camera.thermal = true;
+        assert!((run.detect_range() - day).abs() < 1e-9);
     }
 }

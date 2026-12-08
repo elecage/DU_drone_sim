@@ -240,7 +240,11 @@ export class CityField {
         const lamps = this.signalMats(j, axis);
         lamps.forEach((m, i) => {
           const o = (i - 1) * 0.4;
-          const l = CreateBox("sigLamp", { width: along ? 0.26 : 0.44, height: 0.26, depth: along ? 0.44 : 0.26 }, scene);
+          const l = CreateBox(
+            "sigLamp",
+            { width: along ? 0.26 : 0.44, height: 0.26, depth: along ? 0.44 : 0.26 },
+            scene,
+          );
           l.position = enu(x + (along ? o : 0), y + (along ? 0 : o), z);
           l.material = m;
           l.parent = this.root;
@@ -404,6 +408,41 @@ export class CityField {
     this.mats.set(key, m);
     return m;
   }
+
+  /** 밤: 창문에 불(벽은 어둡게, 창만 빛남). 낮이면 끈다 */
+  setNight(on: boolean) {
+    for (const [key, m] of this.mats) {
+      if (!key.startsWith("wall-")) continue;
+      if (!on) {
+        m.emissiveTexture = null;
+        continue;
+      }
+      let t = this.nightTex.get(key);
+      if (!t) {
+        const kind = key.split("-")[1];
+        t = new DynamicTexture(`${key}-night`, { width: 64, height: 64 }, this.scene, true);
+        const g = t.getContext() as unknown as CanvasRenderingContext2D;
+        g.fillStyle = "rgb(0,0,0)";
+        g.fillRect(0, 0, 64, 64);
+        // 사무동은 흰 형광등, 집(아파트·빌라)은 따뜻한 불빛, 상가는 밝은 간판 불빛
+        g.fillStyle =
+          kind === "office"
+            ? "rgb(150,160,170)"
+            : kind === "shop" || kind === "police"
+              ? "rgb(190,170,120)"
+              : "rgb(170,130,70)";
+        if (kind === "office") g.fillRect(3, 6, 58, 50);
+        else if (kind === "villa") g.fillRect(16, 16, 32, 26);
+        else g.fillRect(6, 14, 52, 30);
+        t.update();
+        t.wrapU = Texture.WRAP_ADDRESSMODE;
+        t.wrapV = Texture.WRAP_ADDRESSMODE;
+        this.nightTex.set(key, t);
+      }
+      m.emissiveTexture = t;
+    }
+  }
+  private nightTex = new Map<string, DynamicTexture>();
 
   private bin(m: Mesh, mat: StandardMaterial) {
     if (this.group) {
@@ -796,6 +835,8 @@ export class CityField {
     this.root.dispose(false, true);
     // 한 번도 쓰이지 않은 재질은 메시와 함께 정리되지 않는다
     for (const m of [this.ringOn, this.ringOff, this.ringDone]) m.dispose();
+    for (const t of this.nightTex.values()) t.dispose();
+    this.nightTex.clear();
     this.rings = [];
     this.walkers = [];
     this.idle = [];

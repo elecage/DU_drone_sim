@@ -25,7 +25,7 @@ test("수색·구조 과정: 8회차, 4회차 데모가 실종자 1명을 찾아
   await expect(bar).toContainText("오보 0");
 });
 
-test("정찰·감시 과정: 8회차, 3회차 데모가 상황을 찾아 보고하고(보고 카드·숫자키), 단계별 연습은 발견을 확인한다", async ({
+test("정찰·감시 과정: 11회차, 3회차 데모가 상황을 찾아 보고하고(보고 카드·숫자키), 단계별 연습은 발견을 확인한다", async ({
   page,
   errors,
 }) => {
@@ -36,7 +36,7 @@ test("정찰·감시 과정: 8회차, 3회차 데모가 상황을 찾아 보고�
   const bar = page.getByLabel("정찰 상태");
   await expect(bar).toContainText("발견 0건", { timeout: 20_000 });
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
-  await expect(page.locator(".cur-weeks button")).toHaveCount(8);
+  await expect(page.locator(".cur-weeks button")).toHaveCount(11);
   await page.locator(".cur-weeks button", { hasText: "짐벌로 상황 찾기" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(bar).toContainText(/발견 [1-5]건/, { timeout: 240_000 });

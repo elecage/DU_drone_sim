@@ -101,6 +101,10 @@ export interface StepCheck {
   wp_min?: number;
   observed_min?: number;
   correct_min?: number;
+  /** 정찰: 선회(오빗)로 난 시간(s), 움직이는 대상을 찾은 뒤 화면에 담아 쫓은 시간(s), 열화상을 켬 */
+  orbit_min?: number;
+  track_min?: number;
+  thermal_on?: boolean;
   battery_min?: number;
   mission_pass?: boolean;
 }
@@ -183,6 +187,9 @@ export interface ReconLive {
   correct: number;
   battery: number;
   pass: boolean;
+  orbit?: number;
+  track?: number;
+  thermal?: boolean;
 }
 
 /** FPV 과정 단계 확인에 쓰는 상태 */
@@ -221,8 +228,10 @@ export interface Week {
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
-    /** 수색: 밤, 날씨 */
+    /** 수색·정찰: 밤, 날씨 */
     night?: boolean;
+    /** 정찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
+    must?: string[];
     weather?: "clear" | "fog" | "rain";
   };
   /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
@@ -551,6 +560,17 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `상황 보고 ${c.correct_min}문항 맞힘 (지금 ${rc?.correct ?? 0}문항)`,
       ok: (rc?.correct ?? 0) >= c.correct_min,
     });
+  if (c.orbit_min !== undefined)
+    out.push({
+      label: `선회(O)로 ${c.orbit_min}초 돌기 (지금 ${Math.floor(rc?.orbit ?? 0)}초)`,
+      ok: (rc?.orbit ?? 0) >= c.orbit_min,
+    });
+  if (c.track_min !== undefined)
+    out.push({
+      label: `도주 차량을 찾아 ${c.track_min}초 넘게 화면에 담아 쫓기 (지금 ${Math.floor(rc?.track ?? 0)}초)`,
+      ok: (rc?.track ?? 0) >= c.track_min,
+    });
+  if (c.thermal_on) out.push({ label: "🌡 열화상 켜기", ok: !!rc?.thermal });
   if (c.battery_min !== undefined)
     out.push({
       label: `배터리 ${c.battery_min}% 이상 (지금 ${Math.floor(rc?.battery ?? 0)}%)`,

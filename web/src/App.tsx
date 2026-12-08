@@ -575,6 +575,19 @@ export default function App() {
     sceneRef.current?.setGimbalShown(!gimbalHidden);
   }, [gimbalHidden]);
   const [thermal, setThermalState] = useState(false);
+  /** 정찰 야간: 어두운 시가지(열화상이 아니면 식별 거리 절반) */
+  const [reconNight, setReconNightState] = useState(false);
+  const reconNightRef = useRef(false);
+  /** 회차 연습: 꼭 나올 정찰 상황(자유 연습은 없음) */
+  const reconMustRef = useRef<string[]>([]);
+  const setReconNight = (on: boolean) => {
+    reconNightRef.current = on;
+    setReconNightState(on);
+    simRef.current?.reconNight(on);
+    sceneRef.current?.setEnvironment({ night: on, fog: 0, rain: 0, spotlight: false });
+    const r = sceneRef.current?.recon;
+    if (r && "setNight" in r) r.setNight(on);
+  };
   const thermalRef = useRef(false);
   /** 열화상: 보조 화면(흑백)과 sim-core 판정(숲에서 잎 사이로 일부 보임)을 함께 */
   const setThermal = (on: boolean) => {
@@ -582,6 +595,7 @@ export default function App() {
     setThermalState(on);
     sceneRef.current?.setThermal(on);
     if (searchModeRef.current) simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, on);
+    if (reconModeRef.current) simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, on);
   };
   const [searchCover, setSearchCover] = useState(true);
   const [revealed, setRevealed] = useState(false);
@@ -1358,6 +1372,16 @@ export default function App() {
     const id = setTimeout(() => setReconCard(null), 1500);
     return () => clearTimeout(id);
   }, [cardDone, reconCard]);
+  // 선회 중에는 짐벌이 중심을 계속 내려다보게(높이·반지름이 바뀌면 기울기를 맞춤)
+  const orbitOn = (reconHud?.[RECON.orbitOn] ?? 0) > 0.5;
+  const orbitR = Math.round(reconHud?.[RECON.orbitR] ?? 0);
+  const altNow = Math.round(hud?.alt ?? 0);
+  useEffect(() => {
+    if (!orbitOn || orbitR <= 0) return;
+    const want = Math.round((Math.atan2(Math.max(1, altNow - 1), orbitR) * 180) / Math.PI);
+    if (Math.abs(want - gimbalRef.current.pitch) >= 3) setGimbal({ ...gimbalRef.current, pitch: want });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orbitOn, orbitR, altNow]);
   const reconLanded = !!reconStats?.landed_home && (reconStats?.waypoints_done ?? 0) > 0;
   useEffect(() => {
     if (reconLanded) setReconPanel("result");
@@ -1630,6 +1654,9 @@ export default function App() {
               wp: reconHud[RECON.nextWp],
               observed: reconHud[RECON.observed],
               correct: reconStats?.correct_n ?? reconStats?.pois.filter((p) => p.correct).length ?? 0,
+              orbit: reconStats?.orbit_s ?? 0,
+              track: Math.max(0, ...(reconStats?.pois.map((p) => p.track_s ?? 0) ?? [0])),
+              thermal,
               battery: reconHud[RECON.battery],
               pass: !!reconStats?.pass,
             }
@@ -2203,6 +2230,12 @@ export default function App() {
         setRevealed(false);
         setSearchResult(false);
         setTimeout(() => simRef.current?.searchGrid(), 300);
+      }
+      if (reconModeRef.current) {
+        // 회차가 정한 상황(도주 차량 등)·밤
+        reconMustRef.current = w.setup.must ?? [];
+        if (!!w.setup.night !== reconNightRef.current) setReconNight(!!w.setup.night);
+        if (!w.setup.night && thermalRef.current) setThermal(false);
       }
       if (reconModeRef.current && opts.fresh) newReconMission({ quiet: true });
       else if (reconModeRef.current) {
@@ -2980,7 +3013,7 @@ export default function App() {
   const setGimbal = (g: { pitch: number; zoom: number }) => {
     gimbalRef.current = g;
     setGimbalState(g);
-    if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom);
+    if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom, thermalRef.current);
     else simRef.current?.searchCamera(g.pitch, g.zoom, thermalRef.current);
     sceneRef.current?.setGimbal(g.pitch, g.zoom);
   };
@@ -3062,6 +3095,34 @@ export default function App() {
     setSearchResult(on);
   };
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
+  /** 선회(오빗, O 키): 짐벌 조준점을 중심으로 돈다. 다시 누르면 끝 */
+  const toggleOrbit = () => {
+    const rs = simRef.current?.latestRecon;
+    if ((rs?.[RECON.orbitOn] ?? 0) > 0.5) {
+      simRef.current?.orbit(false);
+      toastRef.current("선회 끝", "info");
+      return;
+    }
+    const h = hudRef.current;
+    if (!h || h.onGround) {
+      toastRef.current("선회는 날고 있을 때만 할 수 있습니다", "warn");
+      return;
+    }
+    if (!h.gps.signal || h.gps.fix <= 0) {
+      toastRef.current("선회는 GPS 위치가 있어야 합니다", "warn");
+      return;
+    }
+    if ((rs?.[RECON.aimOk] ?? 0) < 0.5) {
+      toastRef.current("짐벌 조준점이 땅을 보고 있지 않습니다 — 돌 중심에 조준점을 맞추세요(K로 짐벌 내리기)", "warn");
+      return;
+    }
+    simRef.current?.orbit(true, h.x, h.y);
+    toastRef.current(
+      "선회 시작 — 조준점 둘레를 돌며 카메라가 중심을 봅니다. 엘리베이터 = 반지름, 에일러론 = 빠르기·방향, 러더를 크게 또는 O = 끝",
+      "ok",
+    );
+    speak("선회를 시작합니다.", { mode: "interrupt" });
+  };
   searchKeyRef.current = (code) => {
     const g = gimbalRef.current;
     const card = reconCardRef.current;
@@ -3086,6 +3147,7 @@ export default function App() {
     } else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
     else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
     else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
+    else if (code === "KeyO" && reconModeRef.current) toggleOrbit();
     else return false;
     return true;
   };
@@ -3093,6 +3155,8 @@ export default function App() {
   /** 정찰·감시로: 정찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
   const enterRecon = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
+    // 자유 연습: 꼭 나올 상황 없음(회차를 고르면 회차 준비가 다시 정한다)
+    reconMustRef.current = [];
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     if (demo) simRef.current?.demo(false);
@@ -3129,7 +3193,7 @@ export default function App() {
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY)
+      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, { must: reconMustRef.current })
       : seed
         ? generateRecon(RECON_BASE, seed)
         : RECON_BASE;
@@ -3138,8 +3202,12 @@ export default function App() {
     reconMapRef.current = map;
     setReconMap(map);
     simRef.current?.reconOn(JSON.stringify(map), map.start);
-    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
+    simRef.current?.reconNight(reconNightRef.current);
     sceneRef.current?.enterRecon(map);
+    // 새 시가지에도 밤(창문 불빛)을 다시
+    const rf = sceneRef.current?.recon;
+    if (rf && "setNight" in rf) rf.setNight(reconNightRef.current);
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     batteryWarned.current = 0;
     setReconStats(null);
@@ -3163,6 +3231,8 @@ export default function App() {
     stopSpeaking();
     simRef.current?.reconOff(coursePoint("H"));
     simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
+    simRef.current?.orbit(false);
+    if (reconNightRef.current) setReconNight(false);
     sceneRef.current?.exitRecon();
     sceneRef.current?.overlay?.clearTrails();
     reconModeRef.current = false;
@@ -4089,6 +4159,27 @@ export default function App() {
                   title="짐벌 화면 가운데 조준점에 상황을 맞추고 보고합니다(F 키)"
                 >
                   🎯 발견 보고
+                </button>
+                <button
+                  className={orbitOn ? "on" : ""}
+                  onClick={() => toggleOrbit()}
+                  title="선회(오빗, O 키): 짐벌 조준점을 중심으로 같은 반지름으로 돌며 카메라가 중심을 봅니다"
+                >
+                  🔄 선회
+                </button>
+                <button
+                  className={reconNight ? "on" : ""}
+                  onClick={() => setReconNight(!reconNight)}
+                  title="야간 정찰: 어두워 맨눈 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
+                >
+                  🌙 야간
+                </button>
+                <button
+                  className={thermal ? "on" : ""}
+                  onClick={() => setThermal(!thermal)}
+                  title="열화상: 사람의 열이 하얗게 보입니다(보조 화면). 야간에는 식별 거리가 줄지 않습니다"
+                >
+                  🌡 열화상
                 </button>
                 <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
                   <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>

@@ -91,7 +91,9 @@ impl Sim {
 
     /// 실제로 동작 중인 비행 모드. GPS 모드를 골라도 위치가 확정되지 않았으면 자세모드다.
     pub fn effective_mode(&self) -> FlightMode {
-        if (self.mode == FlightMode::Gps || self.rth.is_some() || self.orbit.is_some()) && self.gps.has_fix() {
+        if (self.mode == FlightMode::Gps || self.rth.is_some() || self.orbit.is_some())
+            && self.gps.has_fix()
+        {
             FlightMode::Gps
         } else if self.mode == FlightMode::Acro {
             FlightMode::Acro
@@ -119,7 +121,10 @@ impl Sim {
         if self.state.on_ground || !self.gps.has_fix() || self.rth.is_some() {
             return false;
         }
-        self.orbit = Some(crate::orbit::Orbit::new(glam::DVec2::from(center), self.gps.pos));
+        self.orbit = Some(crate::orbit::Orbit::new(
+            glam::DVec2::from(center),
+            self.gps.pos,
+        ));
         true
     }
 
@@ -648,7 +653,9 @@ mod tests {
                 max_err = max_err.max(((p - c).length() - 20.0).abs());
                 let to_c = c - p;
                 let bearing = to_c.x.atan2(to_c.y).to_degrees();
-                max_yaw_err = max_yaw_err.max(crate::course::wrap_deg(bearing - s.state.heading_rad().to_degrees()).abs());
+                max_yaw_err = max_yaw_err.max(
+                    crate::course::wrap_deg(bearing - s.state.heading_rad().to_degrees()).abs(),
+                );
             }
         }
         let p = s.state.position.truncate();
@@ -657,7 +664,10 @@ mod tests {
         assert!(s.orbit.is_some());
         assert!((a1 - a0).abs() > 0.3, "돌았다: {a0} → {a1}");
         assert!(max_err < 3.0, "반지름 유지: 최대 {max_err}m 어긋남");
-        assert!(max_yaw_err < 20.0, "기수가 중심을 향함: 최대 {max_yaw_err}°");
+        assert!(
+            max_yaw_err < 20.0,
+            "기수가 중심을 향함: 최대 {max_yaw_err}°"
+        );
         s.set_sticks(Sticks {
             yaw: 1.0,
             ..Default::default()

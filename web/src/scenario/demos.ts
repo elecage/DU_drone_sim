@@ -90,6 +90,12 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
 export interface ReconDemoOptions {
   /** 관심 지점을 짐벌·줌으로 관찰할지 */
   observe: boolean;
+  /** 열화상으로(야간 정찰) */
+  thermal?: boolean;
+  /** 선회 감시: 처음 찾은 상황 둘레를 반지름 25m로 한 바퀴 돌며 카메라로 중심을 본다 */
+  orbit?: boolean;
+  /** 도주 차량 추적: 도주 차량이 도는 길 위로 가서 지나가길 기다렸다가 따라간다 */
+  chase?: boolean;
 }
 
 /** 정찰 데모: 이륙 → 순찰 경로점 순서대로 → (관찰) 가까운 상황마다 바로 위로 가서 짐벌을 내리고 줌을 맞춰 조준점 보고
@@ -99,8 +105,47 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
   const ops: Op[] = [
     { op: "start", xy: map.start, heading: 0 },
     { op: "takeoff", alt, label: `순찰 고도 ${alt}m까지 상승(건물보다 높이)` },
-    { op: "camera", pitch: 45, zoom: 1 },
+    { op: "camera", pitch: 45, zoom: 1, thermal: !!o.thermal },
   ];
+  const th = !!o.thermal;
+  // 선회 감시: 처음부터 있는 첫 상황 둘레를 돈다(실제 선회는 O 키 — 데모는 같은 원을 따라 난다)
+  if (o.orbit) {
+    const p = map.pois.find((q) => !(q.t_start ?? 0) && !q.path) ?? map.pois[0];
+    const R = 25;
+    const pitch = Math.round((Math.atan2(alt - (p.h ?? 1), R) * 180) / Math.PI);
+    ops.push({ op: "fly", to: [p.pos[0], p.pos[1] - R, alt], speed: 5, label: "상황에서 25m 떨어진 곳으로" });
+    ops.push({ op: "camera", pitch, zoom: 2, thermal: th });
+    for (let k = 1; k <= 12; k++) {
+      const a = -Math.PI / 2 + (k * Math.PI * 2) / 12;
+      ops.push({
+        op: "fly",
+        to: [p.pos[0] + Math.cos(a) * R, p.pos[1] + Math.sin(a) * R, alt],
+        speed: 3,
+        label: `선회(O): 기수·카메라는 중심 — ${k}/12`,
+        face: false,
+      });
+      ops.push({ op: "yaw", deg: (Math.atan2(-Math.cos(a), -Math.sin(a)) * 180) / Math.PI, label: "중심을 봄" });
+    }
+    ops.push({ op: "report", label: "🎯 발견 보고(F)" });
+  }
+  // 도주 차량 추적: 차가 도는 길 모퉁이 위에서 기다렸다가 다음 모퉁이로 따라간다
+  if (o.chase) {
+    const p = map.pois.find((q) => q.path?.length);
+    if (p?.path) {
+      const path = p.path;
+      ops.push({ op: "fly", to: [path[0][0], path[0][1], alt], speed: 5, label: "도주 차량이 도는 길 모퉁이 위로" });
+      ops.push({ op: "camera", pitch: 80, zoom: 2, thermal: th });
+      ops.push({ op: "hover", s: 4, label: "지나가는 차를 찾음" });
+      path.slice(1).forEach((c, i) =>
+        ops.push({
+          op: "fly",
+          to: [c[0], c[1], alt],
+          speed: 6,
+          label: `길을 따라 쫓아감(${i + 1}/${path.length - 1})`,
+        }),
+      );
+    }
+  }
   const visit = (p: ReconMap["pois"][number], from: [number, number, number], label: string) => {
     const dx = p.pos[0] - from[0];
     const dy = p.pos[1] - from[1];
@@ -112,11 +157,11 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     const h = at[2] + 0.2 - (p.h ?? 1);
     const pitch = Math.round((Math.atan2(h, back) * 180) / Math.PI);
     const zoom = [1, 2, 4].find((z) => map.detect_range_m * z >= Math.hypot(h, back) * 1.1) ?? 4;
-    ops.push({ op: "camera", pitch, zoom });
+    ops.push({ op: "camera", pitch, zoom, thermal: th });
     ops.push({ op: "hover", s: 2, label: `조준점을 상황에 맞춤(짐벌 ${pitch}°·줌 ${zoom}×)` });
     ops.push({ op: "report", label: "🎯 발견 보고(F)" });
     ops.push({ op: "hover", s: 2, label: "보고 카드의 문항을 보고 답함" });
-    ops.push({ op: "camera", pitch: 45, zoom: 1 });
+    ops.push({ op: "camera", pitch: 45, zoom: 1, thermal: th });
   };
   // 처음부터 있는 상황은 가장 가까운 순찰 경로점에서 들르고, 늦게 일어나는 상황은 순찰 뒤에
   const near = map.pois.map((p) => {
@@ -131,13 +176,13 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     ops.push({ op: "fly", to: w, speed: 5, label: `순찰 경로점 ${i + 1}` });
     if (!o.observe) return;
     map.pois.forEach((p, k) => {
-      if (near[k] === i && !(p.t_start ?? 0)) visit(p, w, "상황 발견 — 바로 위로");
+      if (near[k] === i && !(p.t_start ?? 0) && !p.path) visit(p, w, "상황 발견 — 바로 위로");
     });
   });
   const last = map.waypoints[map.waypoints.length - 1];
   if (o.observe)
     map.pois.forEach((p) => {
-      if (p.t_start ?? 0) visit(p, last, "순찰 중에 새로 일어난 상황을 확인하러");
+      if ((p.t_start ?? 0) && !p.path) visit(p, last, "순찰 중에 새로 일어난 상황을 확인하러");
     });
   ops.push({ op: "fly", to: [map.start[0], map.start[1], alt], speed: 5, label: "출발점 상공으로 귀환" });
   ops.push({ op: "land", label: "출발점에 착륙" });
@@ -177,7 +222,13 @@ export function expandDemo(
         top: ctx.search.top,
         ground: ctx.search.ground,
       });
-    if (op.op === "recon_demo" && ctx.recon) return reconDemoOps(ctx.recon, { observe: op.observe !== false });
+    if (op.op === "recon_demo" && ctx.recon)
+      return reconDemoOps(ctx.recon, {
+        observe: op.observe !== false,
+        thermal: !!op.thermal,
+        orbit: !!op.orbit,
+        chase: !!op.chase,
+      });
     if (op.op === "auto_demo" && ctx.auto) {
       const a = ctx.auto;
       const ground = a.ground ?? (() => 0);

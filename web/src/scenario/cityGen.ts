@@ -143,7 +143,8 @@ const COLOR_NAME: Record<string, string> = {
   yellow: "노랑",
 };
 
-export function generateCity(base: ReconMap, seed: number): CityMap {
+/** must = 꼭 넣을 상황 종류(회차 연습용: "pursuit" 등). 꼭 넣은 상황은 처음부터 일어난다 */
+export function generateCity(base: ReconMap, seed: number, opts: { must?: string[] } = {}): CityMap {
   const r = rng(seed);
   // ── 도로망: 남북 도로 3개(가운데 큰길 4차로), 동서 도로 4개(가운데 큰길 6차로)
   const xs = [-62 + r.range(-4, 4), 0, 62 + r.range(-4, 4)];
@@ -892,7 +893,17 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     };
   };
 
-  const makers: Make[] = r.shuffle([accident, suspicious, fight, terror, congestion, illegalParking, pursuit]);
+  const byId: Record<string, Make> = {
+    accident,
+    suspicious,
+    fight,
+    terror,
+    congestion,
+    parking: illegalParking,
+    pursuit,
+  };
+  const must = (opts.must ?? []).map((id) => byId[id]).filter(Boolean);
+  const makers: Make[] = [...must, ...r.shuffle(Object.values(byId).filter((m) => !must.includes(m)))];
   const want = r.int(3, 5);
   const incidents: { poi: ReconPoi; at: XY; objs: { inc?: number }[] }[] = [];
   // 같은 종류는 한 번만, 사건끼리 30m 넘게 떨어지게(자리가 안 맞으면 다른 자리로 몇 번 더)
@@ -965,7 +976,7 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   // 상황 순서는 섞고(경로와 상관없이), 일부(0~2개)는 순찰 중에 늦게 일어난다(45~120초 뒤)
   const mixed = r.shuffle(incidents);
   const lateN = r.int(0, Math.min(2, mixed.length - 1));
-  const tStart = mixed.map((_, i) => (i < lateN ? r.int(45, 120) : 0));
+  const tStart = mixed.map((it, i) => (i < lateN && !opts.must?.includes(it.poi.id) ? r.int(45, 120) : 0));
   const tOf = new Map(mixed.map((it, i) => [it, tStart[i]]));
   // 사고 교차로는 지나는 차로를 모두 막고(경찰 통제), 정체·불법 주정차는 그 차들이 선 차로만 막는다.
   // 늦게 일어나는 상황이면 그때부터 막는다(처음부터 비어 있으면 어디서 일어날지 티가 난다)

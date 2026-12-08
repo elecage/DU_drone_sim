@@ -339,7 +339,12 @@ impl WasmSim {
     pub fn orbit_start(&mut self, x: f64, y: f64) -> bool {
         let pos = self.sim.state.position;
         let h = self.sim.state.heading_rad();
-        let c = self.sim.recon.as_ref().and_then(|r| r.aim(pos, h)).unwrap_or([x, y]);
+        let c = self
+            .sim
+            .recon
+            .as_ref()
+            .and_then(|r| r.aim(pos, h))
+            .unwrap_or([x, y]);
         self.sim.start_orbit(c)
     }
 

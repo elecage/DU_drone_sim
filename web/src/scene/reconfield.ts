@@ -42,7 +42,11 @@ export interface ReconPoi {
 }
 
 /** 고리 경로(마지막 점 → 첫 점으로 이어짐)를 speed로 t초 달린 자리와 진행 방향(heading, 북 0 시계, 도). recon.rs path_pos와 같음 */
-export function pathPos(path: [number, number][], speed: number, t: number): { x: number; y: number; heading: number } | null {
+export function pathPos(
+  path: [number, number][],
+  speed: number,
+  t: number,
+): { x: number; y: number; heading: number } | null {
   if (path.length < 2) return null;
   const segs = path.map((a, i) => {
     const b = path[(i + 1) % path.length];
@@ -50,7 +54,7 @@ export function pathPos(path: [number, number][], speed: number, t: number): { x
   });
   const total = segs.reduce((s, g) => s + g.l, 0);
   if (total <= 0) return { x: path[0][0], y: path[0][1], heading: 0 };
-  let d = ((speed * t) % total + total) % total;
+  let d = (((speed * t) % total) + total) % total;
   for (const g of segs) {
     if (d <= g.l) {
       const f = g.l > 0 ? d / g.l : 0;
