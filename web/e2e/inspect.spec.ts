@@ -52,7 +52,7 @@ test("기체 점검: 부위마다 구호를 외치고 결과가 점검표에 표
   await panel.getByRole("button", { name: "✗ 불량" }).click();
   await expect(panel).toContainText("✗ 불량으로 표시함");
   await expect(panel.getByRole("button", { name: "🔧 수리" })).toBeVisible();
-  await expect.poll(() => said(page)).toContain("일번 암·모터·프로펠러 불량!");
+  await expect.poll(() => said(page)).toContain("일번 암, 모터, 프로펠러 불량!");
   await panel.getByRole("button", { name: "다음 ▶" }).click();
   await expect(panel).toContainText("2번 암·모터·프로펠러");
 
@@ -291,7 +291,7 @@ test("데모 점검에서 이상이 나오면 불량을 외치고 정비한 뒤 
   // 음성은 문장마다 나눠 읽는다
   await expect
     .poll(() => said(page))
-    .toEqual(expect.arrayContaining(["일번 암·모터·프로펠러 불량!", "일번 프로펠러 날 끝 파손."]));
+    .toEqual(expect.arrayContaining(["일번 암, 모터, 프로펠러 불량!", "일번 프로펠러 날 끝 파손."]));
   await expect(panel).toContainText("🔧 수리 완료: 프로펠러 교체", { timeout: 15_000 });
   await expect.poll(() => said(page), { timeout: 15_000 }).toContain("일번 암, 모터, 프로펠러 이상 무!");
   const all = await said(page);

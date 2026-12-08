@@ -45,7 +45,7 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   const panel = page.getByRole("region", { name: "가이드 비행" });
   await expect(panel).toContainText("시동을 거세요");
   await expect(panel).toContainText("E 키");
-  await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("가이드 비행 · 이륙비행을 시작합니다"));
+  await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("가이드 비행, 이륙비행을 시작합니다"));
 
   // 시동 → 상승 단계
   await page.keyboard.press("KeyE");
