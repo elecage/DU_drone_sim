@@ -38,6 +38,7 @@ import {
 import { SprayCalc } from "./ui/SprayCalc";
 import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
+import { MissionRecorder, missionAt, type MissionLog } from "./replay/mission";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -74,7 +75,14 @@ import {
   type StickMode,
 } from "./input/input";
 import { supabase } from "./supabase";
-import { downloadFlightLog, requestServerScore, saveFlight, type FlightRow, type RecordedFlight } from "./data/api";
+import {
+  downloadFlightLog,
+  downloadMission,
+  requestServerScore,
+  saveFlight,
+  type FlightRow,
+  type RecordedFlight,
+} from "./data/api";
 import { SidePanel, useAccount } from "./ui/SidePanel";
 import { ComparisonView } from "./ui/Comparison";
 import { WindChip, WindControl, WindIndicator, windBriefing, windFromName } from "./ui/Wind";
@@ -171,6 +179,8 @@ interface ReplaySession {
   exam: ExamScore;
   title: string;
   damage: DamageEvent[];
+  /** 과정 비행이면 임무 장치 기록(살포·게이트·카메라 상태) */
+  mission?: MissionLog;
 }
 
 interface Toast {
@@ -338,6 +348,8 @@ export default function App() {
   /** 기록 중에 일어난 사건(기록 결과·저장용) */
   const recDamageRef = useRef<DamageEvent[]>([]);
   const recordingRef = useRef(false);
+  /** 과정 비행 기록 중이면 임무 장치 상태 기록기 */
+  const missionRecRef = useRef<MissionRecorder | null>(null);
   const endExamRef = useRef<(abort: boolean) => void>(() => {});
   // ── 회차별 과정 ──
   const [showCurriculum, setShowCurriculum] = useState(false);
@@ -543,6 +555,8 @@ export default function App() {
   /** 살포 분석 창과 그 데이터(살포량 격자는 0.5초마다 온다) */
   const [sprayAnalysis, setSprayAnalysis] = useState(false);
   const [sprayGridData, setSprayGridData] = useState<SprayGridData | null>(null);
+  /** 마지막 살포량 지도(기록을 끝낼 때 임무 기록에 넣는다) */
+  const sprayGridRef = useRef<SprayGridData | null>(null);
   /** 지나온 길(0.1초마다, 과정 연습장에서만): 미니맵·살포 분석 */
   const trailRef = useRef<TrailPt[]>([]);
   const [analysisTrail, setAnalysisTrail] = useState<TrailPt[]>([]);
@@ -643,9 +657,12 @@ export default function App() {
       } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSprayGrid = (g) => {
+      // 저장한 과정 비행을 다시 보는 중이면 그 비행의 살포량 지도를 그대로 둔다
+      if (rpLive.current.session?.mission?.sprayGrid) return;
       scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, sprayCropTop());
       setSprayStats(g.stats);
-      setSprayGridData({ grid: g.grid, info: g.info, stats: g.stats });
+      sprayGridRef.current = { grid: g.grid, info: g.info, stats: g.stats };
+      setSprayGridData(sprayGridRef.current);
       // 살포 분석의 비행 경로도 살포량 지도와 함께(0.5초마다) 새로 읽는다
       setAnalysisTrail(trailRef.current.slice());
     };
@@ -709,8 +726,21 @@ export default function App() {
             ),
           },
         };
+      // 과정 비행: 임무 장치 기록(방제는 끝날 때의 살포량 지도도)
+      const mrec = missionRecRef.current;
+      missionRecRef.current = null;
+      const g = sprayGridRef.current;
+      const mission =
+        mrec && mrec.count > 0
+          ? mrec.finish(
+              (mrec.ctx.scenario === "spray" || mrec.ctx.scenario === "forest") && g
+                ? { sprayGrid: { info: g.info, grid: Array.from(g.grid), targetLpha: g.stats.target_rate_lpha } }
+                : {},
+            )
+          : undefined;
       setRecorded({
         ...r,
+        mission,
         startedAt: recordStartRef.current ?? new Date(),
         wind: windRef.current,
         demo: recordedDemoRef.current,
@@ -739,6 +769,8 @@ export default function App() {
     let lastFrame = performance.now();
     let hudTimer = 0;
     let trailSprayed = 0;
+    /** 리플레이에서 마지막으로 맞춘 열화상(바뀔 때만 다시 맞춘다) */
+    let rpThermal = false;
     let lastSource = "";
     // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
     let lastArmed: boolean | null = null;
@@ -785,8 +817,37 @@ export default function App() {
       scene.sound.setLive(!live.session || live.playing);
       if (s) {
         scene.applyState(s);
+        // 과정 장치 상태: 실제 비행이면 시뮬레이터에서, 리플레이면 임무 기록(같은 시각)에서
+        const mlog = live.session?.mission;
+        const mrow = mlog ? missionAt(mlog, live.t) : null;
+        const fromLog = (...kinds: string[]) => (mlog && mrow && kinds.includes(mlog.scenario) ? mrow : null);
+        const sp = live.session ? fromLog("spray", "forest") : sim.latestSpray;
+        const ssrRow = live.session ? fromLog("search") : null;
+        const rsrRow = live.session ? fromLog("recon") : null;
+        // 수색·정찰 기록 끝의 세 칸은 짐벌 [기울기, 줌, 열화상]
+        const gimbalRow = ssrRow ?? rsrRow;
+        if (gimbalRow) {
+          const n = gimbalRow.length;
+          const th = gimbalRow[n - 1] > 0.5;
+          scene.setGimbal(gimbalRow[n - 3], gimbalRow[n - 2]);
+          if (th !== rpThermal) {
+            rpThermal = th;
+            scene.setThermal(th);
+          }
+        }
+        // 기록: 과정 비행이면 장치 상태를 0.2초마다(수색·정찰은 짐벌도)
+        const rec = missionRecRef.current;
+        if (rec && recordingRef.current && !live.session) {
+          const g = gimbalRef.current;
+          const cam = [g.pitch, g.zoom, thermalRef.current ? 1 : 0];
+          const row =
+            sim.latestSpray ??
+            sim.latestFpv ??
+            (sim.latestSearch ? [...sim.latestSearch, ...cam] : null) ??
+            (sim.latestRecon ? [...sim.latestRecon, ...cam] : null);
+          if (row) rec.push(s[STATE.t], row);
+        }
         // 방제: 분무 모양(그 자리 작물 높이 = 스키드 고도 - 작물 위 높이)
-        const sp = live.session ? null : sim.latestSpray;
         if (sp)
           scene.spray?.updateMist(
             s[STATE.x],
@@ -798,7 +859,7 @@ export default function App() {
           );
         else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
         // 수색: 조준점(화면 가운데가 닿는 땅)
-        const ssr = live.session ? null : sim.latestSearch;
+        const ssr = live.session ? ssrRow : sim.latestSearch;
         if (scene.search)
           scene.search.setAim(
             ssr && ssr[SEARCH.aimOk] > 0.5 ? [ssr[SEARCH.aimX], ssr[SEARCH.aimY]] : null,
@@ -806,14 +867,14 @@ export default function App() {
           );
         // 밀물: 수면 높이와 물에 뜬 사람, 걷는 사람(sim-core 지형 시각)
         if (ssr) scene.search?.setTime(ssr[SEARCH.time]);
-        const rsr = live.session ? null : sim.latestRecon;
+        const rsr = live.session ? rsrRow : sim.latestRecon;
         if (scene.recon && rsr) {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
           scene.recon.setNext(rsr[RECON.nextWp]);
           scene.recon.setTime(s[STATE.t]);
         }
         // FPV: 다음 게이트를 초록으로
-        const fp = live.session ? null : sim.latestFpv;
+        const fp = live.session ? fromLog("fpv") : sim.latestFpv;
         if (fp && scene.fpv) {
           scene.fpv.setNext(fp[FPV.finished] > 0.5 ? -1 : fp[FPV.next]);
           scene.fpv.animate(now / 1000);
@@ -890,13 +951,11 @@ export default function App() {
               if (tr.length > 60_000) tr.splice(0, 10_000);
             }
           }
+          // 리플레이 중이면 기록한 상태로 같은 상태 정보를 보여 준다(짐벌 세 칸은 뺀다)
           setSprayHud(sp ? Array.from(sp) : null);
-          const fp = live.session ? null : sim.latestFpv;
           setFpvHud(fp ? Array.from(fp) : null);
-          const ss = live.session ? null : sim.latestSearch;
-          setSearchHud(ss ? Array.from(ss) : null);
-          const rsh = live.session ? null : sim.latestRecon;
-          setReconHud(rsh ? Array.from(rsh) : null);
+          setSearchHud(ssr ? Array.from(ssr).slice(0, live.session ? -3 : undefined) : null);
+          setReconHud(rsr ? Array.from(rsr).slice(0, live.session ? -3 : undefined) : null);
           if (live.session) setRpT(live.t);
         }
       }
@@ -1011,7 +1070,8 @@ export default function App() {
       : undefined;
   const sprayWarnRt = useRef({ last: -1e9, said: {} as Record<string, number> });
   useEffect(() => {
-    if (!sprayWarn) return;
+    // 리플레이는 그때의 경고를 글로만 보여 준다(말·펌프 끄기 없음)
+    if (!sprayWarn || rp) return;
     // 약액이 떨어지면 펌프를 끈다(실기체처럼). 경고는 한 번만 나온다
     if (sprayWarn.key === "empty") simRef.current?.spraySwitch(false);
     const now = performance.now();
@@ -1031,7 +1091,7 @@ export default function App() {
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
   useEffect(() => {
-    if (!reconMode) return;
+    if (!reconMode || rp) return;
     const reserve = RECON_MAP.reserve_pct;
     if (reconBattery < reserve && batteryWarned.current < 2) {
       batteryWarned.current = 2;
@@ -1061,6 +1121,7 @@ export default function App() {
   const fpvFinished = (fpvHud?.[FPV.finished] ?? 0) > 0.5;
   const fpvSeenLaps = useRef(0);
   useEffect(() => {
+    if (rp) return;
     if (fpvLapCount > fpvSeenLaps.current) {
       simRef.current?.fpvLaps();
       const best = fpvHud?.[FPV.best] ?? -1;
@@ -1070,7 +1131,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fpvLapCount]);
   useEffect(() => {
-    if (fpvFinished) {
+    if (fpvFinished && !rp) {
       speak("완주했습니다.", { mode: "queue" });
       showFpvResult(true);
     }
@@ -2564,6 +2625,18 @@ export default function App() {
       discardRef.current = false;
       recDamageRef.current = [];
       recordingRef.current = true;
+      // 과정 비행: 임무 장치 상태도 함께 기록한다(지도·코스·실종자 자리·환경도)
+      const sc = scenarioRef.current;
+      missionRecRef.current =
+        sc === "exam1"
+          ? null
+          : new MissionRecorder({
+              scenario: sc,
+              fpvCourse: sc === "fpv" ? fpvCourseRef.current : undefined,
+              searchMap: sc === "search" ? searchMapRef.current.id : undefined,
+              searchSeed: sc === "search" ? searchSeedRef.current : undefined,
+              searchEnv: sc === "search" ? searchEnvRef.current : undefined,
+            });
       setRecorded(null);
       sceneRef.current?.overlay?.clearTrails();
       simRef.current?.record(true);
@@ -2616,6 +2689,7 @@ export default function App() {
     wind: WindSetting | null,
     title: string,
     damage: DamageEvent[] = [],
+    mission?: MissionLog,
   ) => {
     const scene = sceneRef.current;
     // 코스 방향을 막 바꿨으면 state보다 ref가 먼저 새 기준 경로를 갖는다
@@ -2625,17 +2699,19 @@ export default function App() {
     cancelBriefing();
     if (guideRef.current && !guideRef.current.run.finished) stopGuide({ discard: true });
     const replay = new Replay(data, stride, airframeInfoRef.current, wind, damage);
-    const segOf = sampleSegments(perSample, course.refPath);
-    const session: ReplaySession = { replay, perSample, segOf, exam, title, damage };
+    // 과정 비행은 시험 코스 구간·채점이 없다
+    const segOf = mission ? new Int32Array(replay.n).fill(-1) : sampleSegments(perSample, course.refPath);
+    const session: ReplaySession = { replay, perSample, segOf, exam, title, damage, mission };
     simRef.current?.pause(true);
     scene.replayMode = true;
-    scene.overlay?.showAnalyzed(
-      data,
-      stride,
-      perSample,
-      rules.tolerances.position_radius_m,
-      rules.tolerances.altitude_band_m,
-    );
+    if (!mission)
+      scene.overlay?.showAnalyzed(
+        data,
+        stride,
+        perSample,
+        rules.tolerances.position_radius_m,
+        rules.tolerances.altitude_band_m,
+      );
     // 이륙 1초 전부터
     let first = 0;
     while (first < replay.n && data[first * stride + 8] < 0.05) first++;
@@ -2653,6 +2729,9 @@ export default function App() {
     rpLive.current = { ...rpLive.current, session: null, playing: false };
     setRp(null);
     if (scene) {
+      // 리플레이가 바꿔 놓은 짐벌·열화상을 지금 설정으로 되돌린다
+      scene.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
+      scene.setThermal(thermalRef.current);
       scene.replayMode = false;
       scene.setSplit(false);
       scene.setView(view);
@@ -2680,10 +2759,50 @@ export default function App() {
     setRpT(rpLive.current.t);
   };
 
+  /**
+   * 저장한 과정 비행을 다시 보기 전에 그 과정·연습장으로 맞춘다: 과정 바꾸기(기체·지형), FPV 코스,
+   * 수색 지형·실종자 자리(seed)·환경, 방제 살포량 지도(기록을 끝낼 때의 것)
+   */
+  const restoreMission = async (m: MissionLog) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    if (scenarioRef.current !== m.scenario) {
+      switchScenarioRef.current(m.scenario);
+      // 기체 제원·지형을 받을 때까지
+      await wait(1500);
+    }
+    if (m.scenario === "fpv" && m.fpvCourse && JSON.stringify(m.fpvCourse) !== JSON.stringify(fpvCourseRef.current))
+      chooseFpvCourse(m.fpvCourse);
+    if (m.scenario === "search") {
+      const map = searchMapById(m.searchMap);
+      if (map && map.id !== searchMapRef.current.id) chooseSearchMap(map);
+      if (m.searchEnv) applySearchEnv(m.searchEnv, { quiet: true });
+      if (m.searchSeed) {
+        searchSeedRef.current = m.searchSeed;
+        searchTargetsKey.current = "";
+        const sm = searchMapRef.current;
+        simRef.current?.searchOn(JSON.stringify(sm), m.searchSeed, sm.start);
+        simRef.current?.searchTerrain();
+        setTimeout(() => simRef.current?.searchGrid(), 300);
+      }
+      await wait(800);
+    }
+    if ((m.scenario === "spray" || m.scenario === "forest") && m.sprayGrid) {
+      const g = m.sprayGrid;
+      sceneRef.current?.spray?.updateHeat(Float32Array.from(g.grid), g.info, g.targetLpha, sprayCropTop());
+    }
+  };
+
   const replaySaved = async (row: FlightRow) => {
     if (!row.log_path) throw new Error("이 기록에는 원본 로그가 없습니다");
     if (!simRef.current) return;
     const raw = await downloadFlightLog(row.log_path);
+    // 과정 비행: 임무 장치 기록을 받아 그 과정·연습장으로 맞춘다
+    const mission = row.auto_score?.mission_path ? await downloadMission(row.auto_score.mission_path) : undefined;
+    if (mission) await restoreMission(mission);
+    else if (scenarioRef.current !== "exam1") {
+      switchScenarioRef.current("exam1");
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     // 이 비행의 코스 방향으로 다시 채점하고 기준 경로도 그 방향으로 보여 준다
     const v = parseVariant(row.auto_score?.exam?.variant);
     await matchVariant(v);
@@ -2698,6 +2817,7 @@ export default function App() {
       row.auto_score?.wind ?? null,
       `${who}${new Date(row.started_at).toLocaleString("ko-KR")}`,
       row.auto_score?.damage ?? [],
+      mission,
     );
   };
 
@@ -3341,6 +3461,15 @@ export default function App() {
                 </button>
               </>
             )}
+            {scenario !== "exam1" && (
+              <button
+                className={recording ? "rec on" : "rec"}
+                onClick={toggleRecord}
+                title="비행과 임무 장치(살포·게이트·카메라) 상태를 기록해 리플레이로 다시 봅니다"
+              >
+                {recording ? "■ 기록 종료" : "● 기록 시작"}
+              </button>
+            )}
             <button
               className="menu-fold tab"
               aria-expanded={true}
@@ -3514,9 +3643,11 @@ export default function App() {
           />
         </div>
       )}
-      {fpvMode && fpvHud && hud && !rp && <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />}
+      {fpvMode && fpvHud && hud && (!rp || rp.mission) && (
+        <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />
+      )}
       {(searchMode || reconMode) && !rp && <GimbalFrame pitch={gimbal.pitch} zoom={gimbal.zoom} thermal={thermal} />}
-      {reconMode && reconHud && !rp && <ReconBar rs={reconHud} reserve={RECON_MAP.reserve_pct} />}
+      {reconMode && reconHud && (!rp || rp.mission) && <ReconBar rs={reconHud} reserve={RECON_MAP.reserve_pct} />}
       {reconMode && reconPanel === "identify" && !rp && (
         <ReconIdentify
           map={RECON_MAP}
@@ -3528,7 +3659,7 @@ export default function App() {
       {reconMode && reconPanel === "result" && reconStats && !rp && (
         <ReconResult map={RECON_MAP} s={reconStats} onRetry={() => resetToPad()} onClose={() => setReconPanel(null)} />
       )}
-      {searchMode && searchHud && !rp && <SearchBar ss={searchHud} />}
+      {searchMode && searchHud && (!rp || rp.mission) && <SearchBar ss={searchHud} />}
       {searchEnvOpen && searchMode && !rp && (
         <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
       )}
@@ -3745,7 +3876,7 @@ export default function App() {
       <SidePanel
         account={account}
         flightsVersion={flightsVersion}
-        onReplay={course && !exam && scenario === "exam1" ? replaySaved : undefined}
+        onReplay={course && !exam ? replaySaved : undefined}
         open={sideOpen}
         onOpenChange={setSideOpen}
       />
@@ -3757,10 +3888,11 @@ export default function App() {
           speed={rpSpeed}
           view={rpView}
           stickMode={stickMode}
-          segments={course.segments}
+          segments={rp.mission ? [] : course.segments}
           segOf={rp.segOf}
           perSample={rp.perSample}
-          events={rp.exam.events}
+          events={rp.mission ? [] : rp.exam.events}
+          examTools={!rp.mission}
           damage={rp.damage}
           title={rp.title}
           showExam={showExam}
@@ -3845,6 +3977,7 @@ export default function App() {
                   recorded.wind,
                   `방금 기록한 비행${recorded.demo ? " (데모)" : ""}`,
                   recorded.damage,
+                  recorded.mission,
                 );
               }}
             >
@@ -3853,8 +3986,8 @@ export default function App() {
             <button onClick={() => setRecorded(null)}>닫기</button>
           </div>
           {saveState.msg && <div className={saveState.ok ? "ok" : "error"}>{saveState.msg}</div>}
-          <ExamView exam={recorded.exam} />
-          {course && (
+          {!recorded.mission && <ExamView exam={recorded.exam} />}
+          {course && !recorded.mission && (
             <ComparisonView
               data={recorded.data}
               stride={recorded.meta.fields.length}

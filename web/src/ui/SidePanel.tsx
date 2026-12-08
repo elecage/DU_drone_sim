@@ -1,4 +1,5 @@
 // 왼쪽 패널: 계정(로그인·반 참가), 내 비행 기록, 반 관리(교수), 회원 관리(관리자).
+import { SCENARIOS } from "../scenario/scenarios";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
@@ -340,6 +341,9 @@ function FlightList({
                 <td title={examTitle(f)}>
                   {f.auto_score?.crashed ? (
                     <span className="bad">추락</span>
+                  ) : f.auto_score?.scenario ? (
+                    // 과정 비행(방제·FPV·수색·정찰): 시험 채점 대신 과정 이름
+                    <span className="muted">{courseLabel(f.auto_score.scenario)}</span>
                   ) : f.server_score ? (
                     <>
                       {`${f.server_score.exam.hover_pass}/${f.server_score.exam.hover_total}`}{" "}
@@ -749,4 +753,10 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
       {view}
     </>
   );
+}
+
+/** 과정 비행의 과정 이름(아이콘 + 짧은 이름) */
+function courseLabel(id: string) {
+  const sc = SCENARIOS.find((x) => x.id === id);
+  return sc ? `${sc.icon} ${sc.name}` : id;
 }

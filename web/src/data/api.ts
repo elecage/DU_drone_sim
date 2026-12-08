@@ -56,6 +56,9 @@ export interface FlightRow {
         exam?: ExamSummary;
         damage?: DamageEvent[];
         crashed?: boolean;
+        /** 과정 비행이면 과정 id와 임무 장치 기록 파일(리플레이용) */
+        scenario?: string;
+        mission_path?: string;
       })
     | null;
   /** 교수가 확정한 점수(모의 평가). 확정 전이면 null */
@@ -241,6 +244,8 @@ export interface RecordedFlight {
   checklist: ChecklistResult;
   /** 기록 중에 일어난 충돌·파손 사건 */
   damage: DamageEvent[];
+  /** 과정 비행(방제·산림·FPV·수색·정찰)이면 임무 장치 기록(리플레이용) */
+  mission?: import("../replay/mission").MissionLog;
 }
 
 /** gzip 압축. ArrayBuffer로 돌려줘야 업로드가 multipart가 아닌 원본 그대로 전송된다. */
@@ -259,6 +264,14 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
   const body = await gzip(new Uint8Array(f.data.buffer, f.data.byteOffset, f.data.byteLength));
   const up = await db().storage.from("flight-logs").upload(path, body, { contentType: "application/gzip" });
   if (up.error) throw new Error(`로그 업로드 실패: ${up.error.message}`);
+  // 과정 비행: 임무 장치 기록을 비행 로그 옆에(서버 채점용 비행 로그 형식은 그대로)
+  let missionPath: string | undefined;
+  if (f.mission) {
+    missionPath = `${userId}/${id}.mission.json.gz`;
+    const mbody = await gzip(new TextEncoder().encode(JSON.stringify(f.mission)));
+    const mu = await db().storage.from("flight-logs").upload(missionPath, mbody, { contentType: "application/gzip" });
+    if (mu.error) throw new Error(`임무 기록 업로드 실패: ${mu.error.message}`);
+  }
 
   check(
     await db()
@@ -285,6 +298,8 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
           checklist: f.checklist,
           damage: f.damage,
           crashed: f.damage.some((e) => e.kind === "crash"),
+          scenario: f.mission?.scenario,
+          mission_path: missionPath,
         },
       }),
   );
@@ -342,12 +357,21 @@ export async function downloadFlightLog(path: string): Promise<Float32Array> {
  * 비행 기록 삭제: 표의 행을 먼저 지우고(권한은 DB 정책이 확인), 지워졌으면 원본 로그 파일도 지운다.
  * 돌려주는 문구는 화면 안내용이다.
  */
-export async function deleteFlight(f: Pick<FlightRow, "id" | "log_path">): Promise<string> {
+/** 과정 비행의 임무 장치 기록(리플레이용) */
+export async function downloadMission(path: string): Promise<import("../replay/mission").MissionLog> {
+  const r = await db().storage.from("flight-logs").download(path);
+  if (r.error || !r.data) throw new Error(`임무 기록을 받지 못했습니다: ${r.error?.message ?? ""}`);
+  const stream = r.data.stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(stream).text());
+}
+
+export async function deleteFlight(f: Pick<FlightRow, "id" | "log_path" | "auto_score">): Promise<string> {
   const rows = check(await db().from("flights").delete().eq("id", f.id).select("id")) as { id: string }[];
   if (rows.length === 0)
     throw new Error("이 기록은 지울 수 없습니다(교수님이 점수를 확정한 기록이거나 지울 권한이 없습니다)");
   if (f.log_path) {
-    const r = await db().storage.from("flight-logs").remove([f.log_path]);
+    const files = [f.log_path, ...(f.auto_score?.mission_path ? [f.auto_score.mission_path] : [])];
+    const r = await db().storage.from("flight-logs").remove(files);
     if (r.error) return `기록은 지웠지만 로그 파일은 남았습니다: ${r.error.message}`;
   }
   return "기록을 지웠습니다";
