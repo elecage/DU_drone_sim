@@ -121,8 +121,12 @@ impl ReconMap {
     }
 
     /// 선분 a–b가 어느 건물(상자)을 지나는지: 카메라에서 관심 지점이 가리는지
+    /// 카메라 a에서 대상 b까지 건물이 가리는지. 대상이 서 있는 건물(대상 발밑이 그 건물 바닥 안: 옥상 시설 등)은 빼고 본다
     pub fn blocked(&self, a: DVec3, b: DVec3) -> bool {
-        self.buildings.iter().any(|bx| segment_hits_box(a, b, bx))
+        self.buildings.iter().any(|bx| {
+            let under = (b.x - bx[0]).abs() <= bx[2] / 2.0 && (b.y - bx[1]).abs() <= bx[3] / 2.0;
+            !under && segment_hits_box(a, b, bx)
+        })
     }
 }
 
@@ -600,6 +604,10 @@ mod tests {
         map.buildings = vec![[0.0, 21.0, 20.0, 6.0, 30.0]];
         let run = watch(&map);
         assert_eq!(run.observed_s[0], 0.0);
+        // 대상이 서 있는 건물(옥상 시설)은 가리지 않는다
+        map.buildings = vec![[0.0, 30.0, 10.0, 10.0, 12.0]];
+        let run = watch(&map);
+        assert!(run.observed_s[0] >= map.observe_s, "옥상 대상: {}", run.observed_s[0]);
     }
 
     #[test]

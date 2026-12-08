@@ -562,6 +562,8 @@ export class CityField {
 
   dispose() {
     this.root.dispose(false, true);
+    // 한 번도 쓰이지 않은 재질은 메시와 함께 정리되지 않는다
+    for (const m of [this.ringOn, this.ringOff, this.ringDone]) m.dispose();
     this.rings = [];
     this.walkers = [];
     this.idle = [];

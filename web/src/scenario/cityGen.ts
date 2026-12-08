@@ -122,12 +122,12 @@ const SITUATION: Record<string, string> = {
 };
 /** 112 신고 내용(흐릿하게: 무슨 일인지는 가서 보고 판단) */
 const REPORTS: Record<string, string[]> = {
-  accident: ["교차로에서 '쾅' 소리가 났고 차들이 멈춰 있다는 신고", "교차로에 차가 엉켜 있다는 운전자 신고"],
-  suspicious: ["건물 둘레를 오래 서성이는 사람이 있다는 신고", "누가 남의 집 쪽을 계속 살핀다는 주민 신고"],
-  fight: ["길에서 큰 소리로 다투는 소리가 들린다는 신고", "여러 사람이 몰려 있고 고함이 들린다는 신고"],
-  terror: ["역 앞에 주인 없는 물건이 오래 놓여 있다는 신고", "사람 많은 곳에 가방이 버려져 있다는 신고"],
-  congestion: ["큰길이 꽉 막혀 차가 움직이지 않는다는 신고", "도로 한가운데 차가 서 있는 것 같다는 신고"],
-  parking: ["차가 길을 막아 지나갈 수 없다는 신고", "소화전·정류장 앞에 차가 서 있다는 신고"],
+  accident: ["교차로에서 '쾅' 소리가 났다는 신고", "교차로 쪽이 이상하다는 지나가던 사람의 신고"],
+  suspicious: ["누가 이상하게 행동한다는 주민 신고", "골목 쪽에 수상한 낌새가 있다는 신고"],
+  fight: ["길에서 고함이 들린다는 신고", "사람들이 몰려 있고 시끄럽다는 신고"],
+  terror: ["역 앞에서 뭔가 이상하다는 신고", "역 앞 광장이 걱정된다는 시민 신고"],
+  congestion: ["큰길로 가는 차가 늦어진다는 신고", "길이 이상하게 막힌다는 운전자 신고"],
+  parking: ["차 때문에 불편하다는 주민 신고", "길가 차 때문에 위험하다는 신고"],
 };
 
 export function generateCity(base: ReconMap, seed: number): CityMap {
@@ -355,11 +355,15 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     }
     return null;
   };
+  const inBuilding = (x: number, y: number) =>
+    buildings.some(([cx, cy, w, d]) => Math.abs(x - cx) < w / 2 + 0.3 && Math.abs(y - cy) < d / 2 + 0.3);
+  // 이미 채택한 사건의 차·사람·물건(정답 근거)은 뒤 사건이 지우지 않는다
+  const keep = new Set<object>();
   const clearAround = (x: number, y: number, rad: number) => {
     for (let i = vehicles.length - 1; i >= 0; i--)
-      if (Math.hypot(vehicles[i].x - x, vehicles[i].y - y) < rad) vehicles.splice(i, 1);
+      if (!keep.has(vehicles[i]) && Math.hypot(vehicles[i].x - x, vehicles[i].y - y) < rad) vehicles.splice(i, 1);
     for (let i = persons.length - 1; i >= 0; i--)
-      if (Math.hypot(persons[i].x - x, persons[i].y - y) < rad) persons.splice(i, 1);
+      if (!keep.has(persons[i]) && Math.hypot(persons[i].x - x, persons[i].y - y) < rad) persons.splice(i, 1);
   };
 
   const accident: Make = () => {
@@ -453,32 +457,47 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     clearAround(x, y, 8);
     const act = r.int(0, 1);
     const shirt = r.pick(SHIRTS.filter((c) => c !== "gray"));
+    // 보도에서 건물 쪽(+1)·차도 쪽(-1) 방향: 차도가 있는 쪽의 반대
+    const roadAt = (px: number, py: number) =>
+      [...streets.map((st) => st.rect), ...junctions].some(
+        ([cx, cy, w, d]) => Math.abs(px - cx) <= w / 2 && Math.abs(py - cy) <= d / 2,
+      );
+    const side = along ? (roadAt(x, y + 3) ? -1 : 1) : roadAt(x + 3, y) ? -1 : 1;
     if (act === 0) {
-      // 담 넘기: 보도 뒤 담 위에 앉은 사람
-      const wy = along ? y + 2.2 : y;
-      const wx = along ? x : x + 2.2;
+      // 담 넘기: 보도의 건물 쪽 가장자리 담 위에 앉은 사람(건물 안에 들어가지 않게 보도 안 1.2m)
+      const wy = along ? y + side * 1.2 : y;
+      const wx = along ? x : x + side * 1.2;
       props.push({ kind: "wall", x: wx, y: wy, heading: along ? 90 : 0, len: 8, h: 2.2 });
       persons.push({ x: wx, y: wy, heading: along ? 0 : 90, pose: 1, shirt, z: 2.2 });
     } else {
       // 주차된 차 문 열기: 차 옆에 웅크린 사람
+      // 차는 차도 가장자리(보도 바깥 2.5m), 사람은 그 옆 보도 끝
       vehicles.push({
-        x: along ? x : x - 2.5,
-        y: along ? y - 2.5 : y,
+        x: along ? x : x - side * 2.5,
+        y: along ? y - side * 2.5 : y,
         heading: along ? 90 : 0,
         color: r.pick(CAR_COLORS),
         kind: "car",
       });
       persons.push({
-        x: along ? x + 0.8 : x - 1.2,
-        y: along ? y - 1.2 : y + 0.8,
-        heading: along ? 180 : 270,
+        x: along ? x + 0.8 : x - side * 1.2,
+        y: along ? y - side * 1.2 : y + 0.8,
+        heading: along ? (side > 0 ? 180 : 0) : side > 0 ? 270 : 90,
         pose: 1,
         shirt,
       });
     }
     // 망보는 공범(가끔)
     const lookout = r.f() < 0.4;
-    if (lookout) persons.push({ x: x + 3, y: y + 1, heading: r.range(0, 360), pose: 3, shirt: r.pick(SHIRTS) });
+    // 망보는 사람은 보도를 따라 3m 떨어져
+    if (lookout)
+      persons.push({
+        x: along ? x + 3 : x,
+        y: along ? y : y + 3,
+        heading: r.range(0, 360),
+        pose: 3,
+        shirt: r.pick(SHIRTS),
+      });
     const q1 = choices(r, act === 0 ? "담을 넘고 있다" : "주차된 차 문을 열려고 한다", [
       "담을 넘고 있다",
       "주차된 차 문을 열려고 한다",
@@ -577,31 +596,31 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   const terror: Make = () => {
     // 광장·역 입구 앞 방치된 물건 + 사람들
     const pl = open.filter((o) => o[4] === 1 && o[1] > 20);
-    const spot: XY | null = pl.length
-      ? [r.pick(pl)[0], r.pick(pl)[1]]
+    const plaza = pl.length ? r.pick(pl) : null;
+    const spot: XY | null = plaza
+      ? [plaza[0], plaza[1]]
       : (() => {
           const s = sidewalkSpot();
           return s ? ([s[0], s[1]] as XY) : null;
         })();
     if (!spot) return null;
     const [x, y] = spot;
-    clearAround(x, y, 10);
+    clearAround(x, y, 16);
     props.push({ kind: "station", x: x - 6, y: y + 4, heading: 0 });
     const item = r.int(0, 2);
     const itemKind = (["suitcase", "backpack", "box"] as const)[item];
     props.push({ kind: itemKind, x, y });
-    const crowd = r.pick([0, 3, 8, 14, 20]);
-    for (let k = 0; k < crowd; k++) {
+    const wantCrowd = r.pick([0, 3, 8, 14, 20]);
+    let crowd = 0;
+    // 문항이 '10m 안'을 묻으므로 2~9m 안, 건물 밖에 서 있게(걸어 나가지 않음). 정답은 실제로 세운 수
+    for (let k = 0; k < wantCrowd * 6 && crowd < wantCrowd; k++) {
       const a = r.range(0, Math.PI * 2);
-      const d = r.range(4, 12);
-      persons.push({
-        x: x + Math.cos(a) * d,
-        y: y + Math.sin(a) * d,
-        heading: r.range(0, 360),
-        pose: 3,
-        shirt: r.pick(SHIRTS),
-        walkTo: r.f() < 0.4 ? [x + Math.cos(a) * (d + 6), y + Math.sin(a) * (d + 6)] : undefined,
-      });
+      const d = r.range(2, 9);
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (inBuilding(px, py)) continue;
+      persons.push({ x: px, y: py, heading: r.range(0, 360), pose: 3, shirt: r.pick(SHIRTS) });
+      crowd++;
     }
     const q1 = choices(r, ["여행 가방", "배낭", "종이 상자"][item], ["여행 가방", "배낭", "종이 상자", "쓰레기 봉투"]);
     const q2 = choices(
@@ -779,10 +798,18 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     for (const m of makers) {
       if (incidents.length >= want) break;
       if (done.has(m)) continue;
+      // 버린 사건이 남긴 것·지운 것은 되돌린다
+      const snap = [vehicles.slice(), persons.slice(), props.slice()] as const;
       const it = m();
       if (it && incidents.every((o) => Math.hypot(o.at[0] - it.at[0], o.at[1] - it.at[1]) > 30)) {
         incidents.push(it);
         done.add(m);
+        const before = new Set<object>([...snap[0], ...snap[1], ...snap[2]]);
+        for (const o of [...vehicles, ...persons, ...props]) if (!before.has(o)) keep.add(o);
+      } else {
+        vehicles.splice(0, vehicles.length, ...snap[0]);
+        persons.splice(0, persons.length, ...snap[1]);
+        props.splice(0, props.length, ...snap[2]);
       }
     }
 
@@ -808,6 +835,14 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   // 길 사이 이동도 안전하게: 경로점 높이는 모두 지나갈 길 위 가장 높은 건물 + 10m 이상(어림: 전체 최고 + 8)
   const tallest = Math.max(...buildings.map((b) => b[4]));
   for (const w of waypoints) w[2] = Math.max(w[2], Math.ceil(tallest + 8));
+
+  // 배경 보행자가 건물 안에 서거나 건물 안으로 걸어가지 않게
+  for (let i = persons.length - 1; i >= 0; i--) {
+    const q = persons[i];
+    if (keep.has(q)) continue;
+    if (inBuilding(q.x, q.y)) persons.splice(i, 1);
+    else if (q.walkTo && inBuilding(q.walkTo[0], q.walkTo[1])) q.walkTo = undefined;
+  }
 
   // ── 112 신고처럼: 지점 이름은 '신고 n', 신고 내용은 흐릿하게, 첫 문항은 '현장 상황은?'
   const pois = loop.map(({ poi }, i): ReconPoi => {

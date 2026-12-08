@@ -443,6 +443,8 @@ impl WasmSim {
         let terrain = self.sim.terrain.take();
         let terrain_t = self.sim.terrain_time();
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
+        // 정찰 시가지의 건물(충돌 상자)도 그대로
+        let boxes = std::mem::take(&mut self.sim.boxes);
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
             n.camera = r.camera;
@@ -462,6 +464,7 @@ impl WasmSim {
         self.sim.fpv = fpv;
         self.sim.search = search;
         self.sim.recon = recon;
+        self.sim.boxes = boxes;
         self.sim.terrain = terrain;
         // 리셋은 기체를 옮겨 놓는 것: 밀물·걷는 사람의 시간은 이어진다
         self.sim.terrain_t0 = terrain_t;
