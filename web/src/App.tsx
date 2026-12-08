@@ -956,11 +956,12 @@ export default function App() {
             s[STATE.skidAlt],
             sp[SPRAY.flowing] > 0.5,
             sp[SPRAY.swathM],
-            s[STATE.skidAlt] - sp[SPRAY.heightAboveCrop],
+            s[STATE.vx],
+            s[STATE.vy],
             s[STATE.windX],
             s[STATE.windY],
           );
-        else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
+        else scene.spray?.updateMist(0, 0, 0, false, 0);
         // 수색: 조준점(화면 가운데가 닿는 땅)
         const ssr = live.session ? ssrRow : sim.latestSearch;
         if (scene.search)
