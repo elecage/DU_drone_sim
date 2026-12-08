@@ -607,7 +607,11 @@ mod tests {
         // 대상이 서 있는 건물(옥상 시설)은 가리지 않는다
         map.buildings = vec![[0.0, 30.0, 10.0, 10.0, 12.0]];
         let run = watch(&map);
-        assert!(run.observed_s[0] >= map.observe_s, "옥상 대상: {}", run.observed_s[0]);
+        assert!(
+            run.observed_s[0] >= map.observe_s,
+            "옥상 대상: {}",
+            run.observed_s[0]
+        );
     }
 
     #[test]
