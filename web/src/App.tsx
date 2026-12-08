@@ -64,7 +64,7 @@ import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from 
 import { HideBtn } from "./ui/Fold";
 import reconMapJson from "../../maps/recon-site.json";
 import { poiQuestions, type ReconMap } from "./scene/reconfield";
-import { foundOrder, isFound, ReconBar, ReconCard, ReconResult } from "./ui/Recon";
+import { foundOrder, isFound, ReconBar, ReconCard, reconCoreOk, ReconResult } from "./ui/Recon";
 import {
   isSprayScenario,
   loadScenario,
@@ -511,6 +511,8 @@ export default function App() {
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
   const reconStatsRef = useRef<ReconStats | null>(null);
+  /** 숫자키로 보냈지만 아직 결과가 안 온 문항(상황:문항) */
+  const pendingAnswers = useRef(new Set<string>());
   /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
   const [reconMap, setReconMap] = useState<ReconMap>(RECON_BASE);
   const reconMapRef = useRef<ReconMap>(RECON_BASE);
@@ -816,6 +818,7 @@ export default function App() {
     };
     sim.onReconStats = (st) => {
       reconStatsRef.current = st;
+      pendingAnswers.current.clear();
       setReconStats(st);
     };
     sim.onReconAnswer = (_poi, result) => {
@@ -1095,7 +1098,10 @@ export default function App() {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
           scene.recon.setNext(rsr[RECON.nextWp]);
           scene.recon.setTime(s[STATE.t]);
-          if ("setMissionTime" in scene.recon) scene.recon.setMissionTime(rsr[RECON.elapsed] ?? 0);
+          // 기록 줄은 끝에 짐벌 값 3개가 붙는다. 예전 기록(임무 시간 없음)은 늦은 상황을 모두 보인다
+          const n = live.session ? rsr.length - 3 : rsr.length;
+          if ("setMissionTime" in scene.recon)
+            scene.recon.setMissionTime(n > RECON.elapsed ? rsr[RECON.elapsed] : Infinity);
         }
         // FPV: 다음 게이트를 초록으로
         const fp = live.session ? fromLog("fpv") : sim.latestFpv;
@@ -1388,6 +1394,8 @@ export default function App() {
 
   // ── 임무 종료: 과정마다 종료 조건(scenario/mission.ts)이 되면 결과와 이유를 알린다(자유 연습만) ──
   const [mission, setMission] = useState<MissionEnd | null>(null);
+  const missionRef = useRef<MissionEnd | null>(null);
+  missionRef.current = mission;
   const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 });
   const resetMission = () => {
     missionRt.current = { over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 };
@@ -1468,11 +1476,7 @@ export default function App() {
               landedHome: padDist <= 3,
               // 결과(1초마다)는 착륙 직후 아직 안 바뀌었을 수 있어 착륙 여부는 지금 위치로 본다
               pass:
-                !!rs &&
-                rs.waypoints_done >= rs.waypoints_total &&
-                rs.pois.every((q) => q.correct) &&
-                !rs.below_reserve &&
-                padDist <= 3,
+                !!rs && rs.waypoints_done >= rs.waypoints_total && reconCoreOk(rs) && !rs.below_reserve && padDist <= 3,
             }
           : undefined,
     });
@@ -2204,9 +2208,8 @@ export default function App() {
       else if (reconModeRef.current) {
         batteryWarned.current = 0;
         setReconStats(null);
+        reconStatsRef.current = null;
         setReconPanel(null);
-        setReconCard(null);
-        setReconCard(null);
         setReconCard(null);
       }
     }
@@ -2546,8 +2549,8 @@ export default function App() {
     if (reconModeRef.current) {
       batteryWarned.current = 0;
       setReconStats(null);
+      reconStatsRef.current = null;
       setReconPanel(null);
-      setReconCard(null);
       setReconCard(null);
     }
   };
@@ -3063,15 +3066,23 @@ export default function App() {
     const g = gimbalRef.current;
     const card = reconCardRef.current;
     if (code === "KeyF") {
-      if (reconModeRef.current) simRef.current?.reconReport();
-      else simRef.current?.searchReport();
+      if (reconModeRef.current) {
+        // 임무가 끝나면(착륙해 시동을 끔·추락) 더 보고하지 않는다(결과에 못 찾은 상황이 나온 뒤)
+        if (missionRef.current) toastRef.current("임무가 끝났습니다 — 🔄 새 임무나 출발점으로 리셋", "warn");
+        else simRef.current?.reconReport();
+      } else simRef.current?.searchReport();
     } else if (reconModeRef.current && card !== null && /^Digit[1-9]$/.test(code)) {
-      // 보고 카드: 지금 문항(처음으로 답하지 않은 문항)에 숫자키로 답한다
+      // 보고 카드: 지금 문항(처음으로 답하지 않은 문항)에 숫자키로 답한다. 결과가 오기 전에 또 누르면 다음 문항으로
       const st = reconStatsRef.current;
-      const q = st?.pois[card]?.answers?.findIndex((a) => a == null) ?? -1;
+      const sent = pendingAnswers.current;
+      const answers = st?.pois[card]?.answers ?? [];
+      const q = answers.findIndex((a, i) => a == null && !sent.has(`${card}:${i}`));
       const n = poiQuestions(reconMapRef.current.pois[card])[q]?.options.length ?? 0;
       const choice = Number(code.slice(5)) - 1;
-      if (q >= 0 && choice < n) simRef.current?.reconAnswer(card, q, choice);
+      if (q >= 0 && choice < n && !missionRef.current) {
+        sent.add(`${card}:${q}`);
+        simRef.current?.reconAnswer(card, q, choice);
+      }
     } else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
     else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
     else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
@@ -3100,6 +3111,7 @@ export default function App() {
     setGps(true);
     setThermal(false);
     setReconStats(null);
+    reconStatsRef.current = null;
     setReconPanel(null);
     setReconCard(null);
     batteryWarned.current = 0;
@@ -3131,6 +3143,7 @@ export default function App() {
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     batteryWarned.current = 0;
     setReconStats(null);
+    reconStatsRef.current = null;
     setReconPanel(null);
     setReconCard(null);
   };
@@ -3583,7 +3596,7 @@ export default function App() {
     search: searchStatsRef.current,
     seen: searchSeenRef.current,
     recon: reconStats,
-    reveal: !!mission || !!reconStats?.landed_home,
+    reveal: !!mission,
     close: () => setCourseAnalysis(false),
   });
   const replayAnalysisSource = (m: MissionLog): AnalysisSource => ({
@@ -4639,7 +4652,7 @@ export default function App() {
         <ReconResult
           map={reconMapRef.current}
           s={reconStats}
-          reveal={!!mission || reconStats.landed_home || !!hud?.crashed}
+          reveal={!!mission}
           onRetry={() => resetToPad()}
           onClose={() => setReconPanel(null)}
         />

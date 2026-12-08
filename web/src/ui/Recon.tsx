@@ -9,6 +9,16 @@ type PoiStat = ReconStats["pois"][number];
 /** 찾은 상황인지(예전 기록은 '관찰 마침'으로) */
 export const isFound = (p: PoiStat) => p.found ?? p.observed;
 
+/** 임무 완수 조건 중 상황 부분(recon.rs stats의 all_ok와 같음): 3/4 이상 발견, 찾은 상황 문항 80% 이상, 오보 3번까지.
+ * 예전 기록(발견 필드 없음)은 모두 맞혀야 */
+export function reconCoreOk(s: ReconStats): boolean {
+  if (s.found_n === undefined) return s.pois.every((q) => q.correct);
+  const n = s.pois.length;
+  const qn = s.questions_n ?? 0;
+  const cn = s.correct_n ?? 0;
+  return s.found_n > 0 && s.found_n * 4 >= n * 3 && cn * 5 >= qn * 4 && (s.false_reports ?? 0) <= 3;
+}
+
 /** 발견한 순서(1, 2, …). 못 찾았으면 0 */
 export function foundOrder(s: ReconStats | null): number[] {
   if (!s) return [];

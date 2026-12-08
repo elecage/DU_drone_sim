@@ -12,8 +12,9 @@ export type Vehicle = ReconMap["vehicles"][number] & {
   hazard?: boolean;
   /** 멀리 있는 주차·통행 차량은 간단히 그린다 */
   simple?: boolean;
-  /** 다니는 차: 차로(axis 방향으로 달림, 옆 좌표 lat, 방향 dir), 차로가 이어진 범위 lo~hi, 바라는 속도(m/s) */
-  drive?: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; hi: number; v: number };
+  /** 다니는 차: 차로(axis 방향으로 달림, 옆 좌표 lat, 방향 dir), 차로가 이어진 범위 lo~hi, 바라는 속도(m/s),
+   * until = 늦게 일어나는 상황 때문에 그 시각(임무 시간 s)부터 차로가 통제되어 사라짐 */
+  drive?: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; hi: number; v: number; until?: number };
   /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
   inc?: number;
 };
@@ -634,7 +635,18 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     if (!spot) return null;
     const [x, y] = spot;
     clearAround(x, y, 16);
-    props.push({ kind: "station", x: x - 6, y: y + 4, heading: 0 });
+    // 역 입구: 건물과 겹치지 않는 쪽에
+    const [ox, oy] = (
+      [
+        [-6, 4],
+        [6, 4],
+        [-6, -4],
+        [6, -4],
+        [0, 6],
+        [0, -6],
+      ] as XY[]
+    ).find(([dx, dy]) => !inBuilding(x + dx, y + dy)) ?? [-6, 4];
+    props.push({ kind: "station", x: x + ox, y: y + oy, heading: 0 });
     const item = r.int(0, 2);
     const itemKind = (["suitcase", "backpack", "box"] as const)[item];
     props.push({ kind: itemKind, x, y });
@@ -772,21 +784,23 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     const [jx, jy, jw, jd] = j;
     const where = r.int(0, 2);
     const n = r.int(1, 3);
-    // 횡단보도 위(남쪽 횡단보도), 교차로 모퉁이, 버스 정류장 앞
+    // 횡단보도 위(남쪽 횡단보도: 차로마다 나란히), 교차로 모퉁이(소화전 앞 차도 가장자리), 버스 정류장 앞(차도 가장자리)
     const baseXY: XY =
       where === 0
         ? [jx - jw / 2 + 2, jy - jd / 2 - 2]
         : where === 1
-          ? [jx + jw / 2 + 1, jy + jd / 2 + 5]
-          : [jx - jw / 2 - 1, jy - jd / 2 - 16];
+          ? [jx + jw / 2 - 1.3, jy + jd / 2 + 6]
+          : [jx - jw / 2 + 1.3, jy - jd / 2 - 16];
     clearAround(baseXY[0], baseXY[1], 9);
-    if (where === 2) props.push({ kind: "busstop", x: baseXY[0] - 2.8, y: baseXY[1], heading: 90 });
-    if (where === 1) props.push({ kind: "hydrant", x: baseXY[0] + 1.6, y: baseXY[1] - 1, heading: 0 });
+    // 정류장·소화전은 보도 가운데(3m 보도)
+    if (where === 2) props.push({ kind: "busstop", x: jx - jw / 2 - 1.5, y: baseXY[1], heading: 90 });
+    if (where === 1) props.push({ kind: "hydrant", x: jx + jw / 2 + 0.8, y: baseXY[1] - 1, heading: 0 });
     for (let k = 0; k < n; k++)
       vehicles.push({
-        x: baseXY[0] + (where === 0 ? k * 2.4 : 0),
-        y: baseXY[1] + (where === 0 ? 0 : k * 5.2),
-        heading: where === 0 ? 90 : 0,
+        // 횡단보도 위 차들은 차로마다 옆으로 나란히(2.6m), 길가 차들은 앞뒤로(5.4m) — 겹치지 않게
+        x: baseXY[0] + (where === 0 ? k * 2.6 : 0),
+        y: baseXY[1] + (where === 0 ? 0 : k * 5.4),
+        heading: 0,
         color: r.pick(CAR_COLORS),
         kind: "car",
       });
@@ -880,12 +894,28 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   const waypoints = r.pick(routes).map(([x, y]): [number, number, number] => [Math.round(x), Math.round(y), alt]);
 
   // ── 다니는 차: 차로가 이어진 범위(같은 방향 도로들이 그 옆 좌표를 덮는 구간), 사고·정체·불법 주정차 둘레 차로는 통제(차를 뺌)
-  // 사고 교차로는 지나는 차로를 모두 막고(경찰 통제), 정체·불법 주정차는 그 차들이 선 차로만 막는다
-  const accidentAt = incidents.filter((it) => it.poi.id === "accident").map((it) => it.at);
+  // 상황 차량(사고 대기 줄·불법 주정차 등)과 겹치는 배경 차는 뺀다
+  const incCars = vehicles.filter((v) => keep.has(v));
+  for (let i = vehicles.length - 1; i >= 0; i--) {
+    const v = vehicles[i];
+    if (keep.has(v)) continue;
+    if (incCars.some((c) => Math.hypot(c.x - v.x, c.y - v.y) < 3.5)) vehicles.splice(i, 1);
+  }
+  // 상황 순서는 섞고(경로와 상관없이), 일부(0~2개)는 순찰 중에 늦게 일어난다(45~120초 뒤)
+  const mixed = r.shuffle(incidents);
+  const lateN = r.int(0, Math.min(2, mixed.length - 1));
+  const tStart = mixed.map((_, i) => (i < lateN ? r.int(45, 120) : 0));
+  const tOf = new Map(mixed.map((it, i) => [it, tStart[i]]));
+  // 사고 교차로는 지나는 차로를 모두 막고(경찰 통제), 정체·불법 주정차는 그 차들이 선 차로만 막는다.
+  // 늦게 일어나는 상황이면 그때부터 막는다(처음부터 비어 있으면 어디서 일어날지 티가 난다)
+  const accidentAt = incidents
+    .filter((it) => it.poi.id === "accident")
+    .map((it) => ({ at: it.at, t: tOf.get(it) ?? 0 }));
   const blockers = incidents
     .filter((it) => it.poi.id === "congestion" || it.poi.id === "parking" || it.poi.id === "accident")
-    .flatMap((it) => it.objs)
-    .filter((o): o is Vehicle => "kind" in o && "color" in o);
+    .flatMap((it) =>
+      it.objs.filter((o): o is Vehicle => "kind" in o && "color" in o).map((v) => ({ v, t: tOf.get(it) ?? 0 })),
+    );
   for (let i = vehicles.length - 1; i >= 0; i--) {
     const dv = vehicles[i].drive;
     if (!dv) continue;
@@ -902,7 +932,12 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
       const a = ns ? y : x;
       return Math.abs(l - dv.lat) < lat && a > dv.lo - 10 && a < dv.hi + 10;
     };
-    const closed = accidentAt.some(([x, y]) => onLane(x, y, 15)) || blockers.some((b) => onLane(b.x, b.y, 2));
+    const closeT = Math.min(
+      ...accidentAt.filter(({ at: [x, y] }) => onLane(x, y, 15)).map((a) => a.t),
+      ...blockers.filter(({ v }) => onLane(v.x, v.y, 2)).map((b) => b.t),
+    );
+    const closed = closeT <= 0;
+    if (closeT > 0 && closeT < Infinity) dv.until = closeT;
     if (!covering.length || closed) vehicles.splice(i, 1);
   }
 
@@ -927,15 +962,13 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   }
 
   // ── 상황: 순서는 섞고(경로와 상관없이), 일부(0~2개)는 순찰 중에 늦게 일어난다(45~120초 뒤). 첫 문항은 '현장 상황은?'
-  const mixed = r.shuffle(incidents);
-  const lateN = r.int(0, Math.min(2, mixed.length - 1));
   const pois = mixed.map(({ poi, objs }, i): ReconPoi => {
     for (const o of objs) o.inc = i;
     const sit = choices(r, SITUATION[poi.id], Object.values(SITUATION));
     return {
       ...poi,
       name: `상황 ${i + 1}`,
-      t_start: i < lateN ? r.int(45, 120) : 0,
+      t_start: tStart[i],
       questions: [{ text: "현장 상황은 무엇인가요?", ...sit }, ...(poi.questions ?? [])],
     };
   });

@@ -70,7 +70,7 @@ export class CityField {
   private group: TransformNode | null = null;
   private late: { node: TransformNode; t: number }[] = [];
   /** 상황 표시(발견한 뒤에만 바깥 화면에): 바닥 원·이름표 */
-  private poiMarks: { disc: Mesh; label: Mesh | null }[] = [];
+  private poiMarks: { disc: Mesh; label: Mesh | null; n: number }[] = [];
   private poiMat!: StandardMaterial;
   /** 다니는 차(차로별): 진행 거리 p(0~len), 속도, 차 길이 */
   private lanes = new Map<
@@ -83,10 +83,12 @@ export class CityField {
       len: number;
       /** 신호 정지선(진행 거리)과 그 교차로 번호 */
       stops: { p: number; j: number }[];
-      cars: { node: TransformNode; p: number; v: number; v0: number; half: number }[];
+      cars: { node: TransformNode; p: number; v: number; v0: number; half: number; until?: number }[];
     }
   >();
   private lastT = -1;
+  /** 임무 시간(s): 늦게 일어난 상황 때문에 통제된 차로의 차를 없앤다 */
+  private missionT = 0;
 
   constructor(
     private scene: Scene,
@@ -237,6 +239,8 @@ export class CityField {
         const entry = lane.dir > 0 ? c0 - half - lane.lo : lane.lo + lane.len - (c0 + half);
         if (entry > 6 && entry < lane.len - 2) lane.stops.push({ p: entry - 4, j });
       });
+    // 정지선은 진행 순서대로(남·서쪽으로 가는 차로는 교차로 순서가 거꾸로다)
+    for (const lane of this.lanes.values()) lane.stops.sort((a, b) => a.p - b.p);
     // 고정 물체 합치기
     for (const [m, list] of this.bins) {
       if (!list.length) continue;
@@ -260,7 +264,7 @@ export class CityField {
       disc.layerMask = OVERLAY_LAYER;
       disc.parent = this.root;
       disc.setEnabled(false);
-      this.poiMarks.push({ disc, label: null });
+      this.poiMarks.push({ disc, label: null, n: 0 });
     });
     this.ringOff = this.mat("cWpOff", new Color3(0.3, 0.7, 1), 0.5, 0.6);
     this.ringOn = this.mat("cWpOn", new Color3(0.2, 1, 0.4), 0.8, 0.9);
@@ -525,7 +529,7 @@ export class CityField {
       }
       const along = d.axis === "y" ? v.y : v.x;
       const p = d.dir > 0 ? along - d.lo : d.hi - along;
-      lane.cars.push({ node, p, v: d.v, v0: d.v, half: L / 2 });
+      lane.cars.push({ node, p, v: d.v, v0: d.v, half: L / 2, until: d.until });
       this.placeCar(lane, lane.cars[lane.cars.length - 1]);
       return;
     }
@@ -634,6 +638,7 @@ export class CityField {
 
   /** 늦게 일어나는 상황: 임무 시간이 되면 보인다 */
   setMissionTime(t: number) {
+    this.missionT = t;
     for (const l of this.late) if (l.node.isEnabled() !== t >= l.t) l.node.setEnabled(t >= l.t);
   }
 
@@ -642,11 +647,17 @@ export class CityField {
     this.poiMarks.forEach((m, k) => {
       const n = order[k] ?? 0;
       m.disc.setEnabled(n > 0);
+      // 리셋하면 발견 순서가 바뀔 수 있다: 번호가 달라지면 이름표를 다시 만든다
+      if (m.label && m.n !== n) {
+        m.label.material?.dispose(true, true);
+        m.label.dispose();
+        m.label = null;
+      }
       if (n > 0 && !m.label) {
         const p = this.map.pois[k];
         m.label = this.label(`발견 ${n}`, p.pos[0], p.pos[1], 4);
       }
-      m.label?.setEnabled(n > 0);
+      m.n = n;
     });
   }
 
@@ -667,17 +678,20 @@ export class CityField {
   /** 다니는 차: 앞차·빨간불 정지선 앞에서 멈추고(부드럽게 감속), 차로 끝에 가면 처음으로 돌아온다 */
   private stepTraffic(t: number, dt: number) {
     for (const lane of this.lanes.values()) {
-      const cars = lane.cars.sort((a, b) => b.p - a.p);
+      // 늦게 일어난 상황으로 통제된 차로: 그 시각부터 차가 없다(리셋하면 다시 나온다)
+      for (const c of lane.cars) c.node.setEnabled(!(c.until !== undefined && this.missionT >= c.until));
+      const cars = lane.cars.filter((c) => c.node.isEnabled()).sort((a, b) => b.p - a.p);
       cars.forEach((c, i) => {
-        // 앞차(맨 앞 차는 한 바퀴 돌아 맨 뒤 차를 본다)
-        const lead = i > 0 ? cars[i - 1] : null;
-        let limit = lead ? lead.p - lead.half - c.half - 2.5 : Infinity;
+        // 앞차(맨 앞 차는 차로 끝을 넘어 처음으로 돌아오므로 맨 뒤 차를 한 바퀴 앞에 있는 것으로 본다)
+        const lead = i > 0 ? cars[i - 1] : cars.length > 1 ? cars[cars.length - 1] : null;
+        const leadP = lead ? (i > 0 ? lead.p : lead.p + lane.len) : Infinity;
+        let limit = lead ? leadP - lead.half - c.half - 2.5 : Infinity;
         for (const s of lane.stops) {
           const ahead = s.p - (c.p + c.half);
           if (ahead < -0.5) continue;
-          // 이미 멈출 수 없을 만큼 가까우면(노란불) 그냥 지난다
-          const brake = (c.v * c.v) / (2 * 5);
-          if (!this.green(lane.axis, s.j, t) && ahead > Math.min(brake, 3)) {
+          // 편하게 멈출 수 없을 만큼 가까우면(노란불에 이미 정지선 앞) 그냥 지난다. 서 있는 차는 기다린다
+          const brake = (c.v * c.v) / (2 * 3);
+          if (!this.green(lane.axis, s.j, t) && (ahead > brake * 0.8 || c.v < 1)) {
             limit = Math.min(limit, s.p - c.half);
             break;
           }
