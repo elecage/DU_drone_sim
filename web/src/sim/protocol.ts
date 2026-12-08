@@ -124,7 +124,7 @@ export type ToWorker =
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
   | { type: "reconCamera"; pitch: number; zoom: number }
-  | { type: "reconAnswer"; poi: number; choice: number }
+  | { type: "reconAnswer"; poi: number; q: number; choice: number }
   | { type: "reconStats" }
   | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
@@ -411,9 +411,18 @@ export interface ReconStats {
     name: string;
     observed_s: number;
     observed: boolean;
+    /** 첫 문항 답(예전 형식) */
     answered: number | null;
+    /** 모든 문항을 맞힘 */
     correct: boolean;
+    /** 문항별 답 */
+    answers?: (number | null)[];
+    correct_n?: number;
+    questions_n?: number;
   }[];
+  /** 맞힌 문항 수 / 전체 문항 수 */
+  correct_n?: number;
+  questions_n?: number;
   battery_pct: number;
   used_wh: number;
   landed_home: boolean;

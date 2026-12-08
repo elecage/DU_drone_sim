@@ -116,11 +116,12 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
       const dx = p.pos[0] - w[0];
       const dy = p.pos[1] - w[1];
       const d = Math.max(1, Math.hypot(dx, dy));
-      // 관심 지점 쪽으로 1m 다가가며 기수를 맞춘다
-      const at: [number, number, number] = [w[0] + (dx / d) * 1, w[1] + (dy / d) * 1, w[2]];
-      ops.push({ op: "fly", to: at, speed: 1, label: `기수를 ${p.name} 쪽으로` });
-      const h = at[2] + 0.2;
-      const flat = Math.max(0.5, d - 1);
+      // 관심 지점 바로 위(1m 앞)까지 가서 내려다본다: 시가지는 건물이 붙어 있어 비스듬히 보면 가린다
+      const back = Math.min(1, d);
+      const at: [number, number, number] = [p.pos[0] - (dx / d) * back, p.pos[1] - (dy / d) * back, w[2]];
+      ops.push({ op: "fly", to: at, speed: 3, label: `${p.name} 바로 위로` });
+      const h = at[2] + 0.2 - (p.h ?? 1);
+      const flat = Math.max(0.5, back);
       const pitch = Math.round((Math.atan2(h, flat) * 180) / Math.PI);
       const slant = Math.hypot(h, flat);
       const zoom = [1, 2, 4].find((z) => map.detect_range_m * z >= slant * 1.1) ?? 4;

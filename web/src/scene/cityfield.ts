@@ -1,0 +1,569 @@
+// 정찰 시가지 장면(무작위 도시): 차도·교차로·차선·횡단보도·보도·골목·공원/광장, 블록마다 붙어 선 건물(창문 무늬를 반복),
+// 신호등, 통행·주차 차량, 보행자, 사건 현장(사고 차량·잔해·쓰러진 사람·방치된 가방·담·정류장·소화전).
+// 같은 재질의 고정 물체는 합쳐(Mesh.MergeMeshes) 그리는 수를 줄인다. 경로점 고리·신고 지점 표시·조준점은 ReconField와 같다.
+import type { Scene } from "@babylonjs/core/scene";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Vector4 } from "@babylonjs/core/Maths/math.vector";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { enu } from "./course";
+import { makePad } from "./pad";
+import { Person, type PersonLook } from "./person";
+import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
+import type { CityMap, CityPerson, Vehicle } from "../scenario/cityGen";
+
+const PAINT: Record<string, Color3> = {
+  red: new Color3(0.78, 0.1, 0.1),
+  white: new Color3(0.92, 0.92, 0.92),
+  black: new Color3(0.07, 0.07, 0.09),
+  gray: new Color3(0.45, 0.46, 0.48),
+  silver: new Color3(0.7, 0.71, 0.73),
+  blue: new Color3(0.15, 0.3, 0.75),
+  green: new Color3(0.12, 0.55, 0.25),
+  yellow: new Color3(0.95, 0.78, 0.1),
+};
+const SHIRT: Record<string, Color3> = {
+  red: new Color3(0.8, 0.12, 0.1),
+  blue: new Color3(0.15, 0.32, 0.8),
+  black: new Color3(0.08, 0.08, 0.09),
+  white: new Color3(0.93, 0.93, 0.92),
+  yellow: new Color3(0.93, 0.78, 0.1),
+  green: new Color3(0.2, 0.55, 0.22),
+  gray: new Color3(0.5, 0.5, 0.52),
+};
+/** 벽 색(상가·빌라는 붉은 벽돌·베이지·회색, 오피스텔은 유리 빛) */
+const WALL = [
+  new Color3(0.62, 0.36, 0.28),
+  new Color3(0.78, 0.72, 0.6),
+  new Color3(0.66, 0.66, 0.64),
+  new Color3(0.85, 0.82, 0.74),
+  new Color3(0.5, 0.42, 0.36),
+  new Color3(0.72, 0.58, 0.46),
+  new Color3(0.58, 0.6, 0.64),
+  new Color3(0.9, 0.88, 0.84),
+];
+
+export class CityField {
+  readonly root: TransformNode;
+  private rings: Mesh[] = [];
+  private aim: Mesh;
+  private ringOn: StandardMaterial;
+  private ringOff: StandardMaterial;
+  private ringDone: StandardMaterial;
+  private walkers: { p: Person; a: [number, number]; b: [number, number]; spd: number }[] = [];
+  private idle: Person[] = [];
+  private hazards: StandardMaterial[] = [];
+  private mats = new Map<string, StandardMaterial>();
+  /** 합칠 고정 물체(재질별) */
+  private bins = new Map<StandardMaterial, Mesh[]>();
+
+  constructor(
+    private scene: Scene,
+    readonly map: CityMap,
+    private shadows?: ShadowGenerator,
+  ) {
+    this.root = new TransformNode(`city-${map.id}`, scene);
+    const c = map.city;
+    const asphalt = this.mat("cAsphalt", new Color3(0.22, 0.22, 0.24));
+    const walk = this.mat("cWalk", new Color3(0.66, 0.65, 0.62));
+    const alley = this.mat("cAlley", new Color3(0.5, 0.49, 0.47));
+    const white = this.mat("cWhite", new Color3(0.95, 0.95, 0.95), 0.3);
+    const yellow = this.mat("cYellow", new Color3(0.95, 0.75, 0.1), 0.3);
+    const park = this.mat("cPark", new Color3(0.32, 0.5, 0.25));
+    const plaza = this.mat("cPlaza", new Color3(0.7, 0.66, 0.6));
+    // 바닥(도시 전체)
+    const base = CreateGround("cityBase", { width: 240, height: 230 }, scene);
+    base.position = enu(0, 88, 0.004);
+    base.material = this.mat("cBase", new Color3(0.42, 0.42, 0.42));
+    base.receiveShadows = true;
+    base.parent = this.root;
+    // 차도·교차로
+    for (const s of c.streets) this.flat(s.rect, 0.012, asphalt);
+    for (const j of c.junctions) this.flat(j, 0.013, asphalt);
+    // 차선: 큰길은 노란 겹선 + 흰 점선 차로, 이면도로는 노란 점선
+    for (const s of c.streets) {
+      const [cx, cy, w, d] = s.rect;
+      const ns = s.dir === "ns";
+      const len = ns ? d : w;
+      const width = ns ? w : d;
+      if (s.lanes >= 2) {
+        for (const o of [-0.15, 0.15]) this.stripe(cx, cy, ns, len, o, 0.15, yellow);
+        const laneW = width / 2 / s.lanes;
+        for (let k = 1; k < s.lanes; k++)
+          for (const sg of [-1, 1]) this.dashes(cx, cy, ns, len, sg * k * laneW, white, 3, 6);
+      } else this.dashes(cx, cy, ns, len, 0, yellow, 2.5, 5);
+      // 정지선
+      for (const sg of [-1, 1]) {
+        const x = ns ? cx + (sg * width) / 4 : cx + sg * (len / 2 - 0.3);
+        const y = ns ? cy + sg * (len / 2 - 0.3) : cy - (sg * width) / 4;
+        this.box("stopLine", ns ? width / 2 : 0.4, 0.01, ns ? 0.4 : width / 2, x, y, 0.02, white);
+      }
+    }
+    // 횡단보도 줄무늬
+    for (const [x, y, w, d, o] of c.crosswalks) {
+      const n = Math.floor((o === 1 ? w : d) / 1.1);
+      for (let k = 0; k < n; k++) {
+        const t = -((n - 1) * 1.1) / 2 + k * 1.1;
+        if (o === 1) this.box("zebra", 0.55, 0.01, d * 0.9, x + t, y, 0.021, white);
+        else this.box("zebra", w * 0.9, 0.01, 0.55, x, y + t, 0.021, white);
+      }
+    }
+    // 보도(턱 0.15m)·골목·공원·광장
+    for (const s of c.sidewalks) this.box("walk", s[2], 0.15, s[3], s[0], s[1], 0.075, walk);
+    for (const a of c.alleys) this.flat(a, 0.018, alley);
+    for (const [x, y, w, d, k] of c.open) this.flat([x, y, w, d], 0.02, k === 0 ? park : plaza);
+    // 공원 나무
+    const trunk = this.mat("cTrunk", new Color3(0.35, 0.25, 0.16));
+    const leaf = this.mat("cLeaf", new Color3(0.2, 0.42, 0.18));
+    for (const [x, y, w, d, k] of c.open) {
+      if (k !== 0) continue;
+      for (let i = 0; i < Math.floor((w * d) / 120); i++) {
+        const tx = x - w / 2 + 3 + ((i * 37) % Math.max(1, w - 6));
+        const ty = y - d / 2 + 3 + ((i * 53) % Math.max(1, d - 6));
+        this.box("tTrunk", 0.4, 3, 0.4, tx, ty, 1.5, trunk);
+        const cr = CreateCylinder(
+          "tCrown",
+          { diameterTop: 0, diameterBottom: 3.2, height: 4.5, tessellation: 8 },
+          scene,
+        );
+        cr.position = enu(tx, ty, 5);
+        this.bin(cr, leaf);
+      }
+    }
+    // 건물: 상자 하나 + 옥상 판(창문 무늬는 재질의 반복으로)
+    const roof = this.mat("cRoof", new Color3(0.38, 0.39, 0.4));
+    map.buildings.forEach(([x, y, w, d, h], i) => {
+      const st = c.bstyle[i] ?? { color: 0, kind: "shop" };
+      const fh = st.kind === "villa" || st.kind === "apt" ? 2.9 : 3.4;
+      const floors = Math.max(1, h / fh);
+      const bay = st.kind === "office" ? 2.2 : 3.2;
+      const m = this.wallMat(st.kind, st.color);
+      const faceUV = [
+        new Vector4(0, 0, w / bay, floors),
+        new Vector4(0, 0, w / bay, floors),
+        new Vector4(0, 0, d / bay, floors),
+        new Vector4(0, 0, d / bay, floors),
+        new Vector4(0, 0, 0.01, 0.01),
+        new Vector4(0, 0, 0.01, 0.01),
+      ];
+      const b = CreateBox("bld", { width: w, height: h, depth: d, faceUV, wrap: true }, scene);
+      b.position = enu(x, y, h / 2);
+      b.receiveShadows = true;
+      this.bin(b, m);
+      this.box("roof", w - 0.4, 0.25, d - 0.4, x, y, h + 0.12, roof);
+      // 빌라 옥상 물탱크(우리나라 다세대 주택에 흔함)
+      if (st.kind === "villa" && i % 3 === 0) {
+        const t = CreateCylinder("wTank", { diameter: 1.6, height: 1.4, tessellation: 12 }, scene);
+        t.position = enu(x + w / 4, y, h + 0.95);
+        this.bin(t, this.mat("cTank", new Color3(0.2, 0.42, 0.72)));
+      }
+    });
+    // 신호등
+    const pole = this.mat("cPole", new Color3(0.3, 0.31, 0.33));
+    const sigHead = this.mat("cSig", new Color3(0.1, 0.1, 0.1));
+    for (const [x, y] of c.signals) {
+      this.box("sigPole", 0.2, 5.5, 0.2, x, y, 2.75, pole);
+      this.box("sigHead", 1.4, 0.45, 0.4, x, y, 5.6, sigHead);
+    }
+    // 물건
+    for (const p of c.props) this.prop(p);
+    // 차량
+    for (const v of map.vehicles) this.vehicle(v);
+    // 사람
+    c.persons.forEach((p, i) => this.person(p, i));
+    // 고정 물체 합치기
+    for (const [m, list] of this.bins) {
+      if (!list.length) continue;
+      const merged = Mesh.MergeMeshes(list, true, true, undefined, false, false);
+      if (!merged) continue;
+      merged.material = m;
+      merged.receiveShadows = true;
+      merged.parent = this.root;
+      merged.freezeWorldMatrix();
+      if (m.name === "cRoof" || m.name.startsWith("wall")) shadows?.addShadowCaster(merged, false);
+    }
+    this.bins.clear();
+
+    // ── 신고 지점·경로점·이착륙장·조준점(바깥 화면에만)
+    const poiM = this.mat("cPoi", new Color3(1, 0.4, 0.1), 0.6, 0.35);
+    map.pois.forEach((p) => {
+      const disc = CreateDisc(`poi-${p.id}`, { radius: 5, tessellation: 32 }, scene);
+      disc.rotation.x = Math.PI / 2;
+      disc.position = enu(p.pos[0], p.pos[1], 0.06);
+      disc.material = poiM;
+      disc.layerMask = OVERLAY_LAYER;
+      disc.parent = this.root;
+      this.label(p.name, p.pos[0], p.pos[1], 4);
+    });
+    this.ringOff = this.mat("cWpOff", new Color3(0.3, 0.7, 1), 0.5, 0.6);
+    this.ringOn = this.mat("cWpOn", new Color3(0.2, 1, 0.4), 0.8, 0.9);
+    this.ringDone = this.mat("cWpDone", new Color3(0.6, 0.6, 0.6), 0.2, 0.35);
+    const tol = map.waypoint_alt_tol_m ?? 5;
+    const band = this.mat("cWpBand", new Color3(0.3, 0.8, 1), 0.4, 0.12);
+    band.backFaceCulling = false;
+    map.waypoints.forEach(([x, y, z], i) => {
+      const t = CreateTorus(
+        `wp${i}`,
+        { diameter: map.waypoint_radius_m * 2, thickness: 0.35, tessellation: 32 },
+        scene,
+      );
+      t.position = enu(x, y, z);
+      t.material = this.ringOff;
+      t.layerMask = OVERLAY_LAYER;
+      t.parent = this.root;
+      this.rings.push(t);
+      const b = CreateCylinder(
+        `wpBand${i}`,
+        { diameter: map.waypoint_radius_m * 2, height: 2 * tol, tessellation: 32, cap: 0 },
+        scene,
+      );
+      b.position = enu(x, y, z);
+      b.material = band;
+      b.layerMask = OVERLAY_LAYER;
+      b.isPickable = false;
+      b.parent = this.root;
+      this.label(`경로점 ${i + 1}`, x, y, z + 3);
+    });
+    makePad(scene, this.root, map.start[0], map.start[1]);
+    this.aim = CreateTorus("cityAim", { diameter: 1.6, thickness: 0.15, tessellation: 24 }, scene);
+    this.aim.material = this.mat("cAim", new Color3(1, 0.9, 0.1), 0.8);
+    this.aim.layerMask = OVERLAY_LAYER;
+    this.aim.parent = this.root;
+    this.aim.setEnabled(false);
+    this.setNext(0);
+  }
+
+  private mat(name: string, c: Color3, emissive = 0, alpha = 1) {
+    const hit = this.mats.get(name);
+    if (hit) return hit;
+    const m = new StandardMaterial(name, this.scene);
+    m.diffuseColor = c;
+    m.specularColor = Color3.Black();
+    m.emissiveColor = c.scale(emissive);
+    m.alpha = alpha;
+    this.mats.set(name, m);
+    return m;
+  }
+
+  /** 벽 재질: 창문 한 칸(한 층 × 한 칸) 무늬를 반복. 종류마다 창 모양이 다르다 */
+  private wallMat(kind: string, color: number) {
+    const key = `wall-${kind}-${color}`;
+    const hit = this.mats.get(key);
+    if (hit) return hit;
+    const wall = kind === "police" ? new Color3(0.9, 0.92, 0.95) : WALL[color % WALL.length];
+    const t = new DynamicTexture(`${key}-tex`, { width: 64, height: 64 }, this.scene, true);
+    const g = t.getContext() as unknown as CanvasRenderingContext2D;
+    const css = (c: Color3) => `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`;
+    g.fillStyle = css(wall);
+    g.fillRect(0, 0, 64, 64);
+    if (kind === "office") {
+      // 유리 커튼월: 큰 창, 얇은 멀리언
+      g.fillStyle = "rgb(70,95,120)";
+      g.fillRect(3, 6, 58, 50);
+    } else if (kind === "apt") {
+      // 아파트: 발코니 줄 + 창
+      g.fillStyle = "rgb(60,80,95)";
+      g.fillRect(6, 14, 52, 30);
+      g.fillStyle = css(wall.scale(0.85));
+      g.fillRect(0, 44, 64, 8);
+    } else if (kind === "villa") {
+      g.fillStyle = "rgb(55,70,85)";
+      g.fillRect(16, 16, 32, 26);
+    } else {
+      // 상가·지구대: 가로로 긴 창
+      g.fillStyle = "rgb(60,78,95)";
+      g.fillRect(6, 14, 52, 30);
+    }
+    t.update();
+    t.wrapU = Texture.WRAP_ADDRESSMODE;
+    t.wrapV = Texture.WRAP_ADDRESSMODE;
+    const m = new StandardMaterial(key, this.scene);
+    m.diffuseTexture = t;
+    m.specularColor = new Color3(0.08, 0.08, 0.08);
+    this.mats.set(key, m);
+    return m;
+  }
+
+  private bin(m: Mesh, mat: StandardMaterial) {
+    const list = this.bins.get(mat) ?? [];
+    list.push(m);
+    this.bins.set(mat, list);
+  }
+
+  private box(
+    name: string,
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    m: StandardMaterial,
+    rotY = 0,
+  ) {
+    const b = CreateBox(name, { width: w, height: h, depth: d }, this.scene);
+    b.position = enu(x, y, z);
+    b.rotation.y = rotY;
+    this.bin(b, m);
+    return b;
+  }
+
+  private flat([x, y, w, d]: [number, number, number, number], z: number, m: StandardMaterial) {
+    this.box("flat", w, 0.02, d, x, y, z, m);
+  }
+
+  /** 차로 방향으로 길게 그은 선(가운데에서 off만큼 옆) */
+  private stripe(cx: number, cy: number, ns: boolean, len: number, off: number, w: number, m: StandardMaterial) {
+    if (ns) this.box("stripe", w, 0.01, len, cx + off, cy, 0.022, m);
+    else this.box("stripe", len, 0.01, w, cx, cy + off, 0.022, m);
+  }
+
+  private dashes(
+    cx: number,
+    cy: number,
+    ns: boolean,
+    len: number,
+    off: number,
+    m: StandardMaterial,
+    dash: number,
+    gap: number,
+  ) {
+    for (let t = -len / 2 + 1; t + dash < len / 2 - 1; t += dash + gap) {
+      const c = t + dash / 2;
+      if (ns) this.box("dash", 0.14, 0.01, dash, cx + off, cy + c, 0.022, m);
+      else this.box("dash", dash, 0.01, 0.14, cx + c, cy + off, 0.022, m);
+    }
+  }
+
+  private prop(p: CityMap["city"]["props"][number]) {
+    const rot = ((p.heading ?? 0) * Math.PI) / 180;
+    switch (p.kind) {
+      case "debris":
+        this.box("debris", 0.5, 0.06, 0.35, p.x, p.y, 0.05, this.mat("cDebris", new Color3(0.25, 0.25, 0.27)), rot);
+        break;
+      case "triangle": {
+        const t = CreateCylinder(
+          "tri",
+          { diameterTop: 0, diameterBottom: 0.8, height: 0.7, tessellation: 3 },
+          this.scene,
+        );
+        t.position = enu(p.x, p.y, 0.35);
+        this.bin(t, this.mat("cTri", new Color3(0.95, 0.15, 0.1), 0.4));
+        break;
+      }
+      case "suitcase":
+        this.box("suitcase", 0.45, 0.7, 0.28, p.x, p.y, 0.35, this.mat("cCase", new Color3(0.15, 0.17, 0.22)), rot);
+        break;
+      case "backpack":
+        this.box("backpack", 0.35, 0.5, 0.25, p.x, p.y, 0.25, this.mat("cPack", new Color3(0.55, 0.15, 0.1)), rot);
+        break;
+      case "box":
+        this.box("cbox", 0.6, 0.45, 0.45, p.x, p.y, 0.23, this.mat("cCard", new Color3(0.66, 0.5, 0.3)), rot);
+        break;
+      case "trashbag":
+        this.box("trash", 0.6, 0.5, 0.5, p.x, p.y, 0.25, this.mat("cTrash", new Color3(0.1, 0.1, 0.1)), rot);
+        break;
+      case "wall": {
+        const len = p.len ?? 8;
+        const h = p.h ?? 2.2;
+        this.box(
+          "wall",
+          rot ? 0.3 : len,
+          h,
+          rot ? len : 0.3,
+          p.x,
+          p.y,
+          h / 2,
+          this.mat("cWall", new Color3(0.72, 0.7, 0.66)),
+        );
+        break;
+      }
+      case "station": {
+        // 지하철역 입구: 계단 덮개 + 초록 간판
+        this.box("stationRoof", 4, 0.25, 6, p.x, p.y, 2.8, this.mat("cStation", new Color3(0.55, 0.58, 0.6)));
+        this.box("stationWall", 0.2, 2.6, 6, p.x - 2, p.y, 1.3, this.mat("cStationW", new Color3(0.75, 0.77, 0.78)));
+        this.box("stationWall", 0.2, 2.6, 6, p.x + 2, p.y, 1.3, this.mat("cStationW", new Color3(0.75, 0.77, 0.78)));
+        this.box(
+          "stationSign",
+          1.6,
+          0.6,
+          0.15,
+          p.x,
+          p.y - 3,
+          3.3,
+          this.mat("cStationSign", new Color3(0.1, 0.6, 0.3), 0.5),
+        );
+        break;
+      }
+      case "busstop":
+        this.box("busRoof", 1.6, 0.12, 4, p.x, p.y, 2.5, this.mat("cBusRoof", new Color3(0.3, 0.45, 0.65)));
+        this.box(
+          "busBack",
+          0.1,
+          2.3,
+          4,
+          p.x - 0.75,
+          p.y,
+          1.2,
+          this.mat("cBusGlass", new Color3(0.6, 0.7, 0.75), 0, 0.6),
+        );
+        break;
+      case "hydrant": {
+        const h = CreateCylinder("hydrant", { diameter: 0.3, height: 0.8, tessellation: 10 }, this.scene);
+        h.position = enu(p.x, p.y, 0.4);
+        this.bin(h, this.mat("cHydrant", new Color3(0.85, 0.12, 0.1)));
+        break;
+      }
+    }
+  }
+
+  private vehicle(v: Vehicle) {
+    const kind = v.kind;
+    const L = kind === "bus" ? 11 : kind === "truck" ? 7 : 4.6;
+    const W = kind === "bus" ? 2.5 : kind === "truck" ? 2.3 : 1.85;
+    const paint = this.mat(`cPaint-${v.color}`, PAINT[v.color] ?? PAINT.white);
+    const glass = this.mat("cGlass", new Color3(0.12, 0.16, 0.22));
+    const rot = (v.heading * Math.PI) / 180;
+    if (v.simple && !v.tilt) {
+      // 멀리 있는 차: 차체 + 창(지붕) 두 상자, 차 방향은 heading(북 0, 시계)
+      const body = CreateBox("vBody", { width: W, height: kind === "car" ? 0.8 : 2.4, depth: L }, this.scene);
+      body.position = enu(v.x, v.y, kind === "car" ? 0.6 : 1.5);
+      body.rotation.y = rot;
+      this.bin(body, paint);
+      if (kind === "car") {
+        const top = CreateBox("vTop", { width: W * 0.9, height: 0.55, depth: L * 0.5 }, this.scene);
+        top.position = enu(v.x, v.y, 1.27);
+        top.rotation.y = rot;
+        this.bin(top, glass);
+      }
+      return;
+    }
+    // 가까이 볼 차(사건): 따로 두고 기울기·비상등
+    const node = new TransformNode("veh", this.scene);
+    node.parent = this.root;
+    node.position = enu(v.x, v.y, 0);
+    node.rotation.y = rot;
+    node.rotation.z = ((v.tilt ?? 0) * Math.PI) / 180;
+    if (v.tilt) node.position.y = 0.9;
+    const part = (w: number, h: number, d: number, y: number, z: number, m: StandardMaterial) => {
+      const p = CreateBox("vPart", { width: w, height: h, depth: d }, this.scene);
+      p.position.set(0, y, z);
+      p.material = m;
+      p.parent = node;
+      this.shadows?.addShadowCaster(p, false);
+    };
+    if (kind === "car") {
+      part(W, 0.75, L, 0.6, 0, paint);
+      part(W * 0.88, 0.55, L * 0.5, 1.25, -0.2, glass);
+    } else if (kind === "truck") {
+      part(W, 2.0, 2.0, 1.3, L / 2 - 1, this.mat("cCab", new Color3(0.9, 0.9, 0.9)));
+      part(W + 0.1, 2.5, L - 2.2, 1.65, -1.1, paint);
+    } else {
+      part(W, 2.6, L, 1.7, 0, paint);
+      part(W + 0.02, 0.9, L * 0.86, 2.3, 0, glass);
+    }
+    const tire = this.mat("cTire", new Color3(0.05, 0.05, 0.05));
+    for (const z of [L / 2 - 0.9, -L / 2 + 0.9])
+      for (const sx of [-1, 1]) {
+        const t = CreateCylinder("wheel", { diameter: 0.7, height: 0.25, tessellation: 12 }, this.scene);
+        t.rotation.z = Math.PI / 2;
+        t.position.set(sx * (W / 2 - 0.05), 0.35, z);
+        t.material = tire;
+        t.parent = node;
+      }
+    if (v.hazard) {
+      const hz = new StandardMaterial(`hz-${this.hazards.length}`, this.scene);
+      hz.diffuseColor = new Color3(1, 0.55, 0.05);
+      hz.specularColor = Color3.Black();
+      this.hazards.push(hz);
+      for (const z of [L / 2 - 0.05, -L / 2 + 0.05])
+        for (const sx of [-1, 1]) {
+          const l = CreateBox("hzLight", { width: 0.3, height: 0.18, depth: 0.1 }, this.scene);
+          l.position.set(sx * (W / 2 - 0.25), 0.75, z);
+          l.material = hz;
+          l.parent = node;
+        }
+    }
+  }
+
+  private person(p: CityPerson, i: number) {
+    const look: PersonLook = {
+      top: SHIRT[p.shirt] ?? SHIRT.gray,
+      pants: [new Color3(0.15, 0.18, 0.3), new Color3(0.2, 0.2, 0.22), new Color3(0.32, 0.27, 0.2)][i % 3],
+      skin: [new Color3(0.86, 0.68, 0.55), new Color3(0.78, 0.6, 0.47)][i % 2],
+      hair: new Color3(0.08, 0.06, 0.05),
+    };
+    const person = new Person(this.scene, `cp${i}`, p.pose, look, HEAT_LAYER);
+    person.root.parent = this.root;
+    person.root.position = enu(p.x, p.y, (p.z ?? 0) + (p.pose === 0 ? 0 : 0.15));
+    person.root.rotation.y = (p.heading * Math.PI) / 180;
+    if (p.walkTo) this.walkers.push({ p: person, a: [p.x, p.y], b: p.walkTo, spd: 0.9 + (i % 5) * 0.08 });
+    else this.idle.push(person);
+  }
+
+  private label(text: string, x: number, y: number, z: number) {
+    const plane = CreatePlane(`lbl-${text}`, { width: 5, height: 1.2 }, this.scene);
+    plane.position = enu(x, y, z);
+    plane.billboardMode = 7;
+    plane.layerMask = OVERLAY_LAYER;
+    plane.parent = this.root;
+    const tex = new DynamicTexture(`lblTex-${text}`, { width: 256, height: 64 }, this.scene, false);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.fillStyle = "rgba(20,24,28,0.75)";
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 30px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 128, 34);
+    tex.update();
+    tex.hasAlpha = true;
+    const m = new StandardMaterial(`lblMat-${text}`, this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.emissiveColor = new Color3(1, 1, 1);
+    m.disableLighting = true;
+    plane.material = m;
+  }
+
+  /** 걷는 사람(보도를 오감)·비상등 깜빡임 */
+  setTime(t: number) {
+    for (const w of this.walkers) {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
+      const s = (t * w.spd) % (2 * L);
+      const f = s < L ? s / L : 2 - s / L;
+      w.p.root.position = enu(w.a[0] + (w.b[0] - w.a[0]) * f, w.a[1] + (w.b[1] - w.a[1]) * f, 0.15);
+      w.p.root.rotation.y = Math.atan2(w.b[0] - w.a[0], w.b[1] - w.a[1]) + (s < L ? 0 : Math.PI);
+      w.p.applyPose(t);
+    }
+    for (const p of this.idle) p.applyPose(t);
+    const on = Math.floor(t * 1.6) % 2 === 0;
+    for (const m of this.hazards) m.emissiveColor = on ? new Color3(1, 0.55, 0.05) : Color3.Black();
+  }
+
+  setNext(i: number) {
+    this.rings.forEach((r, k) => (r.material = k < i ? this.ringDone : k === i ? this.ringOn : this.ringOff));
+  }
+
+  setAim(p: [number, number] | null) {
+    this.aim.setEnabled(!!p);
+    if (p) this.aim.position = enu(p[0], p[1], 0.08);
+  }
+
+  dispose() {
+    this.root.dispose(false, true);
+    this.rings = [];
+    this.walkers = [];
+    this.idle = [];
+  }
+}

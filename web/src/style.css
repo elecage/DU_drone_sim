@@ -1780,6 +1780,17 @@ tr.comment-row td {
 .judge-cases ul {
   margin: 2px 0 4px;
 }
+.judge-cases .recon-q {
+  margin: 4px 0 2px;
+}
+.judge-cases .recon-q label.choice {
+  display: inline-block;
+  margin: 1px 12px 1px 0;
+}
+.recon-answers {
+  margin: 2px 0 2px 12px;
+  padding-left: 12px;
+}
 
 /* FPV OSD: 화면 위에 겹쳐 보이는 비행 정보 */
 .fpv-osd {

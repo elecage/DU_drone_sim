@@ -36,6 +36,8 @@ import { FpvDroneModel } from "./fpvdrone";
 import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { ReconField, type ReconMap } from "./reconfield";
+import { CityField } from "./cityfield";
+import type { CityMap } from "../scenario/cityGen";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
 
 export { coursePoint };
@@ -437,7 +439,7 @@ export class SimScene {
   }
 
   // ── 정찰·감시(짐벌 보조 화면을 함께 쓴다) ──
-  private reconField: ReconField | null = null;
+  private reconField: ReconField | CityField | null = null;
   get recon() {
     return this.reconField;
   }
@@ -445,7 +447,10 @@ export class SimScene {
     this.leaveFields();
     this.course.setExamVisible(false);
     this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
-    this.reconField = new ReconField(this.scene, map, this.shadows);
+    this.reconField =
+      "city" in map
+        ? new CityField(this.scene, map as CityMap, this.shadows)
+        : new ReconField(this.scene, map, this.shadows);
     this.placeObservers(map.pilot[0], map.pilot[1]);
     this.openGimbal();
   }
