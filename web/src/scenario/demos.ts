@@ -92,14 +92,33 @@ export interface ReconDemoOptions {
   observe: boolean;
 }
 
-/** 정찰 데모: 이륙 → 경로점 순서대로 → (관찰) 가까운 관심 지점마다 기수·짐벌·줌을 맞추고 4초 관찰 → 귀환·착륙 */
+/** 정찰 데모: 이륙 → 순찰 경로점 순서대로 → (관찰) 가까운 상황마다 바로 위로 가서 짐벌을 내리고 줌을 맞춰 조준점 보고
+ * → 늦게 일어나는 상황은 순찰을 마친 뒤 가 본다 → 귀환·착륙(데모는 상황 자리를 알고 난다) */
 export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
+  const alt = map.waypoints[0][2];
   const ops: Op[] = [
     { op: "start", xy: map.start, heading: 0 },
-    { op: "takeoff", alt: map.waypoints[0][2], label: `정찰 고도 ${map.waypoints[0][2]}m까지 상승` },
+    { op: "takeoff", alt, label: `순찰 고도 ${alt}m까지 상승(건물보다 높이)` },
     { op: "camera", pitch: 45, zoom: 1 },
   ];
-  // 관심 지점은 가장 가까운 경로점에서 본다
+  const visit = (p: ReconMap["pois"][number], from: [number, number, number], label: string) => {
+    const dx = p.pos[0] - from[0];
+    const dy = p.pos[1] - from[1];
+    const d = Math.max(1, Math.hypot(dx, dy));
+    // 상황 1m 앞(바로 위)에서 내려다본다: 시가지는 건물이 붙어 있어 비스듬히 보면 가린다
+    const back = Math.min(1, d);
+    const at: [number, number, number] = [p.pos[0] - (dx / d) * back, p.pos[1] - (dy / d) * back, from[2]];
+    ops.push({ op: "fly", to: at, speed: 4, label });
+    const h = at[2] + 0.2 - (p.h ?? 1);
+    const pitch = Math.round((Math.atan2(h, back) * 180) / Math.PI);
+    const zoom = [1, 2, 4].find((z) => map.detect_range_m * z >= Math.hypot(h, back) * 1.1) ?? 4;
+    ops.push({ op: "camera", pitch, zoom });
+    ops.push({ op: "hover", s: 2, label: `조준점을 상황에 맞춤(짐벌 ${pitch}°·줌 ${zoom}×)` });
+    ops.push({ op: "report", label: "🎯 발견 보고(F)" });
+    ops.push({ op: "hover", s: 2, label: "보고 카드의 문항을 보고 답함" });
+    ops.push({ op: "camera", pitch: 45, zoom: 1 });
+  };
+  // 처음부터 있는 상황은 가장 가까운 순찰 경로점에서 들르고, 늦게 일어나는 상황은 순찰 뒤에
   const near = map.pois.map((p) => {
     let best = 0;
     map.waypoints.forEach((w, i) => {
@@ -109,28 +128,17 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     return best;
   });
   map.waypoints.forEach((w, i) => {
-    ops.push({ op: "fly", to: w, speed: 5, label: `경로점 ${i + 1}` });
+    ops.push({ op: "fly", to: w, speed: 5, label: `순찰 경로점 ${i + 1}` });
     if (!o.observe) return;
     map.pois.forEach((p, k) => {
-      if (near[k] !== i) return;
-      const dx = p.pos[0] - w[0];
-      const dy = p.pos[1] - w[1];
-      const d = Math.max(1, Math.hypot(dx, dy));
-      // 관심 지점 바로 위(1m 앞)까지 가서 내려다본다: 시가지는 건물이 붙어 있어 비스듬히 보면 가린다
-      const back = Math.min(1, d);
-      const at: [number, number, number] = [p.pos[0] - (dx / d) * back, p.pos[1] - (dy / d) * back, w[2]];
-      ops.push({ op: "fly", to: at, speed: 3, label: `${p.name} 바로 위로` });
-      const h = at[2] + 0.2 - (p.h ?? 1);
-      const flat = Math.max(0.5, back);
-      const pitch = Math.round((Math.atan2(h, flat) * 180) / Math.PI);
-      const slant = Math.hypot(h, flat);
-      const zoom = [1, 2, 4].find((z) => map.detect_range_m * z >= slant * 1.1) ?? 4;
-      ops.push({ op: "camera", pitch, zoom });
-      ops.push({ op: "hover", s: map.observe_s + 1.5, label: `관찰: ${p.name} (짐벌 ${pitch}°·줌 ${zoom}×)` });
-      ops.push({ op: "camera", pitch: 45, zoom: 1 });
+      if (near[k] === i && !(p.t_start ?? 0)) visit(p, w, "상황 발견 — 바로 위로");
     });
   });
-  const alt = map.waypoints[map.waypoints.length - 1][2];
+  const last = map.waypoints[map.waypoints.length - 1];
+  if (o.observe)
+    map.pois.forEach((p) => {
+      if (p.t_start ?? 0) visit(p, last, "순찰 중에 새로 일어난 상황을 확인하러");
+    });
   ops.push({ op: "fly", to: [map.start[0], map.start[1], alt], speed: 5, label: "출발점 상공으로 귀환" });
   ops.push({ op: "land", label: "출발점에 착륙" });
   return ops;

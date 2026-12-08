@@ -132,6 +132,7 @@ export type ToWorker =
   /** 수색 지형(높이·물·나무)을 "searchTerrain"으로 */
   | { type: "searchTerrain" }
   | { type: "searchReport" }
+  | { type: "reconReport" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
@@ -201,6 +202,8 @@ export type FromWorker =
   | { type: "reconStats"; stats: ReconStats | null }
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }
+  /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
+  | { type: "reconReport"; result: number }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
   | {
       type: "searchTerrain";
@@ -411,6 +414,9 @@ export const RECON = {
   wpDz: 11,
   wpRadius: 12,
   wpAltTol: 13,
+  /** 임무 시간(s), 오보 수 */
+  elapsed: 14,
+  falseReports: 15,
 } as const;
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */
@@ -431,10 +437,17 @@ export interface ReconStats {
     answers?: (number | null)[];
     correct_n?: number;
     questions_n?: number;
+    /** 조준해 발견 보고를 했는지, 그 시각(s), 일어난 시각(s) */
+    found?: boolean;
+    found_t?: number | null;
+    t_start?: number;
   }[];
   /** 맞힌 문항 수 / 전체 문항 수 */
   correct_n?: number;
   questions_n?: number;
+  /** 발견한 상황 수, 오보 수 */
+  found_n?: number;
+  false_reports?: number;
   battery_pct: number;
   used_wh: number;
   landed_home: boolean;

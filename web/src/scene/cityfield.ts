@@ -66,6 +66,27 @@ export class CityField {
   private mats = new Map<string, StandardMaterial>();
   /** 합칠 고정 물체(재질별) */
   private bins = new Map<StandardMaterial, Mesh[]>();
+  /** 지금 만드는 물체를 넣을 묶음(임무 중에 늦게 일어나는 상황 — 합치지 않고 그 시각에 켠다) */
+  private group: TransformNode | null = null;
+  private late: { node: TransformNode; t: number }[] = [];
+  /** 상황 표시(발견한 뒤에만 바깥 화면에): 바닥 원·이름표 */
+  private poiMarks: { disc: Mesh; label: Mesh | null }[] = [];
+  private poiMat!: StandardMaterial;
+  /** 다니는 차(차로별): 진행 거리 p(0~len), 속도, 차 길이 */
+  private lanes = new Map<
+    string,
+    {
+      axis: "x" | "y";
+      lat: number;
+      dir: 1 | -1;
+      lo: number;
+      len: number;
+      /** 신호 정지선(진행 거리)과 그 교차로 번호 */
+      stops: { p: number; j: number }[];
+      cars: { node: TransformNode; p: number; v: number; v0: number; half: number }[];
+    }
+  >();
+  private lastT = -1;
 
   constructor(
     private scene: Scene,
@@ -175,12 +196,47 @@ export class CityField {
       this.box("sigPole", 0.2, 5.5, 0.2, x, y, 2.75, pole);
       this.box("sigHead", 1.4, 0.45, 0.4, x, y, 5.6, sigHead);
     }
+    // 늦게 일어나는 상황의 물체는 상황마다 묶어 두었다가 그 시각에 켠다
+    const lateGroups = new Map<number, TransformNode>();
+    const groupFor = (inc?: number) => {
+      const t = inc === undefined ? 0 : (map.pois[inc]?.t_start ?? 0);
+      if (inc === undefined || t <= 0) return null;
+      let g = lateGroups.get(inc);
+      if (!g) {
+        g = new TransformNode(`late${inc}`, scene);
+        g.parent = this.root;
+        g.setEnabled(false);
+        lateGroups.set(inc, g);
+        this.late.push({ node: g, t });
+      }
+      return g;
+    };
     // 물건
-    for (const p of c.props) this.prop(p);
+    for (const p of c.props) {
+      this.group = groupFor(p.inc);
+      this.prop(p);
+    }
     // 차량
-    for (const v of map.vehicles) this.vehicle(v);
+    for (const v of map.vehicles) {
+      this.group = groupFor(v.inc);
+      this.vehicle(v);
+    }
     // 사람
-    c.persons.forEach((p, i) => this.person(p, i));
+    c.persons.forEach((p, i) => {
+      this.group = groupFor(p.inc);
+      this.person(p, i);
+    });
+    this.group = null;
+    // 신호 정지선: 차로가 지나는 교차로마다(진입 4m 앞)
+    for (const lane of this.lanes.values())
+      c.junctions.forEach(([jx, jy, jw, jd], j) => {
+        const ns = lane.axis === "y";
+        if (Math.abs((ns ? jx : jy) - lane.lat) > (ns ? jw : jd) / 2) return;
+        const c0 = ns ? jy : jx;
+        const half = (ns ? jd : jw) / 2;
+        const entry = lane.dir > 0 ? c0 - half - lane.lo : lane.lo + lane.len - (c0 + half);
+        if (entry > 6 && entry < lane.len - 2) lane.stops.push({ p: entry - 4, j });
+      });
     // 고정 물체 합치기
     for (const [m, list] of this.bins) {
       if (!list.length) continue;
@@ -194,16 +250,17 @@ export class CityField {
     }
     this.bins.clear();
 
-    // ── 신고 지점·경로점·이착륙장·조준점(바깥 화면에만)
-    const poiM = this.mat("cPoi", new Color3(1, 0.4, 0.1), 0.6, 0.35);
+    // ── 상황 표시(발견한 뒤에만)·경로점·이착륙장·조준점(바깥 화면에만)
+    this.poiMat = this.mat("cPoi", new Color3(1, 0.4, 0.1), 0.6, 0.35);
     map.pois.forEach((p) => {
       const disc = CreateDisc(`poi-${p.id}`, { radius: 5, tessellation: 32 }, scene);
       disc.rotation.x = Math.PI / 2;
       disc.position = enu(p.pos[0], p.pos[1], 0.06);
-      disc.material = poiM;
+      disc.material = this.poiMat;
       disc.layerMask = OVERLAY_LAYER;
       disc.parent = this.root;
-      this.label(p.name, p.pos[0], p.pos[1], 4);
+      disc.setEnabled(false);
+      this.poiMarks.push({ disc, label: null });
     });
     this.ringOff = this.mat("cWpOff", new Color3(0.3, 0.7, 1), 0.5, 0.6);
     this.ringOn = this.mat("cWpOn", new Color3(0.2, 1, 0.4), 0.8, 0.9);
@@ -295,6 +352,11 @@ export class CityField {
   }
 
   private bin(m: Mesh, mat: StandardMaterial) {
+    if (this.group) {
+      m.material = mat;
+      m.parent = this.group;
+      return;
+    }
     const list = this.bins.get(mat) ?? [];
     list.push(m);
     this.bins.set(mat, list);
@@ -434,6 +496,39 @@ export class CityField {
     const paint = this.mat(`cPaint-${v.color}`, PAINT[v.color] ?? PAINT.white);
     const glass = this.mat("cGlass", new Color3(0.12, 0.16, 0.22));
     const rot = (v.heading * Math.PI) / 180;
+    if (v.drive) {
+      // 다니는 차: 합치지 않고 차로를 따라 움직인다(차체 + 창)
+      const d = v.drive;
+      const node = new TransformNode("car", this.scene);
+      node.parent = this.root;
+      node.rotation.y = rot;
+      const body = CreateBox("cBody", { width: W, height: kind === "car" ? 0.8 : 2.4, depth: L }, this.scene);
+      body.position.y = kind === "car" ? 0.6 : 1.5;
+      body.material = paint;
+      body.parent = node;
+      if (kind === "car") {
+        const top = CreateBox("cTop", { width: W * 0.9, height: 0.55, depth: L * 0.5 }, this.scene);
+        top.position.y = 1.27;
+        top.material = glass;
+        top.parent = node;
+      } else {
+        const win = CreateBox("cWin", { width: W + 0.02, height: 0.7, depth: L * 0.8 }, this.scene);
+        win.position.y = 2.1;
+        win.material = glass;
+        win.parent = node;
+      }
+      const key = `${d.axis}:${d.lat.toFixed(1)}:${d.dir}`;
+      let lane = this.lanes.get(key);
+      if (!lane) {
+        lane = { axis: d.axis, lat: d.lat, dir: d.dir, lo: d.lo, len: d.hi - d.lo, stops: [], cars: [] };
+        this.lanes.set(key, lane);
+      }
+      const along = d.axis === "y" ? v.y : v.x;
+      const p = d.dir > 0 ? along - d.lo : d.hi - along;
+      lane.cars.push({ node, p, v: d.v, v0: d.v, half: L / 2 });
+      this.placeCar(lane, lane.cars[lane.cars.length - 1]);
+      return;
+    }
     if (v.simple && !v.tilt) {
       // 멀리 있는 차: 차체 + 창(지붕) 두 상자, 차 방향은 heading(북 0, 시계)
       const body = CreateBox("vBody", { width: W, height: kind === "car" ? 0.8 : 2.4, depth: L }, this.scene);
@@ -450,7 +545,7 @@ export class CityField {
     }
     // 가까이 볼 차(사건): 따로 두고 기울기·비상등
     const node = new TransformNode("veh", this.scene);
-    node.parent = this.root;
+    node.parent = this.group ?? this.root;
     node.position = enu(v.x, v.y, 0);
     node.rotation.y = rot;
     node.rotation.z = ((v.tilt ?? 0) * Math.PI) / 180;
@@ -504,14 +599,14 @@ export class CityField {
       hair: new Color3(0.08, 0.06, 0.05),
     };
     const person = new Person(this.scene, `cp${i}`, p.pose, look, HEAT_LAYER);
-    person.root.parent = this.root;
+    person.root.parent = this.group ?? this.root;
     person.root.position = enu(p.x, p.y, (p.z ?? 0) + (p.pose === 0 ? 0 : 0.15));
     person.root.rotation.y = (p.heading * Math.PI) / 180;
     if (p.walkTo) this.walkers.push({ p: person, a: [p.x, p.y], b: p.walkTo, spd: 0.9 + (i % 5) * 0.08 });
     else this.idle.push(person);
   }
 
-  private label(text: string, x: number, y: number, z: number) {
+  private label(text: string, x: number, y: number, z: number): Mesh {
     const plane = CreatePlane(`lbl-${text}`, { width: 5, height: 1.2 }, this.scene);
     plane.position = enu(x, y, z);
     plane.billboardMode = 7;
@@ -534,10 +629,74 @@ export class CityField {
     m.emissiveColor = new Color3(1, 1, 1);
     m.disableLighting = true;
     plane.material = m;
+    return plane;
   }
 
-  /** 걷는 사람(보도를 오감)·비상등 깜빡임 */
+  /** 늦게 일어나는 상황: 임무 시간이 되면 보인다 */
+  setMissionTime(t: number) {
+    for (const l of this.late) if (l.node.isEnabled() !== t >= l.t) l.node.setEnabled(t >= l.t);
+  }
+
+  /** 발견한 상황만 바깥 화면에 표시(order[k] = 발견한 순서 1, 2, …, 못 찾았으면 0) */
+  setFound(order: number[]) {
+    this.poiMarks.forEach((m, k) => {
+      const n = order[k] ?? 0;
+      m.disc.setEnabled(n > 0);
+      if (n > 0 && !m.label) {
+        const p = this.map.pois[k];
+        m.label = this.label(`발견 ${n}`, p.pos[0], p.pos[1], 4);
+      }
+      m.label?.setEnabled(n > 0);
+    });
+  }
+
+  private placeCar(
+    lane: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; len: number },
+    car: { node: TransformNode; p: number },
+  ) {
+    const a = lane.dir > 0 ? lane.lo + car.p : lane.lo + lane.len - car.p;
+    car.node.position = lane.axis === "y" ? enu(lane.lat, a, 0) : enu(a, lane.lat, 0);
+  }
+
+  /** 신호: 교차로마다 40초 주기(남북 초록 0~17초, 노랑 3초, 동서 초록 20~37초, 노랑 3초), 교차로마다 조금씩 어긋남 */
+  private green(axis: "x" | "y", j: number, t: number) {
+    const ph = (t + j * 7) % 40;
+    return axis === "y" ? ph < 17 : ph >= 20 && ph < 37;
+  }
+
+  /** 다니는 차: 앞차·빨간불 정지선 앞에서 멈추고(부드럽게 감속), 차로 끝에 가면 처음으로 돌아온다 */
+  private stepTraffic(t: number, dt: number) {
+    for (const lane of this.lanes.values()) {
+      const cars = lane.cars.sort((a, b) => b.p - a.p);
+      cars.forEach((c, i) => {
+        // 앞차(맨 앞 차는 한 바퀴 돌아 맨 뒤 차를 본다)
+        const lead = i > 0 ? cars[i - 1] : null;
+        let limit = lead ? lead.p - lead.half - c.half - 2.5 : Infinity;
+        for (const s of lane.stops) {
+          const ahead = s.p - (c.p + c.half);
+          if (ahead < -0.5) continue;
+          // 이미 멈출 수 없을 만큼 가까우면(노란불) 그냥 지난다
+          const brake = (c.v * c.v) / (2 * 5);
+          if (!this.green(lane.axis, s.j, t) && ahead > Math.min(brake, 3)) {
+            limit = Math.min(limit, s.p - c.half);
+            break;
+          }
+        }
+        const room = limit - c.p;
+        const want = room < 0.3 ? 0 : Math.min(c.v0, Math.sqrt(2 * 3 * room));
+        c.v = want > c.v ? Math.min(want, c.v + 2.5 * dt) : want;
+        c.p += c.v * dt;
+        if (c.p > lane.len) c.p -= lane.len;
+        this.placeCar(lane, c);
+      });
+    }
+  }
+
+  /** 걷는 사람(보도를 오감)·다니는 차·비상등 깜빡임 */
   setTime(t: number) {
+    const dt = this.lastT < 0 ? 0 : t - this.lastT;
+    this.lastT = t;
+    if (dt > 0 && dt < 0.5) this.stepTraffic(t, dt);
     for (const w of this.walkers) {
       const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
       const s = (t * w.spd) % (2 * L);

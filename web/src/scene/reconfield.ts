@@ -34,6 +34,8 @@ export interface ReconPoi {
   h?: number;
   /** 112 신고 내용(무엇을 보러 가는지) */
   report?: string;
+  /** 임무 시작 몇 초 뒤에 일어나는지(0·없음 = 처음부터) */
+  t_start?: number;
 }
 /** 관심 지점의 문항들(한 문항짜리 예전 형식도) */
 export const poiQuestions = (p: ReconPoi) =>

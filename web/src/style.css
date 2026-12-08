@@ -1885,14 +1885,16 @@ tr.comment-row td {
   color: #fff;
   text-shadow: 0 0 3px #000;
 }
+/* 수색·정찰 상태 줄: 비행 화면 가운데를 가리지 않게 왼쪽 위(로그인 버튼 아래) */
 .search-bar {
   position: absolute;
-  top: 190px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 104px;
+  left: 12px;
+  max-width: 470px;
   display: flex;
-  gap: 16px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
   padding: 4px 12px;
   border-radius: 6px;
   background: rgba(20, 24, 28, 0.72);
@@ -2270,4 +2272,52 @@ tr.comment-row td {
   background: rgb(28, 32, 36);
   margin: -8px -12px 0;
   padding: 8px 12px 6px;
+}
+
+/* 상태 줄이 있으면 회차 단계 안내를 그 아래로 */
+.app:has(.search-bar) .coach {
+  top: 158px;
+}
+/* 정찰 상황 보고 카드: 왼쪽(상태 줄 아래)에 붙어, 비행 화면 가운데·짐벌 화면을 가리지 않음 */
+.recon-card {
+  top: 150px;
+  left: 12px;
+  width: 360px;
+  max-height: calc(100% - 230px);
+  overflow-y: auto;
+  z-index: 6;
+  /* 아래 상태 정보 창 글자가 비치지 않게 */
+  background: rgba(20, 24, 28, 0.95);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recon-card .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recon-card .row > button:last-child {
+  margin-left: auto;
+}
+.recon-qs {
+  margin: 0;
+  padding-left: 18px;
+}
+.recon-qs > li {
+  margin: 3px 0;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.recon-qs > li.cur {
+  background: rgba(255, 210, 60, 0.14);
+  outline: 1px solid rgba(255, 210, 60, 0.5);
+}
+.recon-qs label.choice {
+  display: inline-block;
+  margin: 1px 10px 1px 0;
+}
+.recon-qs kbd {
+  font-size: 11px;
+  padding: 0 4px;
 }

@@ -63,8 +63,8 @@ import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
 import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
 import { HideBtn } from "./ui/Fold";
 import reconMapJson from "../../maps/recon-site.json";
-import type { ReconMap } from "./scene/reconfield";
-import { ReconBar, ReconIdentify, ReconResult } from "./ui/Recon";
+import { poiQuestions, type ReconMap } from "./scene/reconfield";
+import { foundOrder, isFound, ReconBar, ReconCard, ReconResult } from "./ui/Recon";
 import {
   isSprayScenario,
   loadScenario,
@@ -510,6 +510,7 @@ export default function App() {
   /** recon_state()(0.1초마다), 정찰이 아니면 null */
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
+  const reconStatsRef = useRef<ReconStats | null>(null);
   /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
   const [reconMap, setReconMap] = useState<ReconMap>(RECON_BASE);
   const reconMapRef = useRef<ReconMap>(RECON_BASE);
@@ -519,7 +520,11 @@ export default function App() {
   const reconCityRef = useRef(true);
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
-  const [reconPanel, setReconPanel] = useState<"identify" | "result" | null>(null);
+  const [reconPanel, setReconPanel] = useState<"result" | null>(null);
+  /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
+  const [reconCard, setReconCard] = useState<number | null>(null);
+  const reconCardRef = useRef<number | null>(null);
+  reconCardRef.current = reconCard;
   const batteryWarned = useRef(0);
   // ── 수색·구조 ──
   const searchMode = scenario === "search";
@@ -809,11 +814,32 @@ export default function App() {
         scene.spray?.setTerrain(g.info, g.heights);
       }
     };
-    sim.onReconStats = setReconStats;
+    sim.onReconStats = (st) => {
+      reconStatsRef.current = st;
+      setReconStats(st);
+    };
     sim.onReconAnswer = (_poi, result) => {
       if (result === 0) sim.reconStats();
       else if (result === 2) toastRef.current("이미 답한 문항입니다 — 한 번 고른 답은 바꿀 수 없습니다", "warn");
-      else toastRef.current("아직 충분히 관찰하지 않은 지점입니다 — 카메라로 더 가까이·오래 보세요", "warn");
+      else toastRef.current("아직 발견 보고하지 않은 상황입니다 — 짐벌 조준점을 맞추고 F", "warn");
+    };
+    // 정찰 발견 보고(짐벌 조준점): 찾으면 그 상황의 보고 카드를 연다
+    sim.onReconReport = (r) => {
+      if (r >= 0) {
+        sim.reconStats();
+        setReconCard(r);
+        toastRef.current("상황 발견 — 보고 카드의 문항에 답하세요(숫자키 1~4)", "ok");
+        speak("상황 발견. 현장을 보고 답하세요.", { mode: "interrupt" });
+      } else if (r === -1) {
+        sim.reconStats();
+        toastRef.current("조준점 근처에 상황이 없습니다(오보)", "warn");
+        speak("그곳에는 상황이 없습니다. 오보입니다.", { mode: "interrupt" });
+      } else if (r === -3)
+        toastRef.current(
+          "무언가 있지만 너무 멀거나 건물에 가려 알아볼 수 없습니다 — 가까이 가거나 줌(Z)을 올리세요",
+          "warn",
+        );
+      else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSearchReport = (r) => {
       sim.searchGrid();
@@ -1069,6 +1095,7 @@ export default function App() {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
           scene.recon.setNext(rsr[RECON.nextWp]);
           scene.recon.setTime(s[STATE.t]);
+          if ("setMissionTime" in scene.recon) scene.recon.setMissionTime(rsr[RECON.elapsed] ?? 0);
         }
         // FPV: 다음 게이트를 초록으로
         const fp = live.session ? fromLog("fpv") : sim.latestFpv;
@@ -1310,6 +1337,21 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconBattery]);
+  // 발견한 상황만 바깥 화면에 표시
+  useEffect(() => {
+    const r = sceneRef.current?.recon;
+    if (r && "setFound" in r) r.setFound(foundOrder(reconStats));
+  }, [reconStats]);
+  // 보고 카드: 문항을 다 답하면 잠시 뒤 저절로 닫힌다
+  const cardDone =
+    reconCard !== null && !!reconStats?.pois[reconCard]?.answers?.length
+      ? reconStats.pois[reconCard].answers!.every((a) => a != null)
+      : false;
+  useEffect(() => {
+    if (!cardDone) return;
+    const id = setTimeout(() => setReconCard(null), 1500);
+    return () => clearTimeout(id);
+  }, [cardDone, reconCard]);
   const reconLanded = !!reconStats?.landed_home && (reconStats?.waypoints_done ?? 0) > 0;
   useEffect(() => {
     if (reconLanded) setReconPanel("result");
@@ -1644,6 +1686,7 @@ export default function App() {
       }
     }
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
+    if (seg.report && reconModeRef.current) simRef.current?.reconReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
   // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
@@ -2162,6 +2205,9 @@ export default function App() {
         batteryWarned.current = 0;
         setReconStats(null);
         setReconPanel(null);
+        setReconCard(null);
+        setReconCard(null);
+        setReconCard(null);
       }
     }
     // FPV 과정: 회차 코스로 바꾸고 앵글/아크로를 맞춘다
@@ -2501,6 +2547,8 @@ export default function App() {
       batteryWarned.current = 0;
       setReconStats(null);
       setReconPanel(null);
+      setReconCard(null);
+      setReconCard(null);
     }
   };
 
@@ -3013,11 +3061,17 @@ export default function App() {
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
   searchKeyRef.current = (code) => {
     const g = gimbalRef.current;
+    const card = reconCardRef.current;
     if (code === "KeyF") {
-      if (reconModeRef.current) {
-        simRef.current?.reconStats();
-        setReconPanel((p) => (p === "identify" ? null : "identify"));
-      } else simRef.current?.searchReport();
+      if (reconModeRef.current) simRef.current?.reconReport();
+      else simRef.current?.searchReport();
+    } else if (reconModeRef.current && card !== null && /^Digit[1-9]$/.test(code)) {
+      // 보고 카드: 지금 문항(처음으로 답하지 않은 문항)에 숫자키로 답한다
+      const st = reconStatsRef.current;
+      const q = st?.pois[card]?.answers?.findIndex((a) => a == null) ?? -1;
+      const n = poiQuestions(reconMapRef.current.pois[card])[q]?.options.length ?? 0;
+      const choice = Number(code.slice(5)) - 1;
+      if (q >= 0 && choice < n) simRef.current?.reconAnswer(card, q, choice);
     } else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
     else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
     else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
@@ -3047,14 +3101,15 @@ export default function App() {
     setThermal(false);
     setReconStats(null);
     setReconPanel(null);
+    setReconCard(null);
     batteryWarned.current = 0;
     setView("chase");
     toastRef.current(
-      `정찰 임무 — 112 신고 ${reconMapRef.current.pois.length}건: 경로점 ${reconMapRef.current.waypoints.length}개를 따라 신고 지점을 살펴 상황 보고(F 키) 후 귀환`,
+      `정찰 임무 — 순찰 경로점 ${reconMapRef.current.waypoints.length}개를 돌며 경찰이 필요한 상황을 찾아 짐벌 조준점에 맞추고 보고(F 키) 후 귀환`,
       "ok",
     );
     speak(
-      `정찰 임무입니다. 112 신고 ${reconMapRef.current.pois.length}건이 들어왔습니다. 경로점을 따라 신고 지점마다 카메라로 현장을 살펴 상황을 보고하고, 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하세요. 건물보다 높이 나세요.`,
+      `정찰 임무입니다. 순찰 경로를 돌며 카메라로 시가지를 살피세요. 교통사고나 범죄처럼 경찰이 필요한 상황은 어디서 언제 일어날지 모릅니다. 찾으면 화면 가운데 조준점을 맞추고 F 키로 보고하세요. 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하고, 건물보다 높이 나세요.`,
       { mode: "interrupt" },
     );
     return true;
@@ -3077,8 +3132,9 @@ export default function App() {
     batteryWarned.current = 0;
     setReconStats(null);
     setReconPanel(null);
+    setReconCard(null);
   };
-  /** 새 정찰 임무: 무작위면 건물·차량·옥상 시설·경로점·문제 정답이 바뀐다 */
+  /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
   const newReconMission = (opts: { quiet?: boolean } = {}) => {
     loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     resetMission();
@@ -3086,7 +3142,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     if (!opts.quiet)
       toastRef.current(
-        reconRandomRef.current ? "새 정찰 임무 — 시가지·신고 상황·경로점이 바뀌었습니다" : "새 정찰 임무(기본 시가지)",
+        reconRandomRef.current ? "새 정찰 임무 — 시가지·상황·순찰 경로가 바뀌었습니다" : "새 정찰 임무(기본 시가지)",
         "info",
       );
   };
@@ -3100,6 +3156,7 @@ export default function App() {
     setScenario("exam1");
     setReconHud(null);
     setReconPanel(null);
+    setReconCard(null);
     setOpenPanel(null);
     setView("pilot");
   };
@@ -3189,6 +3246,7 @@ export default function App() {
     else if (searchMapsOpen) setSearchMapsOpen(false);
     else if (searchEnvOpen) setSearchEnvOpen(false);
     else if (searchResult) setSearchResult(false);
+    else if (reconCard !== null) setReconCard(null);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
@@ -3498,7 +3556,7 @@ export default function App() {
     const f = m.final;
     const close = () => setShowExam(false);
     if (!f) return null;
-    if (f.recon) return <ReconResult map={reconMapRef.current} s={f.recon} onClose={close} />;
+    if (f.recon) return <ReconResult map={reconMapRef.current} s={f.recon} reveal onClose={close} />;
     if (f.search) return <SearchResult s={f.search} revealed={false} onClose={close} />;
     if (f.fpv) {
       const last = missionAt(m, Infinity);
@@ -3515,6 +3573,8 @@ export default function App() {
     search: SearchStats | null;
     seen: { grid: Uint8Array; info: GridInfo } | null;
     recon: ReconStats | null;
+    /** 정찰: 못 찾은 상황까지 보여도 되는지(임무를 마쳤거나 리플레이) */
+    reveal?: boolean;
     close: () => void;
   }
   const liveAnalysisSource = (): AnalysisSource => ({
@@ -3523,6 +3583,7 @@ export default function App() {
     search: searchStatsRef.current,
     seen: searchSeenRef.current,
     recon: reconStats,
+    reveal: !!mission || !!reconStats?.landed_home,
     close: () => setCourseAnalysis(false),
   });
   const replayAnalysisSource = (m: MissionLog): AnalysisSource => ({
@@ -3531,6 +3592,7 @@ export default function App() {
     search: m.final?.search ?? null,
     seen: m.searchSeen ? { grid: Uint8Array.from(m.searchSeen.grid), info: m.searchSeen.info } : null,
     recon: m.final?.recon ?? null,
+    reveal: true,
     close: () => setRpAnalysis(false),
   });
   const renderCourseAnalysis = (src: AnalysisSource = liveAnalysisSource()) => {
@@ -3685,20 +3747,13 @@ export default function App() {
       );
     }
     const rs = src.recon;
+    const reveal = !!src.reveal;
     return (
       <CourseAnalysis
         title="정찰 분석"
-        subtitle="경로점·신고 지점과 비행 선, 배터리 변화를 함께 봅니다"
+        subtitle="순찰 경로점·발견한 상황과 비행 선, 배터리 변화를 함께 봅니다"
         bounds={reconBounds(reconMapRef.current)}
-        drawBase={(ctx, v) =>
-          drawRecon(
-            ctx,
-            v,
-            reconMapRef.current,
-            -1,
-            rs?.pois.map((p) => p.observed),
-          )
-        }
+        drawBase={(ctx, v) => drawRecon(ctx, v, reconMapRef.current, -1, rs?.pois.map(isFound), reveal)}
         trail={tr}
         series={seriesOf("배터리", "%", {
           v: reconMapRef.current.reserve_pct,
@@ -3722,15 +3777,17 @@ export default function App() {
           </table>
         </section>
         <section>
-          <h4>신고(관심) 지점</h4>
+          <h4>발견한 상황</h4>
           <table className="list">
             <tbody>
-              {(rs?.pois ?? []).map((p) => {
+              {(rs?.pois ?? []).map((p, i) => {
                 const n = (p.answers ?? [p.answered]).filter((a) => a != null).length;
+                const no = foundOrder(rs ?? null)[i];
+                if (!no && !reveal) return null;
                 return (
                   <tr key={p.id}>
-                    <td>{p.name}</td>
-                    <td className="num">관찰 {p.observed_s.toFixed(1)}초</td>
+                    <td>{no ? `발견 ${no}` : "못 찾음"}</td>
+                    <td className="num">{no && p.found_t != null ? `${Math.round(p.found_t)}초에 발견` : "—"}</td>
                     <td className={n === 0 ? "num muted" : p.correct ? "num ok" : "num bad"}>
                       {n === 0
                         ? "답 안 함"
@@ -3824,10 +3881,10 @@ export default function App() {
           v,
           reconMapRef.current,
           Math.round(simRef.current?.latestRecon?.[RECON.nextWp] ?? 0),
-          reconStats?.pois.map((p) => p.observed),
+          reconStats?.pois.map(isFound),
         )
       }
-      legend={<span className="muted">초록 = 다음 경로점 · ◆ 신고 지점</span>}
+      legend={<span className="muted">초록 = 다음 경로점 · ◆ 발견한 상황</span>}
     />
   ) : null;
 
@@ -4014,11 +4071,11 @@ export default function App() {
                   출발점으로 리셋
                 </button>
                 <button
-                  className={reconPanel === "identify" ? "on" : "attn"}
+                  className="attn"
                   onClick={() => searchKeyRef.current("KeyF")}
-                  title="F 키"
+                  title="짐벌 화면 가운데 조준점에 상황을 맞추고 보고합니다(F 키)"
                 >
-                  🎯 식별 보고
+                  🎯 발견 보고
                 </button>
                 <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
                   <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>
@@ -4561,18 +4618,28 @@ export default function App() {
       {reconMode && reconHud && (!rp || rp.mission) && (
         <ReconBar rs={reconHud} reserve={reconMapRef.current.reserve_pct} />
       )}
-      {reconMode && reconPanel === "identify" && !rp && (
-        <ReconIdentify
+      {reconMode && reconCard !== null && !rp && (
+        <ReconCard
           map={reconMapRef.current}
           stats={reconStats}
-          onAnswer={(poi, q, choice) => simRef.current?.reconAnswer(poi, q, choice)}
-          onClose={() => setReconPanel(null)}
+          poi={reconCard}
+          onAnswer={(q, choice) => simRef.current?.reconAnswer(reconCard, q, choice)}
+          onGo={(d) => {
+            const order = foundOrder(reconStats);
+            const n = order[reconCard] || 1;
+            const total = order.filter((x) => x > 0).length;
+            const want = ((n - 1 + d + total) % total) + 1;
+            const k = order.indexOf(want);
+            if (k >= 0) setReconCard(k);
+          }}
+          onClose={() => setReconCard(null)}
         />
       )}
       {reconMode && reconPanel === "result" && reconStats && !rp && (
         <ReconResult
           map={reconMapRef.current}
           s={reconStats}
+          reveal={!!mission || reconStats.landed_home || !!hud?.crashed}
           onRetry={() => resetToPad()}
           onClose={() => setReconPanel(null)}
         />
@@ -5079,7 +5146,8 @@ export default function App() {
         {reconMode && (
           <>
             {" · "}
-            <kbd>F</kbd> 식별 보고 · <kbd>I</kbd>/<kbd>K</kbd> 짐벌 · <kbd>Z</kbd> 줌
+            <kbd>F</kbd> 조준점 발견 보고 · <kbd>1</kbd>~<kbd>4</kbd> 보고 카드 답 · <kbd>I</kbd>/<kbd>K</kbd> 짐벌 ·{" "}
+            <kbd>Z</kbd> 줌
           </>
         )}
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}

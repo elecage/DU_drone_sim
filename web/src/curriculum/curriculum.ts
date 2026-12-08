@@ -97,7 +97,7 @@ export interface StepCheck {
   coverage_min?: number;
   found_min?: number;
   false_max?: number;
-  /** 정찰: 지난 경로점 수, 관찰한 관심 지점 수, 맞게 식별한 수, 남은 배터리(%) 이상, 임무 완수 */
+  /** 정찰: 지난 경로점 수, 발견 보고한 상황 수(observed_min), 맞힌 문항 수, 남은 배터리(%) 이상, 임무 완수 */
   wp_min?: number;
   observed_min?: number;
   correct_min?: number;
@@ -543,7 +543,7 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({ label: `경로점 ${c.wp_min}개 통과 (지금 ${rc?.wp ?? 0}개)`, ok: (rc?.wp ?? 0) >= c.wp_min });
   if (c.observed_min !== undefined)
     out.push({
-      label: `신고 지점 ${c.observed_min}곳 관찰 (지금 ${rc?.observed ?? 0}곳)`,
+      label: `상황 ${c.observed_min}건 발견 보고 (지금 ${rc?.observed ?? 0}건)`,
       ok: (rc?.observed ?? 0) >= c.observed_min,
     });
   if (c.correct_min !== undefined)

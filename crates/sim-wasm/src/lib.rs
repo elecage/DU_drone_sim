@@ -328,10 +328,10 @@ impl WasmSim {
         }
     }
 
-    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 관찰 마친 지점 수, 관심 지점 수, 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이]
+    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수]
     pub fn recon_state(&self) -> Vec<f64> {
         match &self.sim.recon {
-            None => vec![0.0; 14],
+            None => vec![0.0; 16],
             Some(r) => {
                 let st = r.stats();
                 let aim = r.aim(self.sim.state.position, self.sim.state.heading_rad());
@@ -341,7 +341,7 @@ impl WasmSim {
                     r.next_wp as f64,
                     st.waypoints_total as f64,
                     st.battery_pct,
-                    st.pois.iter().filter(|p| p.observed).count() as f64,
+                    st.found_n as f64,
                     st.pois.len() as f64,
                     aim.map_or(0.0, |a| a[0]),
                     aim.map_or(0.0, |a| a[1]),
@@ -352,13 +352,21 @@ impl WasmSim {
                     gap.map_or(0.0, |g| g.1),
                     r.map.waypoint_radius_m,
                     r.map.waypoint_alt_tol_m,
+                    r.elapsed,
+                    r.false_reports as f64,
                 ]
             }
         }
     }
 
-    /// 식별 문제 답: 0 받음, 1 아직 관찰 못 함(또는 정찰 아님), 2 이미 답함(바꿀 수 없음)
-    /// 상황 보고: 관심 지점 poi의 q번째 문항에 choice로 답한다(0 받음, 1 아직 관찰 안 함, 2 이미 답함)
+    /// 발견 보고(짐벌 조준점): 상황 번호, -1 오보, -2 조준점 없음(땅을 보지 않음), -3 멀거나 가려 알아볼 수 없음
+    pub fn recon_report(&mut self) -> i32 {
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        self.sim.recon.as_mut().map_or(-2, |r| r.report(pos, h))
+    }
+
+    /// 상황 보고: 상황 poi의 q번째 문항에 choice로 답한다(0 받음, 1 아직 발견 보고 안 함, 2 이미 답함)
     pub fn recon_answer(&mut self, poi: u32, q: u32, choice: u32) -> u8 {
         self.sim.recon.as_mut().map_or(1, |r| {
             r.answer(poi as usize, q as usize, choice as usize) as u8
