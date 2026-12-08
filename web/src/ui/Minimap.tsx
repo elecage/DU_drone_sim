@@ -20,6 +20,7 @@ export function Minimap({
   trailStyle,
   radius = 25,
   legend,
+  onRect,
 }: {
   bounds: Bounds;
   /** 지금 기체 위치·지나온 길(0.1초마다 부름) */
@@ -29,8 +30,33 @@ export function Minimap({
   trailStyle?: (p: TrailPt) => { stroke?: string; width?: number; dash?: number[] } | null;
   radius?: number;
   legend?: React.ReactNode;
+  /** 화면에서 차지한 자리(px, 접으면 열기 버튼 자리). 짐벌 보조 화면이 피해 가게 */
+  onRect?: (r: { left: number; top: number; right: number; bottom: number } | null) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const onRectRef = useRef(onRect);
+  onRectRef.current = onRect;
+  // 메뉴를 접고 펴면 위치가 바뀌므로 크기 감시 대신 0.25초마다 잰다
+  useEffect(() => {
+    let last = "";
+    const measure = () => {
+      const el = box.current;
+      const r = el?.getBoundingClientRect();
+      const v = r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      const key = v ? `${Math.round(v.left)},${Math.round(v.top)},${Math.round(v.right)},${Math.round(v.bottom)}` : "";
+      if (key !== last) {
+        last = key;
+        onRectRef.current?.(v);
+      }
+    };
+    measure();
+    const id = setInterval(measure, 250);
+    return () => {
+      clearInterval(id);
+      onRectRef.current?.(null);
+    };
+  }, []);
   const [near, setNear] = useState(false);
   const [open, setOpen] = useState(true);
   const live = useRef({ bounds, getFrame, draw, trailStyle, near, radius });
@@ -80,12 +106,17 @@ export function Minimap({
 
   if (!open)
     return (
-      <button className="scn-map-open" onClick={() => setOpen(true)} title="미니맵 열기">
+      <button
+        ref={box as React.RefObject<HTMLButtonElement>}
+        className="scn-map-open"
+        onClick={() => setOpen(true)}
+        title="미니맵 열기"
+      >
         🗺 미니맵
       </button>
     );
   return (
-    <div className="panel scn-map" aria-label="연습장 미니맵">
+    <div ref={box as React.RefObject<HTMLDivElement>} className="panel scn-map" aria-label="연습장 미니맵">
       <div className="scn-map-head">
         <strong>🗺 미니맵</strong>
         <div className="group">

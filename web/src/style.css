@@ -2209,3 +2209,65 @@ tr.comment-row td {
   border-left: 5px solid #e0a030;
   z-index: 29;
 }
+
+/* ── 창 숨기기(–)와 숨긴 창 대신 남는 보이기(▸) 버튼 ── */
+.hide-btn {
+  padding: 0 7px;
+  min-width: 22px;
+  font-size: 14px;
+  line-height: 18px;
+  border-radius: 5px;
+  margin-left: 4px;
+  flex: none;
+}
+.show-btn {
+  padding: 3px 10px;
+  font-size: 13px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+/* 숨긴 창: 같은 자리에 보이기 버튼만 */
+.panel.folded.coach {
+  width: auto;
+  padding: 4px;
+}
+.search-bar.folded {
+  padding: 3px;
+  gap: 0;
+}
+/* 데모 안내·조작 안내 줄: 숨기기 버튼은 오른쪽 위 구석 */
+.demo-banner > .hide-btn,
+.help > .hide-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.demo-banner {
+  padding-right: 32px;
+  padding-left: 32px;
+}
+.help {
+  padding-right: 34px;
+}
+/* 짐벌 보조 화면: 틀 안 오른쪽 위에 숨기기, 숨기면 틀 오른쪽 아래 자리에 보이기 버튼 */
+.gimbal-frame > .hide-btn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  pointer-events: auto;
+}
+.gimbal-show {
+  position: absolute;
+  z-index: 3;
+}
+/* 긴 결과·보고 창: 스크롤해도 제목 줄(닫기 버튼)이 위에 붙어 있게 */
+.panel.result > .row:first-child,
+.panel.result > .panel-head,
+.sticky-head {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  background: rgb(28, 32, 36);
+  margin: -8px -12px 0;
+  padding: 8px 12px 6px;
+}

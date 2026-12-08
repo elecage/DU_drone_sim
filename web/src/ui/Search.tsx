@@ -1,22 +1,82 @@
 // 수색·구조 화면 조각: 짐벌 카메라 보조 화면 틀(조준선·줌·각도), 수색 상태 줄, 수색 결과.
+import { useState } from "react";
 import { SEARCH, type SearchStats } from "../sim/protocol";
+import { HideBtn, ShowBtn } from "./Fold";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-/** 보조 화면 틀(scene.ts SimScene.PIP와 같은 자리) */
-export function GimbalFrame({ pitch, zoom, thermal }: { pitch: number; zoom: number; thermal: boolean }) {
+/** 보조 화면 자리 [x, y(아래에서), 폭, 높이] — 화면 비율(0~1). scene.ts SimScene.PIP가 기본 */
+export type PipRect = [number, number, number, number];
+
+/** 보조 화면 틀(scene.ts 짐벌 카메라 viewport와 같은 자리). 숨기면 같은 자리에 '보이기' 버튼만 */
+export function GimbalFrame({
+  pitch,
+  zoom,
+  thermal,
+  rect,
+  hidden,
+  onHidden,
+}: {
+  pitch: number;
+  zoom: number;
+  thermal: boolean;
+  rect: PipRect;
+  hidden: boolean;
+  onHidden: (v: boolean) => void;
+}) {
+  const [x, y, w, h] = rect;
+  if (hidden)
+    return (
+      <div className="gimbal-show" style={{ right: `${(1 - x - w) * 100}%`, bottom: `${y * 100}%` }}>
+        <ShowBtn label="짐벌 카메라" onClick={() => onHidden(false)} />
+      </div>
+    );
   return (
-    <div className="gimbal-frame" aria-label="짐벌 카메라 화면">
+    <div
+      className="gimbal-frame"
+      aria-label="짐벌 카메라 화면"
+      style={{ left: `${x * 100}%`, bottom: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+    >
       <div className="gimbal-cross" aria-hidden />
       <div className="gimbal-label">
         짐벌 카메라 · {pitch}° 아래 · 줌 {zoom}×{thermal ? " · 열화상" : ""}
       </div>
+      <HideBtn label="짐벌 카메라 화면" onClick={() => onHidden(true)} />
     </div>
   );
 }
 
+/** 보조 화면이 미니맵과 겹치면 피한다: 먼저 미니맵 아래로 줄이고, 너무 작아지면 미니맵 왼쪽으로 옮긴다 */
+export function pipAvoiding(
+  base: PipRect,
+  mini: { left: number; top: number; right: number; bottom: number } | null,
+  view: { left: number; top: number; width: number; height: number },
+): PipRect {
+  const [x, y, w, h] = base;
+  const W = view.width;
+  const H = view.height;
+  if (!mini || W <= 0 || H <= 0) return base;
+  const gl = view.left + x * W;
+  const gr = gl + w * W;
+  const gt = view.top + (1 - y - h) * H;
+  const gb = view.top + (1 - y) * H;
+  const overlap = mini.right > gl && mini.left < gr && mini.bottom > gt && mini.top < gb;
+  if (!overlap) return base;
+  const nh = (gb - (mini.bottom + 8)) / H;
+  if (nh >= 0.2) return [x, y, w, nh];
+  const nx = (mini.left - 8 - view.left) / W - w;
+  return [Math.max(0.01, nx), y, w, h];
+}
+
 /** 수색 상태(화면 위). ss = search_state() */
 export function SearchBar({ ss }: { ss: number[] }) {
+  const [hidden, setHidden] = useState(false);
+  if (hidden)
+    return (
+      <div className="search-bar folded">
+        <ShowBtn label="수색 상태" onClick={() => setHidden(false)} />
+      </div>
+    );
   return (
     <div className="search-bar" aria-label="수색 상태">
       <span>본 면적 {pct(ss[SEARCH.coverage])}</span>
@@ -26,6 +86,7 @@ export function SearchBar({ ss }: { ss: number[] }) {
       <span className={ss[SEARCH.falseReports] > 0 ? "warn" : ""}>오보 {ss[SEARCH.falseReports]}</span>
       <span className="muted">알아볼 수 있는 거리 {Math.round(ss[SEARCH.detectRange])}m</span>
       <span className={ss[SEARCH.agl] < 3 ? "warn" : "muted"}>지면 위 {ss[SEARCH.agl].toFixed(1)}m</span>
+      <HideBtn label="수색 상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
 }

@@ -565,7 +565,7 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
         options: [],
         answer: 0,
         questions: [
-          { text: "무슨 상황인가요?", ...q1 },
+          { text: "사람들은 지금 어떻게 하고 있나요?", ...q1 },
           { text: "관련된 사람은 몇 명인가요?", ...q2 },
           { text: "쓰러진 사람이 있나요?", ...q3 },
           { text: "필요한 지원은?", ...q4 },

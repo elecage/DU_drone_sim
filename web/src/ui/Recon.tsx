@@ -1,11 +1,20 @@
 // 정찰·감시 화면 조각: 임무 상태 줄(경로점·관찰·배터리), 식별 문제(관찰을 마친 지점만 답할 수 있음), 임무 결과.
+import { useState } from "react";
 import { RECON, type ReconStats } from "../sim/protocol";
+import { HideBtn, ShowBtn } from "./Fold";
 import { poiQuestions, type ReconMap } from "../scene/reconfield";
 
 /** 임무 상태(화면 위). rs = recon_state() */
 export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
   const b = rs[RECON.battery];
   const done = rs[RECON.nextWp] >= rs[RECON.wps];
+  const [hidden, setHidden] = useState(false);
+  if (hidden)
+    return (
+      <div className="search-bar recon-bar folded">
+        <ShowBtn label="정찰 상태" onClick={() => setHidden(false)} />
+      </div>
+    );
   return (
     <div className="search-bar recon-bar" aria-label="정찰 상태">
       <span>{done ? "경로점 모두 지남 → 귀환" : `다음 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
@@ -17,6 +26,7 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
         🔋 {b.toFixed(0)}% <span className="muted">(귀환 기준 {reserve}%)</span>
       </span>
       <span className="muted">식별 거리 {Math.round(rs[RECON.detectRange])}m</span>
+      <HideBtn label="정찰 상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
 }
@@ -58,8 +68,9 @@ export function ReconIdentify({
 }) {
   return (
     <div className="panel result recon-identify" role="dialog" aria-label="식별 보고">
-      <div className="row">
+      <div className="row sticky-head">
         <strong>🎯 상황 보고</strong>
+        <span className="muted small">F 키·Esc로도 닫힘</span>
         <button onClick={onClose}>닫기</button>
       </div>
       <div className="muted small">
