@@ -22,6 +22,7 @@ import { makePad } from "./pad";
 import { Person, lookOf } from "./person";
 import { insidePoly } from "../spray/site";
 import { TerrainView, heightAt, type TerrainInfo } from "./terrainview";
+import { SprayPlume } from "./sprayplume";
 
 export interface SprayMapField {
   id: string;
@@ -69,7 +70,8 @@ const bbox = (poly: [number, number][]) => {
 export class SprayField {
   readonly root: TransformNode;
   private heat: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SprayGridInfo } | null = null;
-  private mist: Mesh;
+  /** 살포 물방울 무리(화면 표현) */
+  private plume: SprayPlume;
   private heatVisible = true;
   private terrain: TerrainView | null = null;
   private intruder: Person | null = null;
@@ -131,19 +133,8 @@ export class SprayField {
 
     if (flat) this.buildMarks(shadows);
 
-    // 분무: 기체 아래로 퍼지는 반투명 원뿔(살포 중에만)
-    this.mist = CreateCylinder(
-      "sprayMist",
-      { diameterTop: 0.6, diameterBottom: 1, height: 1, tessellation: 24 },
-      scene,
-    );
-    const mm = mat("mistMat", new Color3(0.9, 0.95, 1), 0.22);
-    mm.emissiveColor = new Color3(0.5, 0.55, 0.6);
-    mm.backFaceCulling = false;
-    this.mist.material = mm;
-    this.mist.isPickable = false;
-    this.mist.setEnabled(false);
-    this.mist.parent = this.root;
+    // 살포 물방울 무리: 방울마다 바람·난류·하강풍·로터 소용돌이를 따라 움직이고 작물에 닿으면 내려앉는다
+    this.plume = new SprayPlume(scene, (x, n) => this.dropTop(x, n));
   }
 
   private mat(name: string, c: Color3, alpha = 1) {
@@ -387,14 +378,28 @@ export class SprayField {
     }
   }
 
-  /** 분무 모양: pos = 기체 위치(ENU, 스키드 바닥 고도), 살포폭(m), 그 자리 작물 높이 */
-  updateMist(x: number, y: number, skidAlt: number, flowing: boolean, swath: number, cropH: number) {
-    const h = skidAlt - cropH + 0.3;
-    const on = flowing && h > 0.2;
-    this.mist.setEnabled(on);
-    if (!on) return;
-    this.mist.scaling.set(swath, h, swath);
-    this.mist.position = enu(x, y, cropH + h / 2);
+  /** 방울이 내려앉는 높이(화면 y): 필지 안이면 지면 + 작물(수관) 높이, 밖이면 지면 */
+  private dropTop(x: number, y: number) {
+    const f = this.map.fields.find((fd) => insidePoly(fd.polygon, x, y));
+    return this.ground(x, y) + (f ? f.crop_height_m : 0);
+  }
+
+  /**
+   * 살포 물방울: 기체 위치(ENU, 스키드 바닥 높이), 속도, 살포 중인지, 살포폭, 바람(ENU m/s).
+   * 방울 하나하나가 공기 흐름(바람·난류·하강풍·로터 가장자리 소용돌이)을 따라 움직인다(sprayplume.ts).
+   */
+  updateMist(
+    x: number,
+    y: number,
+    skidAlt: number,
+    flowing: boolean,
+    swath: number,
+    vx = 0,
+    vy = 0,
+    windX = 0,
+    windY = 0,
+  ) {
+    this.plume.set({ x, y, skid: skidAlt, vx, vy, wx: windX, wy: windY, swath, flowing });
   }
 
   setHeatVisible(on: boolean) {
@@ -516,6 +521,7 @@ export class SprayField {
   }
 
   dispose() {
+    this.plume.dispose();
     this.root.dispose(false, true);
     this.heat = null;
     this.terrain = null;
