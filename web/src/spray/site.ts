@@ -5,6 +5,7 @@ import paddyRulesJson from "../../../rules/spray-basic.json";
 import forestMapJson from "../../../maps/forest-pest.json";
 import forestRulesJson from "../../../rules/forest-pest.json";
 import type { SprayMap } from "../scene/sprayfield";
+import type { SprayStats } from "../sim/protocol";
 
 export type SpraySiteId = "spray" | "forest";
 
@@ -119,4 +120,15 @@ export function euro(word: string) {
   if (c < 0 || c > 11171) return `${word}(으)로`;
   const jong = c % 28;
   return word + (jong === 0 || jong === 8 ? "로" : "으로");
+}
+
+/** 회차 기준(goal)이 있으면 그 기준으로, 없으면 연습장 기준(s.pass)으로 통과를 판단한다 */
+export function sprayPass(s: SprayStats, goal?: SprayGoal | null) {
+  if (!goal) return s.pass;
+  const zoneMl = s.zones.reduce((a, z) => a + z.liters * 1000, 0);
+  return (
+    (goal.ok === undefined || s.ok_ratio >= goal.ok) &&
+    (goal.under === undefined || s.under_ratio <= goal.under) &&
+    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl)
+  );
 }

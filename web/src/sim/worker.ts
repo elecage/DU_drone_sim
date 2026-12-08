@@ -12,10 +12,27 @@ import init, {
   score_log,
   summarize_log,
 } from "../wasm/sim_wasm.js";
-import { STATE, type AirframeInfo, type Analysis, type FromWorker, type ToWorker } from "./protocol";
+import { STATE, type AirframeInfo, type Analysis, type CourseFinal, type FromWorker, type ToWorker } from "./protocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: FromWorker) => ctx.postMessage(m);
+
+/** 켜져 있는 과정 장치의 최종 결과(꺼진 장치는 wasm이 오류를 내므로 건너뛴다) */
+function courseFinal(s: WasmSim): CourseFinal {
+  const get = <T>(f: () => string): T | undefined => {
+    try {
+      return (JSON.parse(f()) as T | null) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    spray: get(() => s.spray_stats()),
+    search: get(() => s.search_stats()),
+    recon: get(() => s.recon_stats()),
+    fpv: get(() => s.fpv_laps()),
+  };
+}
 
 /** 한 번에 따라잡을 최대 스텝(ms). 탭이 멈췄다 돌아오면 그 사이는 건너뛴다. */
 const MAX_CATCHUP_STEPS = 50;
@@ -362,6 +379,7 @@ async function handle(msg: ToWorker) {
             {
               type: "recorded",
               data,
+              course: courseFinal(sim),
               summary: JSON.parse(summarize_log(data)),
               ...a,
               meta: {

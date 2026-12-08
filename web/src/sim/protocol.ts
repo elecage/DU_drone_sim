@@ -217,6 +217,8 @@ export type FromWorker =
       /** [기준 경로 점 번호(-1 = 지상), 수평 편차, 고도 편차] × 표본 수 */
       perSample: Float32Array;
       exam: ExamScore;
+      /** 기록을 끝낼 때 켜져 있던 과정 장치의 최종 결과(과정 채점표용) */
+      course: CourseFinal;
     }
   | { type: "analyzed"; id: number; data: Float32Array; summary: FlightSummary; analysis: Analysis };
 
@@ -526,4 +528,12 @@ export interface SprayStats {
     across_s?: number;
   };
   pass: boolean;
+}
+
+/** 과정 비행의 최종 결과(기록 끝): 리플레이에서 과정 기준 채점표를 다시 보여 준다 */
+export interface CourseFinal {
+  spray?: SprayStats;
+  search?: SearchStats;
+  recon?: ReconStats;
+  fpv?: FpvLaps;
 }

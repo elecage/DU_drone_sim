@@ -83,9 +83,17 @@ export function ReplayBar({
   onToggleExam,
   onClose,
   examTools = true,
+  scoreSheet = examTools,
+  onAnalyze,
+  analyzing = false,
 }: {
-  /** 실기시험 비행이면 채점표·기준 경로 버튼을 보인다(과정 비행은 숨김) */
+  /** 과정 비행: 분석 창 열기/닫기(지나온 길이 기록돼 있을 때) */
+  onAnalyze?: () => void;
+  analyzing?: boolean;
+  /** 실기시험 비행이면 기준 경로 버튼을 보인다(과정 비행은 숨김) */
   examTools?: boolean;
+  /** 채점표 버튼: 시험 비행은 시험 채점표, 과정 비행은 과정 기준 채점표(결과가 기록돼 있을 때) */
+  scoreSheet?: boolean;
   replay: Replay;
   t: number;
   playing: boolean;
@@ -196,7 +204,12 @@ export function ReplayBar({
         <button className={showDisplay ? "on" : ""} onClick={onToggleDisplay} title="기준 경로·허용 범위·궤적 표시">
           ⚙ 표시
         </button>
-        {examTools && (
+        {onAnalyze && (
+          <button className={analyzing ? "on" : ""} onClick={onAnalyze} title="기록 끝의 결과와 지나온 길로 분석합니다">
+            🔬 분석
+          </button>
+        )}
+        {scoreSheet && (
           <button className={showExam ? "on" : ""} onClick={onToggleExam}>
             채점표
           </button>
