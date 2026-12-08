@@ -343,7 +343,12 @@ async function handle(msg: ToWorker) {
       case "fpvDemo": {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });
-        const opsJson = msg.type === "fpvDemo" ? sim.fpv_demo_ops(msg.courseJson, msg.laps, msg.speed) : msg.opsJson;
+        const opsJson =
+          msg.type === "fpvDemo"
+            ? msg.racing
+              ? sim.fpv_racing_ops(msg.courseJson, msg.laps, msg.speed)
+              : sim.fpv_demo_ops(msg.courseJson, msg.laps, msg.speed)
+            : msg.opsJson;
         // 회차 데모도 지금 코스 방향(🧭)을 따른다
         const segments = JSON.parse(sim.start_lesson_demo(rulesJson, opsJson, variantJson));
         const refPath = lesson_reference_path(rulesJson, opsJson, variantJson);

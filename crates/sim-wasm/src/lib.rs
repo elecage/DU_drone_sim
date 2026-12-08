@@ -437,7 +437,7 @@ impl WasmSim {
     /// FPV 기록: [켜짐, 다음 게이트, 게이트 수, 마친 랩, 목표 랩, 지금 랩 시간(출발 전 -1), 최고 랩(-1), 끝남]
     pub fn fpv_state(&self) -> Vec<f64> {
         match &self.sim.fpv {
-            None => vec![0.0; 8],
+            None => vec![0.0; 11],
             Some(r) => {
                 let mut v = vec![1.0];
                 v.extend(r.state(self.sim.tick as f64 * sim_core::sim::DT));
@@ -455,6 +455,17 @@ impl WasmSim {
     ) -> Result<String, JsError> {
         let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
         Ok(serde_json::to_string(&course.demo_ops(laps, speed))?)
+    }
+
+    /// FPV 레이싱 선 데모(JSON): 게이트를 매끄럽게 이어 멈추지 않고 `laps`바퀴, 순항 `speed` m/s
+    pub fn fpv_racing_ops(
+        &self,
+        course_json: &str,
+        laps: u32,
+        speed: f64,
+    ) -> Result<String, JsError> {
+        let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
+        Ok(serde_json::to_string(&course.racing_ops(laps, speed))?)
     }
 
     /// FPV 랩 기록(JSON): {laps: [s], splits: [s], finished}

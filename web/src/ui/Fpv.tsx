@@ -18,12 +18,20 @@ export function FpvOsd({ fp, speed, alt, acro }: { fp: number[]; speed: number; 
         <span className="osd-time">{sec(fp[FPV.lapTime])}s</span>
         <span>최고 {sec(fp[FPV.best])}s</span>
       </div>
+      {fp.length > FPV.volts && fp[FPV.volts] > 0 && fp[FPV.volts] / 4 < 3.5 && (
+        <div className="osd-next osd-warn">⚠ 전압 낮음 {(fp[FPV.volts] / 4).toFixed(2)}V/셀 — 착륙하세요</div>
+      )}
       {!finished && (
         <div className="osd-next">
           다음 게이트 {next === 0 ? (started ? "S(결승)" : "S(출발)") : next} / {gates - 1}
         </div>
       )}
       <div className="osd-bottom">
+        {fp.length > FPV.volts && (
+          <span className={fp[FPV.volts] / 4 < 3.5 ? "osd-warn" : ""}>
+            {fp[FPV.volts].toFixed(1)}V {Math.round(fp[FPV.mah])}mAh
+          </span>
+        )}
         <span>{acro ? "ACRO" : "ANGLE"}</span>
         <span>{(speed * 3.6).toFixed(0)} km/h</span>
         <span>{alt.toFixed(1)} m</span>

@@ -308,9 +308,26 @@ impl Sim {
                 }
             }
         }
-        // FPV: 게이트 통과·랩 시간
+        // FPV: 게이트 통과·랩 시간, 배터리(추력 전력 + 영상·비행제어기). 다 쓰면 모터가 멈춘다
         if let Some(run) = self.fpv.as_mut() {
             run.step(self.tick as f64 * DT, self.state.position);
+            let kt = self.airframe.k_thrust();
+            let n = self.layout.len();
+            let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
+            let p = if self.controller.armed {
+                crate::recon::power_w(
+                    &thrusts,
+                    self.airframe.rotors.prop_diameter_m,
+                    crate::fpv::FPV_ELECTRONICS_W,
+                )
+            } else {
+                crate::fpv::FPV_ELECTRONICS_W
+            };
+            run.battery.drain(p, DT);
+            if run.battery.soc() <= 0.0 && !self.state.on_ground && !self.state.crashed {
+                self.damage
+                    .battery_out(&mut self.state, self.tick as f64 * DT);
+            }
         }
         // 수색: 카메라 시야로 본 칸·대상
         if let Some(run) = self.search.as_mut() {

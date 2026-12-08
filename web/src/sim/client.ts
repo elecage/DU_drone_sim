@@ -200,8 +200,9 @@ export class SimClient {
     this.send({ type: "searchGrid" });
   }
   /** FPV 코스 전체 데모(자동 조종, laps바퀴, speed m/s) */
-  fpvDemo(courseJson: string, laps: number, speed: number) {
-    this.send({ type: "fpvDemo", courseJson, laps, speed });
+  /** FPV 코스 데모: racing이면 게이트를 매끄럽게 이은 레이싱 선(멈추지 않음) */
+  fpvDemo(courseJson: string, laps: number, speed: number, racing = false) {
+    this.send({ type: "fpvDemo", courseJson, laps, speed, racing });
   }
   /** 랩 기록을 요청한다(onFpvLaps로 온다) */
   fpvLaps() {

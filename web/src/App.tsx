@@ -1159,6 +1159,9 @@ export default function App() {
         if (fp && scene.fpv) {
           scene.fpv.setNext(fp[FPV.finished] > 0.5 ? -1 : fp[FPV.next]);
           scene.fpv.animate(now / 1000);
+          // 고스트: 이번 랩을 기록하고(랩을 마치면 최고 기록이면 저장), 저장된 최고 랩을 같은 랩 시간에 맞춰 보인다
+          if (!live.session && !demoRef.current) ghostStep(fp, s);
+          else scene.fpv.setGhost(null);
         }
         if (!live.session && !demoRef.current) {
           const armed = s[STATE.armed] > 0.5;
@@ -1727,6 +1730,9 @@ export default function App() {
               gatesPassed:
                 fpvHud[FPV.laps] * fpvHud[FPV.gates] +
                 (fpvHud[FPV.next] === 0 && fpvHud[FPV.lapTime] >= 0 ? fpvHud[FPV.gates] : fpvHud[FPV.next]),
+              battery: fpvHud.length > FPV.battery ? fpvHud[FPV.battery] : 100,
+              firstLap: fpvLaps?.laps[0] ?? -1,
+              bestLap: fpvLaps?.laps.length ? Math.min(...fpvLaps.laps) : -1,
             }
           : undefined,
       },
@@ -2946,6 +2952,95 @@ export default function App() {
     toastRef.current(`코스: ${c.level ? `${c.level} · ` : ""}${c.title}`, "ok");
   };
   /** FPV 코스 전체 데모: 자동 조종(앵글 모드)이 게이트마다 앞에서 기수를 맞추고 순서대로 지난다 */
+  /** 고스트(내 최고 랩): 코스마다 [랩 시간, x, y, z, 기수]를 0.05초마다. localStorage에 둔다 */
+  const ghostRec = useRef<{ laps: number; pts: number[][] }>({ laps: 0, pts: [] });
+  const ghostKey = (id: string) => `du-drone-sim.fpv.ghost.${id}`;
+  const ghostRef = useRef<{ id: string; best: number; pts: number[][] } | null>(null);
+  const loadGhost = (id: string) => {
+    try {
+      const g = JSON.parse(localStorage.getItem(ghostKey(id)) ?? "null") as { best: number; pts: number[][] } | null;
+      ghostRef.current = g ? { id, ...g } : null;
+    } catch {
+      ghostRef.current = null;
+    }
+  };
+  const ghostStep = (fp: ArrayLike<number>, s: ArrayLike<number>) => {
+    const course = fpvCourseRef.current;
+    if (ghostRef.current?.id !== course.id && ghostRef.current !== null) loadGhost(course.id);
+    if (ghostRef.current === null && !ghostLoaded.current.has(course.id)) {
+      ghostLoaded.current.add(course.id);
+      loadGhost(course.id);
+    }
+    const rec = ghostRec.current;
+    const lapT = fp[FPV.lapTime];
+    const laps = fp[FPV.laps];
+    if (laps !== rec.laps) {
+      // 랩을 마침: 기록 끝 시각이 그 랩 시간
+      const last = rec.pts[rec.pts.length - 1];
+      if (laps > rec.laps && last && last[0] > 3) {
+        const best = ghostRef.current?.best ?? Infinity;
+        if (last[0] < best) {
+          ghostRef.current = { id: course.id, best: last[0], pts: rec.pts };
+          try {
+            localStorage.setItem(ghostKey(course.id), JSON.stringify({ best: last[0], pts: rec.pts }));
+          } catch {
+            /* 저장 공간이 없으면 이번 판만 */
+          }
+          toastRef.current(`👻 고스트 저장 — 이 코스 최고 랩 ${last[0].toFixed(2)}초. 다음 랩부터 함께 납니다`, "ok");
+        }
+      }
+      rec.laps = laps;
+      rec.pts = [];
+    }
+    if (lapT >= 0) {
+      const lastT = rec.pts.length ? rec.pts[rec.pts.length - 1][0] : -1;
+      if (lapT < lastT) rec.pts = [];
+      if (lapT - lastT >= 0.05)
+        rec.pts.push([
+          Math.round(lapT * 100) / 100,
+          Math.round(s[STATE.x] * 100) / 100,
+          Math.round(s[STATE.y] * 100) / 100,
+          Math.round(s[STATE.z] * 100) / 100,
+          Math.round(s[STATE.headingDeg]),
+        ]);
+    }
+    // 고스트 보이기: 같은 랩 시간의 자리(둘 사이를 이어서)
+    const g = ghostRef.current;
+    if (!g || g.id !== course.id || lapT < 0 || !ghostOnRef.current) {
+      sceneRef.current?.fpv?.setGhost(null);
+      return;
+    }
+    const pts = g.pts;
+    let i = 0;
+    while (i + 1 < pts.length && pts[i + 1][0] < lapT) i++;
+    const a = pts[i];
+    const b = pts[Math.min(i + 1, pts.length - 1)];
+    if (!a || lapT > g.best) {
+      sceneRef.current?.fpv?.setGhost(null);
+      return;
+    }
+    const f = b[0] > a[0] ? Math.min(1, Math.max(0, (lapT - a[0]) / (b[0] - a[0]))) : 0;
+    sceneRef.current?.fpv?.setGhost({
+      x: a[1] + (b[1] - a[1]) * f,
+      y: a[2] + (b[2] - a[2]) * f,
+      z: a[3] + (b[3] - a[3]) * f,
+      heading: a[4],
+    });
+  };
+  const ghostLoaded = useRef(new Set<string>());
+  const [ghostOn, setGhostOnState] = useState(true);
+  const ghostOnRef = useRef(true);
+  const setGhostOn = (on: boolean) => {
+    ghostOnRef.current = on;
+    setGhostOnState(on);
+  };
+  const clearGhost = () => {
+    const id = fpvCourseRef.current.id;
+    localStorage.removeItem(ghostKey(id));
+    ghostRef.current = null;
+    sceneRef.current?.fpv?.setGhost(null);
+    toastRef.current("이 코스의 고스트(최고 랩)를 지웠습니다", "info");
+  };
   const fpvCourseDemo = (laps = 1, restart = false) => {
     const c = fpvCourseRef.current;
     if (!restart && (demo || briefing)) {
@@ -2966,12 +3061,15 @@ export default function App() {
     setFpvLaps(null);
     const title = `FPV 코스 데모 · ${c.title}`;
     setDemoTitle(title);
-    speak(`${c.title} 코스 데모입니다. 게이트마다 앞에서 기수를 맞추고, 문 가운데를 번호 순서대로 지나갑니다.`, {
-      mode: "interrupt",
-    });
+    speak(
+      `${c.title} 코스 데모입니다. 게이트를 번호 순서대로, 멈추지 않고 매끄러운 레이싱 선으로 지나갑니다. 곡선은 미리 돌기 시작합니다.`,
+      {
+        mode: "interrupt",
+      },
+    );
     startAfterBriefing(() => {
       setDemoTitle(title);
-      simRef.current?.fpvDemo(JSON.stringify(c), laps, 4);
+      simRef.current?.fpvDemo(JSON.stringify(c), laps, 4.5, true);
     });
   };
   /** FPV에서 나간다: 원래 기체로 */
@@ -4442,9 +4540,20 @@ export default function App() {
                 <button
                   className={demo || briefing ? "on" : ""}
                   onClick={() => fpvCourseDemo(1)}
-                  title="자동 조종으로 이 코스를 한 바퀴 날아 보여 줍니다"
+                  title="자동 조종으로 이 코스를 레이싱 선(멈추지 않는 매끄러운 길)으로 한 바퀴 날아 보여 줍니다"
                 >
                   {demo || briefing ? "■ 데모 멈추기" : "▶ 코스 데모"}
+                </button>
+                <button
+                  className={ghostOn ? "on" : ""}
+                  onClick={() => setGhostOn(!ghostOn)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearGhost();
+                  }}
+                  title="고스트: 이 코스 내 최고 랩을 반투명 기체로 함께 날립니다(랩을 마치면 더 빠를 때 저장). 오른쪽 클릭 = 지우기"
+                >
+                  👻 고스트
                 </button>
                 <button className={fpvResult ? "on" : ""} onClick={() => showFpvResult(!fpvResult)}>
                   ⏱ 랩 기록

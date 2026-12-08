@@ -182,7 +182,7 @@ fn rows(log: &[f32]) -> Vec<Row> {
 }
 
 fn is_move(p: &Path) -> bool {
-    matches!(p, Path::Line { .. } | Path::Arc { .. })
+    matches!(p, Path::Line { .. } | Path::Arc { .. } | Path::Route { .. })
 }
 
 /// 수평으로 1m 이상 움직이는 구간(수직 이착륙은 제외)
@@ -203,6 +203,10 @@ fn move_endpoints(p: &Path, start: [f64; 3]) -> Option<([f64; 2], [f64; 2])> {
                 [start[0], start[1]],
                 [center[0] + radius * e.sin(), center[1] + radius * e.cos()],
             ))
+        }
+        Path::Route { pts } => {
+            let (a, b) = (pts.first()?, pts.last()?);
+            Some(([a[0], a[1]], [b[0], b[1]]))
         }
         _ => None,
     }

@@ -121,7 +121,7 @@ export type ToWorker =
   /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
   | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
   /** FPV 코스 전체 데모: 코스에서 데모 동작을 만들어 수업 데모처럼 난다 */
-  | { type: "fpvDemo"; courseJson: string; laps: number; speed: number }
+  | { type: "fpvDemo"; courseJson: string; laps: number; speed: number; racing?: boolean }
   | { type: "fpvLaps" }
   /** 수색·구조 켜기(나무 = 장애물, seed로 대상 자리)·끄기 */
   | { type: "search"; on: boolean; mapJson?: string; seed?: number; terrainSeed?: number; start: [number, number] }
@@ -542,6 +542,10 @@ export const FPV = {
   lapTime: 5,
   best: 6,
   finished: 7,
+  /** 배터리(4S 1300mAh): 전압(V, 부하), 쓴 용량(mAh), 남은 양(%) */
+  volts: 8,
+  mah: 9,
+  battery: 10,
 } as const;
 
 /** WasmSim.fpv_laps() */

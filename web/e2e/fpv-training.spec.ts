@@ -47,7 +47,7 @@ test("FPV: 난이도별 코스·코스 데모·편집기·회차별 과정", asy
 
   // 회차별 과정: FPV 과정 8회차, 3회차 연습은 입문 코스로 바꾸고 게이트 통과를 확인한다
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
-  await expect(page.locator(".cur-weeks button")).toHaveCount(8);
+  await expect(page.locator(".cur-weeks button")).toHaveCount(10);
   await page.locator(".cur-weeks button", { hasText: "첫 게이트 통과" }).click();
   await page.locator(".cur-actions button", { hasText: "단계별 연습 시작" }).click();
   await expect(page.getByRole("button", { name: /🏁 코스: 입문/ })).toBeVisible();

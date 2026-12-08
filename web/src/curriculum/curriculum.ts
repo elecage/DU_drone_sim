@@ -88,6 +88,9 @@ export interface StepCheck {
   fpv_gates_min?: number;
   /** 마친 랩 수 이상 */
   fpv_laps_min?: number;
+  /** FPV: 배터리 남은 양(%) 이상, 최고 랩이 첫 랩보다 이만큼(s) 이상 빠르게 */
+  fpv_battery_min?: number;
+  fpv_improve_s?: number;
   // ── 수색·정찰(짐벌 카메라) ──
   /** 짐벌을 아래로 숙인 각(도) 이상, 줌 배율 이상, 열화상 켜짐 */
   pitch_min?: number;
@@ -206,6 +209,10 @@ export interface FpvLive {
   acro: boolean;
   laps: number;
   gatesPassed: number;
+  /** 배터리 남은 양(%), 첫 랩·최고 랩 시간(s, 없으면 -1) */
+  battery?: number;
+  firstLap?: number;
+  bestLap?: number;
 }
 
 export interface Week {
@@ -603,6 +610,19 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `${c.fpv_laps_min}랩 완주 (지금 ${fp?.laps ?? 0}랩)`,
       ok: (fp?.laps ?? 0) >= c.fpv_laps_min,
     });
+  if (c.fpv_battery_min !== undefined)
+    out.push({
+      label: `배터리 ${c.fpv_battery_min}% 넘게 남기고 (지금 ${Math.floor(fp?.battery ?? 100)}%)`,
+      ok: (fp?.battery ?? 100) >= c.fpv_battery_min,
+    });
+  if (c.fpv_improve_s !== undefined) {
+    const first = fp?.firstLap ?? -1;
+    const best = fp?.bestLap ?? -1;
+    out.push({
+      label: `최고 랩을 첫 랩보다 ${c.fpv_improve_s}초 빠르게 (첫 ${first > 0 ? first.toFixed(1) : "--"}초 · 최고 ${best > 0 ? best.toFixed(1) : "--"}초)`,
+      ok: first > 0 && best > 0 && best <= first - c.fpv_improve_s,
+    });
+  }
   return out;
 }
 
