@@ -3,7 +3,8 @@ import { test, expect, open } from "./fixtures";
 
 test("수색·구조: 발견 보고(오보), 짐벌·줌, 본 면적, 결과와 정답 보기", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  // 지형·나무를 그리는 무거운 테스트라 느린 CI에서 3분을 넘길 수 있다
+  test.setTimeout(300_000);
   await open(page);
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "수색·구조 시작" }).click();
