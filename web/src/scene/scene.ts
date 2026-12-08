@@ -29,6 +29,7 @@ import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
+import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { ReconField, type ReconMap } from "./reconfield";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
@@ -211,7 +212,7 @@ export class SimScene {
   readonly engine: Engine;
   readonly scene: Scene;
   private anchor: TransformNode;
-  private drone: DroneModel | FpvDroneModel | null = null;
+  private drone: DroneModel | FpvDroneModel | QuadDroneModel | null = null;
   private course: Course;
   private paths: PathOverlay | null = null;
   private shadows: ShadowGenerator;
@@ -379,15 +380,18 @@ export class SimScene {
   setAirframe(airframe: AirframeInfo, motorLayout: number[]) {
     this.drone?.root.dispose(false, true);
     this.airframe = airframe;
-    const fpv = (airframe as { style?: string }).style === "fpv";
+    const style = (airframe as { style?: string }).style;
+    const fpv = style === "fpv";
     this.drone = fpv
       ? new FpvDroneModel(this.scene, airframe, motorLayout)
-      : new DroneModel(this.scene, airframe, motorLayout);
+      : style === "quad"
+        ? new QuadDroneModel(this.scene, airframe, motorLayout)
+        : new DroneModel(this.scene, airframe, motorLayout);
     this.drone.root.parent = this.anchor;
     this.drone.root.setEnabled(this.split || this.view !== "fpv");
     for (const m of this.drone.meshes) this.shadows.addShadowCaster(m, false);
     const cam = this.cameras.fpv;
-    cam.position.set(0, fpv ? 0.03 : 0.08, fpv ? 0.08 : 0.34);
+    cam.position.set(0, fpv ? 0.03 : 0.08, fpv ? 0.08 : style === "quad" ? 0.1 : 0.34);
     this.setFpvCamera(fpv ? 25 : -12, fpv ? 1.75 : 1.2);
   }
 

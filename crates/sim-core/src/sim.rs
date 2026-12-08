@@ -214,7 +214,11 @@ impl Sim {
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
             let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
-            let p = crate::recon::power_w(&thrusts, self.airframe.rotors.prop_diameter_m);
+            let p = crate::recon::power_w(
+                &thrusts,
+                self.airframe.rotors.prop_diameter_m,
+                run.map.electronics_w,
+            );
             let skid = self.state.position.z - self.airframe.skid_height_m;
             run.step(
                 self.tick as f64 * DT,

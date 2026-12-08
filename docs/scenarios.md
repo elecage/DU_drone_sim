@@ -7,8 +7,8 @@
 |---|---|---|---|---|
 | 🎓 1종 실기시험 (`exam1`) | 사용 중 | 실기시험장(`rules/ts-1jong.json` 코스) | 코스 기준 경로·정지비행·기수·모드 채점(`course.rs`, `scoring.rs`) | `rules/curriculum-1jong.json` 15회차 |
 | 🌾 방제 실무 (`spray`) | 사용 중 | 방제 연습장(`maps/practice-paddy.json`) | 살포 장치·살포량 격자·비산(`spray.rs`), 운용 기준(`rules/spray-basic.json`) | `docs/spraying-curriculum.md`(초안) |
-| 🥽 FPV 비행 (`fpv`) | 사용 중 | 게이트 코스(`maps/fpv-gates.json`) | FPV 쿼드(`fpv-5inch.json`, 앵글·아크로), 카메라 기울기·시야각, 게이트 통과·랩 시간(`fpv.rs`) | — |
-| 🔍 수색·구조 (`search`) | 사용 중 | 수색 연습 구역(`maps/search-field.json`, 나무 20그루) | 짐벌 카메라 시야·본 곳 격자·숨은 대상·발견 보고(`search.rs`), 보조 화면·열화상 | — |
+| 🥽 FPV 비행 (`fpv`) | 사용 중 | 게이트 코스(`maps/fpv-gates.json`) | 220mm급 FPV 쿼드(`fpv-220mm.json`, 앵글·아크로), 카메라 기울기·시야각, 게이트 통과·랩 시간(`fpv.rs`) | — |
+| 🔍 수색·구조 (`search`) | 사용 중 | 수색 연습 구역(`maps/search-field.json`, 나무 20그루) | 400mm급 쿼드(`quad-400mm.json`), 짐벌 카메라 시야·본 곳 격자·숨은 대상·발견 보고(`search.rs`), 보조 화면·열화상 | — |
 | 🛰 정찰·감시 (`recon`) | 사용 중 | 시설 구역(`maps/recon-site.json`, 건물·도로·주차장) | 경로점 통과, 관심 지점 관찰 시간·식별 문제, 추력 기반 배터리 소모·예비량·귀환 착륙(`recon.rs`), 짐벌 보조 화면 | — |
 
 ## 화면

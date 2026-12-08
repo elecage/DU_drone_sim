@@ -1,4 +1,4 @@
-// FPV 5인치 쿼드콥터 모양(airframe.style === "fpv"): 카본 X 프레임, 배터리, 앞쪽 카메라, 모터·3엽 프로펠러.
+// FPV 220mm급(5인치 프로펠러) 쿼드콥터 모양(airframe.style === "fpv"): 카본 X 프레임, 배터리, 앞쪽 카메라, 모터·3엽 프로펠러.
 // DroneModel(방제기)과 같은 쓰임새(update·rotorWorld 등)로 scene.ts가 바꿔 끼운다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";

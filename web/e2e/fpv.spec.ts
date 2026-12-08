@@ -11,7 +11,7 @@ test("FPV 비행: 출발 게이트를 지나면 랩이 시작되고, 앵글↔�
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "FPV 비행 시작" }).click();
   const hud = page.locator(".panel.hud");
-  await expect(hud).toContainText("FPV 5인치 쿼드콥터", { timeout: 20_000 });
+  await expect(hud).toContainText("FPV 220mm급 쿼드콥터", { timeout: 20_000 });
   const osd = page.getByLabel("FPV 화면 정보");
   await expect(osd).toContainText("출발 전");
   await expect(osd).toContainText("다음 게이트 S(출발)");
