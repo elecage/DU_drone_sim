@@ -190,20 +190,34 @@ export function autoOps(
   z: (x: number, y: number) => number,
   home: [number, number] | null,
   safeAlt: number,
+  exclude: [number, number][][] = [],
 ): object[] {
   const R = runUp(speed);
   const ops: object[] = [
     { op: "start", xy: [start.x, start.y], z: start.alt, heading: start.heading },
     { op: "spray", on: false },
   ];
+  // 줄 끝에서 경계 밖으로 내밀 거리: 속도를 붙이고 줄이는 거리(R). 살포 제외 구역(전선 아래 등)에는 들어가지 않게
+  // 구역 1m 앞까지만 — 그만큼 줄 안에서 빨라지고 느려지며, 그동안은 속도 연동으로 적게 뿌린다
+  const reach = (from: [number, number], u: number[]) => {
+    const to: [number, number] = [from[0] + u[0] * R, from[1] + u[1] * R];
+    let d = R;
+    for (const poly of exclude) {
+      const sp = insideSpan(from, to, poly);
+      if (sp && sp[1] > sp[0]) d = Math.min(d, Math.max(0, sp[0] * R - 1));
+    }
+    return d;
+  };
   const ext = (ln: PlanLine) => {
     const dx = ln.b[0] - ln.a[0];
     const dy = ln.b[1] - ln.a[1];
     const L = Math.hypot(dx, dy) || 1;
     const u = [dx / L, dy / L];
-    const a: [number, number] = [ln.a[0] - u[0] * R, ln.a[1] - u[1] * R];
-    const b: [number, number] = [ln.b[0] + u[0] * R, ln.b[1] + u[1] * R];
-    return { a, b };
+    const ra = reach(ln.a, [-u[0], -u[1]]);
+    const rb = reach(ln.b, u);
+    const a: [number, number] = [ln.a[0] - u[0] * ra, ln.a[1] - u[1] * ra];
+    const b: [number, number] = [ln.b[0] + u[0] * rb, ln.b[1] + u[1] * rb];
+    return { a, b, span: [ra, ra + L] };
   };
   const r = (v: number) => Math.round(v * 100) / 100;
   // 나무·장애물 위로: 시작 높이가 안전 고도보다 낮으면 먼저 올린다
@@ -223,6 +237,8 @@ export function autoOps(
       to: [r(e.b[0]), r(e.b[1]), r(z(e.b[0], e.b[1]))],
       speed,
       face: false,
+      // 속도 연동 살포면 줄(경계 안) 구간에서는 빨라지거나 느려지는 동안에도 뿌린다(제외 구역 앞 줄 끝까지)
+      spray_span: [r(e.span[0]), r(e.span[1])],
       label: `${k + 1} / ${lines.length}줄 자동 살포`,
     });
     ops.push({ op: "spray", on: false });

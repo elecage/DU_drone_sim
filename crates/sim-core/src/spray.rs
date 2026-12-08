@@ -413,7 +413,21 @@ pub struct Spray {
     pending_l: f64,
     pending_ticks: u32,
     last_heading: Option<f64>,
+    /// 방울이 내려앉는 자리 계산 결과(입력을 반올림한 열쇠가 같으면 다시 쓴다)
+    landing_cache: Option<(LandingKey, Vec<Landing>)>,
 }
+
+/// 방울 무리 하나가 내려앉는 자리(뿌린 자리 기준 m), 퍼지는 폭(m), 부피 비율, 작은 방울인지
+#[derive(Debug, Clone, Copy)]
+struct Landing {
+    off: DVec2,
+    spread: f64,
+    weight: f64,
+    fine: bool,
+}
+
+/// 내려앉는 자리 계산의 입력(높이 0.1m, 속도·바람 0.2m/s, 살포폭 0.25m 단위로 반올림)
+type LandingKey = [i32; 6];
 
 /// 몇 스텝마다 쌓을지(1kHz → 50Hz)
 const DEPOSIT_EVERY: u32 = 20;
@@ -448,6 +462,7 @@ impl Spray {
             sprayed_l: 0.0,
             lost_l: 0.0,
             log: SprayLog::default(),
+            landing_cache: None,
             pending_l: 0.0,
             pending_ticks: 0,
             last_heading: None,
@@ -518,15 +533,17 @@ impl Spray {
         self.pending_ticks = 0;
     }
 
-    /// 그 자리의 작물(임분이면 수관) 윗면 높이(m, 고도 기준). 필지 밖은 지면
+    /// 그 자리의 작물(임분이면 수관) 윗면 높이(m, 고도 기준). 필지 밖은 지면(나무가 있으면 그 꼭대기)
     pub fn crop_height_at(&self, x: f64, y: f64) -> f64 {
-        self.ground_at(x, y)
-            + self
-                .map
-                .fields
-                .iter()
-                .find(|f| inside(&f.polygon, x, y))
-                .map_or(0.0, |f| f.crop_height_m)
+        let ground = self.ground_at(x, y);
+        if let Some(f) = self.map.fields.iter().find(|f| inside(&f.polygon, x, y)) {
+            return ground + f.crop_height_m;
+        }
+        // 필지 밖: 지형에 나무가 있으면(산림) 바로 아래 나무 꼭대기를 "수관"으로 본다(임분 밖 숲 위 높이)
+        self.terrain
+            .as_ref()
+            .and_then(|t| t.canopy_top(x, y))
+            .map_or(ground, |top| top.max(ground))
     }
 
     /// 등고선에서 벗어난 각(도): 진행 방향과 경사 방향 사이. 평평하면(경사 5% 미만) None
@@ -698,6 +715,7 @@ impl Spray {
                 self.deposit(
                     DVec2::new(pos.x, pos.y),
                     dir,
+                    v2,
                     nozzle_h,
                     DVec2::new(wind.x, wind.y),
                     vol,
@@ -706,28 +724,80 @@ impl Spray {
         }
     }
 
-    /// 입자 크기(μm)별 낙하 속도(m/s, 정지 공기). 100μm ≈ 0.27, 200μm ≈ 0.7, 300μm ≈ 1.1
-    fn settle_mps(d_um: f64) -> f64 {
-        (0.0043 * d_um - 0.16).max(0.1)
+    /// 방울 무리마다 내려앉는 자리: 굵은 방울은 노즐 막대 가운데에서, 작은 방울은 막대 양끝·가운데에서 출발한다
+    /// (작은 방울은 막대 끝에서 하강풍 가장자리로 빠져나가 바람을 타기 쉽다)
+    fn landings(&mut self, dir: Option<DVec2>, vel: DVec2, h: f64, wind: DVec2) -> Vec<Landing> {
+        use crate::droplet as d;
+        let sw = self.swath_now_m;
+        let q = |v: f64, k: f64| (v / k).round() as i32;
+        let key: LandingKey = [
+            q(h, 0.1),
+            q(vel.x, 0.2),
+            q(vel.y, 0.2),
+            q(wind.x, 0.2),
+            q(wind.y, 0.2),
+            q(sw, 0.25),
+        ];
+        if let Some((k, v)) = &self.landing_cache {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let ws = wind.length();
+        let across = dir.map_or(DVec2::X, |u| u.perp());
+        let half = d::nozzle_half(sw);
+        let mut out = vec![];
+        for b in d::bins(self.cfg.droplet_um, self.cfg.fine_fraction) {
+            let starts: &[f64] = if b.fine { &[-1.0, 0.0, 1.0] } else { &[0.0] };
+            let jet = if b.fine { d::JET_FINE } else { d::JET_COARSE };
+            for &k in starts {
+                let st = across * (k * half);
+                let (p, t) = d::landing(h, st, vel, wind, sw, b.settle, jet);
+                out.push(Landing {
+                    // 막대 위 출발 자리는 살포 자국(살포폭) 모양에 이미 들어 있으므로 옮긴 만큼만
+                    off: p - st,
+                    spread: d::turbulent_spread(ws, t),
+                    weight: b.weight / starts.len() as f64,
+                    fine: b.fine,
+                });
+            }
+        }
+        self.landing_cache = Some((key, out.clone()));
+        out
     }
 
-    fn deposit(&mut self, at: DVec2, dir: Option<DVec2>, h: f64, wind: DVec2, vol: f64) {
+    /// 뿌린 양을 쌓는다: 방울 무리마다 화면 물방울과 같은 공기 흐름(바람·하강풍·소용돌이)으로 내려앉는 자리를 구해,
+    /// 굵은 방울은 살포 자국(살포폭) 모양으로, 작은 방울은 난류로 퍼진 둥근 모양으로
+    fn deposit(
+        &mut self,
+        at: DVec2,
+        dir: Option<DVec2>,
+        vel: DVec2,
+        h: f64,
+        wind: DVec2,
+        vol: f64,
+    ) {
         let sigma = self.swath_now_m / 4.0;
-        // 큰 입자: 다운워시에 눌려 빨리 떨어진다(낮을수록 강하게)
-        let v_main = Self::settle_mps(self.cfg.droplet_um) + 2.5 * (-h / 3.0).exp();
-        let v_fine = 0.25;
-        let f = self.cfg.fine_fraction.clamp(0.0, 0.5);
-        let off_main = wind * (h / v_main);
-        let off_fine = wind * (h / v_fine);
-        let lost_main =
-            self.grid
-                .deposit_swath(at + off_main, dir, self.swath_now_m, vol * (1.0 - f));
-        let lost_fine = self.grid.deposit(
-            at + off_fine,
-            sigma * 1.5 + off_fine.length() * 0.3,
-            vol * f,
-        );
-        self.lost_l += lost_main + lost_fine;
+        let mut lost = 0.0;
+        for l in self.landings(dir, vel, h, wind) {
+            let v = vol * l.weight;
+            if v <= 0.0 {
+                continue;
+            }
+            lost += if l.fine {
+                self.grid.deposit(at + l.off, sigma + l.spread, v)
+            } else if l.spread > 0.3 {
+                // 오래 떠 있던 굵은 방울(높이 날았거나 바람이 셈): 자국이 흐려진다
+                let a = self
+                    .grid
+                    .deposit_swath(at + l.off, dir, self.swath_now_m, v * 0.5);
+                a + self.grid.deposit(at + l.off, sigma + l.spread, v * 0.5)
+            } else {
+                self.grid
+                    .deposit_swath(at + l.off, dir, self.swath_now_m, v)
+            };
+        }
+        self.lost_l += lost;
     }
 
     /// 결과 통계

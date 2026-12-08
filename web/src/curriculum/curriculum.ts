@@ -722,11 +722,45 @@ const sino = (n: number) =>
       ? String(n)
       : `${n >= 20 ? SINO[Math.floor(n / 10)] : ""}${n >= 10 ? "십" : ""}${SINO[n % 10]}`;
 /**
+ * 기호·단위를 말로: 괄호·줄표·가운뎃점·화살표는 쉼으로, 그림 문자(✓·⚠·이모지)는 빼고,
+ * 숫자 뒤 단위(m/s·m·L·mL·ha·kg·°)와 범위(2~3)는 읽는 말로 바꾼다(음성이 "괄호", "엠 슬래시 에스"로 읽지 않게)
+ */
+export function speechSymbols(t: string): string {
+  return (
+    t
+      .replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, "")
+      .replace(/(\d)\s*~\s*(\d)/g, "$1에서 $2")
+      .replace(/(\d)\s*m\/s/g, "$1미터 매초")
+      .replace(/(\d)\s*L\/min/g, "$1리터 매분")
+      .replace(/(\d)\s*L\/ha/g, "$1리터 퍼 헥타르")
+      .replace(/(\d)\s*mL(?![A-Za-z])/g, "$1밀리리터")
+      .replace(/(\d)\s*kg(?![A-Za-z])/g, "$1킬로그램")
+      .replace(/(\d)\s*ha(?![A-Za-z])/g, "$1헥타르")
+      .replace(/(\d)\s*m(?![A-Za-z/])/g, "$1미터")
+      .replace(/(\d)\s*L(?![A-Za-z/])/g, "$1리터")
+      .replace(/(\d)\s*°/g, "$1도")
+      // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
+      .replace(/[)\]}」』](?=[가-힣])/g, " ")
+      .replace(/[()[\]{}「」『』]/g, ", ")
+      .replace(/\s*[—–]\s*|\s*[·→←↔]\s*/g, ", ")
+      .replace(/\s*,(\s*,)+/g, ",")
+      .replace(/,\s*([.!?])/g, "$1")
+      .replace(/^\s*,\s*/, "")
+      .replace(/\s*,\s*$/, "")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+  );
+}
+
+/**
  * 화면 글을 읽기 좋게 고친다. 윈도우 한국어 음성은 "1번"을 "하나번"으로 읽으므로 "일번"처럼 한자어 수로 바꾼다
  * ("첫 번째"의 "번째"는 그대로).
  */
 export function speechText(t: string): string {
-  const s = t.replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+  const s = speechSymbols(t).replace(
+    /(?<!\d)(\d{1,2})(\s?)번(?!째)/g,
+    (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`,
+  );
   // 문장 끝 부호가 없으면 마침표를 붙인다: 윈도우 음성은 끝 부호가 없으면 끝 쉼 없이 끝나 마지막 0.2초쯤이 잘려 들린다
   return /[.!?。…]$/.test(s.trim()) ? s : `${s.trim()}.`;
 }

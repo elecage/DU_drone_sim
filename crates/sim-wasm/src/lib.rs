@@ -221,7 +221,7 @@ impl WasmSim {
     /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m), 조준점 높이, 지면 위 높이, 지형 시각(s)]
     pub fn search_state(&self) -> Vec<f64> {
         match &self.sim.search {
-            None => vec![0.0; 12],
+            None => vec![0.0; 16],
             Some(r) => {
                 let st = r.stats();
                 let t = self.sim.terrain_time();
@@ -247,6 +247,11 @@ impl WasmSim {
                     self.sim.agl_m(),
                     // 지형 시각(밀물·걷는 사람)
                     t,
+                    // 배터리(%), 귀환 기준(%), 날아 있던 시간(s), 남은 비행 시간 어림(s, 지금 전력 기준 — 화면에서 계산)
+                    st.battery_pct,
+                    r.map.reserve_pct,
+                    st.flight_s,
+                    st.used_wh,
                 ]
             }
         }
@@ -508,8 +513,11 @@ impl WasmSim {
         });
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
         // 출발점으로 리셋하면 구조 물품을 다시 싣는다(떨어뜨린 기록은 지움)
+        // 배터리도 새것으로(출발점에서 바꿔 끼운 것으로 본다)
         let search = self.sim.search.take().map(|mut r| {
             r.drops.clear();
+            r.used_wh = 0.0;
+            r.below_reserve = false;
             r
         });
         let terrain = self.sim.terrain.take();
@@ -697,7 +705,7 @@ impl WasmSim {
                     // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {
                         if pilot.course.segments.iter().any(|g| g.spray) {
-                            sp.on = pilot.spray_on();
+                            sp.on = pilot.spray_on(sp.speed_link);
                         }
                     }
                 }
@@ -947,7 +955,7 @@ impl WasmSim {
     ///  작물 위 높이(m), 지금 살포폭(m), 뿌린 양(L), 기체 무게(kg)]
     pub fn spray_state(&self) -> Vec<f64> {
         match &self.sim.spray {
-            None => vec![0.0; 12],
+            None => vec![0.0; 16],
             Some(sp) => vec![
                 1.0,
                 sp.liquid_l,

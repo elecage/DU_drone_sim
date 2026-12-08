@@ -176,6 +176,7 @@ impl FpvCourse {
                 speed: Some(4.0),
                 face: true,
                 label: Some("기둥을 피해 돌아가기".into()),
+                spray_span: None,
             });
         }
         ops.push(DemoOp::Fly {
@@ -183,6 +184,7 @@ impl FpvCourse {
             speed: Some(4.0),
             face: true,
             label: Some("출발점 상공으로".into()),
+            spray_span: None,
         });
         ops.push(DemoOp::Land {
             label: Some("착륙".into()),
@@ -218,6 +220,7 @@ impl FpvCourse {
                     speed: Some(speed),
                     face: true,
                     label: Some("기둥을 피해 돌아가기".into()),
+                    spray_span: None,
                 });
             }
             ops.push(DemoOp::Fly {
@@ -225,6 +228,7 @@ impl FpvCourse {
                 speed: Some(speed),
                 face: true,
                 label: Some(label),
+                spray_span: None,
             });
             *pos = to;
         };

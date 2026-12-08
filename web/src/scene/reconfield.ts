@@ -458,7 +458,7 @@ export class ReconField {
       pole.material = poleM;
       pole.layerMask = OVERLAY_LAYER;
       pole.parent = this.root;
-      this.label(scene, `경로점 ${i + 1}`, x, y, z + 2.5);
+      this.badge(scene, `${i + 1}`, x, y, z + 2.2);
     });
     // 이착륙장(출발·귀환 지점)
     makePad(scene, this.root, map.start[0], map.start[1]);
@@ -468,6 +468,35 @@ export class ReconField {
     this.aim.parent = this.root;
     this.aim.setEnabled(false);
     this.setNext(0);
+  }
+
+  /** 경로점 번호: 작은 동그란 표(가까이 날 때 시야를 덜 가리게 — 글자 판 대신 번호만) */
+  private badge(scene: Scene, text: string, x: number, y: number, z: number) {
+    const plane = CreatePlane(`wpNum-${text}`, { width: 1.3, height: 1.3 }, scene);
+    plane.position = enu(x, y, z);
+    plane.billboardMode = 7;
+    plane.layerMask = OVERLAY_LAYER;
+    plane.parent = this.root;
+    const tex = new DynamicTexture(`wpNumTex-${text}`, { width: 64, height: 64 }, scene, false);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.fillStyle = "rgba(20,60,110,0.85)";
+    ctx.beginPath();
+    ctx.arc(32, 32, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 36px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 32, 35);
+    tex.update();
+    tex.hasAlpha = true;
+    const m = new StandardMaterial(`wpNumMat-${text}`, scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.emissiveColor = new Color3(1, 1, 1);
+    m.disableLighting = true;
+    plane.material = m;
   }
 
   private label(scene: Scene, text: string, x: number, y: number, z: number) {

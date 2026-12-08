@@ -173,6 +173,17 @@ export function SprayJudge({
   const CASES = site === "forest" ? FOREST_CASES : PADDY_CASES;
   const [picks, setPicks] = useState<(number | null)[]>(CASES.map(() => null));
   const [checked, setChecked] = useState(false);
+  // 보기 순서는 열 때마다 섞는다(정답 자리로 외우지 않게). 고른 값은 원래 보기 번호
+  const [orders] = useState(() =>
+    CASES.map((c) => {
+      const o = c.options.map((_, k) => k);
+      for (let k = o.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [o[k], o[j]] = [o[j], o[k]];
+      }
+      return o;
+    }),
+  );
   const all = CASES.every((c, i) => picks[i] === c.answer);
   return (
     <div className="checklist-backdrop" onClick={onClose}>
@@ -198,22 +209,25 @@ export function SprayJudge({
                   <li key={f}>{f}</li>
                 ))}
               </ul>
-              {c.options.map((o, k) => (
-                <label key={o} className="choice">
-                  <input
-                    type="radio"
-                    name={`judge-${i}`}
-                    checked={picks[i] === k}
-                    onChange={() => {
-                      const p = [...picks];
-                      p[i] = k;
-                      setPicks(p);
-                      setChecked(false);
-                    }}
-                  />{" "}
-                  {o}
-                </label>
-              ))}
+              {orders[i].map((k) => {
+                const o = c.options[k];
+                return (
+                  <label key={o} className="choice">
+                    <input
+                      type="radio"
+                      name={`judge-${i}`}
+                      checked={picks[i] === k}
+                      onChange={() => {
+                        const p = [...picks];
+                        p[i] = k;
+                        setPicks(p);
+                        setChecked(false);
+                      }}
+                    />{" "}
+                    {o}
+                  </label>
+                );
+              })}
               {checked && picks[i] !== null && (
                 <div className={`small ${picks[i] === c.answer ? "ok" : "bad"}`}>
                   {picks[i] === c.answer ? "✓ " : "✗ "}

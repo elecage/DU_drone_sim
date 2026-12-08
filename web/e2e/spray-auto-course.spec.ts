@@ -104,3 +104,18 @@ test("방제 14회차(심화): 자동 비행 중 GPS가 끊기면 자동 비행�
   await expect(page.locator(".auto-ctl")).toHaveCount(0);
   await expect(page.locator(".panel.hud")).toContainText("동작 모드 자세(ATTI)");
 });
+
+test("방제 14회차 데모: 자동 비행 중 GPS가 끊기면 데모 조종사가 자세모드로 돌아와 내린다", async ({ page, errors }) => {
+  void errors;
+  test.setTimeout(300_000);
+  await open(page);
+  await toCourse(page);
+  await page.getByRole("button", { name: "📚 회차별 과정" }).click();
+  const cur = page.getByRole("dialog", { name: "회차별 과정" });
+  await cur.locator(".cur-weeks button", { hasText: "자동 비행 중 GPS 끊김" }).click();
+  await cur.locator(".cur-actions button", { hasText: "데모 보기" }).click();
+  // 실제 자동 비행으로 날다가(학생 연습과 같은 화면) 20초 뒤 GPS가 끊긴다
+  await expect(page.locator(".toasts")).toContainText("GPS 끊김", { timeout: 150_000 });
+  await expect(page.getByText("자세모드로 직접 조종해 귀환")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".toasts")).toContainText("GPS 신호가 돌아왔습니다", { timeout: 120_000 });
+});

@@ -41,6 +41,24 @@ pub struct SearchMap {
     /// 지형 이름(화면용)
     #[serde(default)]
     pub terrain_name: String,
+    /// 배터리 용량(Wh), 비행제어기·짐벌·열화상 카메라·영상 송신 전력(W), 귀환 기준(%)
+    #[serde(default = "default_battery_wh")]
+    pub battery_wh: f64,
+    #[serde(default = "default_electronics_w")]
+    pub electronics_w: f64,
+    #[serde(default = "default_reserve_pct")]
+    pub reserve_pct: f64,
+}
+
+/// 400mm급 수색 기체: 6S 3.4Ah 어림(교육용, 교수 검수 필요)
+fn default_battery_wh() -> f64 {
+    74.0
+}
+fn default_electronics_w() -> f64 {
+    18.0
+}
+fn default_reserve_pct() -> f64 {
+    25.0
 }
 
 fn default_cell() -> f64 {
@@ -241,6 +259,11 @@ pub struct SearchStats {
     /// 구조 물품 투하, 남은 물품 수
     pub drops: Vec<Drop>,
     pub kits_left: u32,
+    /// 배터리 남은 양(%), 쓴 에너지(Wh), 귀환 기준 아래로 날았는지, 날아 있던 시간(s)
+    pub battery_pct: f64,
+    pub used_wh: f64,
+    pub below_reserve: bool,
+    pub flight_s: f64,
 }
 
 /// 수색 환경: 밤·안개·비. 가시광 카메라와 열화상이 알아볼 수 있는 거리가 다르게 준다
@@ -303,6 +326,10 @@ pub struct SearchRun {
     t: f64,
     /// 환경(밤·안개·비·탐조등)
     pub env: SearchEnv,
+    /// 배터리: 쓴 에너지(Wh), 귀환 기준 아래로 날았는지, 날아 있던 시간(s)
+    pub used_wh: f64,
+    pub below_reserve: bool,
+    pub flight_s: f64,
 }
 
 /// 몇 스텝마다 시야를 계산할지(1kHz → 10Hz)
@@ -416,6 +443,9 @@ impl SearchRun {
             terrain,
             t: 0.0,
             env: SearchEnv::default(),
+            used_wh: 0.0,
+            below_reserve: false,
+            flight_s: 0.0,
         }
     }
 
@@ -609,6 +639,21 @@ impl SearchRun {
         Some(d)
     }
 
+    pub fn battery_pct(&self) -> f64 {
+        (100.0 * (1.0 - self.used_wh / self.map.battery_wh.max(1e-6))).max(0.0)
+    }
+
+    /// 배터리 소모(추력 전력 + 장비 전력, W)와 비행 시간
+    pub fn drain(&mut self, power_w: f64, airborne: bool, dt: f64) {
+        self.used_wh += power_w * dt / 3600.0;
+        if airborne {
+            self.flight_s += dt;
+            if self.battery_pct() < self.map.reserve_pct {
+                self.below_reserve = true;
+            }
+        }
+    }
+
     pub fn stats(&self) -> SearchStats {
         let found = self.targets.iter().filter(|g| g.found_at.is_some()).count();
         SearchStats {
@@ -625,6 +670,10 @@ impl SearchRun {
             reports: self.reports.clone(),
             drops: self.drops.clone(),
             kits_left: DROP_KITS.saturating_sub(self.drops.len() as u32),
+            battery_pct: self.battery_pct(),
+            used_wh: self.used_wh,
+            below_reserve: self.below_reserve,
+            flight_s: self.flight_s,
         }
     }
 }

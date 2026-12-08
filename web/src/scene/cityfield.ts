@@ -347,7 +347,7 @@ export class CityField {
       b.layerMask = OVERLAY_LAYER;
       b.isPickable = false;
       b.parent = this.root;
-      this.label(`경로점 ${i + 1}`, x, y, z + 3);
+      this.badge(`${i + 1}`, x, y, z + 2.2);
     });
     makePad(scene, this.root, map.start[0], map.start[1]);
     this.aim = CreateTorus("cityAim", { diameter: 1.6, thickness: 0.15, tessellation: 24 }, scene);
@@ -699,6 +699,35 @@ export class CityField {
     person.root.rotation.y = (p.heading * Math.PI) / 180;
     if (p.walkTo) this.walkers.push({ p: person, a: [p.x, p.y], b: p.walkTo, spd: 0.9 + (i % 5) * 0.08 });
     else this.idle.push(person);
+  }
+
+  /** 경로점 번호: 작은 동그란 표(가까이 날 때 시야를 덜 가리게 — 글자 판 대신 번호만) */
+  private badge(text: string, x: number, y: number, z: number) {
+    const plane = CreatePlane(`wpNum-${text}`, { width: 1.3, height: 1.3 }, this.scene);
+    plane.position = enu(x, y, z);
+    plane.billboardMode = 7;
+    plane.layerMask = OVERLAY_LAYER;
+    plane.parent = this.root;
+    const tex = new DynamicTexture(`wpNumTex-${text}`, { width: 64, height: 64 }, this.scene, false);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.fillStyle = "rgba(20,60,110,0.85)";
+    ctx.beginPath();
+    ctx.arc(32, 32, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 36px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 32, 35);
+    tex.update();
+    tex.hasAlpha = true;
+    const m = new StandardMaterial(`wpNumMat-${text}`, this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.emissiveColor = new Color3(1, 1, 1);
+    m.disableLighting = true;
+    plane.material = m;
   }
 
   private label(text: string, x: number, y: number, z: number): Mesh {

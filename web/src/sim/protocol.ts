@@ -488,6 +488,11 @@ export const SEARCH = {
   agl: 10,
   /** 지형 시각(s): 밀물·걷는 사람(리셋해도 이어짐) */
   time: 11,
+  /** 배터리(%), 귀환 기준(%), 날아 있던 시간(s), 쓴 에너지(Wh) */
+  battery: 12,
+  reservePct: 13,
+  flightS: 14,
+  usedWh: 15,
 } as const;
 
 export interface SearchGridInfo {

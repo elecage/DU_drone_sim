@@ -229,6 +229,33 @@ export function describeSticks(k: StickValues): string {
     : "스틱 중립(제자리 유지)";
 }
 
+/** 회차 준비의 비행 모드: FPV는 앵글·아크로, 그 밖은 GPS·자세모드 */
+function setupMode(st: Week["setup"]): string {
+  if (st.start === "fpv") return st.acro ? "아크로 모드" : "앵글 모드(기울기 자동 복귀)";
+  return st.gps ? "GPS 모드" : "자세모드(ATTI)";
+}
+
+/** 회차 준비의 시작 자리 */
+function setupStart(start: string | undefined): string {
+  switch (start) {
+    case "H":
+    case "pad":
+      return "이착륙장";
+    case "F_left":
+      return "왼쪽 비상착륙장";
+    case "F_right":
+      return "비상착륙장";
+    case "fpv":
+      return "출발 게이트 앞";
+    case "search":
+      return "수색 출발점";
+    case "recon":
+      return "순찰 출발점";
+    default:
+      return "이착륙장";
+  }
+}
+
 export function CurriculumPanel({
   selected,
   onSelect,
@@ -318,13 +345,9 @@ export function CurriculumPanel({
               {voiceSupported && <button onClick={readGuide}>🔊 설명 듣기</button>}
             </div>
             <div className="muted small">
-              준비: {w.setup.gps ? "GPS 모드" : "자세모드(ATTI)"} · 바람{" "}
+              준비: {setupMode(w.setup)} · 바람{" "}
               {w.setup.wind.speed > 0 ? `${w.setup.wind.speed}m/s(돌풍 ±${w.setup.wind.gust})` : "없음"} · 시작{" "}
-              {w.setup.start === "H" || w.setup.start === "pad"
-                ? "이착륙장"
-                : w.setup.start === "F_left"
-                  ? "왼쪽 비상착륙장"
-                  : "비상착륙장"}
+              {setupStart(w.setup.start)}
               {w.setup.liquid !== undefined && ` · 약액 ${w.setup.liquid}L`}
               {w.setup.speed_link && " · 속도 연동 유량"}
               {w.setup.display === "exam" && " · 보조 표시 없음"}

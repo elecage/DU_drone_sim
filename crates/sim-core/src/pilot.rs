@@ -75,11 +75,23 @@ impl DemoPilot {
     }
 
     /// 방제 데모의 살포 스위치: 살포 구간이라도 일정한 속도로 나는 동안만 켠다
-    /// (출발해 빨라지는 동안·멈추려고 느려지는 동안은 끈다 — 정지·저속 중 살포를 하지 않는 실제 조작처럼)
-    pub fn spray_on(&self) -> bool {
+    /// (출발해 빨라지는 동안·멈추려고 느려지는 동안은 끈다 — 정지·저속 중 살포를 하지 않는 실제 조작처럼).
+    /// 속도 연동 살포(`linked`)이고 구간에 살포 범위가 있으면, 그 범위(경계 안 줄)에서는 속도와 상관없이 켠다
+    /// — 유량이 속도를 따르므로 느려져도 면적당 양이 같다(살포 제외 구역 앞 줄 끝까지 뿌림)
+    pub fn spray_on(&self, linked: bool) -> bool {
         let r = self.reference();
         let seg = &self.course.segments[r.segment];
-        seg.spray && seg.speed > 0.0 && (r.vel[0].hypot(r.vel[1])) >= 0.97 * seg.speed
+        if !seg.spray || seg.speed <= 0.0 {
+            return false;
+        }
+        let v = r.vel[0].hypot(r.vel[1]);
+        match seg.spray_span {
+            Some([s0, s1]) if linked => {
+                let d = (r.pos[0] - seg.start[0]).hypot(r.pos[1] - seg.start[1]);
+                d >= s0 && d <= s1 && v > 0.1
+            }
+            _ => v >= 0.97 * seg.speed,
+        }
     }
 
     /// 한 스텝: 다음 스틱 입력을 정하고 기준 시각을 dt만큼 진행
@@ -500,7 +512,7 @@ mod tests {
             while !pilot.finished() {
                 let k = pilot.step(&sim, DT);
                 sim.set_sticks(k);
-                let on = pilot.spray_on();
+                let on = pilot.spray_on(false);
                 sim.spray.as_mut().unwrap().on = on;
                 sim.step();
             }
@@ -598,7 +610,7 @@ mod tests {
             while !pilot.finished() {
                 let k = pilot.step(&sim, DT);
                 sim.set_sticks(k);
-                let on = pilot.spray_on();
+                let on = pilot.spray_on(false);
                 sim.spray.as_mut().unwrap().on = on;
                 sim.step();
             }
