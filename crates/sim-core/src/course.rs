@@ -790,14 +790,12 @@ pub fn lesson_course(
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
-    let first = ops
-        .iter()
-        .find(|op| {
-            !matches!(
-                op,
-                DemoOp::Start { .. } | DemoOp::Spray { .. } | DemoOp::Camera { .. }
-            )
-        });
+    let first = ops.iter().find(|op| {
+        !matches!(
+            op,
+            DemoOp::Start { .. } | DemoOp::Spray { .. } | DemoOp::Camera { .. }
+        )
+    });
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
         || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
     if !has_takeoff {
