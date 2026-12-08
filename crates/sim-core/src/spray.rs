@@ -147,6 +147,8 @@ fn default_sag() -> f64 {
 }
 
 /// 전선에 이만큼(m, 기체 가운데 기준) 가까이 날면 '전선 접근'으로 센다
+/// 전선 두 가닥이 가운데선에서 떨어진 거리(m, 완금 반 길이)
+pub const WIRE_SPAN_M: f64 = 0.8;
 pub const WIRE_NEAR_M: f64 = 3.0;
 
 /// 방제 실습 지도(`maps/*.json`)
@@ -580,8 +582,13 @@ impl Spray {
             for w in line.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 let ab = b - a;
-                let t = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
-                best = best.min((a + ab * t - p).length());
+                // 전선 두 가닥: 가운데선에서 수평으로 직각 ±WIRE_SPAN_M(화면의 완금 양끝과 같음)
+                let n = DVec3::new(-ab.y, ab.x, 0.0).normalize_or_zero() * WIRE_SPAN_M;
+                for off in [n, -n] {
+                    let a2 = a + off;
+                    let t = ((p - a2).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+                    best = best.min((a2 + ab * t - p).length());
+                }
             }
         }
         best

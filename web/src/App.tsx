@@ -611,8 +611,14 @@ export default function App() {
         const dy = by - ay;
         const dz = bz - az;
         const L2 = dx * dx + dy * dy + dz * dz || 1;
-        const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / L2));
-        best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y, az + dz * t - z));
+        // 두 가닥: 가운데선에서 수평 직각으로 ±0.8m(sim-core WIRE_SPAN_M)
+        const hl = Math.hypot(dx, dy) || 1;
+        for (const s of [-0.8, 0.8]) {
+          const ox = (-dy / hl) * s;
+          const oy = (dx / hl) * s;
+          const t = Math.min(1, Math.max(0, ((x - ax - ox) * dx + (y - ay - oy) * dy + (z - az) * dz) / L2));
+          best = Math.min(best, Math.hypot(ax + ox + dx * t - x, ay + oy + dy * t - y, az + dz * t - z));
+        }
       }
     return best;
   };
@@ -2590,6 +2596,11 @@ export default function App() {
     returningRef.current = false;
     const f = site().map.fields[0];
     const tr = searchTerrainRef.current;
+    // 지형이 있는 연습장(다랑이·산림)인데 아직 지형을 못 받았으면 땅 높이를 0으로 잘못 계산하므로 시작하지 않는다
+    if (site().terrain && !tr) {
+      toastRef.current("지형을 불러오는 중입니다 — 잠시 뒤 다시 시작하세요", "warn");
+      return;
+    }
     const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
     // 비행 고도(스키드) = 지면 + 작물(수관) 높이 + 계획 높이. 경계 밖 속도 붙이는 구간도 같은 높이로
     const z = (x: number, y: number) => ground(x, y) + f.crop_height_m + height;

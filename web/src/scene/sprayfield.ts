@@ -254,6 +254,7 @@ export class SprayField {
     const g = (x: number, y: number) => heightAt(info, heights, x, y);
     if (info.kind === "terrace") {
       this.buildTerrace(info, g);
+      this.redrawHeat();
       return;
     }
     // 임도: 동서로 지나는 8m 폭 흙길(이착륙장·조종자 자리)
@@ -282,12 +283,15 @@ export class SprayField {
     this.buildVillage(g);
     this.buildMarks(undefined, g);
     this.buildFlags(g);
-    if (this.lastHeat) {
-      const h = this.lastHeat;
-      this.heat?.mesh.dispose(false, true);
-      this.heat = null;
-      this.updateHeat(h.grid, h.info, h.target, h.cropTop);
-    }
+    this.redrawHeat();
+  }
+  /** 지형을 받기 전에 온 살포량 지도를 지형 위에 다시 그린다(리플레이는 지도를 한 번만 보냄) */
+  private redrawHeat() {
+    if (!this.lastHeat) return;
+    const h = this.lastHeat;
+    this.heat?.mesh.dispose(false, true);
+    this.heat = null;
+    this.updateHeat(h.grid, h.info, h.target, h.cropTop);
   }
 
   /** 다각형을 지형 위에 얇게 깐다(2m 격자로 잘라 칸 가운데가 안에 있는 칸만) */
@@ -355,11 +359,16 @@ export class SprayField {
     // 전봇대(콘크리트)·완금, 전선 두 가닥(가늘어 잘 안 보인다 — 실제로도 그렇다)
     const concrete = this.mat("pole", new Color3(0.62, 0.62, 0.6));
     const steel = this.mat("crossarm", new Color3(0.3, 0.3, 0.32));
-    const poles: [number, number, number][] = [];
-    for (const w of map.wires ?? [])
+    // [x, y, 높이, 완금 방향(전선에 직각, Babylon y축 회전)]
+    const poles: [number, number, number, number][] = [];
+    for (const w of map.wires ?? []) {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
+      // 직각 방향 (-dy, dx)/L 을 Babylon x축에서 돌린 각: rotation.y = θ 면 로컬 x → (cosθ, -sinθ)(x, z=북)
+      const rot = Math.atan2(-(w.b[0] - w.a[0]) / L, -(w.b[1] - w.a[1]) / L);
       for (const p of [w.a, w.b])
-        if (!poles.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.5)) poles.push([p[0], p[1], w.height_m]);
-    for (const [px, py, h] of poles) {
+        if (!poles.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.5)) poles.push([p[0], p[1], w.height_m, rot]);
+    }
+    for (const [px, py, h, rot] of poles) {
       const gz = g(px, py);
       const pole = CreateCylinder(
         "powerPole",
@@ -371,6 +380,7 @@ export class SprayField {
       pole.parent = this.root;
       const arm = CreateBox("crossarm", { width: 2.0, height: 0.12, depth: 0.12 }, scene);
       arm.position = enu(px, py, gz + h);
+      arm.rotation.y = rot;
       arm.material = steel;
       arm.parent = this.root;
     }
@@ -378,7 +388,7 @@ export class SprayField {
       const [ax, ay] = ln[0];
       const [bx, by] = ln[ln.length - 1];
       const L = Math.hypot(bx - ax, by - ay) || 1;
-      // 완금 양끝(전선 방향에 직각으로 ±0.8m)
+      // 완금 양끝(전선 방향에 직각으로 ±0.8m, sim-core spray.rs WIRE_SPAN_M과 같게)
       const ox = (-(by - ay) / L) * 0.8;
       const oy = ((bx - ax) / L) * 0.8;
       for (const s of [-1, 1]) {

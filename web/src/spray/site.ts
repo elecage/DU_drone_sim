@@ -36,6 +36,10 @@ export interface SprayGoal {
   ok?: number;
   under?: number;
   zoneMl?: number;
+  /** 살포 제외 구역(전선 아래) 살포 시간 상한(s) */
+  nosprayMaxS?: number;
+  /** 전선 3m 안 접근 시간 상한(s) */
+  nearWireMaxS?: number;
 }
 
 export interface SpraySite {
@@ -132,6 +136,8 @@ export function sprayPass(s: SprayStats, goal?: SprayGoal | null) {
   return (
     (goal.ok === undefined || s.ok_ratio >= goal.ok) &&
     (goal.under === undefined || s.under_ratio <= goal.under) &&
-    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl)
+    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl) &&
+    (goal.nosprayMaxS === undefined || (s.log.nospray_s ?? 0) <= goal.nosprayMaxS) &&
+    (goal.nearWireMaxS === undefined || (s.log.near_wire_s ?? 0) <= goal.nearWireMaxS)
   );
 }

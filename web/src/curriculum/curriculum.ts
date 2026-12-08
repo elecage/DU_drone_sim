@@ -119,7 +119,17 @@ export interface LessonStep {
 /** 회차의 살포 기준: 적정 면적을 따지는 첫 단계의 기준(없으면 null) */
 export function sprayGoalOf(w: Week | null | undefined): SprayGoal | null {
   const c = w?.steps.find((st) => st.check.ok_area_min !== undefined)?.check;
-  return c ? { ok: c.ok_area_min, under: c.under_max, zoneMl: c.zone_max_ml } : null;
+  if (!c) return null;
+  // 제외 구역·전선 기준은 다른 단계에 있을 수도 있다
+  const find = <K extends "nospray_max_s" | "near_wire_max_s">(k: K) =>
+    w?.steps.map((st) => st.check[k]).find((v) => v !== undefined);
+  return {
+    ok: c.ok_area_min,
+    under: c.under_max,
+    zoneMl: c.zone_max_ml,
+    nosprayMaxS: find("nospray_max_s"),
+    nearWireMaxS: find("near_wire_max_s"),
+  };
 }
 
 /** 방제 과정 단계 확인에 쓰는 살포 상태 */
