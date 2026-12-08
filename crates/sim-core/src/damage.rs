@@ -50,6 +50,8 @@ pub enum ObstacleKind {
     Flag = 8,
     /// 물(바다·강·밀물): 물에 닿으면 추락
     Water = 9,
+    /// 배터리 방전: 모터가 멈춰 추락
+    Battery = 10,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -183,6 +185,11 @@ impl Damage {
             speed,
             motor,
         });
+    }
+
+    /// 날고 있는데 배터리가 다 됨: 모터가 멈춰 추락
+    pub fn battery_out(&mut self, s: &mut BodyState, t: f64) {
+        self.crash(s, t, ObstacleKind::Battery, 0.0);
     }
 
     /// 앉아 있는 자리에 물이 차올라 잠김(밀물): 추락

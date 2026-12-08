@@ -35,15 +35,15 @@ test("방제: 기록하고 리플레이하면 살포 상태(약액·살포 중)�
   await rec.getByRole("button", { name: "▶ 리플레이" }).click();
   const bar = page.getByRole("region", { name: "리플레이" });
   await expect(bar).toBeVisible();
+  // 다시 보는 동안 상태 정보에 그때의 약액·살포가 나온다(살포는 3초뿐이라 먼저 본다)
+  await expect(hud).toContainText("💧 살포 중", { timeout: 30_000 });
+  await expect(hud).toContainText("약액");
   // 채점표는 시험장 채점표가 아니라 방제 기준(살포 결과)이고, 채점표 버튼으로 숨긴다
   await expect(page.locator(".exam-panel")).toHaveCount(0);
   const sheet = page.getByRole("dialog", { name: "살포 결과" });
   await expect(sheet).toBeVisible();
   await bar.getByRole("button", { name: "채점표" }).click();
   await expect(sheet).toHaveCount(0);
-  // 다시 보는 동안 상태 정보에 그때의 약액·살포가 나온다
-  await expect(hud).toContainText("약액", { timeout: 10_000 });
-  await expect(hud).toContainText("💧 살포 중", { timeout: 30_000 });
   // 리플레이에서 살포 분석(기록 끝의 살포량 지도·지나온 길)
   await bar.getByRole("button", { name: "🔬 분석" }).click();
   const ana = page.getByRole("dialog", { name: "살포 분석" });

@@ -67,7 +67,7 @@ export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =
-  "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water";
+  "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water" | "battery";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;
@@ -96,6 +96,7 @@ export type ToWorker =
   /** 방제 교육 켜기(지도·운용 기준, 기체를 start로)·끄기(실기시험장으로, start = H) */
   | { type: "spray"; on: boolean; mapJson?: string; sprayRulesJson?: string; start: [number, number] }
   | { type: "sprayFill"; liters: number }
+  | { type: "sprayBattery"; pct: number }
   | { type: "spraySwitch"; on: boolean }
   | { type: "sprayFlow"; lpm: number }
   | { type: "sprayClear" }
@@ -498,6 +499,9 @@ export const SPRAY = {
   swathM: 7,
   sprayedL: 8,
   massKg: 9,
+  /** 배터리(%)·귀환 기준(%): 배터리를 따지지 않으면 -1 */
+  batteryPct: 10,
+  reservePct: 11,
 } as const;
 
 /** crates/sim-core/src/spray.rs 의 SprayStats */
@@ -526,6 +530,8 @@ export interface SprayStats {
     near_s?: number;
     far_s?: number;
     across_s?: number;
+    /** 배터리가 귀환 기준 아래인데 날고 있던 시간(s) */
+    low_battery_s?: number;
   };
   pass: boolean;
 }

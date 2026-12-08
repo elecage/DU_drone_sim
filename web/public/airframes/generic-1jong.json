@@ -41,7 +41,9 @@
     "swath_m": 5.0,
     "ref_height_m": 2.5,
     "droplet_um": 200.0,
-    "fine_fraction": 0.08
+    "fine_fraction": 0.08,
+    "battery_wh": 900.0,
+    "reserve_pct": 30.0
   },
   "gains": {
     "angle_p": 5.0,

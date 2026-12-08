@@ -31,6 +31,21 @@ pub struct SprayConfig {
     /// 바람에 잘 날리는 작은 입자 비율
     #[serde(default = "default_fine")]
     pub fine_fraction: f64,
+    /// 배터리 쓸 수 있는 에너지(Wh). 없으면 배터리를 따지지 않는다
+    #[serde(default)]
+    pub battery_wh: Option<f64>,
+    /// 귀환 기준(%): 이 아래로 내려가면 작업을 멈추고 돌아와 배터리를 바꾼다
+    #[serde(default = "default_reserve")]
+    pub reserve_pct: f64,
+    /// 비행제어기·펌프·통신 등 전자 장비 전력(W)
+    #[serde(default = "default_electronics")]
+    pub electronics_w: f64,
+}
+fn default_reserve() -> f64 {
+    30.0
+}
+fn default_electronics() -> f64 {
+    120.0
 }
 fn default_droplet() -> f64 {
     200.0
@@ -315,6 +330,9 @@ pub struct SprayLog {
     pub far_s: f64,
     /// 등고선을 가로질러(경사 방향으로) 살포
     pub across_s: f64,
+    /// 배터리가 귀환 기준 아래인데 날고 있던 시간(살포와 상관없이)
+    #[serde(default)]
+    pub low_battery_s: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -340,6 +358,8 @@ pub struct Spray {
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지금 실제로 나오고 있는지(스위치·시동·비행·약액)
     pub flowing: bool,
+    /// 배터리에서 쓴 에너지(Wh)
+    pub used_wh: f64,
     /// 지금 작물 위 높이(m), 지금 살포폭(m)
     pub height_above_crop: f64,
     pub swath_now_m: f64,
@@ -379,6 +399,7 @@ impl Spray {
             plan_swath_m: plan_swath,
             terrain: None,
             flowing: false,
+            used_wh: 0.0,
             height_above_crop: 0.0,
             swath_now_m: cfg.swath_m,
             sprayed_l: 0.0,
@@ -408,6 +429,31 @@ impl Spray {
     /// 지면 높이(지형이 없으면 0)
     pub fn ground_at(&self, x: f64, y: f64) -> f64 {
         self.terrain.as_ref().map_or(0.0, |t| t.height(x, y))
+    }
+
+    /// 배터리 남은 양(%). 배터리를 따지지 않는 기체면 None
+    pub fn battery_pct(&self) -> Option<f64> {
+        self.cfg
+            .battery_wh
+            .map(|wh| (100.0 * (1.0 - self.used_wh / wh)).clamp(0.0, 100.0))
+    }
+
+    /// 배터리를 이 남은 양(%)으로 맞춘다(교체하면 100)
+    pub fn set_battery_pct(&mut self, pct: f64) {
+        if let Some(wh) = self.cfg.battery_wh {
+            self.used_wh = wh * (1.0 - pct.clamp(0.0, 100.0) / 100.0);
+        }
+    }
+
+    /// 배터리 소모: 전력(W)을 dt초 동안. 날고 있는데 귀환 기준 아래면 그 시간을 센다
+    pub fn drain(&mut self, power_w: f64, airborne: bool, dt: f64) {
+        if self.cfg.battery_wh.is_none() {
+            return;
+        }
+        self.used_wh += power_w.max(0.0) * dt / 3600.0;
+        if airborne && self.battery_pct().unwrap_or(100.0) < self.cfg.reserve_pct {
+            self.log.low_battery_s += dt;
+        }
     }
 
     pub fn mass_kg(&self) -> f64 {
@@ -692,6 +738,9 @@ pub fn test_spray() -> Spray {
         ref_height_m: 2.5,
         droplet_um: 200.0,
         fine_fraction: 0.08,
+        battery_wh: Some(900.0),
+        reserve_pct: 30.0,
+        electronics_w: 120.0,
     };
     Spray::new(cfg, map, rules, 28.0)
 }

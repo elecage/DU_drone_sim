@@ -145,6 +145,9 @@ async function handle(msg: ToWorker) {
       case "sprayFill":
         sim?.spray_fill(msg.liters);
         break;
+      case "sprayBattery":
+        sim?.spray_set_battery(msg.pct);
+        break;
       case "spraySwitch":
         sim?.spray_switch(msg.on);
         break;

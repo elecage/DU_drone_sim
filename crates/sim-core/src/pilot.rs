@@ -588,6 +588,12 @@ mod tests {
                 lg.alt_low_s, lg.alt_high_s, lg.fast_s, lg.stop_s, lg.turn_s, lg.outside_s, lg.across_s, lg.near_s, lg.far_s
             );
             assert!(lg.alt_low_s + lg.alt_high_s < 1.0, "{id}: 고도 {lg:?}");
+            // 데모는 배터리 귀환 기준(30%) 아래로 내려가지 않고 끝난다
+            let batt = sim.spray.as_ref().unwrap().battery_pct().unwrap();
+            assert!(
+                lg.low_battery_s == 0.0 && batt > 35.0,
+                "{id}: 배터리 {batt:.0}%"
+            );
             assert!(
                 lg.across_s + lg.near_s + lg.far_s + lg.fast_s < 0.5,
                 "{id}: {lg:?}"
@@ -759,5 +765,57 @@ mod tests {
         // GPS 모드는 FC가 버티므로 스틱이 거의 중립
         let (g, _, _, ghold) = hover_roll(FlightMode::Gps, 2.0, 0.5);
         assert!(g.abs() < 0.05 && ghold == 0.0, "GPS {g}");
+    }
+
+    /// 방제기 배터리: 약액 가득(28kg) 정지비행 1분에 6~8%(가득 찬 배터리로 약 13~16분),
+    /// 바닥나면 모터가 멈춰 추락한다
+    #[test]
+    fn spray_battery_drains_and_runs_out() {
+        use crate::course::{lesson_course, DemoOp};
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0]},{"op":"takeoff","alt":3},{"op":"hover","s":60}]"#,
+        )
+        .unwrap();
+        let rules = test_rules();
+        let course = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let mut sim = Sim::new(test_airframe(), [0.0, 0.0], 0.0);
+        let mut sp = crate::spray::test_spray();
+        sp.fill(10.0);
+        sim.airframe.mass_kg = sp.mass_kg();
+        sim.spray = Some(sp);
+        sim.mode = FlightMode::Gps;
+        let mut pilot = DemoPilot::new(course);
+        let mut hover_from = None;
+        while !pilot.finished() {
+            let k = pilot.step(&sim, DT);
+            sim.set_sticks(k);
+            sim.step();
+            if hover_from.is_none() && sim.state.position.z > 2.8 + sim.airframe.skid_height_m {
+                hover_from = Some((
+                    sim.time_s(),
+                    sim.spray.as_ref().unwrap().battery_pct().unwrap(),
+                ));
+            }
+        }
+        let (t0, b0) = hover_from.unwrap();
+        let b1 = sim.spray.as_ref().unwrap().battery_pct().unwrap();
+        let per_min = (b0 - b1) / (sim.time_s() - t0) * 60.0;
+        eprintln!("정지비행 1분에 {per_min:.1}% (약 {:.0}분)", 100.0 / per_min);
+        assert!((6.0..=8.0).contains(&per_min), "1분에 {per_min:.1}%");
+        // 거의 다 쓴 배터리로 계속 떠 있으면 방전되어 추락
+        sim.spray.as_mut().unwrap().set_battery_pct(0.5);
+        for _ in 0..20_000 {
+            sim.set_sticks(Default::default());
+            sim.step();
+            if sim.state.crashed {
+                break;
+            }
+        }
+        assert!(sim.state.crashed, "방전인데 추락하지 않음");
+        assert!(sim
+            .damage
+            .events
+            .iter()
+            .any(|e| e.what == crate::damage::ObstacleKind::Battery));
     }
 }
