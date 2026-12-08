@@ -557,11 +557,10 @@ impl WasmSim {
                 } else {
                     let k = pilot.step(&self.sim, DT);
                     self.sim.set_sticks(k);
-                    // 방제 데모: 구간에 적힌 대로 살포 스위치를 켜고 끈다
+                    // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {
-                        let segs = &pilot.course.segments;
-                        if segs.iter().any(|g| g.spray) {
-                            sp.on = segs[pilot.reference().segment].spray;
+                        if pilot.course.segments.iter().any(|g| g.spray) {
+                            sp.on = pilot.spray_on();
                         }
                     }
                 }

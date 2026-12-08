@@ -410,11 +410,8 @@ export class SprayField {
       tex.wrapU = Texture.CLAMP_ADDRESSMODE;
       tex.wrapV = Texture.CLAMP_ADDRESSMODE;
       tex.hasAlpha = true;
-      const mesh = this.terrain
-        ? this.drapedHeatMesh(info)
-        : CreateGround("sprayHeatMesh", { width: info.nx * info.cell, height: info.ny * info.cell }, this.scene);
-      if (!this.terrain)
-        mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, cropTop + 0.04);
+      // 필지(임분) 안은 작물(수관) 윗면에, 밖(비산이 떨어진 논둑·농로·풀밭)은 땅에 깐다
+      const mesh = this.drapedHeatMesh(info);
       const m = new StandardMaterial("sprayHeatMat", this.scene);
       m.diffuseTexture = tex;
       m.useAlphaFromDiffuseTexture = true;
@@ -446,11 +443,28 @@ export class SprayField {
     tex.update(px);
   }
 
-  /** 산림: 살포량 지도를 지면(임분 안은 수관 꼭대기 바로 위)을 따라 까는 메시(2m 간격) */
+  /**
+   * 살포량 지도 메시: 필지(임분) 칸은 작물 윗면(산림은 수관 위 0.8m), 밖은 지면 바로 위.
+   * 꼭짓점은 둘레 네 칸 가운데 하나라도 필지면 작물 높이로 올려, 필지 경계는 바깥 칸에서 비스듬히 내려간다.
+   * 평지(논)는 칸마다(0.5m), 산림은 2m 간격
+   */
   private drapedHeatMesh(info: SprayGridInfo): Mesh {
     const W = info.nx * info.cell;
     const H = info.ny * info.cell;
-    const step = 2;
+    const step = this.terrain ? 2 : info.cell;
+    const fieldTop = (x: number, y: number) => {
+      let top = -1;
+      for (const [dx, dy] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ]) {
+        const f = this.map.fields.find((fd) => insidePoly(fd.polygon, x + (dx * step) / 2, y + (dy * step) / 2));
+        if (f) top = Math.max(top, f.crop_height_m);
+      }
+      return top;
+    };
     const nx = Math.ceil(W / step);
     const ny = Math.ceil(H / step);
     const positions: number[] = [];
@@ -461,9 +475,9 @@ export class SprayField {
       for (let i = 0; i <= nx; i++) {
         const x = info.x0 + Math.min(W, i * step);
         const y = info.y0 + Math.min(H, j * step);
-        const f = this.map.fields.find((fd) => insidePoly(fd.polygon, x, y));
-        // 임분 안은 수관(평균 키) 위 0.8m, 밖은 지면 위 0.15m
-        const z = this.ground(x, y) + (f ? f.crop_height_m + 0.8 : 0.15);
+        const top = fieldTop(x, y);
+        // 산림: 수관(평균 키) 위 0.8m·밖은 지면 위 0.15m, 논: 벼 윗면 위 4cm·밖은 땅 위 3cm
+        const z = this.ground(x, y) + (top >= 0 ? top + (this.terrain ? 0.8 : 0.04) : this.terrain ? 0.15 : 0.03);
         positions.push(x, z, y);
         uvs.push((x - info.x0) / W, (y - info.y0) / H);
       }
