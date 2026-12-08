@@ -101,6 +101,8 @@ export const rect = (x: number, y: number, w: number, d: number): XY[] => [
   [x - w / 2, y + d / 2],
 ];
 
+let gridCanvas: HTMLCanvasElement | null = null;
+
 /** 격자 값을 색으로(행 우선, j=0이 아래쪽). color가 null이면 그 칸은 비운다 */
 export function drawGrid(
   ctx: CanvasRenderingContext2D,
@@ -110,9 +112,12 @@ export function drawGrid(
 ) {
   const { nx, ny } = info;
   if (nx <= 0 || ny <= 0) return;
-  const off = document.createElement("canvas");
-  off.width = nx;
-  off.height = ny;
+  // 격자 그림용 캔버스는 다시 쓴다(미니맵은 0.1초마다 그림)
+  const off = (gridCanvas ??= document.createElement("canvas"));
+  if (off.width !== nx || off.height !== ny) {
+    off.width = nx;
+    off.height = ny;
+  }
   const octx = off.getContext("2d");
   if (!octx) return;
   const img = octx.createImageData(nx, ny);

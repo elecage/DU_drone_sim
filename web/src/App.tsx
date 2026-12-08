@@ -242,8 +242,10 @@ const ZOOMS = [1, 2, 4];
 // FPV 연습 코스와 기체
 const FPV_COURSE = fpvCourseJson as unknown as FpvCourse;
 const FPV_COURSE_JSON = JSON.stringify(fpvCourseJson);
-const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-5inch.json`;
+const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-220mm.json`;
 const MAIN_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/generic-1jong.json`;
+/** 수색·정찰: 짐벌 카메라를 단 400mm급 쿼드 */
+const QUAD_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/quad-400mm.json`;
 
 /** 처음 유량의 계획 속도(m/s): sim-core Spray::new 와 같게 운용 기준 속도의 95% */
 const SPRAY_PLAN_SPEED = sprayRulesJson.operation.speed_max_mps * 0.95;
@@ -1965,6 +1967,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
     searchTargetsKey.current = "";
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
     simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
     sceneRef.current?.enterSearch(SEARCH_MAP);
@@ -1992,6 +1995,7 @@ export default function App() {
   const exitSearch = () => {
     stopSpeaking();
     simRef.current?.searchOff(coursePoint("H"));
+    simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
     sceneRef.current?.exitSearch();
     sceneRef.current?.overlay?.clearTrails();
     searchModeRef.current = false;
@@ -2051,6 +2055,7 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
     simRef.current?.reconOn(RECON_MAP_JSON, RECON_MAP.start);
     simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
     sceneRef.current?.enterRecon(RECON_MAP);
@@ -2076,6 +2081,7 @@ export default function App() {
   const exitRecon = () => {
     stopSpeaking();
     simRef.current?.reconOff(coursePoint("H"));
+    simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
     sceneRef.current?.exitRecon();
     sceneRef.current?.overlay?.clearTrails();
     reconModeRef.current = false;

@@ -27,8 +27,9 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 식별 잠
   await page.waitForTimeout(3000);
   await page.keyboard.up("KeyW");
   await expect
-    .poll(async () => Number(/🔋 (\d+)%/.exec((await bar.textContent()) ?? "")?.[1] ?? 100), { timeout: 20_000 })
+    .poll(async () => Number(/🔋 (\d+)%/.exec((await bar.textContent()) ?? "")?.[1] ?? 100), { timeout: 45_000 })
     .toBeLessThan(100);
+  // (400mm급 쿼드는 제자리 약 200W, 74Wh라 1%가 줄려면 십여 초 걸린다)
 
   await page.getByRole("button", { name: "📋 임무 결과" }).click();
   const result = page.getByRole("dialog", { name: "임무 결과" });

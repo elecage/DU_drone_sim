@@ -219,7 +219,7 @@ mod tests {
 
     fn fpv_sim() -> crate::sim::Sim {
         let a = crate::airframe::AirframeConfig::from_json(include_str!(
-            "../../../web/public/airframes/fpv-5inch.json"
+            "../../../web/public/airframes/fpv-220mm.json"
         ))
         .unwrap();
         let mut s = crate::sim::Sim::new(a, [0.0, -4.0], 0.0);

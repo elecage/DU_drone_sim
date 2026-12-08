@@ -44,6 +44,9 @@ pub struct ReconMap {
     pub detect_range_m: f64,
     #[serde(default = "default_observe")]
     pub observe_s: f64,
+    /// 전자 장비(비행제어기·짐벌·카메라·영상 송신) 소비 전력(W)
+    #[serde(default = "default_electronics")]
+    pub electronics_w: f64,
 }
 
 fn default_wp_radius() -> f64 {
@@ -57,6 +60,9 @@ fn default_detect() -> f64 {
 }
 fn default_observe() -> f64 {
     3.0
+}
+fn default_electronics() -> f64 {
+    40.0
 }
 
 impl ReconMap {
@@ -77,12 +83,12 @@ impl ReconMap {
     }
 }
 
-/// 추력으로 소비 전력(W): 로터마다 유도 동력 T^1.5/√(2ρA) ÷ 효율(0.5), 전자 장비 40W
-pub fn power_w(thrusts_n: &[f64], prop_diameter_m: f64) -> f64 {
+/// 추력으로 소비 전력(W): 로터마다 유도 동력 T^1.5/√(2ρA) ÷ 효율(0.5) + 전자 장비
+pub fn power_w(thrusts_n: &[f64], prop_diameter_m: f64, electronics_w: f64) -> f64 {
     let area = std::f64::consts::PI * (prop_diameter_m / 2.0).powi(2);
     let k = (2.0 * 1.225 * area).sqrt();
     let rotor: f64 = thrusts_n.iter().map(|t| t.max(0.0).powf(1.5) / k).sum();
-    rotor / 0.5 + 40.0
+    rotor / 0.5 + electronics_w
 }
 
 /// 식별 답을 받았는지
@@ -274,10 +280,25 @@ mod tests {
     fn hover_power_and_endurance_are_plausible() {
         // 28kg 헥사 방제기 제자리: 로터당 약 46N → 약 3~4kW, 700Wh면 10분대
         let t = 28.0 * 9.81 / 6.0;
-        let p = power_w(&[t; 6], 0.762);
+        let p = power_w(&[t; 6], 0.762, 40.0);
         assert!(p > 2500.0 && p < 4500.0, "{p}W");
         let minutes = 700.0 / p * 60.0;
         assert!(minutes > 9.0 && minutes < 17.0, "{minutes}분");
+    }
+
+    #[test]
+    fn quad_400mm_endurance_is_plausible() {
+        // 400mm급 1.6kg 쿼드(10인치), 4S 5000mAh(74Wh): 제자리 약 200W → 20분 안팎
+        let af = crate::airframe::AirframeConfig::from_json(include_str!(
+            "../../../web/public/airframes/quad-400mm.json"
+        ))
+        .unwrap();
+        let map = test_map();
+        let t = af.mass_kg * 9.81 / 4.0;
+        let p = power_w(&[t; 4], af.rotors.prop_diameter_m, map.electronics_w);
+        assert!(p > 150.0 && p < 300.0, "{p}W");
+        let minutes = map.battery_wh / p * 60.0;
+        assert!(minutes > 14.0 && minutes < 30.0, "{minutes}분");
     }
 
     #[test]

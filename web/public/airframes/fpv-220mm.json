@@ -1,5 +1,5 @@
 {
-  "name": "FPV 5인치 쿼드콥터 (연습용 가정값)",
+  "name": "FPV 220mm급 쿼드콥터 (5인치 프로펠러·4S, 연습용 가정값)",
   "provisional": true,
   "style": "fpv",
   "mass_kg": 0.65,

@@ -214,7 +214,11 @@ impl Sim {
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
             let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
-            let p = crate::recon::power_w(&thrusts, self.airframe.rotors.prop_diameter_m);
+            let p = crate::recon::power_w(
+                &thrusts,
+                self.airframe.rotors.prop_diameter_m,
+                run.map.electronics_w,
+            );
             let skid = self.state.position.z - self.airframe.skid_height_m;
             run.step(
                 self.tick as f64 * DT,
@@ -223,7 +227,12 @@ impl Sim {
                 self.state.heading_rad(),
                 !self.state.on_ground,
                 self.state.crashed,
-                if self.controller.armed { p } else { 5.0 },
+                // 시동 전에도 비행제어기·짐벌·영상 송신은 켜져 있다
+                if self.controller.armed {
+                    p
+                } else {
+                    run.map.electronics_w
+                },
                 DT,
             );
         }

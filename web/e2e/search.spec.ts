@@ -10,6 +10,8 @@ test("수색·구조: 발견 보고(오보), 짐벌·줌, 본 면적, 결과와 
   const bar = page.getByLabel("수색 상태");
   await expect(bar).toContainText("찾음 0/3", { timeout: 20_000 });
   await expect(bar).toContainText("본 면적 0%");
+  // 수색은 400mm급 짐벌 카메라 쿼드로 난다
+  await expect(page.locator(".panel.hud")).toContainText("400mm급 쿼드콥터", { timeout: 20_000 });
   const frame = page.getByLabel("짐벌 카메라 화면");
   await expect(frame).toContainText("45° 아래 · 줌 1×");
 
@@ -58,4 +60,5 @@ test("수색·구조: 발견 보고(오보), 짐벌·줌, 본 면적, 결과와 
   await expect(bar).toHaveCount(0);
   await expect(frame).toHaveCount(0);
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
+  await expect(page.locator(".panel.hud")).toContainText("임시 1종 방제기", { timeout: 20_000 });
 });
