@@ -66,7 +66,8 @@ export const MAX_MOTORS = 8;
 export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
-export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water";
+export type ObstacleKind =
+  "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;
