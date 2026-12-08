@@ -3888,7 +3888,7 @@ export default function App() {
           <SprayPlanPanel
             field={site().map.fields[0].polygon}
             swath={sprayPlanSwath}
-            defaultSpeed={site().planSpeed}
+            defaultSpeed={Math.min(site().planSpeed, Math.round(site().ops.speed_max_mps * 0.9 * 10) / 10)}
             speedMax={site().ops.speed_max_mps}
             heightRange={site().ops.alt_above_crop_m}
             crop={site().crop}
