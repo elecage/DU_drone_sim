@@ -494,6 +494,26 @@ mod tests {
         }
     }
 
+    /// 회차 id는 모든 과정에서 겹치지 않는다(회차 → 과정 찾기·진도 저장이 id로 한다)
+    #[test]
+    fn week_ids_are_unique_across_curricula() {
+        let mut seen = std::collections::HashSet::new();
+        for src in [
+            include_str!("../../../rules/curriculum-1jong.json"),
+            include_str!("../../../rules/curriculum-spray.json"),
+            include_str!("../../../rules/curriculum-forest.json"),
+            include_str!("../../../rules/curriculum-fpv.json"),
+            include_str!("../../../rules/curriculum-search.json"),
+            include_str!("../../../rules/curriculum-recon.json"),
+        ] {
+            let cur: serde_json::Value = serde_json::from_str(src).unwrap();
+            for w in cur["weeks"].as_array().unwrap() {
+                let id = w["id"].as_str().unwrap().to_string();
+                assert!(seen.insert(id.clone()), "회차 id 겹침: {id}");
+            }
+        }
+    }
+
     /// 산림 방제 과정 데모: 산비탈·나무가 있는 지형에서 끝까지 날고(충돌 없이), 수관 위 고도·등고선·살포 결과가 기준 안인지
     #[test]
     fn forest_curriculum_demos_fly_over_the_slope() {
@@ -556,12 +576,12 @@ mod tests {
                 "{id}: {lg:?}"
             );
             match id {
-                "f06" => assert!(st.sprayed_l > 0.4, "{id}: 뿌린 양 {}", st.sprayed_l),
-                "f07" => {
+                "fo06" => assert!(st.sprayed_l > 0.4, "{id}: 뿌린 양 {}", st.sprayed_l),
+                "fo07" => {
                     assert!(st.ok_ratio >= 0.75, "{id}: 적정 {}", st.ok_ratio);
                     assert!(st.under_ratio <= 0.08, "{id}: 미살포 {}", st.under_ratio);
                 }
-                "f08" => {
+                "fo08" => {
                     assert!(st.ok_ratio >= 0.6, "{id}: 적정 {}", st.ok_ratio);
                     assert!(st.under_ratio <= 0.1, "{id}: 미살포 {}", st.under_ratio);
                     assert!(zone_ml <= 40.0, "{id}: 민감 구역 {zone_ml}mL");
