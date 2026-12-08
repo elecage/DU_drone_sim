@@ -1475,6 +1475,10 @@ button.danger {
   gap: 3px;
   border-color: #6b8796;
   color: #e8f1ff;
+  /* 돌풍으로 숫자가 바뀌어도 폭이 그대로(상태 줄 폭이 바뀌면 오른쪽 툴바 줄바꿈이 흔들린다) */
+  justify-content: center;
+  min-width: 7.2em;
+  font-variant-numeric: tabular-nums;
 }
 
 .state-chip.variant {
@@ -1890,4 +1894,189 @@ tr.comment-row td {
 .recon-identify,
 .recon-result {
   width: 400px;
+}
+
+/* ── 미니맵(과정 연습장, 오른쪽 툴바 아래: 왼쪽 아래 상태 창·오른쪽 아래 카메라 화면과 겹치지 않게) ── */
+.scn-map {
+  top: calc(var(--controls-bottom, 152px) + 8px);
+  right: 12px;
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.scn-map canvas {
+  display: block;
+  border-radius: 6px;
+}
+.scn-map-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.scn-map-head .group button {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.scn-map-head .x {
+  margin-left: auto;
+}
+.scn-map-legend {
+  font-size: 11px;
+  max-width: 210px;
+}
+.scn-map-open {
+  position: absolute;
+  top: calc(var(--controls-bottom, 152px) + 8px);
+  right: 12px;
+}
+
+/* ── 살포 분석(전체 화면에 가까운 창) ── */
+.analysis {
+  inset: 56px 24px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 30;
+  background: rgba(18, 22, 26, 0.96);
+}
+.analysis-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.analysis-head > button:last-child {
+  margin-left: auto;
+}
+.analysis-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+}
+.analysis-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.analysis-map {
+  position: relative;
+  flex: 1;
+  min-height: 200px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.analysis-map canvas {
+  display: block;
+  cursor: crosshair;
+}
+.analysis-tip {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(10, 12, 14, 0.9);
+  border: 1px solid #4a535b;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.analysis-legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.analysis-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.analysis-legend .grad {
+  position: relative;
+  width: 280px;
+  padding-bottom: 14px;
+}
+.analysis-legend .grad-bar {
+  height: 10px;
+  border-radius: 3px;
+}
+.analysis-legend .grad-ticks span {
+  position: absolute;
+  top: 12px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: #cfd4d8;
+  white-space: nowrap;
+}
+.analysis-profile {
+  font-size: 12px;
+}
+.analysis-side {
+  width: 360px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.analysis-side section {
+  margin-bottom: 12px;
+}
+.analysis-side h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #cfe3ff;
+}
+.analysis-side .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.kpi {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.kpi-v {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hist {
+  display: flex;
+  gap: 6px;
+  height: 120px;
+  align-items: stretch;
+}
+.hist-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+}
+.hist-bar-wrap {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.hist-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  min-height: 1px;
+}
+.hist-v {
+  font-variant-numeric: tabular-nums;
 }
