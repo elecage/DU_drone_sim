@@ -337,7 +337,7 @@ export function SprayResult({
           </tr>
           {s.zones.map((z) => (
             <tr key={z.id}>
-              <td>{z.name}(민감 구역)로 날아감</td>
+              <td>민감 구역 · {z.name}에 날아간 양</td>
               <td className={z.liters > 0.005 ? "num bad" : "num ok"}>{(z.liters * 1000).toFixed(0)} mL</td>
             </tr>
           ))}

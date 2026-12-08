@@ -1304,7 +1304,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
 
-  // 방제 심화: 자동 비행 중(살포 15초 넘게 지나) 사람이 논으로 들어온다 → 3초 안에 멈춰야
+  // 방제 심화: 자동 비행을 시작하고 25초 넘게 지나 살포 중이면 사람이 논으로 들어온다 → 3초 안에 멈춰야
   useEffect(() => {
     if (!lesson?.week.setup.intrusion || !autoState || autoState.paused || !hud || !sprayHud) return;
     const ai = autoInfoRef.current;
