@@ -1,23 +1,19 @@
-// 수색 구역 장면: 구역 경계(테이프), 나무, 숨은 실종자(+ 열화상용 열 덩어리), 헷갈리는 물체, 본 곳 지도, 조준점, 정답 표시.
+// 수색 구역 장면: 구역 경계(테이프), 나무, 숨은 실종자(+ 열화상용 열 덩어리), 헷갈리는 물체, 이착륙장, 조준점, 정답 표시.
+// 본 곳 지도는 3D 땅에 칠하지 않는다(밤에 길잡이가 됨) — 미니맵·결과 지도에만.
 // 지도는 maps/search-*.json(SearchMap). 실종자 자리는 수색을 시작할 때 sim-core가 고른다(setTargets).
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
-import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
-import type { SearchGridInfo } from "../sim/protocol";
-import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { makePad } from "./pad";
 import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { TerrainView, heightAt, waterLevel, type TerrainInfo } from "./terrainview";
 import { Person, lookOf } from "./person";
@@ -71,8 +67,6 @@ export class SearchField {
   private people: Person[] = [];
   private flags: Mesh[] = [];
   private aim: Mesh;
-  private cover: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SearchGridInfo } | null = null;
-  private coverVisible = true;
   private mats: Record<string, StandardMaterial> = {};
   private terrain: TerrainView | null = null;
   private targets: SearchTarget[] = [];
@@ -138,6 +132,8 @@ export class SearchField {
     });
 
     // 조준점(화면 가운데가 땅에 닿는 곳)
+    // 이착륙장(출발점, 지형은 출발점 지면이 0)
+    makePad(scene, this.root, map.start[0], map.start[1]);
     this.aim = CreateTorus("searchAim", { diameter: 1.2, thickness: 0.12, tessellation: 24 }, scene);
     this.aim.material = mat("aimMat", new Color3(1, 0.9, 0.1), 0.8);
     this.aim.isPickable = false;
@@ -261,92 +257,10 @@ export class SearchField {
     }
   }
 
-  setCoverVisible(on: boolean) {
-    this.coverVisible = on;
-    this.cover?.mesh.setEnabled(on);
-  }
-
-  /** 본 곳 지도: 본 칸을 옅은 파랑으로 */
-  updateCover(grid: Uint8Array, info: SearchGridInfo) {
-    if (grid.length !== info.nx * info.ny) return;
-    if (!this.cover || this.cover.info.nx !== info.nx || this.cover.info.ny !== info.ny) {
-      this.cover?.mesh.dispose(false, true);
-      const px = new Uint8Array(info.nx * info.ny * 4);
-      const tex = RawTexture.CreateRGBATexture(
-        px,
-        info.nx,
-        info.ny,
-        this.scene,
-        false,
-        false,
-        Texture.NEAREST_SAMPLINGMODE,
-      );
-      tex.wrapU = Texture.CLAMP_ADDRESSMODE;
-      tex.wrapV = Texture.CLAMP_ADDRESSMODE;
-      tex.hasAlpha = true;
-      const mesh = this.terrain
-        ? this.drapedGrid(info, 0.25)
-        : CreateGround("searchCover", { width: info.nx * info.cell, height: info.ny * info.cell }, this.scene);
-      if (!this.terrain)
-        mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, 0.03);
-      const m = new StandardMaterial("searchCoverMat", this.scene);
-      m.diffuseTexture = tex;
-      m.useAlphaFromDiffuseTexture = true;
-      m.emissiveColor = new Color3(1, 1, 1);
-      m.specularColor = Color3.Black();
-      m.disableLighting = true;
-      mesh.material = m;
-      mesh.isPickable = false;
-      mesh.layerMask = OVERLAY_LAYER;
-      mesh.parent = this.root;
-      mesh.setEnabled(this.coverVisible);
-      this.cover = { mesh, tex, px, info };
-    }
-    const { tex, px } = this.cover;
-    for (let k = 0; k < grid.length; k++) {
-      const o = k * 4;
-      px[o] = 70;
-      px[o + 1] = 140;
-      px[o + 2] = 255;
-      px[o + 3] = grid[k] ? 80 : 0;
-    }
-    tex.update(px);
-  }
-
-  /** 지형을 따라 덮는 격자 메시(본 곳 지도): 칸 모서리마다 지면 + lift, UV는 격자 텍스처 그대로 */
-  private drapedGrid(info: SearchGridInfo, lift: number): BMesh {
-    const positions: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-    const w = info.nx + 1;
-    for (let j = 0; j <= info.ny; j++) {
-      for (let i = 0; i <= info.nx; i++) {
-        const x = info.x0 + i * info.cell;
-        const y = info.y0 + j * info.cell;
-        positions.push(x, this.personZ(x, y) + lift, y);
-        uvs.push(i / info.nx, j / info.ny);
-      }
-    }
-    for (let j = 0; j < info.ny; j++) {
-      for (let i = 0; i < info.nx; i++) {
-        const a = j * w + i;
-        indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
-      }
-    }
-    const vd = new VertexData();
-    vd.positions = positions;
-    vd.indices = indices;
-    vd.uvs = uvs;
-    const mesh = new BMesh("searchCover", this.scene);
-    vd.applyToMesh(mesh);
-    return mesh;
-  }
-
   dispose() {
     this.terrain = null;
     this.root.dispose(false, true);
     this.people = [];
     this.flags = [];
-    this.cover = null;
   }
 }

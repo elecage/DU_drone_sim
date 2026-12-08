@@ -2162,3 +2162,27 @@ tr.comment-row td {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* 임무 종료 알림(화면 아래 가운데, 데모 안내 자리 — 데모 중에는 나오지 않음. 위쪽 툴바를 가리지 않게) */
+.mission-end {
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 5px solid #8a8f98;
+  z-index: 30;
+}
+.mission-end.done {
+  border-left-color: #3ddc84;
+}
+.mission-end.partial {
+  border-left-color: #f2c230;
+}
+.mission-end.fail {
+  border-left-color: #ff5a5a;
+}

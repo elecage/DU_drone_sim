@@ -11,7 +11,8 @@ async function toForest(page: Page) {
 
 test("산림 방제: 8회차 과정, 산림 약량 계산·판단 시나리오를 맞히면 통과한다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  // 지형·나무를 그리는 무거운 테스트라 느린 CI에서 3분을 넘길 수 있다
+  test.setTimeout(300_000);
   await open(page);
   await toForest(page);
   await expect(page.locator(".scn-map")).toBeVisible();

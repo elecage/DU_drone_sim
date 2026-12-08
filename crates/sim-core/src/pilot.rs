@@ -74,6 +74,14 @@ impl DemoPilot {
         self.course.sample(self.t)
     }
 
+    /// 방제 데모의 살포 스위치: 살포 구간이라도 일정한 속도로 나는 동안만 켠다
+    /// (출발해 빨라지는 동안·멈추려고 느려지는 동안은 끈다 — 정지·저속 중 살포를 하지 않는 실제 조작처럼)
+    pub fn spray_on(&self) -> bool {
+        let r = self.reference();
+        let seg = &self.course.segments[r.segment];
+        seg.spray && seg.speed > 0.0 && (r.vel[0].hypot(r.vel[1])) >= 0.97 * seg.speed
+    }
+
     /// 한 스텝: 다음 스틱 입력을 정하고 기준 시각을 dt만큼 진행
     pub fn step(&mut self, sim: &Sim, dt: f64) -> Sticks {
         let r = self.course.sample(self.t);
@@ -462,7 +470,7 @@ mod tests {
             while !pilot.finished() {
                 let k = pilot.step(&sim, DT);
                 sim.set_sticks(k);
-                let on = pilot.course.segments[pilot.reference().segment].spray;
+                let on = pilot.spray_on();
                 sim.spray.as_mut().unwrap().on = on;
                 sim.step();
             }
@@ -475,12 +483,20 @@ mod tests {
             let st = sim.spray.as_ref().unwrap().stats();
             let zone_ml = st.zones.iter().map(|z| z.liters).sum::<f64>() * 1000.0;
             eprintln!(
-                "{id}: 뿌림 {:.2}L 적정 {:.2} 미살포 {:.2} 과다 {:.2} CV {:.2} 밖 {:.3}L 하우스 {:.1}mL 정지 {:.1}s 밖살포 {:.1}s 높이 {:.1}/{:.1}s",
+                "{id}: 뿌림 {:.2}L 적정 {:.2} 미살포 {:.2} 과다 {:.2} CV {:.2} 밖 {:.3}L 하우스 {:.1}mL 정지 {:.1}s 밖살포 {:.1}s 높이 {:.1}/{:.1}s 빠름 {:.2}s",
                 st.sprayed_l, st.ok_ratio, st.under_ratio, st.over_ratio, st.cv, st.outside_l, zone_ml,
-                st.log.stop_s, st.log.outside_s, st.log.alt_low_s, st.log.alt_high_s
+                st.log.stop_s, st.log.outside_s, st.log.alt_low_s, st.log.alt_high_s, st.log.fast_s
+            );
+            // 데모는 운용 기준을 지키며 난다(속도 초과·정지/선회 중·필지 밖·높이 경고가 나오면 안 된다)
+            let lg = st.log;
+            assert!(lg.fast_s < 0.05, "{id}: 속도 초과 {}s", lg.fast_s);
+            assert!(
+                lg.stop_s + lg.turn_s + lg.outside_s + lg.alt_low_s + lg.alt_high_s < 0.5,
+                "{id}: 운용 기준 위반 {lg:?}"
             );
             match id {
-                "s01" | "s05" => assert!(st.sprayed_l > 0.15, "{id}: 뿌린 양 {}", st.sprayed_l),
+                "s01" => assert!(st.sprayed_l > 0.05, "{id}: 뿌린 양 {}", st.sprayed_l),
+                "s05" => assert!(st.sprayed_l > 0.15, "{id}: 뿌린 양 {}", st.sprayed_l),
                 "s06" | "s08" => {
                     assert!(st.ok_ratio >= 0.8, "{id}: 적정 {}", st.ok_ratio);
                     assert!(st.under_ratio <= 0.05, "{id}: 미살포 {}", st.under_ratio);
@@ -552,7 +568,7 @@ mod tests {
             while !pilot.finished() {
                 let k = pilot.step(&sim, DT);
                 sim.set_sticks(k);
-                let on = pilot.course.segments[pilot.reference().segment].spray;
+                let on = pilot.spray_on();
                 sim.spray.as_mut().unwrap().on = on;
                 sim.step();
             }

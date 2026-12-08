@@ -115,6 +115,13 @@ export function drawFpv(ctx: CanvasRenderingContext2D, v: MapView, c: FpvCourse,
       dy: -10,
     });
   });
+  drawMark(ctx, v, c.start[0], c.start[1], {
+    r: 6,
+    fill: "#2b2f33",
+    stroke: "#fff",
+    label: "H",
+    font: "bold 8px system-ui",
+  });
   drawMark(ctx, v, c.pilot[0], c.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
 }
 

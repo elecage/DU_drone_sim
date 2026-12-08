@@ -8,10 +8,10 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
-import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
+import { makePad } from "./pad";
 
 export interface FpvGate {
   center: [number, number, number];
@@ -133,11 +133,8 @@ export class FpvField {
       flag.parent = this.root;
     });
 
-    // 출발 패드
-    const pad = CreateGround("fpvPad", { width: 1.2, height: 1.2 }, scene);
-    pad.position = enu(course.start[0], course.start[1], 0.02);
-    pad.material = mat("fpvPadMat", new Color3(0.2, 0.22, 0.25));
-    pad.parent = this.root;
+    // 출발·착륙 패드(이착륙장)
+    makePad(scene, this.root, course.start[0], course.start[1], 0, 1.4);
     // 다음 게이트 위 화살표(아래를 가리키는 원뿔)
     this.arrow = CreateCylinder(
       "gateArrow",
