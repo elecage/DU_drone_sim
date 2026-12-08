@@ -217,7 +217,8 @@ code {
   border-radius: 4px;
 }
 .result {
-  max-height: calc(100% - 240px);
+  /* 위 조작 버튼 줄 아래에서 열고, 아래 조작 안내 줄(약 64px)을 가리지 않게 */
+  max-height: calc(100% - var(--controls-bottom, 152px) - 80px);
   overflow-y: auto;
 }
 .panel-head {
@@ -1885,4 +1886,8 @@ tr.comment-row td {
 }
 .search-result {
   width: 380px;
+}
+.recon-identify,
+.recon-result {
+  width: 400px;
 }

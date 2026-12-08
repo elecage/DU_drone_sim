@@ -113,6 +113,11 @@ export type ToWorker =
   | { type: "searchCamera"; pitch: number; zoom: number }
   | { type: "searchReport" }
   | { type: "searchGrid" }
+  /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
+  | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
+  | { type: "reconCamera"; pitch: number; zoom: number }
+  | { type: "reconAnswer"; poi: number; choice: number }
+  | { type: "reconStats" }
   | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
   | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }
@@ -160,7 +165,16 @@ export type FromWorker =
       /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
     }
   /** spray: 방제 교육 중이면 살포 상태(칸 순서는 SPRAY) */
-  | { type: "state"; state: Float64Array; spray?: Float64Array; fpv?: Float64Array; search?: Float64Array }
+  | {
+      type: "state";
+      state: Float64Array;
+      spray?: Float64Array;
+      fpv?: Float64Array;
+      search?: Float64Array;
+      recon?: Float64Array;
+    }
+  | { type: "reconAnswer"; poi: number; ok: boolean }
+  | { type: "reconStats"; stats: ReconStats | null }
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
@@ -343,6 +357,40 @@ export interface FlightSummary {
   max_horizontal_speed_mps: number;
   distance_m: number;
   atti_ratio: number;
+}
+
+/** WasmSim.recon_state() 칸 순서 */
+export const RECON = {
+  active: 0,
+  nextWp: 1,
+  wps: 2,
+  battery: 3,
+  observed: 4,
+  pois: 5,
+  aimX: 6,
+  aimY: 7,
+  aimOk: 8,
+  detectRange: 9,
+} as const;
+
+/** crates/sim-core/src/recon.rs 의 ReconStats */
+export interface ReconStats {
+  waypoints_done: number;
+  waypoints_total: number;
+  waypoint_times: number[];
+  pois: {
+    id: string;
+    name: string;
+    observed_s: number;
+    observed: boolean;
+    answered: number | null;
+    correct: boolean;
+  }[];
+  battery_pct: number;
+  used_wh: number;
+  landed_home: boolean;
+  below_reserve: boolean;
+  pass: boolean;
 }
 
 /** WasmSim.search_state() 칸 순서 */
