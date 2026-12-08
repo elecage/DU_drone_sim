@@ -292,6 +292,8 @@ export function SprayAnalysis({
   const hoverField = hover ? map.fields.find((f) => insidePoly(f.polygon, hover.x, hover.y)) : undefined;
   const hoverZone = hover ? map.zones.find((z) => insidePoly(z.polygon, hover.x, hover.y)) : undefined;
   const st = data?.stats;
+  // 회차 기준이 있으면 그 기준(미살포를 따지지 않는 회차면 없음), 없으면 연습장 기준
+  const underMax = goal ? goal.under : site().q.pass_under_area;
 
   return (
     <div className="panel analysis" role="dialog" aria-label="살포 분석">
@@ -369,8 +371,8 @@ export function SprayAnalysis({
                   <Kpi
                     label="미살포 면적"
                     value={pct(st.under_ratio)}
-                    good={st.under_ratio <= (goal?.under ?? site().q.pass_under_area)}
-                    note={`${goal ? "회차 " : ""}기준 ${pct(goal?.under ?? site().q.pass_under_area)}↓`}
+                    good={underMax === undefined ? undefined : st.under_ratio <= underMax}
+                    note={underMax === undefined ? "회차 기준 없음" : `${goal ? "회차 " : ""}기준 ${pct(underMax)}↓`}
                   />
                   <Kpi label="평균 살포량" value={`${st.mean_rate_lpha.toFixed(1)}`} note={`목표 ${target} L/ha`} />
                   <Kpi label="균일도(변동계수)" value={st.cv.toFixed(2)} good={st.cv <= 0.3} note="낮을수록 고름" />

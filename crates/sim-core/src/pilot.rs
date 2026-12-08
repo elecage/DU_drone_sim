@@ -824,4 +824,31 @@ mod tests {
             .iter()
             .any(|e| e.what == crate::damage::ObstacleKind::Battery));
     }
+
+    /// 다랑이 연습장: 전선에 로터가 닿으면 걸려 추락한다(전선 충돌)
+    #[test]
+    fn flying_into_a_power_line_crashes() {
+        let mut sim = Sim::new(test_airframe(), [19.0, 15.0], 0.0);
+        let mut sp = crate::spray::test_terrace();
+        sp.fill(10.0);
+        sim.terrain = sp.terrain.clone();
+        sim.airframe.mass_kg = sp.mass_kg();
+        let z = sp.wire_lines()[0][8].z;
+        sim.spray = Some(sp);
+        // 전선 바로 옆 높이에 띄워 둔다(시동·비행 중)
+        sim.state.position = DVec3::new(19.4, 15.0, z);
+        sim.state.on_ground = false;
+        for _ in 0..50 {
+            sim.step();
+            if sim.state.crashed {
+                break;
+            }
+        }
+        assert!(sim.state.crashed, "전선에 닿았는데 추락하지 않음");
+        assert!(sim
+            .damage
+            .events
+            .iter()
+            .any(|e| e.what == crate::damage::ObstacleKind::Wire));
+    }
 }

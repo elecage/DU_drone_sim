@@ -18,7 +18,7 @@ test("방제 심화(9~15회차): 자동 경로 데모가 살포하며 난다", a
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   const cur = page.getByRole("dialog", { name: "회차별 과정" });
   await expect(cur).toContainText("드론 방제 실무 과정");
-  await expect(cur.locator(".cur-weeks li")).toHaveCount(15);
+  await expect(cur.locator(".cur-weeks li")).toHaveCount(18);
   await cur.locator(".cur-weeks button", { hasText: "작업 계획과 필지 자동 경로" }).click();
   await cur.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(page.locator(".panel.hud")).toContainText("💧 살포 중", { timeout: 120_000 });

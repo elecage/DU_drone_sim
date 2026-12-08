@@ -67,7 +67,19 @@ export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =
-  "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water" | "battery";
+  | "ground"
+  | "cone"
+  | "pole"
+  | "windsock"
+  | "person"
+  | "gate"
+  | "tree"
+  | "building"
+  | "flag"
+  | "water"
+  | "battery"
+  | "wire"
+  | "power_pole";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;
@@ -541,6 +553,9 @@ export interface SprayStats {
     across_s?: number;
     /** 배터리가 귀환 기준 아래인데 날고 있던 시간(s) */
     low_battery_s?: number;
+    /** 살포 제외 구역(전선 아래) 위에서 뿌린 시간, 전선 3m 안으로 날았던 시간(s) */
+    nospray_s?: number;
+    near_wire_s?: number;
   };
   pass: boolean;
 }

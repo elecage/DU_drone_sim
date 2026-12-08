@@ -63,6 +63,86 @@ export function planLines(field: [number, number][], p: AutoPlan): PlanLine[] {
   return lines;
 }
 
+/** 선분 a–b 중 볼록 다각형 안에 드는 구간 [t0, t1](0~1, 없으면 null). Cyrus–Beck */
+function insideSpan(a: [number, number], b: [number, number], poly: [number, number][]): [number, number] | null {
+  const d: [number, number] = [b[0] - a[0], b[1] - a[1]];
+  // 다각형 방향(반시계면 +)
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, y0] = poly[i];
+    const [x1, y1] = poly[(i + 1) % poly.length];
+    area += x0 * y1 - x1 * y0;
+  }
+  const sgn = area >= 0 ? 1 : -1;
+  let t0 = 0;
+  let t1 = 1;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    // 안쪽 법선
+    const nx = -(q[1] - p[1]) * sgn;
+    const ny = (q[0] - p[0]) * sgn;
+    const num = nx * (a[0] - p[0]) + ny * (a[1] - p[1]);
+    const den = nx * d[0] + ny * d[1];
+    if (Math.abs(den) < 1e-12) {
+      if (num < 0) return null;
+      continue;
+    }
+    const t = -num / den;
+    if (den > 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return null;
+  }
+  return [t0, t1];
+}
+
+/** 살포 제외 구역(전선 아래 등)을 비우고 줄을 나눈다. 짧은 조각(minLen m 미만)은 버린다 */
+export function clipLines(lines: PlanLine[], exclude: [number, number][][], minLen = 3): PlanLine[] {
+  if (!exclude.length) return lines;
+  const out: PlanLine[] = [];
+  for (const ln of lines) {
+    let keep: [number, number][] = [[0, 1]];
+    for (const poly of exclude) {
+      const cut = insideSpan(ln.a, ln.b, poly);
+      if (!cut) continue;
+      keep = keep.flatMap(([s, e]): [number, number][] => {
+        const r: [number, number][] = [];
+        if (cut[0] > s) r.push([s, Math.min(e, cut[0])]);
+        if (cut[1] < e) r.push([Math.max(s, cut[1]), e]);
+        return r.filter(([x, y]) => y > x);
+      });
+    }
+    const L = Math.hypot(ln.b[0] - ln.a[0], ln.b[1] - ln.a[1]);
+    const at = (t: number): [number, number] => [ln.a[0] + (ln.b[0] - ln.a[0]) * t, ln.a[1] + (ln.b[1] - ln.a[1]) * t];
+    for (const [s, e] of keep) if ((e - s) * L >= minLen) out.push({ a: at(s), b: at(e) });
+  }
+  return out;
+}
+
+/**
+ * 여러 필지(다랑이 논 등)를 차례로: 필지마다 planLines로 줄을 만들고 제외 구역을 비운 뒤 이어 붙인다.
+ * 줄마다 앞 줄이 끝난 곳에 가까운 끝에서 시작하도록 방향을 맞춘다(지그재그가 필지를 넘어 이어짐).
+ * 필지 순서: from이 low면 아래(남쪽·서쪽)부터.
+ */
+export function planFields(fields: [number, number][][], p: AutoPlan, exclude: [number, number][][] = []): PlanLine[] {
+  const key = (f: [number, number][]) => {
+    const b = bboxOf(f);
+    return p.dir === "ns" ? b.x0 : b.y0;
+  };
+  const order = [...fields].sort((f, g) => (p.from === "low" ? key(f) - key(g) : key(g) - key(f)));
+  const all = clipLines(
+    order.flatMap((f) => planLines(f, p)),
+    exclude,
+  );
+  for (let k = 1; k < all.length; k++) {
+    const e = all[k - 1].b;
+    const ln = all[k];
+    if (Math.hypot(ln.b[0] - e[0], ln.b[1] - e[1]) < Math.hypot(ln.a[0] - e[0], ln.a[1] - e[1]))
+      all[k] = { a: ln.b, b: ln.a };
+  }
+  return all;
+}
+
 /** A-B 반자동: A→B 줄을 옆으로 `spacing`씩 옮기며 `count`줄 왕복. side: 진행 방향 기준 오른쪽(1)·왼쪽(-1)으로 옮김 */
 export function abLines(a: [number, number], b: [number, number], spacing: number, count: number, side: 1 | -1) {
   const dx = b[0] - a[0];

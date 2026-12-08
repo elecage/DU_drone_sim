@@ -8,7 +8,7 @@ import type { SearchEnvState } from "../ui/SearchEnv";
 import type { SprayGridInfo } from "../scene/sprayfield";
 import type { CourseFinal } from "../sim/protocol";
 import type { GridInfo, TrailPt } from "../map2d/map2d";
-import type { SprayGoal } from "../spray/site";
+import type { SprayGoal, SpraySiteId } from "../spray/site";
 
 export type MissionScenario = Exclude<ScenarioId, "exam1">;
 
@@ -22,6 +22,8 @@ export interface MissionContext {
   searchSeed?: number;
   /** 수색: 무작위 지형 seed(없거나 0이면 지도에 정해진 지형) */
   searchTerrainSeed?: number;
+  /** 방제: 연습장(평지 논·산림·다랑이). 없으면 과정의 기본 연습장 */
+  spraySite?: SpraySiteId;
   /** 정찰: 무작위 임무 seed(없거나 0이면 기본 지도) */
   reconSeed?: number;
   /** 시가지(경찰 상황) 정찰 임무 */
