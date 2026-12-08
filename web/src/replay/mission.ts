@@ -6,6 +6,9 @@ import type { ScenarioId } from "../scenario/scenarios";
 import type { FpvCourse } from "../scene/fpvfield";
 import type { SearchEnvState } from "../ui/SearchEnv";
 import type { SprayGridInfo } from "../scene/sprayfield";
+import type { CourseFinal } from "../sim/protocol";
+import type { GridInfo, TrailPt } from "../map2d/map2d";
+import type { SprayGoal } from "../spray/site";
 
 export type MissionScenario = Exclude<ScenarioId, "exam1">;
 
@@ -20,6 +23,14 @@ export interface MissionContext {
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */
   sprayGrid?: { info: SprayGridInfo; grid: number[]; targetLpha: number };
+  /** 기록을 끝낼 때의 과정 결과(리플레이 채점표: 정찰은 경로점·식별, 수색은 발견, FPV는 랩, 방제는 살포 결과) */
+  final?: CourseFinal;
+  /** 방제: 그때 회차의 살포 기준(있으면 채점표가 그 기준으로 판단) */
+  sprayGoal?: SprayGoal | null;
+  /** 분석 창용 지나온 길(살포 중·운용 기준 위반·그래프 값, 기록 시간 안만, 줄여서) */
+  trail?: TrailPt[];
+  /** 수색: 기록 끝의 본 곳 격자(분석 지도) */
+  searchSeen?: { info: GridInfo; grid: number[] };
 }
 
 export interface MissionLog extends MissionContext {
@@ -51,6 +62,11 @@ export class MissionRecorder {
     for (let i = 0; i < values.length; i++) this.rows.push(values[i]);
   }
 
+  /** 기록한 첫 행의 시각(없으면 -Infinity) */
+  get startT() {
+    return this.rows.length ? this.rows[0] : -Infinity;
+  }
+
   get count() {
     return this.width > 0 ? this.rows.length / (this.width + 1) : 0;
   }
@@ -76,4 +92,38 @@ export function missionAt(m: MissionLog, t: number): number[] | null {
     }
   const k = Math.max(0, Math.min(lo, hi)) * w;
   return m.rows.slice(k + 1, k + w);
+}
+
+/** 분석 창용 지나온 길: 기록 시간(startT 이후)만, 점이 많으면 고르게 줄인다(살포 켬/끔·위반이 바뀌는 점은 남긴다) */
+export function missionTrail(trail: readonly TrailPt[], startT: number, max = 6000): TrailPt[] {
+  const pts = trail.filter((p) => p.t >= startT - 1e-6);
+  if (pts.length <= max) return pts.map((p) => ({ ...p }));
+  const step = pts.length / max;
+  const out: TrailPt[] = [];
+  let next = 0;
+  pts.forEach((p, i) => {
+    const prev = pts[i - 1];
+    const change = !!prev && (!!prev.on !== !!p.on || prev.warn !== p.warn);
+    if (i >= next || change || i === pts.length - 1) {
+      out.push({ ...p });
+      if (i >= next) next += step;
+    }
+  });
+  return out;
+}
+
+/** 기록한 과정에 맞는 결과만 남긴다(다른 과정 장치가 켜져 있었더라도 섞이지 않게) */
+export function finalFor(scenario: MissionScenario, f: CourseFinal): CourseFinal {
+  switch (scenario) {
+    case "spray":
+    case "sprayauto":
+    case "forest":
+      return { spray: f.spray };
+    case "search":
+      return { search: f.search };
+    case "recon":
+      return { recon: f.recon };
+    case "fpv":
+      return { fpv: f.fpv };
+  }
 }

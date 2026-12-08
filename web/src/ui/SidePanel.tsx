@@ -343,7 +343,15 @@ function FlightList({
                     <span className="bad">추락</span>
                   ) : f.auto_score?.scenario ? (
                     // 과정 비행(방제·FPV·수색·정찰): 시험 채점 대신 과정 이름
-                    <span className="muted">{courseLabel(f.auto_score.scenario)}</span>
+                    <>
+                      <span className="muted">{courseLabel(f.auto_score.scenario)}</span>
+                      {f.auto_score.course && (
+                        <span className={f.auto_score.course.pass ? "ok" : "bad"}>
+                          {" "}
+                          {f.auto_score.course.pass ? "✓" : "✗"}
+                        </span>
+                      )}
+                    </>
                   ) : f.server_score ? (
                     <>
                       {`${f.server_score.exam.hover_pass}/${f.server_score.exam.hover_total}`}{" "}
@@ -567,8 +575,9 @@ function finalTitle(f: FlightRow) {
 
 function examTitle(f: FlightRow) {
   const e = f.auto_score?.exam;
-  // 과정 비행(방제·FPV·수색·정찰)은 시험 코스를 날지 않으니 정지비행 채점이 뜻이 없다
-  if (!e || f.auto_score?.scenario) return "";
+  // 과정 비행(방제·FPV·수색·정찰)은 시험 코스를 날지 않으니 정지비행 대신 그 과정 기준 요약
+  if (f.auto_score?.scenario) return f.auto_score.course?.text ?? "";
+  if (!e) return "";
   const sv = f.server_score;
   const server = !sv
     ? " · 서버 채점 전(화면 채점 결과)"

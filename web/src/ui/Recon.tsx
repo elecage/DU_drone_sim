@@ -111,7 +111,8 @@ export function ReconResult({
 }: {
   map: ReconMap;
   s: ReconStats;
-  onRetry: () => void;
+  /** 없으면(리플레이) 다시 하기 버튼을 숨긴다 */
+  onRetry?: () => void;
   onClose: () => void;
 }) {
   const answered = s.pois.filter((p) => p.answered !== null).length;
@@ -163,11 +164,13 @@ export function ReconResult({
           </tr>
         </tbody>
       </table>
-      <div className="row">
-        <button className="on" onClick={onRetry}>
-          출발점에서 다시
-        </button>
-      </div>
+      {onRetry && (
+        <div className="row">
+          <button className="on" onClick={onRetry}>
+            출발점에서 다시
+          </button>
+        </div>
+      )}
       <div className="muted small">
         완수 조건: 경로점을 순서대로 모두 지나고, 모든 관심 지점을 식별해 맞히고, 배터리가 귀환 기준 아래로 내려가기
         전에 출발점에 착륙.

@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import rules from "../../../rules/ts-1jong.json";
 import { supabase } from "../supabase";
 import type { ChecklistResult } from "../ui/Checklist";
+import { missionSummary, type CourseSummary } from "../replay/courseScore";
 import type {
   Comparison,
   DamageEvent,
@@ -59,6 +60,8 @@ export interface FlightRow {
         /** 과정 비행이면 과정 id와 임무 장치 기록 파일(리플레이용) */
         scenario?: string;
         mission_path?: string;
+        /** 과정 비행의 그 과정 기준 채점 요약(정찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포) */
+        course?: CourseSummary | null;
       })
     | null;
   /** 교수가 확정한 점수(모의 평가). 확정 전이면 null */
@@ -300,6 +303,7 @@ export async function saveFlight(userId: string, classId: string | null, f: Reco
           crashed: f.damage.some((e) => e.kind === "crash"),
           scenario: f.mission?.scenario,
           mission_path: missionPath,
+          course: missionSummary(f.mission),
         },
       }),
   );

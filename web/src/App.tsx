@@ -42,7 +42,8 @@ import type { AutoLive } from "./curriculum/curriculum";
 import { CourseAnalysis, type AnalysisMark } from "./ui/CourseAnalysis";
 import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
-import { MissionRecorder, missionAt, type MissionLog } from "./replay/mission";
+import { MissionRecorder, finalFor, missionAt, missionTrail, type MissionLog } from "./replay/mission";
+import { missionSummary } from "./replay/courseScore";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -566,6 +567,8 @@ export default function App() {
   const [sprayResult, setSprayResult] = useState(false);
   // 지금 회차의 살포 기준(회차·데모를 시작하면 정하고, 다른 연습장으로 가거나 회차 밖에서 새 작업을 하면 지운다)
   const [sprayGoal, setSprayGoal] = useState<SprayGoal | null>(null);
+  const sprayGoalRef = useRef<SprayGoal | null>(null);
+  sprayGoalRef.current = sprayGoal;
   /** 살포 분석 창과 그 데이터(살포량 격자는 0.5초마다 온다) */
   const [sprayAnalysis, setSprayAnalysis] = useState(false);
   const [sprayGridData, setSprayGridData] = useState<SprayGridData | null>(null);
@@ -595,6 +598,8 @@ export default function App() {
   const onAutoPausedRef = useRef<() => void>(() => {});
   /** FPV·수색·정찰 비행 분석 창 */
   const [courseAnalysis, setCourseAnalysis] = useState(false);
+  /** 리플레이에서 연 분석 창(기록 끝에 저장한 결과로) */
+  const [rpAnalysis, setRpAnalysis] = useState(false);
   const openCourseAnalysis = () => {
     simRef.current?.searchGrid();
     simRef.current?.reconStats();
@@ -781,11 +786,26 @@ export default function App() {
       const g = sprayGridRef.current;
       const mission =
         mrec && mrec.count > 0
-          ? mrec.finish(
-              isSprayScenario(mrec.ctx.scenario) && g
-                ? { sprayGrid: { info: g.info, grid: Array.from(g.grid), targetLpha: g.stats.target_rate_lpha } }
-                : {},
-            )
+          ? mrec.finish({
+              final: finalFor(mrec.ctx.scenario, r.course),
+              trail: missionTrail(trailRef.current, mrec.startT),
+              ...(mrec.ctx.scenario === "search" && searchSeenRef.current
+                ? {
+                    searchSeen: {
+                      info: searchSeenRef.current.info,
+                      grid: Array.from(searchSeenRef.current.grid),
+                    },
+                  }
+                : {}),
+              ...(isSprayScenario(mrec.ctx.scenario)
+                ? {
+                    sprayGoal: sprayGoalRef.current,
+                    ...(g
+                      ? { sprayGrid: { info: g.info, grid: Array.from(g.grid), targetLpha: g.stats.target_rate_lpha } }
+                      : {}),
+                  }
+                : {}),
+            })
           : undefined;
       setRecorded({
         ...r,
@@ -2913,6 +2933,7 @@ export default function App() {
     const scene = sceneRef.current;
     rpLive.current = { ...rpLive.current, session: null, playing: false };
     setRp(null);
+    setRpAnalysis(false);
     if (scene) {
       // 리플레이가 바꿔 놓은 짐벌·열화상을 지금 설정으로 되돌린다
       scene.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
@@ -3111,10 +3132,69 @@ export default function App() {
     if (!st) return null;
     return { x: st[STATE.x], y: st[STATE.y], heading: st[STATE.headingDeg], trail: trailRef.current };
   };
+  const recordedCourse = missionSummary(recorded?.mission);
+  /** 리플레이의 분석 창: 방제는 살포 분석, FPV·수색·정찰은 비행 분석(기록 끝의 결과와 지나온 길) */
+  const renderReplayAnalysis = (m: MissionLog) => {
+    if (isSprayScenario(m.scenario)) {
+      const g = m.sprayGrid;
+      const st = m.final?.spray;
+      return (
+        <SprayAnalysis
+          map={site().map}
+          terrain={site().terrain ? searchTerrainRef.current : null}
+          data={g && st ? { grid: Float32Array.from(g.grid), info: g.info, stats: st } : null}
+          trail={m.trail ?? []}
+          goal={m.sprayGoal}
+          onClose={() => setRpAnalysis(false)}
+        />
+      );
+    }
+    return renderCourseAnalysis(replayAnalysisSource(m));
+  };
+  /** 리플레이의 과정 채점표: 기록을 끝낼 때 저장한 그 과정의 결과(시험장 채점표 대신) */
+  const renderCourseScore = (m: MissionLog) => {
+    const f = m.final;
+    const close = () => setShowExam(false);
+    if (!f) return null;
+    if (f.recon) return <ReconResult map={RECON_MAP} s={f.recon} onClose={close} />;
+    if (f.search) return <SearchResult s={f.search} revealed={false} onClose={close} />;
+    if (f.fpv) {
+      const last = missionAt(m, Infinity);
+      return <FpvResult laps={f.fpv} target={last?.[FPV.target] ?? 3} onClose={close} />;
+    }
+    if (f.spray) return <SprayResult s={f.spray} goal={m.sprayGoal} onClose={close} />;
+    return null;
+  };
   /** FPV·수색·정찰 비행 분석(지도·시간 그래프·과정별 표) */
-  const renderCourseAnalysis = () => {
-    const close = () => setCourseAnalysis(false);
-    const tr = analysisTrail;
+  /** 분석 창에 쓸 결과: 비행 중이면 지금 장치 결과, 리플레이면 기록 끝에 저장한 결과 */
+  interface AnalysisSource {
+    trail: TrailPt[];
+    fpv: FpvLaps | null;
+    search: SearchStats | null;
+    seen: { grid: Uint8Array; info: GridInfo } | null;
+    recon: ReconStats | null;
+    close: () => void;
+  }
+  const liveAnalysisSource = (): AnalysisSource => ({
+    trail: analysisTrail,
+    fpv: fpvLaps,
+    search: searchStatsRef.current,
+    seen: searchSeenRef.current,
+    recon: reconStats,
+    close: () => setCourseAnalysis(false),
+  });
+  const replayAnalysisSource = (m: MissionLog): AnalysisSource => ({
+    trail: m.trail ?? [],
+    fpv: m.final?.fpv ?? null,
+    search: m.final?.search ?? null,
+    seen: m.searchSeen ? { grid: Uint8Array.from(m.searchSeen.grid), info: m.searchSeen.info } : null,
+    recon: m.final?.recon ?? null,
+    close: () => setRpAnalysis(false),
+  });
+  const renderCourseAnalysis = (src: AnalysisSource = liveAnalysisSource()) => {
+    const close = src.close;
+    const tr = src.trail;
+    const fpvLaps = src.fpv;
     const seriesOf = (name: string, unit: string, ref?: { v: number; label: string }) => {
       const pts = tr.filter((p) => p.v !== undefined).map((p) => [p.t, p.v!] as [number, number]);
       return pts.length > 1 ? { name, unit, points: pts, refLine: ref } : undefined;
@@ -3183,7 +3263,7 @@ export default function App() {
       );
     }
     if (searchMode) {
-      const st = searchStatsRef.current;
+      const st = src.search;
       const marks: AnalysisMark[] = [
         ...(st?.targets ?? []).map(
           (t) => ({ x: t.pos[0], y: t.pos[1], kind: t.found_at !== null ? "ok" : "bad" }) as AnalysisMark,
@@ -3202,7 +3282,7 @@ export default function App() {
               ctx,
               v,
               searchMapRef.current,
-              searchSeenRef.current,
+              src.seen,
               searchTerrainRef.current,
               simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
             )
@@ -3262,7 +3342,7 @@ export default function App() {
         </CourseAnalysis>
       );
     }
-    const rs = reconStats;
+    const rs = src.recon;
     return (
       <CourseAnalysis
         title="정찰 분석"
@@ -4348,6 +4428,9 @@ export default function App() {
           perSample={rp.perSample}
           events={rp.mission ? [] : rp.exam.events}
           examTools={!rp.mission}
+          onAnalyze={rp.mission?.trail ? () => setRpAnalysis((v) => !v) : undefined}
+          analyzing={rpAnalysis}
+          scoreSheet={!rp.mission || !!rp.mission.final}
           damage={rp.damage}
           title={rp.title}
           showExam={showExam}
@@ -4375,7 +4458,10 @@ export default function App() {
           <DisplayPanel value={display} onChange={setDisplay} replay onClose={() => setOpenPanel(null)} />
         </div>
       )}
-      {/* 실기시험 채점표: 시험 코스 비행 리플레이에만(과정 비행은 채점표·숨기기 버튼이 없다) */}
+      {/* 과정 비행 채점표: 그 과정의 기준(정찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포 결과)으로 */}
+      {rp && rp.mission?.final && showExam && !rpAnalysis && renderCourseScore(rp.mission)}
+      {rp && rp.mission && rpAnalysis && renderReplayAnalysis(rp.mission)}
+      {/* 실기시험 채점표: 시험 코스 비행 리플레이에만 */}
       {rp && !rp.mission && showExam && (
         <div className="panel exam-panel">
           <strong>자동 채점</strong>
@@ -4443,6 +4529,12 @@ export default function App() {
           </div>
           {saveState.msg && <div className={saveState.ok ? "ok" : "error"}>{saveState.msg}</div>}
           {!recorded.mission && <ExamView exam={recorded.exam} />}
+          {recordedCourse && (
+            <div className="course-score">
+              {recorded.mission ? scenarioOf(recorded.mission.scenario).name : ""} 채점:{" "}
+              <strong className={recordedCourse.pass ? "ok" : "bad"}>{recordedCourse.text}</strong>
+            </div>
+          )}
           {course && !recorded.mission && (
             <ComparisonView
               data={recorded.data}

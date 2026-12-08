@@ -91,7 +91,8 @@ export function FpvResult({
 }: {
   laps: FpvLaps | null;
   target: number;
-  onRetry: () => void;
+  /** 없으면(리플레이) 다시 하기 버튼을 숨긴다 */
+  onRetry?: () => void;
   onClose: () => void;
 }) {
   const list = laps?.laps ?? [];
@@ -127,11 +128,13 @@ export function FpvResult({
           </tbody>
         </table>
       )}
-      <div className="row">
-        <button className="on" onClick={onRetry}>
-          출발점에서 다시
-        </button>
-      </div>
+      {onRetry && (
+        <div className="row">
+          <button className="on" onClick={onRetry}>
+            출발점에서 다시
+          </button>
+        </div>
+      )}
       <div className="muted small">
         게이트 기둥에 부딪히면 튕기고, 세게 부딪히면 추락합니다. 게이트는 번호 순서대로만 셉니다.
       </div>

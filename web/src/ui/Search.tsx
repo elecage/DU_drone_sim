@@ -40,8 +40,9 @@ export function SearchResult({
 }: {
   s: SearchStats;
   revealed: boolean;
-  onReveal: () => void;
-  onNew: () => void;
+  /** 없으면(리플레이) 정답 보기·새 수색 버튼을 숨긴다 */
+  onReveal?: () => void;
+  onNew?: () => void;
   onClose: () => void;
 }) {
   return (
@@ -81,12 +82,16 @@ export function SearchResult({
           ))}
         </tbody>
       </table>
-      <div className="row">
-        <button onClick={onReveal}>{revealed ? "정답 숨기기" : "📍 정답 보기"}</button>
-        <button className="on" onClick={onNew}>
-          새 수색(다른 자리)
-        </button>
-      </div>
+      {(onReveal || onNew) && (
+        <div className="row">
+          {onReveal && <button onClick={onReveal}>{revealed ? "정답 숨기기" : "📍 정답 보기"}</button>}
+          {onNew && (
+            <button className="on" onClick={onNew}>
+              새 수색(다른 자리)
+            </button>
+          )}
+        </div>
+      )}
       <div className="muted small">
         실종자를 화면 가운데 조준선에 두고 <kbd>F</kbd>(📍 발견 보고)를 누르면 위치를 보고합니다. 조준점에서 5m 안이면
         발견입니다.
