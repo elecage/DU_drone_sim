@@ -2,6 +2,9 @@
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
 import fpvData from "../../../rules/curriculum-fpv.json";
+import searchData from "../../../rules/curriculum-search.json";
+import reconData from "../../../rules/curriculum-recon.json";
+import type { ScenarioId } from "../scenario/scenarios";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
 import type { ExamVariant } from "../sim/variant";
@@ -62,6 +65,21 @@ export interface StepCheck {
   fpv_gates_min?: number;
   /** 마친 랩 수 이상 */
   fpv_laps_min?: number;
+  // ── 수색·정찰(짐벌 카메라) ──
+  /** 짐벌을 아래로 숙인 각(도) 이상, 줌 배율 이상, 열화상 켜짐 */
+  pitch_min?: number;
+  zoom_min?: number;
+  thermal?: boolean;
+  /** 수색: 본 면적 비율 이상, 찾은 실종자 수 이상, 오보 수 이하 */
+  coverage_min?: number;
+  found_min?: number;
+  false_max?: number;
+  /** 정찰: 지난 경로점 수, 관찰한 관심 지점 수, 맞게 식별한 수, 남은 배터리(%) 이상, 임무 완수 */
+  wp_min?: number;
+  observed_min?: number;
+  correct_min?: number;
+  battery_min?: number;
+  mission_pass?: boolean;
 }
 
 /** 회차·단계가 따르는 코스 방향 종류(🧭) */
@@ -87,6 +105,25 @@ export interface SprayLive {
   zoneMl: number;
   calcPassed: boolean;
   judgePassed: boolean;
+}
+
+/** 수색·정찰 단계 확인에 쓰는 상태(짐벌·수색 기록·정찰 기록) */
+export interface CameraLive {
+  pitch: number;
+  zoom: number;
+  thermal: boolean;
+}
+export interface SearchLive {
+  coverage: number;
+  found: number;
+  falseReports: number;
+}
+export interface ReconLive {
+  wp: number;
+  observed: number;
+  correct: number;
+  battery: number;
+  pass: boolean;
 }
 
 /** FPV 과정 단계 확인에 쓰는 상태 */
@@ -216,13 +253,22 @@ export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Cour
 export const sprayCurriculum = sprayData as unknown as Course;
 /** FPV 비행 과정(rules/curriculum-fpv.json) */
 export const fpvCurriculum = fpvData as unknown as Course;
+/** 수색·구조 과정, 정찰·감시 과정 */
+export const searchCurriculum = searchData as unknown as Course;
+export const reconCurriculum = reconData as unknown as Course;
+/** 교육 과정(시나리오)마다 회차별 과정. 새 과정을 더하면 여기에도 과정을 더해야 한다(빠지면 타입 오류) */
+export const CURRICULA: Record<ScenarioId, Course> = {
+  exam1: curriculum,
+  spray: sprayCurriculum,
+  fpv: fpvCurriculum,
+  search: searchCurriculum,
+  recon: reconCurriculum,
+};
+/** 모든 과정의 회차 */
+export const allWeeks = () => Object.values(CURRICULA).flatMap((c) => c.weeks);
 /** 회차 id → 과정 id(진도 저장용) */
 export const courseOfWeek = (weekId: string) =>
-  sprayCurriculum.weeks.some((w) => w.id === weekId)
-    ? sprayCurriculum.course
-    : fpvCurriculum.weeks.some((w) => w.id === weekId)
-      ? fpvCurriculum.course
-      : curriculum.course;
+  (Object.values(CURRICULA).find((c) => c.weeks.some((w) => w.id === weekId)) ?? curriculum).course;
 
 /** 단계 확인에 쓰는 지금 상태 */
 export interface LiveState {
@@ -241,6 +287,10 @@ export interface LiveState {
   spray?: SprayLive;
   /** FPV 과정이면 시점·모드·게이트·랩 */
   fpv?: FpvLive;
+  /** 수색·정찰이면 짐벌 카메라, 수색 기록, 정찰 기록 */
+  camera?: CameraLive;
+  search?: SearchLive;
+  recon?: ReconLive;
 }
 
 export interface CheckItem {
@@ -349,6 +399,51 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `게이트 ${c.fpv_gates_min}개 순서대로 통과 (지금 ${fp?.gatesPassed ?? 0})`,
       ok: (fp?.gatesPassed ?? 0) >= c.fpv_gates_min,
     });
+  const cam = s.camera;
+  if (c.pitch_min !== undefined)
+    out.push({
+      label: `짐벌 ${c.pitch_min}° 이상 아래로 (지금 ${cam?.pitch ?? 0}°)`,
+      ok: (cam?.pitch ?? 0) >= c.pitch_min,
+    });
+  if (c.zoom_min !== undefined)
+    out.push({ label: `줌 ${c.zoom_min}× 이상 (지금 ${cam?.zoom ?? 1}×)`, ok: (cam?.zoom ?? 1) >= c.zoom_min });
+  if (c.thermal !== undefined)
+    out.push({ label: c.thermal ? "열화상 켜짐" : "열화상 꺼짐", ok: !!cam && cam.thermal === c.thermal });
+  const se = s.search;
+  if (c.coverage_min !== undefined)
+    out.push({
+      label: `본 면적 ${Math.round(c.coverage_min * 100)}% 이상 (지금 ${Math.round((se?.coverage ?? 0) * 100)}%)`,
+      ok: (se?.coverage ?? 0) >= c.coverage_min,
+    });
+  if (c.found_min !== undefined)
+    out.push({
+      label: `실종자 ${c.found_min}명 발견 보고 (지금 ${se?.found ?? 0}명)`,
+      ok: (se?.found ?? 0) >= c.found_min,
+    });
+  if (c.false_max !== undefined)
+    out.push({
+      label: `오보 ${c.false_max}번 이하 (지금 ${se?.falseReports ?? 0}번)`,
+      ok: (se?.falseReports ?? 0) <= c.false_max,
+    });
+  const rc = s.recon;
+  if (c.wp_min !== undefined)
+    out.push({ label: `경로점 ${c.wp_min}개 통과 (지금 ${rc?.wp ?? 0}개)`, ok: (rc?.wp ?? 0) >= c.wp_min });
+  if (c.observed_min !== undefined)
+    out.push({
+      label: `관심 지점 ${c.observed_min}곳 관찰 (지금 ${rc?.observed ?? 0}곳)`,
+      ok: (rc?.observed ?? 0) >= c.observed_min,
+    });
+  if (c.correct_min !== undefined)
+    out.push({
+      label: `${c.correct_min}곳 맞게 식별 (지금 ${rc?.correct ?? 0}곳)`,
+      ok: (rc?.correct ?? 0) >= c.correct_min,
+    });
+  if (c.battery_min !== undefined)
+    out.push({
+      label: `배터리 ${c.battery_min}% 이상 (지금 ${Math.floor(rc?.battery ?? 0)}%)`,
+      ok: (rc?.battery ?? 0) >= c.battery_min,
+    });
+  if (c.mission_pass) out.push({ label: "정찰 임무 완수", ok: !!rc?.pass });
   if (c.fpv_laps_min !== undefined)
     out.push({
       label: `${c.fpv_laps_min}랩 완주 (지금 ${fp?.laps ?? 0}랩)`,

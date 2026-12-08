@@ -61,6 +61,12 @@ pub struct Segment {
     /// 방제 데모: 이 구간에서 살포 스위치를 켠다
     #[serde(default)]
     pub spray: bool,
+    /// 수색·정찰 데모: 이 구간에서 짐벌 카메라 [아래로 숙인 각(도), 줌, 열화상(1/0)]
+    #[serde(default)]
+    pub camera: Option<[f64; 3]>,
+    /// 수색 데모: 이 구간을 시작할 때 발견 보고(화면 가운데 조준점)
+    #[serde(default)]
+    pub report: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +140,8 @@ struct Builder {
     note: Option<String>,
     /// 방제 데모: 지금 살포 스위치(다음 구간들에 붙는다)
     spray: bool,
+    camera: Option<[f64; 3]>,
+    report: bool,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -232,6 +240,8 @@ impl Builder {
             call: words.join(", "),
             note: self.note.take().unwrap_or_default(),
             spray: self.spray,
+            camera: self.camera,
+            report: std::mem::take(&mut self.report),
         });
         self.t += duration;
         self.pos = end;
@@ -624,6 +634,8 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         call: None,
         note: None,
         spray: false,
+        camera: None,
+        report: false,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -699,6 +711,19 @@ pub enum DemoOp {
         #[serde(default)]
         label: Option<String>,
     },
+    /// 수색·정찰 데모: 짐벌 카메라(아래로 숙인 각, 줌, 열화상). 다음 구간부터
+    Camera {
+        pitch: f64,
+        #[serde(default = "one")]
+        zoom: f64,
+        #[serde(default)]
+        thermal: bool,
+    },
+    /// 수색 데모: 제자리에서 화면 가운데 조준점으로 발견 보고
+    Report {
+        #[serde(default)]
+        label: Option<String>,
+    },
     /// 기수 방위(도, 0 = 전방, 오른쪽 +)
     Yaw {
         deg: f64,
@@ -716,6 +741,9 @@ pub enum DemoOp {
 
 fn yes() -> bool {
     true
+}
+fn one() -> f64 {
+    1.0
 }
 
 /// 수업 데모 경로. 첫 동작이 `start`가 아니면 H지점 지상에서 시작한다.
@@ -757,12 +785,19 @@ pub fn lesson_course(
         call: None,
         note: None,
         spray: false,
+        camera: None,
+        report: false,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
     let first = ops
         .iter()
-        .find(|op| !matches!(op, DemoOp::Start { .. } | DemoOp::Spray { .. }));
+        .find(|op| {
+            !matches!(
+                op,
+                DemoOp::Start { .. } | DemoOp::Spray { .. } | DemoOp::Camera { .. }
+            )
+        });
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
         || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
     if !has_takeoff {
@@ -779,12 +814,25 @@ pub fn lesson_course(
             | DemoOp::Move { label, .. }
             | DemoOp::Yaw { label, .. }
             | DemoOp::Fly { label, .. }
+            | DemoOp::Report { label }
             | DemoOp::Land { label } => label.clone(),
             _ => None,
         };
         match op {
             DemoOp::Start { .. } => {}
             DemoOp::Spray { on } => bd.spray = *on,
+            DemoOp::Camera {
+                pitch,
+                zoom,
+                thermal,
+            } => bd.camera = Some([*pitch, *zoom, if *thermal { 1.0 } else { 0.0 }]),
+            DemoOp::Report { label } => {
+                bd.maneuver = "lesson".into();
+                bd.note = note;
+                bd.call = Some(String::new());
+                bd.report = true;
+                bd.hover(2.5, &txt(label, "발견 보고"));
+            }
             DemoOp::Takeoff { alt, label } => {
                 bd.maneuver = "takeoff".into();
                 bd.say("시동").hover(2.0, "시동(CSC)");

@@ -51,6 +51,7 @@ import reconMapJson from "../../maps/recon-site.json";
 import type { ReconMap } from "./scene/reconfield";
 import { ReconBar, ReconIdentify, ReconResult } from "./ui/Recon";
 import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
+import { expandDemo } from "./scenario/demos";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -115,8 +116,8 @@ import {
   curriculum,
   KO_COUNT,
   evaluate,
-  sprayCurriculum,
-  fpvCurriculum,
+  CURRICULA,
+  allWeeks,
   weekForVariant,
   loadVoiceOn,
   setVoice,
@@ -237,6 +238,10 @@ const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m))
 const RECON_MAP = reconMapJson as unknown as ReconMap;
 const RECON_MAP_JSON = JSON.stringify(reconMapJson);
 
+/** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
+const weekKey = (id: ScenarioId) =>
+  id === "exam1" ? "du-drone-sim.curriculum.week" : `du-drone-sim.curriculum.${id}.week`;
+
 // 수색 구역
 const SEARCH_MAP = searchMapJson as unknown as SearchMap;
 const SEARCH_MAP_JSON = JSON.stringify(searchMapJson);
@@ -332,14 +337,15 @@ export default function App() {
   const endExamRef = useRef<(abort: boolean) => void>(() => {});
   // ── 회차별 과정 ──
   const [showCurriculum, setShowCurriculum] = useState(false);
-  const [weekId, setWeekId] = useState(
-    () => localStorage.getItem("du-drone-sim.curriculum.week") ?? curriculum.weeks[0].id,
-  );
-  const [sprayWeekId, setSprayWeekId] = useState(
-    () => localStorage.getItem("du-drone-sim.curriculum.spray.week") ?? sprayCurriculum.weeks[0].id,
-  );
-  const [fpvWeekId, setFpvWeekId] = useState(
-    () => localStorage.getItem("du-drone-sim.curriculum.fpv.week") ?? fpvCurriculum.weeks[0].id,
+  /** 과정마다 고른 회차(이 브라우저에 저장) */
+  const [weekIds, setWeekIds] = useState(
+    () =>
+      Object.fromEntries(
+        (Object.keys(CURRICULA) as ScenarioId[]).map((id) => [
+          id,
+          localStorage.getItem(weekKey(id)) ?? CURRICULA[id].weeks[0].id,
+        ]),
+      ) as Record<ScenarioId, string>,
   );
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
   const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
@@ -453,6 +459,8 @@ export default function App() {
   const togglePathRef = useRef<(k: "refLine" | "zones") => void>(() => {});
   // ── 교육 과정(시나리오): 1종 실기시험, 방제 실무, … (scenario/scenarios.ts) ──
   const [scenario, setScenario] = useState<ScenarioId>("exam1");
+  const scenarioRef = useRef(scenario);
+  scenarioRef.current = scenario;
   /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
@@ -470,6 +478,8 @@ export default function App() {
   /** search_state()(0.1초마다), 수색이 아니면 null */
   const [searchHud, setSearchHud] = useState<number[] | null>(null);
   const [searchStats, setSearchStats] = useState<SearchStats | null>(null);
+  const searchStatsRef = useRef(searchStats);
+  searchStatsRef.current = searchStats;
   const [searchResult, setSearchResult] = useState(false);
   const [gimbal, setGimbalState] = useState({ pitch: 45, zoom: 1 });
   const gimbalRef = useRef(gimbal);
@@ -1067,6 +1077,23 @@ export default function App() {
               judgePassed: sprayQuiz.judge,
             }
           : undefined,
+        camera: searchMode || reconMode ? { pitch: gimbal.pitch, zoom: gimbal.zoom, thermal } : undefined,
+        search: searchHud
+          ? {
+              coverage: searchHud[SEARCH.coverage],
+              found: searchHud[SEARCH.found],
+              falseReports: searchHud[SEARCH.falseReports],
+            }
+          : undefined,
+        recon: reconHud
+          ? {
+              wp: reconHud[RECON.nextWp],
+              observed: reconHud[RECON.observed],
+              correct: reconStats?.pois.filter((p) => p.correct).length ?? 0,
+              battery: reconHud[RECON.battery],
+              pass: !!reconStats?.pass,
+            }
+          : undefined,
         fpv: fpvHud
           ? {
               view,
@@ -1106,6 +1133,23 @@ export default function App() {
     // 기동이 바뀌는 첫 구호(기동 이름 복창)는 앞 안내가 길어도 버리지 않고 이어서 읽는다
     const first = !!seg && demoSegList[demoSegIdx - 1]?.maneuver !== seg.maneuver;
     if (text) speak(text, first ? { mode: "queue", keep: true } : {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoSegIdx]);
+  // 수색·정찰 데모: 구간에 적힌 대로 짐벌·줌·열화상을 맞추고, 보고 구간이면 발견 보고
+  useEffect(() => {
+    if (demoSegIdx < 0 || !demoSegList) return;
+    const seg = demoSegList[demoSegIdx];
+    if (!seg || !(searchModeRef.current || reconModeRef.current)) return;
+    if (seg.camera) {
+      const [pitch, zoom, th] = seg.camera;
+      const g = gimbalRef.current;
+      if (g.pitch !== pitch || g.zoom !== zoom) setGimbal({ pitch, zoom });
+      if (searchModeRef.current && thermal !== th > 0.5) {
+        setThermal(th > 0.5);
+        sceneRef.current?.setThermal(th > 0.5);
+      }
+    }
+    if (seg.report && searchModeRef.current) simRef.current?.searchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
   // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
@@ -1556,7 +1600,8 @@ export default function App() {
   };
 
   // ── 회차별 과정 ──
-  const applySetup = (w: Week) => {
+  /** 회차 설정을 맞춘다. fresh: 수색이면 실종자 자리를 새로(연습 시작). 데모는 지금 자리를 그대로 쓴다 */
+  const applySetup = (w: Week, opts: { fresh?: boolean } = {}) => {
     setGps(w.setup.gps);
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
@@ -1569,6 +1614,27 @@ export default function App() {
       sim?.sprayClear();
       setSprayResult(false);
     }
+    // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
+    if (searchModeRef.current || reconModeRef.current) {
+      setGimbal({ pitch: 45, zoom: 1 });
+      setThermal(false);
+      sceneRef.current?.setThermal(false);
+      if (searchModeRef.current && opts.fresh) {
+        searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+        searchTargetsKey.current = "";
+        simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
+        simRef.current?.searchCamera(45, 1);
+        sceneRef.current?.search?.reveal(null);
+        setRevealed(false);
+        setSearchResult(false);
+        setTimeout(() => simRef.current?.searchGrid(), 300);
+      }
+      if (reconModeRef.current) {
+        batteryWarned.current = 0;
+        setReconStats(null);
+        setReconPanel(null);
+      }
+    }
     // FPV 과정: 회차 코스로 바꾸고 앵글/아크로를 맞춘다
     if (fpvModeRef.current) {
       const c = w.setup.course ? findCourse(w.setup.course) : undefined;
@@ -1580,18 +1646,10 @@ export default function App() {
     setRecorded(null);
   };
   const selectWeek = (id: string) => {
-    if (fpvModeRef.current) {
-      setFpvWeekId(id);
-      localStorage.setItem("du-drone-sim.curriculum.fpv.week", id);
-      return;
-    }
-    if (sprayModeRef.current) {
-      setSprayWeekId(id);
-      localStorage.setItem("du-drone-sim.curriculum.spray.week", id);
-      return;
-    }
-    setWeekId(id);
-    localStorage.setItem("du-drone-sim.curriculum.week", id);
+    const sc = (Object.keys(CURRICULA) as ScenarioId[]).find((k) => CURRICULA[k].weeks.some((w) => w.id === id));
+    if (!sc) return;
+    setWeekIds((v) => ({ ...v, [sc]: id }));
+    localStorage.setItem(weekKey(sc), id);
   };
   /** 회차의 시작 지점("pad" = 방제 연습장 이착륙장, "fpv" = 지금 FPV 코스 출발 패드) */
   const startOf = (w: Week): [number, number] =>
@@ -1599,9 +1657,13 @@ export default function App() {
       ? SPRAY_MAP.pad
       : w.setup.start === "fpv"
         ? fpvCourseRef.current.start
-        : coursePoint(w.setup.start);
+        : w.setup.start === "search"
+          ? SEARCH_MAP.start
+          : w.setup.start === "recon"
+            ? RECON_MAP.start
+            : coursePoint(w.setup.start);
   const lessonDemo = (base: Week) => {
-    const w = sprayModeRef.current || fpvModeRef.current ? base : weekForVariant(base, variant);
+    const w = scenarioRef.current === "exam1" ? weekForVariant(base, variant) : base;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
@@ -1629,7 +1691,14 @@ export default function App() {
       startAfterBriefing(() => {
         // 앞 데모가 끝나며 제목이 지워졌을 수 있다
         setDemoTitle(title);
-        simRef.current?.lessonDemo(JSON.stringify(w.demo));
+        // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
+        const ops = expandDemo(w.demo, {
+          search: searchModeRef.current
+            ? { map: SEARCH_MAP, targets: (searchStatsRef.current?.targets ?? []).map((t) => t.pos) }
+            : undefined,
+          recon: reconModeRef.current ? RECON_MAP : undefined,
+        });
+        simRef.current?.lessonDemo(JSON.stringify(ops));
       });
     };
     if (!w.demo_inspect) return start();
@@ -1777,12 +1846,12 @@ export default function App() {
 
   const startLesson = (base: Week) => {
     // 방향이 있는 회차(삼각·원주·비상·측풍)는 🧭 코스 방향에 맞춘다
-    const w = sprayModeRef.current || fpvModeRef.current ? base : weekForVariant(base, variant);
+    const w = scenarioRef.current === "exam1" ? weekForVariant(base, variant) : base;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setShowCurriculum(false);
     if (demo) simRef.current?.demo(false);
-    applySetup(w);
+    applySetup(w, { fresh: true });
     finishRecordingFirst(false);
     simRef.current?.rth(false);
     simRef.current?.reset(startOf(w));
@@ -2738,6 +2807,13 @@ export default function App() {
                 >
                   📋 임무 결과
                 </button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="정찰·감시 과정: 회차별 설명·데모·단계별 연습"
+                >
+                  📚 회차별 과정
+                </button>
                 {windBtn}
                 {voiceBtn}
                 {soundBtn}
@@ -2787,6 +2863,13 @@ export default function App() {
                   📋 수색 결과
                 </button>
                 <button onClick={newSearch}>🔄 새 수색</button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="수색·구조 과정: 회차별 설명·데모·단계별 연습"
+                >
+                  📚 회차별 과정
+                </button>
                 {windBtn}
                 {voiceBtn}
                 {soundBtn}
@@ -3302,13 +3385,7 @@ export default function App() {
           mode={stickMode}
           onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
-          onRestart={() =>
-            startLesson(
-              [...curriculum.weeks, ...sprayCurriculum.weeks, ...fpvCurriculum.weeks].find(
-                (x) => x.id === lesson.week.id,
-              ) ?? lesson.week,
-            )
-          }
+          onRestart={() => startLesson(allWeeks().find((x) => x.id === lesson.week.id) ?? lesson.week)}
           onStop={() => {
             setLesson(null);
             stopSpeaking();
@@ -3321,8 +3398,8 @@ export default function App() {
       )}
       {showCurriculum && (
         <CurriculumPanel
-          course={sprayMode ? sprayCurriculum : fpvMode ? fpvCurriculum : curriculum}
-          selected={sprayMode ? sprayWeekId : fpvMode ? fpvWeekId : weekId}
+          course={CURRICULA[scenario]}
+          selected={weekIds[scenario]}
           onSelect={selectWeek}
           onTool={(t) => {
             setShowCurriculum(false);
