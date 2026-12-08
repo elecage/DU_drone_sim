@@ -315,6 +315,20 @@ async function handle(msg: ToWorker) {
         ctx.postMessage({ type: "demo", on: true, segments, refPath } satisfies FromWorker, [refPath.buffer]);
         break;
       }
+      case "autoStart": {
+        if (!sim) break;
+        try {
+          const segments = JSON.parse(sim.start_auto(rulesJson, msg.opsJson));
+          demoOn = true;
+          post({ type: "demo", on: true, segments });
+        } catch (e) {
+          post({ type: "error", message: `자동 비행을 시작하지 못했습니다: ${String(e)}` });
+        }
+        break;
+      }
+      case "autoPause":
+        sim?.auto_pause(msg.on);
+        break;
       case "gpsSignal":
         sim?.set_gps_signal(msg.on);
         break;

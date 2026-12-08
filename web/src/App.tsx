@@ -21,7 +21,7 @@ import { inSiteField, planSwath, setSpraySite, site, type SpraySiteId } from "./
 import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
-import type { GridInfo, TrailPt } from "./map2d/map2d";
+import { drawPoly, type GridInfo, type TrailPt } from "./map2d/map2d";
 import {
   drawFpv,
   drawRecon,
@@ -36,6 +36,8 @@ import {
   sprayBounds,
 } from "./map2d/layers";
 import { SprayCalc } from "./ui/SprayCalc";
+import { SprayPlanPanel } from "./ui/SprayPlan";
+import { autoOps, type PlanLine } from "./spray/plan";
 import { CourseAnalysis, type AnalysisMark } from "./ui/CourseAnalysis";
 import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
@@ -393,7 +395,7 @@ export default function App() {
   const windRef = useRef(wind);
   windRef.current = wind;
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
-  type PanelId = "wind" | "gps" | "display" | "variant" | "spray" | "fpvcam";
+  type PanelId = "wind" | "gps" | "display" | "variant" | "spray" | "fpvcam" | "plan";
   const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
   const togglePanel = (p: PanelId) => setOpenPanel((o) => (o === p ? null : p));
   // 설정 창은 닫기 버튼 말고도 3D 화면을 누르면 닫힌다(Esc는 아래 공통 처리)
@@ -561,6 +563,14 @@ export default function App() {
   /** 지나온 길(0.1초마다, 과정 연습장에서만): 미니맵·살포 분석 */
   const trailRef = useRef<TrailPt[]>([]);
   const [analysisTrail, setAnalysisTrail] = useState<TrailPt[]>([]);
+  /** 방제 작업 계획: 미니맵 미리 보기 줄, 자동 비행 상태(일시정지) */
+  const [planPreview, setPlanPreview] = useState<PlanLine[]>([]);
+  const autoRef = useRef<{ paused: boolean } | null>(null);
+  const [autoState, setAutoState] = useState<{ paused: boolean } | null>(null);
+  const setAuto = (v: { paused: boolean } | null) => {
+    autoRef.current = v;
+    setAutoState(v);
+  };
   /** FPV·수색·정찰 비행 분석 창 */
   const [courseAnalysis, setCourseAnalysis] = useState(false);
   const openCourseAnalysis = () => {
@@ -617,6 +627,11 @@ export default function App() {
       else {
         setDemoSegs(null);
         setDemoTitle(null);
+        if (autoRef.current) {
+          autoRef.current = null;
+          setAutoState(null);
+          toastRef.current("자동 비행을 마쳤습니다", "ok");
+        }
       }
     };
     sim.onError = setError;
@@ -808,6 +823,15 @@ export default function App() {
       sticks = useKb
         ? toFunctions(kb, stickModeRef.current)
         : (pad!.sticks ?? toFunctions(pad!.raw!, stickModeRef.current));
+      // 방제 자동 비행 중 스틱을 움직이면 일시정지(수동 개입) — 멈춘 동안은 조종자 스틱으로 난다
+      const au = autoRef.current;
+      if (au && !au.paused && Math.max(Math.abs(sticks.pitch), Math.abs(sticks.roll), Math.abs(sticks.yaw)) > 0.12) {
+        sim.autoPause(true);
+        autoRef.current = { paused: true };
+        setAutoState({ paused: true });
+        toastRef.current("수동 개입 — 자동 비행을 멈췄습니다. 재개하면 멈춘 자리로 돌아가 이어 갑니다", "warn");
+        speak("수동 개입. 자동 비행을 멈췄습니다.", { mode: "interrupt" });
+      }
       sim.setSticks(sticks);
 
       // 리플레이 중이면 기록에서 보간한 상태를, 아니면 시뮬레이터 상태를 그린다
@@ -2283,6 +2307,54 @@ export default function App() {
   };
   toggleSprayRef.current = toggleSpraySwitch;
 
+  /** 방제 자동 비행 시작(작업 계획의 줄): 지금 자리에서 줄마다 살포하며 날고 이착륙장으로 돌아와 착륙 */
+  const startAuto = (lines: PlanLine[], speed: number, height: number) => {
+    const sim = simRef.current;
+    const s = sim?.latest;
+    if (!sim || !s || s[STATE.onGround] > 0.5) return;
+    const f = site().map.fields[0];
+    const tr = searchTerrainRef.current;
+    const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
+    // 비행 고도(스키드) = 지면 + 작물(수관) 높이 + 계획 높이. 경계 밖 속도 붙이는 구간도 같은 높이로
+    const z = (x: number, y: number) => ground(x, y) + f.crop_height_m + height;
+    const pad = site().map.pad;
+    const safe = site().map.safe_alt_m ?? z(pad[0], pad[1]);
+    const ops = autoOps(
+      { x: s[STATE.x], y: s[STATE.y], alt: s[STATE.skidAlt], heading: s[STATE.headingDeg] },
+      lines,
+      speed,
+      z,
+      pad,
+      safe,
+    );
+    // 유량을 이 속도·살포폭에 맞추고 속도 연동으로(느려지면 적게, 멈추면 끔)
+    const cfg = sprayCfg;
+    if (cfg) {
+      const sw = planSwath(site(), cfg.swath_m, cfg.ref_height_m);
+      sim.sprayFlow(Math.min(cfg.max_flow_lpm, (site().q.target_rate_lpha * speed * sw * 60) / 10_000));
+    }
+    setSprayLink(true);
+    sim.sprayLink(true, speed);
+    sim.spraySwitch(false);
+    setOpenPanel(null);
+    setDemoTitle(`자동 비행 · ${lines.length}줄`);
+    setAuto({ paused: false });
+    sim.autoStart(JSON.stringify(ops));
+    speak(`자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`, {
+      mode: "interrupt",
+    });
+  };
+  const pauseAuto = (on: boolean) => {
+    simRef.current?.autoPause(on);
+    setAuto({ paused: on });
+    if (!on) toastRef.current("자동 비행 재개 — 멈춘 자리로 돌아가 이어 갑니다", "info");
+  };
+  const stopAuto = () => {
+    simRef.current?.demo(false);
+    setAuto(null);
+    toastRef.current("자동 비행을 그만두었습니다 — 직접 조종하세요", "warn");
+  };
+
   /** FPV 비행으로: FPV 쿼드로 바꾸고 게이트 코스로 옮긴다. 기록 중에 취소하면 false */
   const enterFpv = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
@@ -3165,6 +3237,9 @@ export default function App() {
         const g = sprayGridData;
         if (g && sprayHeat) drawSprayHeat(ctx, v, g.grid, g.info, g.stats.target_rate_lpha);
         drawSprayOutlines(ctx, v, site().map);
+        // 작업 계획 미리 보기(줄)
+        for (const ln of planPreview)
+          drawPoly(ctx, v, [ln.a, ln.b], { stroke: "#ffd23f", width: 1.5, dash: [4, 3] }, false);
       }}
       trailStyle={(p) =>
         p.warn
@@ -3576,6 +3651,13 @@ export default function App() {
                 >
                   💧 {sprayOn ? "살포 끄기" : "살포 켜기"}
                 </button>
+                <button
+                  className={openPanel === "plan" ? "on" : ""}
+                  onClick={() => togglePanel("plan")}
+                  title="필지 자동 경로·A-B 반자동 작업 계획과 자동 비행"
+                >
+                  🧭 작업 계획
+                </button>
                 <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
                   🛢 방제 설정
                 </button>
@@ -3801,6 +3883,26 @@ export default function App() {
           </div>
         </div>
       )}
+      {openPanel === "plan" && sprayMode && !rp && (
+        <div className="panel wind-panel">
+          <SprayPlanPanel
+            field={site().map.fields[0].polygon}
+            swath={sprayPlanSwath}
+            defaultSpeed={Math.min(site().planSpeed, Math.round(site().ops.speed_max_mps * 0.9 * 10) / 10)}
+            speedMax={site().ops.speed_max_mps}
+            heightRange={site().ops.alt_above_crop_m}
+            crop={site().crop}
+            rateLpha={site().q.target_rate_lpha}
+            tankL={sprayHud?.[SPRAY.tankL] ?? 10}
+            liquidL={sprayHud?.[SPRAY.liquidL] ?? 0}
+            airborne={!!hud && !hud.onGround && hud.armed}
+            here={[hud?.x ?? 0, hud?.y ?? 0]}
+            onPreview={setPlanPreview}
+            onStart={startAuto}
+            onClose={() => setOpenPanel(null)}
+          />
+        </div>
+      )}
       {openPanel === "spray" && sprayMode && !rp && (
         <div className="panel wind-panel">
           <SprayPanel
@@ -4019,6 +4121,21 @@ export default function App() {
               }}
             />
           </div>
+          {autoState && (
+            <div className="row auto-ctl">
+              {autoState.paused ? (
+                <>
+                  <span className="warn">⏸ 일시정지 — 직접 조종 중</span>
+                  <button className="on" onClick={() => pauseAuto(false)}>
+                    ▶ 재개
+                  </button>
+                </>
+              ) : (
+                <button onClick={() => pauseAuto(true)}>⏸ 일시정지</button>
+              )}
+              <button onClick={stopAuto}>■ 자동 비행 그만두기</button>
+            </div>
+          )}
           <div className="demo-sticks">
             <LiveSticks sticks={hud.sticks} mode={stickMode} hold={hud.gps.active ? undefined : hud.windHold} />
             <div className="db-text">

@@ -47,6 +47,8 @@ export interface SprayMap {
   zones: SprayMapZone[];
   /** 산림 방제: 지형 설정(sim-core TerrainSpec). 있으면 지형을 그린다 */
   terrain?: unknown;
+  /** 자동 비행 안전 고도(스키드, m): 이착륙장 오가며 나무 위로 날 높이 */
+  safe_alt_m?: number;
 }
 /** 살포량 격자 정보(sim-core spray::Grid) */
 export interface SprayGridInfo {

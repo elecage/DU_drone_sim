@@ -24,6 +24,8 @@ pub struct WasmSim {
     sim: Sim,
     recorder: Option<Recorder>,
     demo: Option<DemoPilot>,
+    /// 자동 비행(방제 A-B·자동 경로) 일시정지: 기준 시각을 멈추고 조종자 스틱을 받는다
+    demo_paused: bool,
     wind: WindConfig,
     gps: GpsConfig,
     obstacles: Vec<Obstacle>,
@@ -64,6 +66,7 @@ impl WasmSim {
             sim: Sim::new(airframe, [start_x, start_y], heading_deg.to_radians()),
             recorder: None,
             demo: None,
+            demo_paused: false,
             wind: WindConfig::default(),
             gps: GpsConfig::default(),
             obstacles: Vec::new(),
@@ -512,9 +515,41 @@ impl WasmSim {
     }
 
     pub fn stop_demo(&mut self) {
+        self.demo_paused = false;
         if self.demo.take().is_some() {
             self.sim.set_sticks(Sticks::default());
         }
+    }
+
+    /// 자동 비행 시작(방제 A-B·필지 자동 경로): 지금 자리에서 리셋 없이 동작 목록을 날린다.
+    /// 첫 동작은 지금 위치·고도의 `start {xy, z, heading}`이어야 한다. 구간 목록(JSON)을 돌려준다
+    pub fn start_auto(&mut self, rules_json: &str, ops_json: &str) -> Result<String, JsError> {
+        let rules = RulesPack::from_json(rules_json)?;
+        let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
+        let course =
+            lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
+        let segs = serde_json::to_string(&course.segments)?;
+        self.demo = Some(DemoPilot::new(course));
+        self.demo_paused = false;
+        Ok(segs)
+    }
+
+    /// 자동 비행 일시정지·재개. 멈춘 동안은 살포를 끄고 조종자 스틱으로 난다(재개하면 멈춘 자리로 돌아가 이어 감)
+    pub fn auto_pause(&mut self, on: bool) {
+        if self.demo.is_none() {
+            return;
+        }
+        self.demo_paused = on;
+        self.sim.set_sticks(Sticks::default());
+        if on {
+            if let Some(sp) = self.sim.spray.as_mut() {
+                sp.on = false;
+            }
+        }
+    }
+
+    pub fn auto_paused(&self) -> bool {
+        self.demo.is_some() && self.demo_paused
     }
 
     pub fn demo_active(&self) -> bool {
@@ -523,7 +558,7 @@ impl WasmSim {
 
     /// 데모 중에는 무시한다(조종은 데모 조종사가 한다)
     pub fn set_sticks(&mut self, throttle: f64, yaw: f64, pitch: f64, roll: f64) {
-        if self.demo.is_some() {
+        if self.demo.is_some() && !self.demo_paused {
             return;
         }
         self.sim.set_sticks(Sticks {
@@ -550,7 +585,9 @@ impl WasmSim {
     /// 1ms 스텝을 n번 진행
     pub fn step(&mut self, n: u32) {
         for _ in 0..n {
-            if let Some(pilot) = self.demo.as_mut() {
+            if self.demo_paused {
+                // 자동 비행 일시정지: 기준 시각을 멈추고 조종자 스틱 그대로
+            } else if let Some(pilot) = self.demo.as_mut() {
                 if pilot.finished() {
                     self.demo = None;
                     self.sim.set_sticks(Sticks::default());
