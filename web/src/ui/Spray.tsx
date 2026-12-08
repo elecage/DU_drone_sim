@@ -119,6 +119,9 @@ export function SprayPanel({
   liquid,
   canFill,
   onFlow,
+  link,
+  onLink,
+  onEmpty,
   onFill,
   onClear,
   onClose,
@@ -132,7 +135,11 @@ export function SprayPanel({
   liquid: number;
   /** 지상·시동 꺼짐일 때만 채운다 */
   canFill: boolean;
-  onFlow: (lpm: number) => void;
+  onFlow: (lpm: number, planSpeed: number) => void;
+  /** 속도 연동 유량 */
+  link: boolean;
+  onLink: (on: boolean, planSpeed: number) => void;
+  onEmpty: () => void;
   onFill: () => void;
   onClear: () => void;
   onClose: () => void;
@@ -176,7 +183,7 @@ export function SprayPanel({
         같은 유량이면 계획보다 빨리 날면 적게, 느리게 날면 많이 뿌려집니다. 줄 간격은 살포폭({swath} m)에 맞춥니다.
       </div>
       <div className="row">
-        <button className="on" onClick={() => onFlow(Math.min(flow, maxFlow))}>
+        <button className="on" onClick={() => onFlow(Math.min(flow, maxFlow), speed)}>
           유량 적용
         </button>
         <button disabled={!canFill || liquid >= tank} onClick={onFill} title="이착륙장에 시동을 끈 채 있을 때">
@@ -184,6 +191,16 @@ export function SprayPanel({
         </button>
       </div>
       {!canFill && <div className="muted small">약액은 착륙해 시동을 끈 뒤 채울 수 있습니다.</div>}
+      <label className="choice">
+        <input type="checkbox" checked={link} onChange={(e) => onLink(e.target.checked, speed)} /> 속도 연동
+        유량(느려지면 적게, 멈추면 끔)
+      </label>
+      <div className="muted small">
+        요즘 방제 드론 대부분에 있는 기능입니다. 끄면 유량이 일정해, 계획보다 느리게 날면 진하게 뿌려집니다.
+      </div>
+      <button disabled={!canFill || liquid <= 0} onClick={onEmpty}>
+        탱크 비우기
+      </button>
       <button onClick={onClear} title="살포량 지도와 기록을 지우고 새로 시작합니다">
         새 작업(살포 지도 지우기)
       </button>

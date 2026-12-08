@@ -86,6 +86,14 @@ export class SimClient {
   sprayFlow(lpm: number) {
     this.send({ type: "sprayFlow", lpm });
   }
+  /** 속도 연동 유량 켜기·끄기(유량을 정한 계획 속도와 함께) */
+  sprayLink(on: boolean, planSpeed: number) {
+    this.send({ type: "sprayLink", on, planSpeed });
+  }
+  /** 탱크 약액을 이 양으로(비우기·일부만 채우기) */
+  sprayLiquid(liters: number) {
+    this.send({ type: "sprayLiquid", liters });
+  }
   sprayClear() {
     this.send({ type: "sprayClear" });
   }

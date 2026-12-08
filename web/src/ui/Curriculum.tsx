@@ -6,6 +6,7 @@ import { variantText, type ExamVariant } from "../sim/variant";
 import {
   curriculum,
   weekForVariant,
+  type Course,
   speak,
   voiceSupported,
   type CheckItem,
@@ -235,9 +236,15 @@ export function CurriculumPanel({
   onMockExam,
   onClose,
   variant,
+  course = curriculum,
+  onTool,
 }: {
   /** 🧭 코스 방향: 방향이 있는 회차는 이 방향으로 보여 준다 */
   variant: ExamVariant;
+  /** 보여 줄 과정(기본: 1종 실기시험) */
+  course?: Course;
+  /** 회차 도구(약량 계산기·작업 판단 시나리오) 열기 */
+  onTool?: (t: "calc" | "judge") => void;
   selected: string;
   onSelect: (id: string) => void;
   mode: StickMode;
@@ -248,7 +255,7 @@ export function CurriculumPanel({
 }) {
   const done = loadDone();
   // 데모·연습은 원래 회차를 넘기고(App이 방향을 맞춘다), 화면에는 방향을 맞춘 내용을 보여 준다
-  const base = curriculum.weeks.find((x) => x.id === selected) ?? curriculum.weeks[0];
+  const base = course.weeks.find((x) => x.id === selected) ?? course.weeks[0];
   const w = weekForVariant(base, variant);
   const readGuide = () => speak(`${w.week}회차, ${w.title}. ${w.guide.join(" ")}`, { force: true, mode: "interrupt" });
   return (
@@ -258,14 +265,14 @@ export function CurriculumPanel({
           <div>
             <h3>회차별 과정</h3>
             <div className="muted small">
-              {curriculum.title} · {curriculum.version} · 내용은 교수 검수 후 확정됩니다
+              {course.title} · {course.version} · 내용은 교수 검수 후 확정됩니다
             </div>
           </div>
           <button onClick={onClose}>닫기</button>
         </div>
         <div className="cur-body">
           <ol className="cur-weeks">
-            {curriculum.weeks.map((x) => (
+            {course.weeks.map((x) => (
               <li key={x.id}>
                 <button className={x.id === w.id ? "on" : ""} onClick={() => onSelect(x.id)}>
                   <span className="wk">{x.week}회</span> {x.title}
@@ -285,13 +292,20 @@ export function CurriculumPanel({
               </div>
             )}
             <div className="row cur-actions">
-              <button
-                className="on"
-                onClick={() => onDemo(base)}
-                title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)"
-              >
-                ▶ 데모 보기
-              </button>
+              {base.demo.length > 0 && (
+                <button
+                  className="on"
+                  onClick={() => onDemo(base)}
+                  title="자동 조종으로 이번 회차 비행을 보여 줍니다(음성 해설)"
+                >
+                  ▶ 데모 보기
+                </button>
+              )}
+              {w.tool && onTool && (
+                <button onClick={() => onTool(w.tool!)}>
+                  {w.tool === "calc" ? "🧮 약량 계산기" : "⚖ 작업 판단 시나리오"}
+                </button>
+              )}
               {w.mock_exam ? (
                 <button onClick={() => onMockExam(base)}>📝 모의 평가 시작</button>
               ) : (
@@ -304,7 +318,13 @@ export function CurriculumPanel({
             <div className="muted small">
               준비: {w.setup.gps ? "GPS 모드" : "자세모드(ATTI)"} · 바람{" "}
               {w.setup.wind.speed > 0 ? `${w.setup.wind.speed}m/s(돌풍 ±${w.setup.wind.gust})` : "없음"} · 시작{" "}
-              {w.setup.start === "H" ? "이착륙장" : w.setup.start === "F_left" ? "왼쪽 비상착륙장" : "비상착륙장"}
+              {w.setup.start === "H" || w.setup.start === "pad"
+                ? "이착륙장"
+                : w.setup.start === "F_left"
+                  ? "왼쪽 비상착륙장"
+                  : "비상착륙장"}
+              {w.setup.liquid !== undefined && ` · 약액 ${w.setup.liquid}L`}
+              {w.setup.speed_link && " · 속도 연동 유량"}
               {w.setup.display === "exam" && " · 보조 표시 없음"}
             </div>
             <h4>목표</h4>
@@ -317,12 +337,16 @@ export function CurriculumPanel({
             {w.guide.map((p) => (
               <p key={p}>{p}</p>
             ))}
-            <h4>조종기 조작 (모드 {mode})</h4>
-            <div className="stick-guides">
-              {w.sticks.map((s, i) => (
-                <StickGuide key={i} item={s} mode={mode} />
-              ))}
-            </div>
+            {w.sticks.length > 0 && (
+              <>
+                <h4>조종기 조작 (모드 {mode})</h4>
+                <div className="stick-guides">
+                  {w.sticks.map((s, i) => (
+                    <StickGuide key={i} item={s} mode={mode} />
+                  ))}
+                </div>
+              </>
+            )}
             {w.tips.length > 0 && (
               <>
                 <h4>요령</h4>

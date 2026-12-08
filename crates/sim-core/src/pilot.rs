@@ -419,6 +419,79 @@ mod tests {
         assert_eq!(landings, 3);
     }
 
+    /// 방제 과정 데모가 끝까지 날고, 살포 결과가 회차 통과 기준을 넘는지(웹 앱처럼 구간마다 살포 스위치를 켜고 끈다)
+    #[test]
+    fn spray_curriculum_demos_spray_well() {
+        use crate::course::{lesson_course, DemoOp};
+        let rules = test_rules();
+        let cur: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/curriculum-spray.json")).unwrap();
+        for w in cur["weeks"].as_array().unwrap() {
+            let id = w["id"].as_str().unwrap();
+            let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).expect(id);
+            if ops.is_empty() {
+                continue;
+            }
+            let course = lesson_course(&rules, &ops, CourseOptions::default()).expect(id);
+            let s0 = &course.segments[0];
+            let mut sim = Sim::new(
+                test_airframe(),
+                [s0.start[0], s0.start[1]],
+                s0.start_heading_deg.to_radians(),
+            );
+            let mut sp = crate::spray::test_spray();
+            sp.fill(w["setup"]["liquid"].as_f64().unwrap_or(10.0).max(10.0));
+            sp.speed_link = w["setup"]["speed_link"].as_bool().unwrap_or(false);
+            sim.airframe.mass_kg = sp.mass_kg();
+            sim.spray = Some(sp);
+            let wind = &w["setup"]["wind"];
+            sim.set_wind(WindConfig {
+                speed_mps: wind["speed"].as_f64().unwrap(),
+                from_deg: wind["fromDeg"].as_f64().unwrap(),
+                gust_mps: wind["gust"].as_f64().unwrap(),
+                ..WindConfig::default()
+            });
+            sim.mode = if w["setup"]["gps"].as_bool().unwrap() {
+                FlightMode::Gps
+            } else {
+                FlightMode::Atti
+            };
+            let mut pilot = DemoPilot::new(course);
+            while !pilot.finished() {
+                let k = pilot.step(&sim, DT);
+                sim.set_sticks(k);
+                let on = pilot.course.segments[pilot.reference().segment].spray;
+                sim.spray.as_mut().unwrap().on = on;
+                sim.step();
+            }
+            assert!(sim.state.on_ground, "{id}: 착지하지 않음");
+            assert!(
+                sim.damage.events.is_empty(),
+                "{id}: 파손 {:?}",
+                sim.damage.events
+            );
+            let st = sim.spray.as_ref().unwrap().stats();
+            let zone_ml = st.zones.iter().map(|z| z.liters).sum::<f64>() * 1000.0;
+            eprintln!(
+                "{id}: 뿌림 {:.2}L 적정 {:.2} 미살포 {:.2} 과다 {:.2} CV {:.2} 밖 {:.3}L 하우스 {:.1}mL 정지 {:.1}s 밖살포 {:.1}s 높이 {:.1}/{:.1}s",
+                st.sprayed_l, st.ok_ratio, st.under_ratio, st.over_ratio, st.cv, st.outside_l, zone_ml,
+                st.log.stop_s, st.log.outside_s, st.log.alt_low_s, st.log.alt_high_s
+            );
+            match id {
+                "s01" | "s05" => assert!(st.sprayed_l > 0.15, "{id}: 뿌린 양 {}", st.sprayed_l),
+                "s06" | "s08" => {
+                    assert!(st.ok_ratio >= 0.8, "{id}: 적정 {}", st.ok_ratio);
+                    assert!(st.under_ratio <= 0.05, "{id}: 미살포 {}", st.under_ratio);
+                }
+                "s07" => {
+                    assert!(st.ok_ratio >= 0.5, "{id}: 적정 {}", st.ok_ratio);
+                    assert!(zone_ml <= 20.0, "{id}: 하우스 비산 {zone_ml}mL");
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// 커리큘럼 회차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지(기본 방향, 모두 반대 방향)
     #[test]
     fn curriculum_demos_fly() {

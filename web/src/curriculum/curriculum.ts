@@ -1,5 +1,6 @@
 // 회차별 커리큘럼(rules/curriculum-1jong.json): 형식, 연습 단계 확인, 음성 안내.
 import data from "../../../rules/curriculum-1jong.json";
+import sprayData from "../../../rules/curriculum-spray.json";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
 import type { ExamVariant } from "../sim/variant";
@@ -30,6 +31,27 @@ export interface StepCheck {
   checklist?: boolean;
   /** 비행 전 기체 점검(구호)을 모든 부위 마치고, 불량은 수리했다 */
   inspect?: boolean;
+  // ── 방제 과정(방제 연습장 좌표·살포 상태) ──
+  /** 이 좌표(방제 연습장 ENU m)에서 r 안 */
+  xy?: [number, number];
+  /** 탱크 약액(L) 이상 */
+  liquid_min?: number;
+  /** 살포 스위치 켜짐/꺼짐 */
+  spray_on?: boolean;
+  /** 작물 위 높이 범위(m) */
+  crop_h?: [number, number];
+  /** 논(필지) 위 */
+  in_field?: boolean;
+  /** 이번 작업에서 뿌린 양(L) 이상 */
+  sprayed_min?: number;
+  /** 적정 살포 면적 비율 이상, 미살포 비율 이하 */
+  ok_area_min?: number;
+  under_max?: number;
+  /** 민감 구역(시설하우스 등)으로 날아간 양(mL) 이하 */
+  zone_max_ml?: number;
+  /** 약량 계산 문제·작업 판단 시나리오를 모두 맞혔다 */
+  calc?: boolean;
+  judge?: boolean;
 }
 
 /** 회차·단계가 따르는 코스 방향 종류(🧭) */
@@ -43,13 +65,38 @@ export interface LessonStep {
   variant?: VariantKind;
 }
 
+/** 방제 과정 단계 확인에 쓰는 살포 상태 */
+export interface SprayLive {
+  liquid: number;
+  on: boolean;
+  heightAboveCrop: number;
+  inField: boolean;
+  sprayed: number;
+  okRatio: number;
+  underRatio: number;
+  zoneMl: number;
+  calcPassed: boolean;
+  judgePassed: boolean;
+}
+
 export interface Week {
   week: number;
   id: string;
   title: string;
   summary: string;
   goals: string[];
-  setup: { gps: boolean; wind: WindSetting; display: "all" | "exam"; start: string };
+  setup: {
+    gps: boolean;
+    wind: WindSetting;
+    display: "all" | "exam";
+    /** 시작 지점: 규정팩 지점 이름, 방제 과정은 "pad"(방제 연습장 이착륙장) */
+    start: string;
+    /** 방제: 시작할 때 탱크 약액(L), 속도 연동 유량 */
+    liquid?: number;
+    speed_link?: boolean;
+  };
+  /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
+  tool?: "calc" | "judge";
   guide: string[];
   sticks: StickGuideItem[];
   tips: string[];
@@ -134,7 +181,21 @@ export function weekForVariant(w: Week, v: ExamVariant): Week {
   };
 }
 
-export const curriculum = data as unknown as { title: string; version: string; status: string; weeks: Week[] };
+export interface Course {
+  title: string;
+  version: string;
+  status: string;
+  /** 진도를 저장할 때 쓰는 과정 id(lesson_progress.course) */
+  course: string;
+  weeks: Week[];
+}
+
+export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Course, "course">) } as Course;
+/** 방제 실무 과정(rules/curriculum-spray.json) */
+export const sprayCurriculum = sprayData as unknown as Course;
+/** 회차 id → 과정 id(진도 저장용) */
+export const courseOfWeek = (weekId: string) =>
+  sprayCurriculum.weeks.some((w) => w.id === weekId) ? sprayCurriculum.course : curriculum.course;
 
 /** 단계 확인에 쓰는 지금 상태 */
 export interface LiveState {
@@ -149,6 +210,8 @@ export interface LiveState {
   checklistDone: boolean;
   /** 이번 연습의 기체 점검을 마쳤다(불량 수리 포함) */
   inspected: boolean;
+  /** 방제 과정이면 살포 상태 */
+  spray?: SprayLive;
 }
 
 export interface CheckItem {
@@ -164,6 +227,14 @@ const pointName = (p: string) => (p === "H" ? "이착륙장" : p.startsWith("F_"
 /** 단계 조건을 하나씩 확인해 화면에 보여 줄 목록으로 */
 export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): CheckItem[] {
   const out: CheckItem[] = [];
+  const sp = s.spray;
+  if (c.calc) out.push({ label: "약량 계산 문제 모두 정답", ok: !!sp?.calcPassed });
+  if (c.judge) out.push({ label: "작업 판단 시나리오 모두 정답", ok: !!sp?.judgePassed });
+  if (c.liquid_min !== undefined)
+    out.push({
+      label: `약액 ${c.liquid_min}L 이상 (지금 ${(sp?.liquid ?? 0).toFixed(1)}L)`,
+      ok: (sp?.liquid ?? 0) >= c.liquid_min - 1e-6,
+    });
   if (c.inspect) out.push({ label: "기체 점검(구호) 마침 · 불량은 수리", ok: s.inspected });
   if (c.checklist !== undefined) out.push({ label: "비행 전 점검 완료", ok: s.checklistDone === c.checklist });
   if (c.mode) {
@@ -205,6 +276,41 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   }
   if (c.speed_max !== undefined)
     out.push({ label: `속도 ${c.speed_max}m/s 이하 (지금 ${s.speed.toFixed(1)})`, ok: s.speed <= c.speed_max });
+  if (c.xy) {
+    const d = Math.hypot(s.x - c.xy[0], s.y - c.xy[1]);
+    const name = c.xy[0] === 0 && c.xy[1] === -2 ? "이착륙장" : "목표 지점";
+    out.push({ label: `${name} ${r}m 안 (지금 ${d.toFixed(1)}m)`, ok: d <= r });
+  }
+  if (c.in_field) out.push({ label: "논(필지) 위", ok: !!sp?.inField });
+  if (c.crop_h) {
+    const h = sp?.heightAboveCrop ?? 0;
+    out.push({
+      label: `작물 위 ${c.crop_h[0]}~${c.crop_h[1]}m (지금 ${h.toFixed(1)}m)`,
+      ok: h >= c.crop_h[0] && h <= c.crop_h[1] && s.airborne,
+    });
+  }
+  if (c.spray_on !== undefined)
+    out.push({ label: c.spray_on ? "살포 켜짐" : "살포 꺼짐", ok: !!sp && sp.on === c.spray_on });
+  if (c.sprayed_min !== undefined)
+    out.push({
+      label: `뿌린 양 ${c.sprayed_min}L 이상 (지금 ${(sp?.sprayed ?? 0).toFixed(2)}L)`,
+      ok: (sp?.sprayed ?? 0) >= c.sprayed_min,
+    });
+  if (c.ok_area_min !== undefined)
+    out.push({
+      label: `적정 살포 면적 ${Math.round(c.ok_area_min * 100)}% 이상 (지금 ${Math.round((sp?.okRatio ?? 0) * 100)}%)`,
+      ok: (sp?.okRatio ?? 0) >= c.ok_area_min,
+    });
+  if (c.under_max !== undefined)
+    out.push({
+      label: `미살포 ${Math.round(c.under_max * 100)}% 이하 (지금 ${Math.round((sp?.underRatio ?? 1) * 100)}%)`,
+      ok: (sp?.underRatio ?? 1) <= c.under_max,
+    });
+  if (c.zone_max_ml !== undefined)
+    out.push({
+      label: `시설하우스로 날아간 양 ${c.zone_max_ml}mL 이하 (지금 ${Math.round(sp?.zoneMl ?? 0)}mL)`,
+      ok: (sp?.zoneMl ?? 0) <= c.zone_max_ml,
+    });
   return out;
 }
 

@@ -98,6 +98,8 @@ export type ToWorker =
   | { type: "spraySwitch"; on: boolean }
   | { type: "sprayFlow"; lpm: number }
   | { type: "sprayClear" }
+  | { type: "sprayLink"; on: boolean; planSpeed: number }
+  | { type: "sprayLiquid"; liters: number }
   | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
   | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }

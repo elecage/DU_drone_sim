@@ -1720,3 +1720,58 @@ tr.comment-row td {
 .sc-badge.now {
   background: #2c4a7a;
 }
+
+/* 방제 과정: 약량 계산기·작업 판단 시나리오 */
+.panel.spray-calc,
+.panel.spray-judge {
+  position: relative;
+  width: min(640px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #151b20;
+}
+.spray-calc > .row,
+.spray-judge > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.calc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.calc-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.calc-quiz,
+.judge-cases {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.calc-quiz .row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.calc-quiz input {
+  width: 90px;
+}
+.judge-cases label.choice {
+  display: block;
+  margin: 2px 0;
+}
+.judge-cases ul {
+  margin: 2px 0 4px;
+}
