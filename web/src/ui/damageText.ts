@@ -13,6 +13,8 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   flag: "깃발 기둥",
   water: "물",
   battery: "배터리",
+  wire: "전선",
+  power_pole: "전봇대",
 };
 
 /** 받침(을/를, 과/와)을 고른다 */
@@ -49,6 +51,7 @@ export function crashCause(events: DamageEvent[]): string | null {
   const same = events.filter((e) => Math.abs(e.t - crash.t) < 1e-6);
   if (crash.what === "person") return "사람과 충돌 — 인명 사고";
   if (crash.what === "battery") return "배터리 방전 — 모터가 멈춰 추락";
+  if (crash.what === "wire") return "전선에 프로펠러가 걸려 추락";
   if (crash.what !== "ground")
     return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (${crash.speed.toFixed(1)} m/s)`;
   if (same.some((e) => e.kind === "tip_over")) return "착륙하다 전복";
@@ -66,6 +69,8 @@ export function damageLine(e: DamageEvent): string {
 
 /** 추락 원인 문장 끝에 붙일 조언 */
 export function crashAdvice(cause: string): string {
+  if (cause.startsWith("전선"))
+    return "전선은 가늘어 잘 안 보입니다. 전봇대를 보고 전선이 어디로 지나는지 먼저 확인하고, 전선 아래·옆 5m 안으로는 날지 마세요.";
   if (cause.startsWith("배터리"))
     return "배터리가 귀환 기준(30%) 아래로 내려가면 작업을 멈추고 바로 이착륙장으로 돌아와 배터리를 바꾸세요.";
   if (cause.startsWith("사람")) return "조종자·감독관 쪽으로는 절대 비행하지 않습니다. 시험에서는 즉시 실격입니다.";

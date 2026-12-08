@@ -26,10 +26,19 @@ export function sprayWarnings(
   wind: number,
   inField: boolean,
   pilotDist?: number,
+  /** 다랑이 연습장: 살포 제외 구역(전선 아래) 위인지, 가장 가까운 전선까지 거리(m) */
+  extra: { noSpray?: boolean; wireDist?: number } = {},
 ): SprayWarn[] {
   const { ops: OPS, crop, field } = site();
   const out: SprayWarn[] = [];
   const on = sp[SPRAY.switchOn] > 0.5;
+  // 전선: 살포와 상관없이 5m 안이면 경고(가늘어 잘 안 보이고, 로터가 걸리면 추락)
+  if (extra.wireDist !== undefined && extra.wireDist < 5)
+    out.push({
+      key: "wire",
+      text: `전선까지 ${extra.wireDist.toFixed(1)} m — 전선에서 멀어지세요(로터가 걸리면 추락)`,
+      say: "전선이 가깝습니다. 멀어지세요.",
+    });
   if (on && sp[SPRAY.liquidL] <= 0.01)
     out.push({
       key: "empty",
@@ -45,7 +54,13 @@ export function sprayWarnings(
       text: `풍속 ${wind.toFixed(1)} m/s — ${OPS.wind_max_mps} m/s를 넘으면 살포를 멈춥니다`,
       say: "바람이 너무 셉니다. 살포를 멈추세요.",
     });
-  if (!inField)
+  if (extra.noSpray)
+    out.push({
+      key: "nospray",
+      text: "살포 제외 구역(전선 아래)입니다 — 살포를 끄세요",
+      say: "살포 제외 구역입니다. 살포를 끄세요.",
+    });
+  else if (!inField)
     out.push({
       key: "out",
       text: `${field} 밖에서 뿌리고 있습니다 — 살포를 끄세요`,
@@ -272,7 +287,7 @@ export function SprayResult({
   const { ops: OPS, q: Q, crop, field } = site();
   const pass = sprayPass(s, goal);
   const okMin = goal?.ok ?? Q.pass_ok_area;
-  const underMax = goal?.under ?? Q.pass_under_area;
+  const underMax = goal ? goal.under : Q.pass_under_area;
   const by = goal ? "이번 회차 기준" : "기준";
   const sec = (v: number) => `${v.toFixed(1)}초`;
   const viol: [string, number][] = [
@@ -289,6 +304,8 @@ export function SprayResult({
     viol.push([`조종자와 ${OPS.pilot_range_m[1]}m 넘게 떨어져 살포`, lg.far_s ?? 0]);
   }
   if (OPS.contour_tol_deg !== undefined) viol.push(["등고선을 가로질러(비탈 위아래로) 살포", lg.across_s ?? 0]);
+  if (site().map.no_spray?.length) viol.push(["살포 제외 구역(전선 아래) 살포", lg.nospray_s ?? 0]);
+  if (site().map.wires?.length) viol.push(["전선 3m 안으로 접근(살포와 상관없이)", lg.near_wire_s ?? 0]);
   return (
     <div className="panel result spray-result" role="dialog" aria-label="살포 결과">
       <div className="row">
@@ -321,11 +338,14 @@ export function SprayResult({
           </tr>
           <tr>
             <td>미살포(목표의 {pct(Q.under_ratio)} 미만)</td>
-            <td className={s.under_ratio <= underMax ? "num" : "num bad"}>
+            {/* 회차 기준에 미살포가 없으면(그 회차는 적정 면적만 본다) 기준을 붙이지 않는다 */}
+            <td className={underMax === undefined || s.under_ratio <= underMax ? "num" : "num bad"}>
               {pct(s.under_ratio)}{" "}
-              <span className="muted">
-                ({by} {pct(underMax)} 이하)
-              </span>
+              {underMax !== undefined && (
+                <span className="muted">
+                  ({by} {pct(underMax)} 이하)
+                </span>
+              )}
             </td>
           </tr>
           <tr>

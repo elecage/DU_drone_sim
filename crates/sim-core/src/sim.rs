@@ -222,6 +222,18 @@ impl Sim {
                 DT,
             );
             self.airframe.mass_kg = sp.mass_kg();
+            // 전선: 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 걸려 추락
+            if !sp.map.wires.is_empty() && !self.state.crashed && !self.state.on_ground {
+                let reach = self
+                    .layout
+                    .iter()
+                    .map(|m| m.x.hypot(m.y))
+                    .fold(0.0, f64::max)
+                    + self.airframe.rotors.prop_diameter_m * 0.5;
+                if sp.wire_distance(self.state.position) < reach {
+                    self.damage.wire_strike(&mut self.state, t_now);
+                }
+            }
             // 배터리: 시동이 걸려 있으면 추력만큼(정찰과 같은 모델), 꺼져 있으면 전자 장비만
             if sp.cfg.battery_wh.is_some() {
                 let p = if self.controller.armed {

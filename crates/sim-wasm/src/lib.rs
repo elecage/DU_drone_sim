@@ -770,10 +770,44 @@ impl WasmSim {
         self.sim.terrain = terrain;
         self.sim.terrain_t0 = -(self.sim.tick as f64 * DT);
         self.sim.airframe.mass_kg = sp.mass_kg();
+        // 전봇대: 전선 양끝(겹치면 하나)마다 지면에서 전선 위 1m까지 기둥(충돌 장애물)
+        let mut poles: Vec<sim_core::damage::Obstacle> = vec![];
+        for w in &sp.map.wires {
+            for p in [w.a, w.b] {
+                if poles.iter().any(|o| (o.x - p[0]).hypot(o.y - p[1]) < 0.5) {
+                    continue;
+                }
+                let g = sp.ground_at(p[0], p[1]);
+                poles.push(sim_core::damage::Obstacle {
+                    kind: sim_core::damage::ObstacleKind::PowerPole,
+                    base: g - 0.5,
+                    x: p[0],
+                    y: p[1],
+                    radius: 0.2,
+                    height: g + w.height_m + 1.0,
+                });
+            }
+        }
         self.sim.spray = Some(sp);
-        self.obstacles.clear();
-        self.sim.obstacles.clear();
+        self.obstacles = poles.clone();
+        self.sim.obstacles = poles;
         Ok(())
+    }
+
+    /// 전선 모양(JSON): [[[x, y, 고도]…]…] — 전선마다 처진 꺾은선. 전선이 없으면 []
+    pub fn spray_wires(&self) -> Result<String, JsError> {
+        let lines: Vec<Vec<[f64; 3]>> = self
+            .sim
+            .spray
+            .as_ref()
+            .map(|sp| {
+                sp.wire_lines()
+                    .iter()
+                    .map(|l| l.iter().map(|p| [p.x, p.y, p.z]).collect())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(serde_json::to_string(&lines)?)
     }
 
     /// 실기시험으로 돌아간다: 살포 장치를 떼고 원래 무게(약제 가득)로

@@ -366,6 +366,19 @@ impl Terrain {
                         * smoothstep(sy + 50.0, sy + 70.0, y);
                     dike + (1.0 - smoothstep(sy + 6.0, sy + 14.0, y)) * 0.0 + flat - ch - ch2
                 }
+                "terrace" => {
+                    // 다랑이(계단식 논): 출발점 북쪽 8m부터 깊이 11m 논이 5단, 단마다 1.6m 높아지는 논둑(경사 약 1.5m),
+                    // 단 안은 평평하고 맨 위 뒤로는 완만한 언덕
+                    let d = y - (sy + 8.0);
+                    let steps: f64 = (0..5)
+                        .map(|i| {
+                            1.6 * smoothstep(i as f64 * 11.0 - 0.75, i as f64 * 11.0 + 0.75, d)
+                        })
+                        .sum();
+                    let hill = 0.12 * (d - 55.0).max(0.0)
+                        + 0.4 * noise(seed, x, y, 30.0) * smoothstep(55.0, 70.0, d);
+                    steps + hill
+                }
                 "pest" => {
                     // 임도(출발점 줄)에서 북쪽으로 오르는 산비탈(기울기 약 0.27 ≈ 15°, 부드럽게 시작),
                     // 동쪽으로 살짝 기울고, 동쪽 95m에 소계곡, 위쪽은 봉우리·골이 생긴다. 남쪽(밭·마을)은 평평

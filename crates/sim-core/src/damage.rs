@@ -52,6 +52,10 @@ pub enum ObstacleKind {
     Water = 9,
     /// 배터리 방전: 모터가 멈춰 추락
     Battery = 10,
+    /// 전선: 프로펠러가 걸려 추락
+    Wire = 11,
+    /// 전봇대
+    PowerPole = 12,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -185,6 +189,12 @@ impl Damage {
             speed,
             motor,
         });
+    }
+
+    /// 프로펠러가 전선에 걸림: 추락
+    pub fn wire_strike(&mut self, s: &mut BodyState, t: f64) {
+        let speed = s.velocity.length();
+        self.crash(s, t, ObstacleKind::Wire, speed);
     }
 
     /// 날고 있는데 배터리가 다 됨: 모터가 멈춰 추락

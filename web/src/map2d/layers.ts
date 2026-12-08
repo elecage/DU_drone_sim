@@ -58,6 +58,28 @@ export function drawSprayOutlines(ctx: CanvasRenderingContext2D, v: MapView, m: 
       drawText(ctx, v, c[0], c[1], f.name, { color: "rgba(255,255,255,0.75)", font: "bold 12px system-ui" });
     }
   }
+  // 살포 제외 구역(전선 아래): 빨간 빗금 테두리
+  for (const z of m.no_spray ?? []) {
+    drawPoly(ctx, v, z.polygon, { fill: "rgba(220,40,40,0.18)", stroke: "#ff5a5a", width: 1.5, dash: [5, 3] });
+    if (labels) {
+      const c = center(z.polygon);
+      drawText(ctx, v, c[0], c[1], "🚫 살포 제외", { color: "#ffb0b0", font: "bold 11px system-ui" });
+    }
+  }
+  // 전선(검은 선)과 전봇대(점)
+  for (const w of m.wires ?? []) {
+    const [ax, ay] = v.px(w.a[0], w.a[1]);
+    const [bx, by] = v.px(w.b[0], w.b[1]);
+    ctx.save();
+    ctx.strokeStyle = "#111";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.restore();
+    for (const p of [w.a, w.b]) drawMark(ctx, v, p[0], p[1], { r: 3, fill: "#bbb", stroke: "#111" });
+  }
   for (const z of m.zones) {
     drawPoly(ctx, v, z.polygon, { stroke: "#ff8c42", width: 1.5, dash: [4, 3] });
     if (labels) {

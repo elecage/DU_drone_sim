@@ -4,10 +4,12 @@ import paddyMapJson from "../../../maps/practice-paddy.json";
 import paddyRulesJson from "../../../rules/spray-basic.json";
 import forestMapJson from "../../../maps/forest-pest.json";
 import forestRulesJson from "../../../rules/forest-pest.json";
+import terraceMapJson from "../../../maps/terrace-paddy.json";
 import type { SprayMap } from "../scene/sprayfield";
 import type { SprayStats } from "../sim/protocol";
 
-export type SpraySiteId = "spray" | "forest";
+/** spray: 평지 논, forest: 산림(산비탈 임분), terrace: 다랑이(계단식 논)·전선 */
+export type SpraySiteId = "spray" | "forest" | "terrace";
 
 export interface SprayOps {
   wind_max_mps: number;
@@ -34,6 +36,10 @@ export interface SprayGoal {
   ok?: number;
   under?: number;
   zoneMl?: number;
+  /** 살포 제외 구역(전선 아래) 살포 시간 상한(s) */
+  nosprayMaxS?: number;
+  /** 전선 3m 안 접근 시간 상한(s) */
+  nearWireMaxS?: number;
 }
 
 export interface SpraySite {
@@ -82,6 +88,7 @@ const make = (
 export const SPRAY_SITES: Record<SpraySiteId, SpraySite> = {
   spray: make("spray", paddyMapJson, paddyRulesJson as never, "작물", "필지", "시설하우스"),
   forest: make("forest", forestMapJson, forestRulesJson as never, "수관", "방제구역", "민감 구역"),
+  terrace: make("terrace", terraceMapJson, paddyRulesJson as never, "작물", "필지", "수로"),
 };
 
 let current: SpraySite = SPRAY_SITES.spray;
@@ -129,6 +136,8 @@ export function sprayPass(s: SprayStats, goal?: SprayGoal | null) {
   return (
     (goal.ok === undefined || s.ok_ratio >= goal.ok) &&
     (goal.under === undefined || s.under_ratio <= goal.under) &&
-    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl)
+    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl) &&
+    (goal.nosprayMaxS === undefined || (s.log.nospray_s ?? 0) <= goal.nosprayMaxS) &&
+    (goal.nearWireMaxS === undefined || (s.log.near_wire_s ?? 0) <= goal.nearWireMaxS)
   );
 }
