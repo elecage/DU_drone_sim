@@ -3,6 +3,7 @@ import type { SprayMap } from "../scene/sprayfield";
 import { rateColor } from "../scene/sprayfield";
 import type { FpvCourse } from "../scene/fpvfield";
 import type { SearchMap } from "../scene/searchfield";
+import { waterLevel, type TerrainInfo } from "../scene/terrainview";
 import type { ReconMap } from "../scene/reconfield";
 import {
   boundsOf,
@@ -127,10 +128,17 @@ export function drawSearch(
   v: MapView,
   m: SearchMap,
   seen?: { grid: Uint8Array; info: GridInfo } | null,
+  terrain?: { info: TerrainInfo; heights: Float32Array } | null,
+  time = 0,
 ) {
-  drawPoly(ctx, v, m.area, { fill: "rgba(90,120,60,0.5)", stroke: "#f4f1de", width: 1.5 });
+  if (terrain) drawTerrain(ctx, v, terrain.info, terrain.heights, time);
+  drawPoly(ctx, v, m.area, {
+    fill: terrain ? undefined : "rgba(90,120,60,0.5)",
+    stroke: "#f4f1de",
+    width: 1.5,
+  });
   if (seen) drawGrid(ctx, v, seen.info, (k) => (seen.grid[k] ? [70, 140, 255, 110] : null));
-  for (const [x, y, , h] of m.trees) {
+  for (const [x, y, , h] of m.trees ?? []) {
     const [, py0] = v.px(0, 0);
     const [, py1] = v.px(0, Math.max(1.2, h * 0.25));
     drawMark(ctx, v, x, y, { r: Math.max(2, Math.abs(py0 - py1)), fill: "#2e5a2a", stroke: "rgba(0,0,0,0.3)" });
@@ -143,6 +151,49 @@ export function drawSearch(
     font: "bold 8px system-ui",
   });
   drawMark(ctx, v, m.pilot[0], m.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
+}
+
+/** 지형: 높이 음영(높을수록 밝게, 10m 등고선), 물(밀물 수면), 나무(소나무 짙은 초록·참나무 밝은 초록) */
+export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: TerrainInfo, h: Float32Array, time: number) {
+  const w = t.nx + 1;
+  const wl = waterLevel(t, time);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const z of h) {
+    lo = Math.min(lo, z);
+    hi = Math.max(hi, z);
+  }
+  const span = Math.max(1, hi - lo);
+  const base: Record<string, [number, number, number]> = {
+    forest: [70, 95, 55],
+    coast: [190, 175, 130],
+    tidal: [95, 88, 75],
+    river: [105, 130, 75],
+  };
+  const [br, bg, bb] = base[t.kind] ?? [90, 110, 70];
+  drawGrid(ctx, v, { x0: t.x0, y0: t.y0, cell: t.cell, nx: t.nx, ny: t.ny }, (k) => {
+    const i = k % t.nx;
+    const j = Math.floor(k / t.nx);
+    const z = h[j * w + i];
+    if (z < wl) {
+      const d = Math.min(1, (wl - z) / 4);
+      return [Math.round(70 - 40 * d), Math.round(120 - 40 * d), Math.round(150 + 30 * d), 255];
+    }
+    const k2 = 0.7 + 0.45 * ((z - lo) / span);
+    // 10m 등고선
+    const contour = Math.abs(((z % 10) + 10) % 10) < 0.35 && t.kind === "forest";
+    const f = contour ? 0.75 : k2;
+    return [Math.min(255, br * f), Math.min(255, bg * f), Math.min(255, bb * f), 255];
+  });
+  // 나무(많으면 작게)
+  const r = Math.max(1, Math.min(3, v.scale * 1.5));
+  ctx.globalAlpha = 0.85;
+  for (const [x, y, , , , , kind] of t.trees) {
+    const [px, py] = v.px(x, y);
+    ctx.fillStyle = kind === 0 ? "#1f3d22" : "#3d6a2c";
+    ctx.fillRect(px - r / 2, py - r / 2, r, r);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ── 정찰 ──

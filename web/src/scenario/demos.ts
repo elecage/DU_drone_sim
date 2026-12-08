@@ -6,12 +6,19 @@ import type { ReconMap } from "../scene/reconfield";
 type Op = Record<string, unknown>;
 type XY = [number, number];
 
-/** 수색 데모 높이(m): 나무(최고 8m) 위 */
+/** 수색 데모 높이(m): 평지에서는 나무(최고 8m) 위 12m. 지형이 있으면 지면·나무 꼭대기보다 이만큼 위 */
 const SEARCH_ALT = 12;
+const CLEARANCE = 7;
+
+/** 지형 위 장애물 꼭대기 높이(지면 또는 근처 나무 꼭대기) */
+export type TopAt = (x: number, y: number) => number;
 /** 평행 탐색 줄 간격(m): 12m 높이에서 70° 숙인 카메라가 알아볼 수 있게 덮는 폭보다 조금 좁게 */
 const LEG_SPACING = 20;
 
 export interface SearchDemoOptions {
+  /** 지형이 있으면: 지면·나무 꼭대기 높이, 지면(물이면 수면) 높이 */
+  top?: TopAt;
+  ground?: (x: number, y: number) => number;
   /** 평행 탐색 줄 수(0 = 하지 않음, 큰 수 = 구역 전체) */
   legs: number;
   /** 보고할 실종자 수(앞에서부터) */
@@ -24,30 +31,57 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
   const xs = map.area.map((p) => p[0]);
   const ys = map.area.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // 높이: 지형이 있으면 지나는 길에서 가장 높은 장애물(지면·나무) 위 CLEARANCE m(기압 고도)
+  const top = o.top;
+  const altOver = (pts: [number, number][]) =>
+    top ? Math.max(SEARCH_ALT, ...pts.map(([x, y]) => top(x, y) + CLEARANCE)) : SEARCH_ALT;
+  const along = (a: [number, number], b: [number, number]) => {
+    const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
+    return Array.from(
+      { length: n + 1 },
+      (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n] as [number, number],
+    );
+  };
+  let here: [number, number, number] = [map.start[0], map.start[1], 0];
+  const alt0 = altOver(along(map.start, [map.start[0], map.start[1] + 15]));
   const ops: Op[] = [
     { op: "start", xy: map.start, heading: 0 },
-    { op: "takeoff", alt: SEARCH_ALT, label: `나무 위 ${SEARCH_ALT}m까지 상승` },
+    { op: "takeoff", alt: alt0, label: `${top ? "나무·지형" : "나무"} 위 ${Math.round(alt0)}m까지 상승` },
     { op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal },
   ];
-  const fly = (to: [number, number, number], label: string) => ops.push({ op: "fly", to, speed: 5, label });
+  here = [map.start[0], map.start[1], alt0];
+  const fly = (to: [number, number], label: string, speed = 5) => {
+    // 오를 곳은 먼저 오르고 가고, 내릴 곳은 가서 내린다(장애물 위로만 지나게)
+    const z = altOver(along([here[0], here[1]], to));
+    if (z > here[2] + 0.5) ops.push({ op: "alt", z, label: "지형·나무 위로 상승" });
+    ops.push({ op: "fly", to: [to[0], to[1], Math.max(z, here[2])], speed, label });
+    here = [to[0], to[1], Math.max(z, here[2])];
+    const zEnd = altOver(along(to, to));
+    if (zEnd < here[2] - 3) {
+      ops.push({ op: "alt", z: zEnd, label: "알맞은 높이로" });
+      here[2] = zEnd;
+    }
+  };
   const lines: number[] = [];
   for (let x = x0 + LEG_SPACING / 2; x < x1; x += LEG_SPACING) lines.push(x);
   lines.slice(0, Math.max(0, o.legs)).forEach((x, i) => {
     const [a, b] = i % 2 === 0 ? [y0 + 3, y1 - 3] : [y1 - 3, y0 + 3];
-    fly([x, a, SEARCH_ALT], `${i + 1}번째 줄 시작점으로`);
-    fly([x, b, SEARCH_ALT], `${i + 1}번째 줄 탐색(카메라 70° 아래)`);
+    fly([x, a], `${i + 1}번째 줄 시작점으로`);
+    fly([x, b], `${i + 1}번째 줄 탐색(카메라 70° 아래)`);
   });
   targets.slice(0, Math.max(0, o.reports)).forEach((t, i) => {
-    // 실종자 남쪽 11m → 10m로 조금 다가가며 기수를 북쪽(실종자)으로, 짐벌을 실종자에게
-    fly([t[0], t[1] - 11, SEARCH_ALT], `${i + 1}번째 실종자 쪽으로`);
-    ops.push({ op: "fly", to: [t[0], t[1] - 10, SEARCH_ALT], speed: 1, label: "기수를 실종자에게" });
-    const pitch = Math.round((Math.atan2(SEARCH_ALT + 0.2, 10) * 180) / Math.PI);
+    // 실종자 남쪽 7m 위로 가서 기수를 북쪽(실종자)으로, 짐벌을 실종자에게(나무 사이로 보이게 가파르게)
+    const d = top ? 6 : 10;
+    fly([t[0], t[1] - d - 1], `${i + 1}번째 실종자 쪽으로`);
+    fly([t[0], t[1] - d], "기수를 실종자에게", 1);
+    const tz = o.ground ? o.ground(t[0], t[1]) + 0.3 : 0;
+    const pitch = Math.round((Math.atan2(here[2] + 0.2 - tz, d) * 180) / Math.PI);
     ops.push({ op: "camera", pitch, zoom: 2, thermal: !!o.thermal });
     ops.push({ op: "hover", s: 2, label: "화면 가운데 조준선에 실종자를 맞춤" });
     ops.push({ op: "report", label: "📍 발견 보고" });
     ops.push({ op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal });
   });
-  fly([map.start[0], map.start[1], SEARCH_ALT], "출발점 상공으로 귀환");
+  fly([map.start[0], map.start[1]], "출발점 상공으로 귀환");
   ops.push({ op: "land", label: "착륙" });
   return ops;
 }
@@ -103,7 +137,10 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
 /** 회차 데모의 표시를 풀어 쓴다(표시가 없으면 그대로) */
 export function expandDemo(
   demo: unknown[],
-  ctx: { search?: { map: SearchMap; targets: XY[] }; recon?: ReconMap },
+  ctx: {
+    search?: { map: SearchMap; targets: XY[]; top?: TopAt; ground?: (x: number, y: number) => number };
+    recon?: ReconMap;
+  },
 ): unknown[] {
   return demo.flatMap((raw) => {
     const op = raw as Op;
@@ -112,6 +149,8 @@ export function expandDemo(
         legs: Number(op.legs ?? 0),
         reports: Number(op.reports ?? 0),
         thermal: !!op.thermal,
+        top: ctx.search.top,
+        ground: ctx.search.ground,
       });
     if (op.op === "recon_demo" && ctx.recon) return reconDemoOps(ctx.recon, { observe: op.observe !== false });
     return [raw];

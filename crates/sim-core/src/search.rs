@@ -6,6 +6,7 @@
 
 use crate::damage::{Obstacle, ObstacleKind};
 use crate::spray::inside;
+use crate::terrain::{Terrain, TerrainSpec};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +22,8 @@ pub struct SearchMap {
     /// 커버리지 격자 칸 크기(m)
     #[serde(default = "default_cell")]
     pub cell_m: f64,
-    /// 대상이 숨을 수 있는 자리 후보(이 중 `target_count`개를 고른다)
+    /// 대상이 숨을 수 있는 자리 후보(이 중 `target_count`개를 고른다). 비어 있으면 지형이 고른 자리
+    #[serde(default)]
     pub candidates: Vec<[f64; 2]>,
     pub target_count: usize,
     /// 나무: [x, y, 줄기 반지름(충돌), 높이]
@@ -33,6 +35,12 @@ pub struct SearchMap {
     /// 발견 보고로 인정하는 조준점-대상 거리(m)
     #[serde(default = "default_report")]
     pub report_radius_m: f64,
+    /// 지형(산림·해안·갯벌·강). 없으면 평평한 땅
+    #[serde(default)]
+    pub terrain: Option<TerrainSpec>,
+    /// 지형 이름(화면용)
+    #[serde(default)]
+    pub terrain_name: String,
 }
 
 fn default_cell() -> f64 {
@@ -54,6 +62,7 @@ impl SearchMap {
             .iter()
             .map(|t| Obstacle {
                 kind: ObstacleKind::Tree,
+                base: 0.0,
                 x: t[0],
                 y: t[1],
                 radius: t[2],
@@ -70,6 +79,9 @@ pub struct Camera {
     pub pitch_deg: f64,
     /// 줌 배율(1 이상)
     pub zoom: f64,
+    /// 열화상(숲에서는 잎 사이로 사람의 열이 일부 보인다)
+    #[serde(default)]
+    pub thermal: bool,
 }
 
 impl Default for Camera {
@@ -77,6 +89,7 @@ impl Default for Camera {
         Self {
             pitch_deg: 45.0,
             zoom: 1.0,
+            thermal: false,
         }
     }
 }
@@ -106,9 +119,34 @@ pub fn aim_point(pos: DVec3, heading_rad: f64, cam: Camera) -> Option<[f64; 2]> 
     Some([p.x, p.y])
 }
 
+/// 조준점(화면 가운데가 닿는 곳): 지형이 있으면 지면·수면을 따라가 처음 닿는 점
+pub fn aim_point_on(
+    pos: DVec3,
+    heading_rad: f64,
+    cam: Camera,
+    terrain: Option<&Terrain>,
+    t: f64,
+) -> Option<[f64; 3]> {
+    match terrain {
+        None => aim_point(pos, heading_rad, cam).map(|p| [p[0], p[1], 0.0]),
+        Some(tr) => {
+            let (f, _, _) = axes(heading_rad, cam.pitch_deg);
+            if f.z >= -1e-3 {
+                return None;
+            }
+            tr.ray_hit([pos.x, pos.y, pos.z], [f.x, f.y, f.z], t, 600.0)
+        }
+    }
+}
+
 /// 점 `p`(지면)가 지금 카메라 화면 안에 `range` 거리 안으로 들어오는지(정찰·감시도 쓴다)
 pub fn camera_sees(pos: DVec3, heading_rad: f64, cam: Camera, p: [f64; 2], range: f64) -> bool {
-    let d = DVec3::new(p[0], p[1], 0.0) - pos;
+    camera_sees3(pos, heading_rad, cam, [p[0], p[1], 0.0], range)
+}
+
+/// 점 `p`(높이 포함)가 화면 안·`range` 안인지(가림은 따로)
+pub fn camera_sees3(pos: DVec3, heading_rad: f64, cam: Camera, p: [f64; 3], range: f64) -> bool {
+    let d = DVec3::from(p) - pos;
     if d.length() > range {
         return false;
     }
@@ -172,6 +210,9 @@ pub struct SearchRun {
     area_cells: usize,
     seen_cells: usize,
     ticks: u32,
+    /// 지형(높이·물·나무), 지금 시각(밀물 수면)
+    terrain: Option<std::sync::Arc<Terrain>>,
+    t: f64,
 }
 
 /// 몇 스텝마다 시야를 계산할지(1kHz → 10Hz)
@@ -180,6 +221,20 @@ const VIEW_EVERY: u32 = 100;
 impl SearchRun {
     /// `seed`로 후보 자리 중 대상 자리를 고른다(같은 seed면 같은 자리)
     pub fn new(map: SearchMap, seed: u64) -> Self {
+        Self::with_terrain(map, seed, None)
+    }
+
+    /// 지형이 있으면 후보 자리를 지형이 고른 곳에서 뽑고, 시야·가림·조준점을 지형으로 판단한다
+    pub fn with_terrain(
+        mut map: SearchMap,
+        seed: u64,
+        terrain: Option<std::sync::Arc<Terrain>>,
+    ) -> Self {
+        if map.candidates.is_empty() {
+            if let Some(t) = &terrain {
+                map.candidates = t.candidates.clone();
+            }
+        }
         let xs = map.area.iter().map(|p| p[0]);
         let ys = map.area.iter().map(|p| p[1]);
         let x0 = xs.clone().fold(f64::MAX, f64::min);
@@ -235,7 +290,22 @@ impl SearchRun {
             area_cells,
             seen_cells: 0,
             ticks: 0,
+            terrain,
+            t: 0.0,
         }
+    }
+
+    /// 대상(사람)이 보이는 점: 지면·수면 0.3m 위
+    fn target_point(&self, p: [f64; 2]) -> [f64; 3] {
+        match &self.terrain {
+            Some(tr) => [p[0], p[1], tr.target_z(p[0], p[1], self.t)],
+            None => [p[0], p[1], 0.0],
+        }
+    }
+
+    /// 지금 지형(없으면 None)
+    pub fn terrain(&self) -> Option<&Terrain> {
+        self.terrain.as_deref()
     }
 
     pub fn grid_info(&self) -> (f64, f64, f64, usize, usize) {
@@ -247,13 +317,26 @@ impl SearchRun {
         self.map.detect_range_m * self.camera.zoom.max(1.0)
     }
 
-    /// 점이 지금 카메라 화면 안에 알아볼 수 있게 들어오는지
+    /// 점이 지금 카메라 화면 안에 알아볼 수 있게 들어오는지(지형이 있으면 나무 수관에 가리지 않을 때만)
     fn in_view(&self, pos: DVec3, heading_rad: f64, p: [f64; 2], range: f64) -> bool {
-        camera_sees(pos, heading_rad, self.camera, p, range)
+        let q = self.target_point(p);
+        if !camera_sees3(pos, heading_rad, self.camera, q, range) {
+            return false;
+        }
+        match &self.terrain {
+            Some(tr) => !tr.occluded([pos.x, pos.y, pos.z - 0.2], q, self.camera.thermal),
+            None => true,
+        }
     }
 
     /// 매 스텝: 날고 있으면 10Hz로 카메라 시야 안의 칸을 "봄"으로 표시한다
     pub fn step(&mut self, pos: DVec3, heading_rad: f64, airborne: bool) {
+        self.step_at(self.t + 0.001, pos, heading_rad, airborne);
+    }
+
+    /// 시각 `t`(밀물 수면)와 함께 한 스텝
+    pub fn step_at(&mut self, t: f64, pos: DVec3, heading_rad: f64, airborne: bool) {
+        self.t = t;
         self.ticks += 1;
         if self.ticks < VIEW_EVERY {
             return;
@@ -294,7 +377,8 @@ impl SearchRun {
     /// 발견 보고: 조준점 가까이(report_radius_m)에 아직 못 찾은 대상이 있고 알아볼 수 있는 거리 안이면 발견, 아니면 오보.
     /// 맞힌 대상 번호(오보·하늘이면 None)
     pub fn report(&mut self, t: f64, pos: DVec3, heading_rad: f64) -> Option<usize> {
-        let aim = aim_point(pos, heading_rad, self.camera)?;
+        let a3 = aim_point_on(pos, heading_rad, self.camera, self.terrain(), self.t)?;
+        let aim = [a3[0], a3[1]];
         let range = self.detect_range();
         let hit = self
             .targets
@@ -359,6 +443,7 @@ mod tests {
         let cam = Camera {
             pitch_deg: 90.0,
             zoom: 1.0,
+            thermal: false,
         };
         let p = aim_point(DVec3::new(3.0, 4.0, 10.0), 90f64.to_radians(), cam).unwrap();
         assert!((p[0] - 3.0).abs() < 1e-6 && (p[1] - 4.0).abs() < 1e-6);
@@ -366,6 +451,7 @@ mod tests {
         let flat = Camera {
             pitch_deg: 0.0,
             zoom: 1.0,
+            thermal: false,
         };
         assert!(aim_point(DVec3::new(0.0, 0.0, 10.0), 0.0, flat).is_none());
     }
@@ -389,6 +475,7 @@ mod tests {
         run.camera = Camera {
             pitch_deg: 90.0,
             zoom: 1.0,
+            thermal: false,
         };
         let pos = DVec3::new(g[0] + 1.0, g[1], 20.0);
         for _ in 0..200 {
@@ -408,6 +495,56 @@ mod tests {
         assert_eq!(run.report(3.0, pos, 0.0), None);
     }
 
+    /// 지형 위 수색: 조준점은 비탈 지면에 닿고, 나무 수관 밑은 비스듬히 보면 가려진다(열화상은 덜 가려짐)
+    #[test]
+    fn terrain_aim_and_canopy_occlusion() {
+        let map = SearchMap::from_json(include_str!("../../../maps/search-forest.json")).unwrap();
+        let mut spec = map.terrain.clone().unwrap();
+        spec.start = map.start;
+        let terrain = std::sync::Arc::new(Terrain::generate(&spec));
+        let mut run = SearchRun::with_terrain(map, 3, Some(terrain.clone()));
+        assert_eq!(run.targets.len(), 3, "지형이 고른 후보에서 3명");
+        // 비탈 위 30m에서 바로 아래를 보면 조준점은 그 지면 높이
+        let (x, y) = (10.0, 150.0);
+        let g = terrain.height(x, y);
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+            thermal: false,
+        };
+        let aim = aim_point_on(
+            DVec3::new(x, y, g + 30.0),
+            0.0,
+            run.camera,
+            Some(&terrain),
+            0.0,
+        )
+        .unwrap();
+        assert!(
+            (aim[2] - g).abs() < 0.6,
+            "조준점 높이 {} 지면 {}",
+            aim[2],
+            g
+        );
+        // 수관 바로 밑 사람: 비스듬히(30m 떨어져 낮게) 보면 가려진다
+        let tr = terrain
+            .trees
+            .iter()
+            .find(|t| t.crown_r > 2.5)
+            .copied()
+            .unwrap();
+        let under = [tr.x + 0.8, tr.y, terrain.height(tr.x + 0.8, tr.y) + 0.3];
+        let eye = [tr.x, tr.y - 25.0, under[2] + tr.crown_bottom + 2.0];
+        assert!(
+            terrain.occluded(eye, under, false),
+            "가시광은 수관에 가려짐"
+        );
+        assert!(
+            !terrain.occluded(eye, under, true) || tr.crown_r * 0.6 > 0.8,
+            "열화상은 덜 가려짐"
+        );
+    }
+
     #[test]
     fn lawnmower_pattern_covers_most_of_the_area() {
         // 평행 수색: 고도 25m, 30° 아래 대신 바로 아래(90°)·줌 1, 줄 간격 = 화면 폭보다 조금 좁게
@@ -416,6 +553,7 @@ mod tests {
         run.camera = Camera {
             pitch_deg: 90.0,
             zoom: 1.0,
+            thermal: false,
         };
         let alt = 25.0;
         let width = 2.0 * alt * (HFOV_DEG / 2.0).to_radians().tan();

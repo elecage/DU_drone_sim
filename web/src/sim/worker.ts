@@ -212,8 +212,17 @@ async function handle(msg: ToWorker) {
         if (sim) post({ type: "reconStats", stats: JSON.parse(sim.recon_stats()) });
         break;
       case "searchCamera":
-        sim?.search_camera(msg.pitch, msg.zoom);
+        sim?.search_camera(msg.pitch, msg.zoom, msg.thermal);
         break;
+      case "searchTerrain": {
+        if (!sim) break;
+        const heights = sim.search_terrain_heights();
+        ctx.postMessage(
+          { type: "searchTerrain", info: JSON.parse(sim.search_terrain()), heights } satisfies FromWorker,
+          [heights.buffer],
+        );
+        break;
+      }
       case "searchReport":
         if (sim) post({ type: "searchReport", result: sim.search_report() });
         break;

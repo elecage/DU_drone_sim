@@ -48,6 +48,8 @@ pub enum ObstacleKind {
     Building = 7,
     /// FPV 코스의 깃발 기둥(슬라럼)
     Flag = 8,
+    /// 물(바다·강·밀물): 물에 닿으면 추락
+    Water = 9,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -69,6 +71,8 @@ pub enum DamageKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Obstacle {
     pub kind: ObstacleKind,
+    /// 밑동 높이(m, 지형 위 나무·수관). 지면 장애물은 0
+    pub base: f64,
     pub x: f64,
     pub y: f64,
     pub radius: f64,
@@ -98,6 +102,7 @@ pub fn field_obstacles(
     for c in cones {
         v.push(Obstacle {
             kind: ObstacleKind::Cone,
+            base: 0.0,
             x: c[0],
             y: c[1],
             radius: 0.14,
@@ -105,6 +110,7 @@ pub fn field_obstacles(
         });
         v.push(Obstacle {
             kind: ObstacleKind::Pole,
+            base: 0.0,
             x: c[0],
             y: c[1],
             radius: 0.03,
@@ -113,6 +119,7 @@ pub fn field_obstacles(
     }
     v.push(Obstacle {
         kind: ObstacleKind::Windsock,
+        base: 0.0,
         x: field_w / 2.0 - 2.0,
         y: -12.0,
         radius: 0.05,
@@ -124,6 +131,7 @@ pub fn field_obstacles(
     ] {
         v.push(Obstacle {
             kind: ObstacleKind::Person,
+            base: 0.0,
             x,
             y,
             radius: 0.25,
@@ -201,6 +209,7 @@ impl Damage {
         layout: &[MotorPos],
         obstacles: &[Obstacle],
         t: f64,
+        ground: f64,
     ) {
         let n = layout.len();
         let prop_r = a.rotors.prop_diameter_m * 0.5;
@@ -212,7 +221,11 @@ impl Damage {
         if let Some(im) = s.impact.take() {
             let speed = im.vz.hypot(im.vh);
             if !s.crashed {
-                if im.vz > CRASH_VZ_MPS {
+                if im.water {
+                    // 물에 내려앉거나 떨어지면 전기 장치가 잠겨 추락(회수 불가)
+                    lay_down(s, a, &im);
+                    self.crash(s, t, ObstacleKind::Water, speed);
+                } else if im.vz > CRASH_VZ_MPS {
                     // 세게 떨어지면 다리·프로펠러가 부러지고 넘어진다
                     lay_down(s, a, &im);
                     for i in 0..n {
@@ -243,7 +256,7 @@ impl Damage {
             let sin_tilt = (1.0 - up.z * up.z).max(0.0).sqrt();
             for (i, m) in layout.iter().enumerate() {
                 let low = motor_world(s, m).z - prop_r * sin_tilt;
-                if low < 0.0 && s.motor_w[i] > PROP_SPIN_RAD_S {
+                if low < ground && s.motor_w[i] > PROP_SPIN_RAD_S {
                     let speed = s.velocity.length();
                     self.break_prop(s, t, i, ObstacleKind::Ground, speed);
                 }
@@ -272,7 +285,7 @@ impl Damage {
             let mut hit = false;
             for (i, m) in layout.iter().enumerate() {
                 let p = motor_world(s, m);
-                if p.z > 0.0
+                if p.z > o.base.max(ground)
                     && p.z < o.height + 0.05
                     && (p.x - o.x).hypot(p.y - o.y) < prop_r + o.radius
                     && s.motor_w[i] > PROP_SPIN_RAD_S
@@ -282,7 +295,8 @@ impl Damage {
                     hit = true;
                 }
             }
-            let body_hit = skid_z < o.height && d < BODY_RADIUS_M + o.radius;
+            let body_hit =
+                skid_z < o.height && s.position.z + 0.1 > o.base && d < BODY_RADIUS_M + o.radius;
             let entering = body_hit && !self.touching[k];
             self.touching[k] = body_hit;
             if !(hit || entering) {

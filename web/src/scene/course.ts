@@ -85,6 +85,12 @@ export class Course {
     for (const m of this.examMeshes) m.setEnabled(on);
   }
 
+  /** 평평한 바닥(시험장·주변 풀밭): 지형이 있는 연습장에서는 숨긴다 */
+  private baseGround: import("@babylonjs/core/Meshes/mesh").Mesh[] = [];
+  setBaseGroundVisible(on: boolean) {
+    for (const m of this.baseGround) m.setEnabled(on);
+  }
+
   /** 풍향계를 (x, y)로 옮긴다(방제 연습장 등) */
   placeWindsock(x: number, y: number) {
     const [ox, oy] = this.sockAt;
@@ -185,6 +191,7 @@ export class Course {
 
     const around = CreateGround("around", { width: 400, height: 400 }, scene);
     around.position = enu(0, 10, -0.02);
+    this.baseGround = [field, around];
     around.material = this.mat("ground", new Color3(0.47, 0.5, 0.36));
     around.receiveShadows = true;
 
