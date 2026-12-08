@@ -526,8 +526,8 @@ impl WasmSim {
     pub fn start_auto(&mut self, rules_json: &str, ops_json: &str) -> Result<String, JsError> {
         let rules = RulesPack::from_json(rules_json)?;
         let ops: Vec<DemoOp> = serde_json::from_str(ops_json)?;
-        let course = lesson_course(&rules, &ops, CourseOptions::default())
-            .map_err(|e| JsError::new(&e))?;
+        let course =
+            lesson_course(&rules, &ops, CourseOptions::default()).map_err(|e| JsError::new(&e))?;
         let segs = serde_json::to_string(&course.segments)?;
         self.demo = Some(DemoPilot::new(course));
         self.demo_paused = false;
