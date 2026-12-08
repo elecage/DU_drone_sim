@@ -42,6 +42,11 @@ pub struct Poi {
     /// 임무를 시작하고 몇 초 뒤에 일어나는지(0 = 처음부터). 그 전에는 보이지도 보고되지도 않는다
     #[serde(default)]
     pub t_start: f64,
+    /// 움직이는 대상(도주 차량 등): 이 고리 경로를 speed(m/s)로 돈다(일어난 때 첫 점에서 출발). 비면 pos에 서 있음
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub speed: f64,
 }
 
 fn default_poi_h() -> f64 {
@@ -133,6 +138,32 @@ impl ReconMap {
     }
 }
 
+/// 고리 경로(path, 마지막 점에서 첫 점으로 이어짐)를 speed로 t초 달린 자리. 경로가 없으면 None
+pub fn path_pos(path: &[[f64; 2]], speed: f64, t: f64) -> Option<[f64; 2]> {
+    if path.len() < 2 {
+        return None;
+    }
+    let seg = |i: usize| {
+        let a = path[i];
+        let b = path[(i + 1) % path.len()];
+        (a, b, (b[0] - a[0]).hypot(b[1] - a[1]))
+    };
+    let total: f64 = (0..path.len()).map(|i| seg(i).2).sum();
+    if total <= 0.0 {
+        return Some(path[0]);
+    }
+    let mut d = (speed * t).rem_euclid(total);
+    for i in 0..path.len() {
+        let (a, b, l) = seg(i);
+        if d <= l {
+            let f = if l > 0.0 { d / l } else { 0.0 };
+            return Some([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        }
+        d -= l;
+    }
+    Some(path[0])
+}
+
 /// 선분과 축 정렬 상자[x, y, 가로, 세로, 높이](바닥 0)의 교차(슬랩 방식). 끝점이 상자에 붙어 있으면 무시하도록 조금 줄임
 pub fn segment_hits_box(a: DVec3, b: DVec3, bx: &[f64; 5]) -> bool {
     let lo = [bx[0] - bx[2] / 2.0, bx[1] - bx[3] / 2.0, 0.0];
@@ -219,6 +250,8 @@ pub struct PoiResult {
     pub found_t: Option<f64>,
     /// 일어난 시각(s, 임무 시작부터)
     pub t_start: f64,
+    /// 찾은 뒤 화면에 담아 둔(추적한) 시간(s)
+    pub track_s: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -234,6 +267,9 @@ pub struct ReconStats {
     /// 발견한 상황 수, 오보(상황이 없는 곳을 보고) 수
     pub found_n: usize,
     pub false_reports: u32,
+    /// 선회(오빗)로 난 시간(s), 야간인지
+    pub orbit_s: f64,
+    pub night: bool,
     pub battery_pct: f64,
     pub used_wh: f64,
     /// 출발점 3m 안에 착륙했는지(마지막 기록, 추락은 착륙이 아님)
@@ -257,6 +293,12 @@ pub struct ReconRun {
     pub false_reports: u32,
     /// 임무 시작부터 지난 시간(s)
     pub elapsed: f64,
+    /// 찾은 뒤 화면에 담아 둔 시간(s)
+    pub track_s: Vec<f64>,
+    /// 선회(오빗)로 난 시간(s) — Sim이 더한다
+    pub orbit_s: f64,
+    /// 야간: 열화상이 아니면 식별 거리가 반으로 준다
+    pub night: bool,
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
@@ -282,6 +324,9 @@ impl ReconRun {
             found: vec![None; n],
             false_reports: 0,
             elapsed: 0.0,
+            track_s: vec![0.0; n],
+            orbit_s: 0.0,
+            night: false,
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
@@ -291,7 +336,14 @@ impl ReconRun {
     }
 
     pub fn detect_range(&self) -> f64 {
-        self.map.detect_range_m * self.camera.zoom.max(1.0)
+        let night = if self.night && !self.camera.thermal { 0.5 } else { 1.0 };
+        self.map.detect_range_m * self.camera.zoom.max(1.0) * night
+    }
+
+    /// 상황 k의 지금 자리(움직이는 대상은 경로 위)
+    pub fn poi_pos(&self, k: usize) -> [f64; 2] {
+        let p = &self.map.pois[k];
+        path_pos(&p.path, p.speed, (self.elapsed - p.t_start).max(0.0)).unwrap_or(p.pos)
     }
 
     pub fn battery_pct(&self) -> f64 {
@@ -341,16 +393,21 @@ impl ReconRun {
             return;
         }
         let range = self.detect_range();
-        for (k, p) in self.map.pois.iter().enumerate() {
+        for k in 0..self.map.pois.len() {
+            let p = &self.map.pois[k];
             if self.elapsed < p.t_start {
                 continue;
             }
-            let target = [p.pos[0], p.pos[1], p.h];
+            let at = self.poi_pos(k);
+            let target = [at[0], at[1], p.h];
             // 화면 안·식별 거리 안이고, 사이에 건물이 없어야 본 것으로 친다
             if camera_sees3(pos, heading_rad, self.camera, target, range)
                 && !self.map.blocked(pos, DVec3::from(target))
             {
                 self.observed_s[k] += VIEW_EVERY as f64 * dt;
+                if self.found[k].is_some() {
+                    self.track_s[k] += VIEW_EVERY as f64 * dt;
+                }
             }
         }
     }
@@ -387,7 +444,8 @@ impl ReconRun {
             if self.elapsed < p.t_start {
                 continue;
             }
-            let d = (aim[0] - p.pos[0]).hypot(aim[1] - p.pos[1]);
+            let at = self.poi_pos(k);
+            let d = (aim[0] - at[0]).hypot(aim[1] - at[1]);
             if d <= REPORT_RADIUS_M && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((k, d));
             }
@@ -397,7 +455,8 @@ impl ReconRun {
             return REPORT_FALSE;
         };
         let p = &self.map.pois[k];
-        let target = DVec3::new(p.pos[0], p.pos[1], p.h);
+        let at = self.poi_pos(k);
+        let target = DVec3::new(at[0], at[1], p.h);
         if (target - pos).length() > range || self.map.blocked(pos, target) {
             return REPORT_TOO_FAR;
         }
@@ -443,6 +502,7 @@ impl ReconRun {
                     found: self.found[k].is_some(),
                     found_t: self.found[k],
                     t_start: p.t_start,
+                    track_s: self.track_s[k],
                 }
             })
             .collect();
@@ -471,6 +531,8 @@ impl ReconRun {
             questions_n,
             found_n,
             false_reports: self.false_reports,
+            orbit_s: self.orbit_s,
+            night: self.night,
         }
     }
 }

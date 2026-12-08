@@ -223,7 +223,14 @@ async function handle(msg: ToWorker) {
         break;
       }
       case "reconCamera":
-        sim?.recon_camera(msg.pitch, msg.zoom);
+        sim?.recon_camera(msg.pitch, msg.zoom, msg.thermal);
+        break;
+      case "reconNight":
+        sim?.recon_night(msg.on);
+        break;
+      case "orbit":
+        if (msg.on) sim?.orbit_start(msg.x, msg.y);
+        else sim?.orbit_stop();
         break;
       case "reconAnswer":
         if (sim) post({ type: "reconAnswer", poi: msg.poi, result: sim.recon_answer(msg.poi, msg.q, msg.choice) });

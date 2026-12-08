@@ -12,6 +12,8 @@ export type Vehicle = ReconMap["vehicles"][number] & {
   hazard?: boolean;
   /** 멀리 있는 주차·통행 차량은 간단히 그린다 */
   simple?: boolean;
+  /** 도주 차량: 상황(inc)의 경로를 따라 움직인다 */
+  chase?: boolean;
   /** 다니는 차: 차로(axis 방향으로 달림, 옆 좌표 lat, 방향 dir), 차로가 이어진 범위 lo~hi, 바라는 속도(m/s),
    * until = 늦게 일어나는 상황 때문에 그 시각(임무 시간 s)부터 차로가 통제되어 사라짐 */
   drive?: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; hi: number; v: number; until?: number };
@@ -129,6 +131,16 @@ const SITUATION: Record<string, string> = {
   terror: "주인 없는 물건(폭발물 의심)",
   congestion: "도로 정체",
   parking: "불법 주정차",
+  pursuit: "도주 차량(뺑소니)",
+};
+const COLOR_NAME: Record<string, string> = {
+  white: "흰색",
+  black: "검정",
+  gray: "회색",
+  silver: "은색",
+  blue: "파랑",
+  red: "빨강",
+  yellow: "노랑",
 };
 
 export function generateCity(base: ReconMap, seed: number): CityMap {
@@ -831,7 +843,56 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     };
   };
 
-  const makers: Make[] = r.shuffle([accident, suspicious, fight, terror, congestion, illegalParking]);
+  // 도주 차량(뺑소니): 블록 둘레 길을 빠르게 돌며 신호를 무시한다. 찾아서 화면에 담아 쫓아가야 한다
+  const pursuit: Make = () => {
+    const a = r.int(0, xs.length - 2);
+    const b = r.int(1, ys.length - 2);
+    const [x0, x1] = [xs[a], xs[a + 1]];
+    const [y0, y1] = [ys[b], ys[b + 1]];
+    // 반시계로 돌며 오른쪽 차로(블록 바깥쪽 2.5m)
+    const o = 2.5;
+    const loop: XY[] = [
+      [x0 - o, y0 - o],
+      [x1 + o, y0 - o],
+      [x1 + o, y1 + o],
+      [x0 - o, y1 + o],
+    ];
+    const k = r.int(0, 3);
+    const path = [...loop.slice(k), ...loop.slice(0, k)];
+    const color = r.pick(["white", "black", "gray", "silver", "blue", "red", "yellow"]);
+    const kind = r.f() < 0.75 ? "car" : "truck";
+    vehicles.push({ x: path[0][0], y: path[0][1], heading: 0, color, kind, hazard: false, chase: true });
+    const q1 = choices(r, COLOR_NAME[color], Object.values(COLOR_NAME));
+    const q2 = choices(r, kind === "car" ? "승용차" : "트럭", ["승용차", "트럭", "버스", "오토바이"]);
+    const q3 = choices(r, "놓치지 않게 따라가며 위치를 계속 알림(순찰차 유도)", [
+      "놓치지 않게 따라가며 위치를 계속 알림(순찰차 유도)",
+      "드론으로 앞을 막아 세움",
+      "번호판만 찍고 귀환",
+      "구급차 요청",
+    ]);
+    return {
+      at: [(x0 + x1) / 2, (y0 + y1) / 2],
+      poi: {
+        id: "pursuit",
+        name: "도주 차량",
+        kind: "pursuit",
+        pos: path[0],
+        h: 1.2,
+        path,
+        speed: r.range(10, 13),
+        question: "",
+        options: [],
+        answer: 0,
+        questions: [
+          { text: "도주 차량의 색은?", ...q1 },
+          { text: "도주 차량의 종류는?", ...q2 },
+          { text: "가장 알맞은 조치는?", ...q3 },
+        ],
+      } as ReconPoi,
+    };
+  };
+
+  const makers: Make[] = r.shuffle([accident, suspicious, fight, terror, congestion, illegalParking, pursuit]);
   const want = r.int(3, 5);
   const incidents: { poi: ReconPoi; at: XY; objs: { inc?: number }[] }[] = [];
   // 같은 종류는 한 번만, 사건끼리 30m 넘게 떨어지게(자리가 안 맞으면 다른 자리로 몇 번 더)

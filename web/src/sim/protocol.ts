@@ -136,7 +136,10 @@ export type ToWorker =
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
-  | { type: "reconCamera"; pitch: number; zoom: number }
+  | { type: "reconCamera"; pitch: number; zoom: number; thermal: boolean }
+  | { type: "reconNight"; on: boolean }
+  /** 선회(오빗): 정찰이면 짐벌 조준점 둘레(없으면 x, y) */
+  | { type: "orbit"; on: boolean; x: number; y: number }
   | { type: "reconAnswer"; poi: number; q: number; choice: number }
   | { type: "reconStats" }
   | { type: "sprayGrid" }
@@ -417,6 +420,10 @@ export const RECON = {
   /** 임무 시간(s), 오보 수 */
   elapsed: 14,
   falseReports: 15,
+  /** 선회 켜짐, 선회 반지름(m), 야간 */
+  orbitOn: 16,
+  orbitR: 17,
+  night: 18,
 } as const;
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */

@@ -145,8 +145,15 @@ export class SimClient {
     this.latestRecon = null;
     this.send({ type: "recon", on: false, start });
   }
-  reconCamera(pitch: number, zoom: number) {
-    this.send({ type: "reconCamera", pitch, zoom });
+  reconCamera(pitch: number, zoom: number, thermal = false) {
+    this.send({ type: "reconCamera", pitch, zoom, thermal });
+  }
+  reconNight(on: boolean) {
+    this.send({ type: "reconNight", on });
+  }
+  /** 선회(오빗) 켜기·끄기 */
+  orbit(on: boolean, x = 0, y = 0) {
+    this.send({ type: "orbit", on, x, y });
   }
   reconAnswer(poi: number, q: number, choice: number) {
     this.send({ type: "reconAnswer", poi, q, choice });

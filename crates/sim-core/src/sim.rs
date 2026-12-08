@@ -27,6 +27,8 @@ pub struct Sim {
     pub home: Option<DVec2>,
     /// 자동 귀환 중이면 Some
     pub rth: Option<Rth>,
+    /// 선회(오빗): 관심 지점 둘레 자동으로 돌기
+    pub orbit: Option<crate::orbit::Orbit>,
     /// 마지막 RTH가 GPS 없이 중단됐는지(화면 경고용)
     pub rth_aborted: bool,
     /// 누적 스텝 수. 시간 = tick * DT
@@ -72,6 +74,7 @@ impl Sim {
             gps: Gps::new(GpsConfig::default()),
             home: None,
             rth: None,
+            orbit: None,
             rth_aborted: false,
             tick: 0,
             obstacles: Vec::new(),
@@ -88,7 +91,7 @@ impl Sim {
 
     /// 실제로 동작 중인 비행 모드. GPS 모드를 골라도 위치가 확정되지 않았으면 자세모드다.
     pub fn effective_mode(&self) -> FlightMode {
-        if (self.mode == FlightMode::Gps || self.rth.is_some()) && self.gps.has_fix() {
+        if (self.mode == FlightMode::Gps || self.rth.is_some() || self.orbit.is_some()) && self.gps.has_fix() {
             FlightMode::Gps
         } else if self.mode == FlightMode::Acro {
             FlightMode::Acro
@@ -109,6 +112,19 @@ impl Sim {
 
     pub fn cancel_rth(&mut self) {
         self.rth = None;
+    }
+
+    /// 선회 시작: 공중이고 GPS 위치가 있어야 한다. 반지름은 지금 중심까지 수평 거리(8~120m)
+    pub fn start_orbit(&mut self, center: [f64; 2]) -> bool {
+        if self.state.on_ground || !self.gps.has_fix() || self.rth.is_some() {
+            return false;
+        }
+        self.orbit = Some(crate::orbit::Orbit::new(glam::DVec2::from(center), self.gps.pos));
+        true
+    }
+
+    pub fn stop_orbit(&mut self) {
+        self.orbit = None;
     }
 
     /// 시동 켜기·끄기 명령(키보드·화면 버튼). 지상에서만 받는다. 바뀌었으면 true
@@ -138,6 +154,18 @@ impl Sim {
 
         let mut sticks = self.sticks;
         let mut mode = self.mode;
+        if self.rth.is_some() || self.state.on_ground || self.state.crashed {
+            self.orbit = None;
+        }
+        if let Some(orbit) = self.orbit.as_mut() {
+            match orbit.step(&self.state, &self.gps, &self.airframe, self.sticks, DT) {
+                crate::orbit::OrbitStep::Fly(k) => {
+                    sticks = k;
+                    mode = FlightMode::Gps;
+                }
+                crate::orbit::OrbitStep::Stop => self.orbit = None,
+            }
+        }
         if let Some(rth) = self.rth.as_mut() {
             let skid = self.state.position.z - self.airframe.skid_height_m;
             match rth.step(
@@ -289,6 +317,9 @@ impl Sim {
             );
         }
         // 정찰: 추력으로 배터리 소모, 경로점·관심 지점 관찰
+        if let (Some(run), true) = (self.recon.as_mut(), self.orbit.is_some()) {
+            run.orbit_s += DT;
+        }
         if let Some(run) = self.recon.as_mut() {
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
@@ -593,6 +624,46 @@ mod tests {
         );
         let d = (s.state.position.truncate() - home).length();
         assert!(d < 1.5, "홈에서 {d}m");
+    }
+
+    /// 선회: 정한 점 둘레를 같은 반지름으로 돌며 기수를 중심으로 향한다. 러더를 크게 움직이면 끝난다
+    #[test]
+    fn orbit_circles_the_point_facing_it() {
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        takeoff(&mut s, 3.0);
+        s.set_sticks(Sticks::default());
+        s.step_n(2000);
+        let p0 = s.state.position.truncate();
+        let center = [p0.x + 20.0, p0.y];
+        assert!(s.start_orbit(center));
+        let c = DVec2::from(center);
+        let a0 = (p0 - c).y.atan2((p0 - c).x);
+        let mut max_err: f64 = 0.0;
+        let mut max_yaw_err: f64 = 0.0;
+        for i in 0..40_000 {
+            s.step();
+            if i > 8000 {
+                let p = s.state.position.truncate();
+                max_err = max_err.max(((p - c).length() - 20.0).abs());
+                let to_c = c - p;
+                let bearing = to_c.x.atan2(to_c.y).to_degrees();
+                max_yaw_err = max_yaw_err.max(crate::course::wrap_deg(bearing - s.state.heading_rad().to_degrees()).abs());
+            }
+        }
+        let p = s.state.position.truncate();
+        let a1 = (p - c).y.atan2((p - c).x);
+        // 40초에 3m/s면 반지름 20m 원의 약 1바퀴 = 120m → 각도가 바뀌었어야
+        assert!(s.orbit.is_some());
+        assert!((a1 - a0).abs() > 0.3, "돌았다: {a0} → {a1}");
+        assert!(max_err < 3.0, "반지름 유지: 최대 {max_err}m 어긋남");
+        assert!(max_yaw_err < 20.0, "기수가 중심을 향함: 최대 {max_yaw_err}°");
+        s.set_sticks(Sticks {
+            yaw: 1.0,
+            ..Default::default()
+        });
+        s.step();
+        assert!(s.orbit.is_none(), "러더를 크게 움직이면 선회 끝");
     }
 
     #[test]

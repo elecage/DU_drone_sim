@@ -14,6 +14,7 @@ pub mod damage;
 pub mod fpv;
 pub mod gps;
 pub mod input;
+pub mod orbit;
 pub mod physics;
 pub mod pilot;
 pub mod recon;

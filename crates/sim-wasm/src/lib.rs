@@ -318,20 +318,47 @@ impl WasmSim {
         self.sim.boxes.clear();
     }
 
-    pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64) {
+    pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64, thermal: bool) {
         if let Some(r) = self.sim.recon.as_mut() {
             r.camera = sim_core::search::Camera {
                 pitch_deg: pitch_deg.clamp(0.0, 90.0),
                 zoom: zoom.max(1.0),
-                thermal: false,
+                thermal,
             };
         }
     }
 
-    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수]
+    /// 정찰 야간: 열화상이 아니면 식별 거리가 반으로 준다
+    pub fn recon_night(&mut self, on: bool) {
+        if let Some(r) = self.sim.recon.as_mut() {
+            r.night = on;
+        }
+    }
+
+    /// 선회 시작: 정찰이면 짐벌 조준점, 아니면 (x, y) 둘레. 시작했으면 true
+    pub fn orbit_start(&mut self, x: f64, y: f64) -> bool {
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        let c = self.sim.recon.as_ref().and_then(|r| r.aim(pos, h)).unwrap_or([x, y]);
+        self.sim.start_orbit(c)
+    }
+
+    pub fn orbit_stop(&mut self) {
+        self.sim.stop_orbit();
+    }
+
+    /// 선회 상태: [켜짐, 중심 x, y, 반지름, 접선 속도]
+    pub fn orbit_state(&self) -> Vec<f64> {
+        match &self.sim.orbit {
+            None => vec![0.0; 5],
+            Some(o) => vec![1.0, o.center.x, o.center.y, o.radius, o.speed],
+        }
+    }
+
+    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수, 선회 켜짐, 선회 반지름, 야간]
     pub fn recon_state(&self) -> Vec<f64> {
         match &self.sim.recon {
-            None => vec![0.0; 16],
+            None => vec![0.0; 19],
             Some(r) => {
                 let st = r.stats();
                 let aim = r.aim(self.sim.state.position, self.sim.state.heading_rad());
@@ -354,6 +381,9 @@ impl WasmSim {
                     r.map.waypoint_alt_tol_m,
                     r.elapsed,
                     r.false_reports as f64,
+                    if self.sim.orbit.is_some() { 1.0 } else { 0.0 },
+                    self.sim.orbit.as_ref().map_or(0.0, |o| o.radius),
+                    if r.night { 1.0 } else { 0.0 },
                 ]
             }
         }
@@ -456,6 +486,7 @@ impl WasmSim {
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
             n.camera = r.camera;
+            n.night = r.night;
             n
         });
         self.sim = Sim::new(
