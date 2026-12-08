@@ -13,6 +13,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
+import { makePad } from "./pad";
 import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
@@ -380,6 +381,8 @@ export class ReconField {
       pole.parent = this.root;
       this.label(scene, `경로점 ${i + 1}`, x, y, z + 2.5);
     });
+    // 이착륙장(출발·귀환 지점)
+    makePad(scene, this.root, map.start[0], map.start[1]);
     this.aim = CreateTorus("reconAim", { diameter: 1.2, thickness: 0.12, tessellation: 24 }, scene);
     this.aim.material = mat("reconAimMat", new Color3(1, 0.9, 0.1), 0.8);
     this.aim.layerMask = OVERLAY_LAYER;

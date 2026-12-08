@@ -36,6 +36,8 @@ import {
   sprayBounds,
 } from "./map2d/layers";
 import { SprayCalc } from "./ui/SprayCalc";
+import { MissionEndBanner } from "./ui/MissionEnd";
+import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -608,8 +610,8 @@ export default function App() {
     sim.onSearchGrid = (g) => {
       const f = scene.search;
       if (!f || !g.stats) return;
+      // 본 곳은 지상 관제 화면(미니맵·결과 지도)에만 그린다. 3D 땅에 칠하면 밤에 길잡이가 되어 버린다
       searchSeenRef.current = { grid: g.grid, info: g.info };
-      f.updateCover(g.grid, g.info);
       const key = JSON.stringify(g.stats.targets.map((t) => t.pos));
       if (key !== searchTargetsKey.current) {
         searchTargetsKey.current = key;
@@ -1053,7 +1055,6 @@ export default function App() {
     const id = setInterval(() => simRef.current?.searchGrid(), 1000);
     return () => clearInterval(id);
   }, [searchMode]);
-  useEffect(() => sceneRef.current?.search?.setCoverVisible(searchCover), [searchCover, searchMode]);
 
   // FPV: 랩을 마칠 때마다 시간을 읽어 주고, 목표 랩을 다 돌면 결과를 연다
   const fpvLapCount = fpvHud?.[FPV.laps] ?? 0;
@@ -1075,6 +1076,109 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fpvFinished]);
+
+  // ── 임무 종료: 과정마다 종료 조건(scenario/mission.ts)이 되면 결과와 이유를 알린다(자유 연습만) ──
+  const [mission, setMission] = useState<MissionEnd | null>(null);
+  const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 });
+  const resetMission = () => {
+    missionRt.current = { over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 };
+    setMission(null);
+  };
+  useEffect(() => {
+    const m = missionRt.current;
+    if (!hud) return;
+    if (hud.t < m.lastT - 0.5) {
+      // 리셋: 새 임무
+      m.over = false;
+      m.flew = false;
+      m.takeoffT = -1;
+      setMission(null);
+    }
+    m.lastT = hud.t;
+    const justShutDown = m.armed && !hud.armed && hud.onGround;
+    m.armed = hud.armed;
+    if (scenario === "exam1" || rp || demo || exam || lesson || guideView) return;
+    if (!hud.onGround) {
+      m.flew = true;
+      if (m.takeoffT < 0) m.takeoffT = hud.t;
+    }
+    if (m.over) return;
+    const pad: [number, number] = sprayMode
+      ? site().map.pad
+      : fpvMode
+        ? fpvCourseRef.current.start
+        : searchMode
+          ? searchMapRef.current.start
+          : RECON_MAP.start;
+    const padDist = Math.hypot(hud.x - pad[0], hud.y - pad[1]);
+    const rs = reconStats;
+    const end = missionEnd({
+      scenario,
+      flew: m.flew,
+      justShutDown,
+      crashed: hud.crashed,
+      crashCause: crashCause(damage) ?? undefined,
+      padDist,
+      flightS: m.takeoffT >= 0 ? hud.t - m.takeoffT : 0,
+      spray:
+        sprayMode && sprayHud
+          ? {
+              liquid: sprayHud[SPRAY.liquidL],
+              sprayed: sprayHud[SPRAY.sprayedL],
+              okRatio: sprayStats?.ok_ratio ?? 0,
+              underRatio: sprayStats?.under_ratio ?? 1,
+              pass: !!sprayStats?.pass,
+            }
+          : undefined,
+      fpv:
+        fpvMode && fpvHud
+          ? {
+              finished: fpvHud[FPV.finished] > 0.5,
+              laps: fpvHud[FPV.laps],
+              target: fpvHud[FPV.target],
+              best: fpvHud[FPV.best],
+            }
+          : undefined,
+      search:
+        searchMode && searchHud
+          ? {
+              found: searchHud[SEARCH.found],
+              total: searchHud[SEARCH.total],
+              coverage: searchHud[SEARCH.coverage],
+              falseReports: searchHud[SEARCH.falseReports],
+            }
+          : undefined,
+      recon:
+        reconMode && reconHud
+          ? {
+              wps: reconHud[RECON.nextWp],
+              wpTotal: reconHud[RECON.wps],
+              observed: reconHud[RECON.observed],
+              pois: reconHud[RECON.pois],
+              battery: reconHud[RECON.battery],
+              landedHome: padDist <= 3,
+              // 결과(1초마다)는 착륙 직후 아직 안 바뀌었을 수 있어 착륙 여부는 지금 위치로 본다
+              pass:
+                !!rs &&
+                rs.waypoints_done >= rs.waypoints_total &&
+                rs.pois.every((q) => q.correct) &&
+                !rs.below_reserve &&
+                padDist <= 3,
+            }
+          : undefined,
+    });
+    if (!end) return;
+    m.over = true;
+    setMission(end);
+    if (!hud.crashed)
+      speak(
+        `임무 종료. ${end.outcome === "done" ? "완수했습니다" : end.outcome === "fail" ? "실패" : "미완"}. ${end.reason}`,
+        {
+          mode: "queue",
+        },
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
 
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
@@ -2341,6 +2445,7 @@ export default function App() {
     sceneRef.current?.search?.reveal(null);
     setRevealed(false);
     setSearchResult(false);
+    resetMission();
     setTimeout(() => simRef.current?.searchGrid(), 300);
     toastRef.current("새 수색 — 실종자가 다른 자리에 있습니다", "info");
   };
@@ -2413,7 +2518,7 @@ export default function App() {
     setView("pilot");
   };
 
-  /** 교육 과정을 바꾼다: 지금 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
+  /** 교육 과정을 바꾼다: 현재 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
   const switchScenario = (id: ScenarioId) => {
     if (scenarioOf(id).status !== "ready") return;
     setPicker(null);
@@ -2429,6 +2534,7 @@ export default function App() {
     trailRef.current.length = 0;
     searchSeenRef.current = null;
     setSprayAnalysis(false);
+    resetMission();
     const ok =
       id === "spray" || id === "forest"
         ? enterSpray(id)
@@ -3029,7 +3135,7 @@ export default function App() {
                 <button
                   className={searchCover ? "on" : ""}
                   onClick={() => setSearchCover((v) => !v)}
-                  title="카메라로 알아볼 수 있게 본 곳을 파랗게 표시합니다"
+                  title="카메라로 알아볼 수 있게 본 곳을 미니맵(관제 화면)에 파랗게 표시합니다. 3D 화면에는 그리지 않습니다"
                 >
                   🗺 본 곳
                 </button>
@@ -3496,6 +3602,27 @@ export default function App() {
         />
       )}
       {scenario !== "exam1" && !rp && !sprayAnalysis && minimap}
+      {mission && scenario !== "exam1" && !rp && (
+        <MissionEndBanner
+          end={mission}
+          onResult={
+            sprayMode
+              ? () => showSprayResult(true)
+              : fpvMode
+                ? () => showFpvResult(true)
+                : searchMode
+                  ? () => showSearchResult(true)
+                  : reconMode
+                    ? () => setReconPanel("result")
+                    : undefined
+          }
+          onRetry={() => {
+            setMission(null);
+            resetToPad();
+          }}
+          onClose={() => setMission(null)}
+        />
+      )}
       {briefing && !demo && !inspect && (
         <div className="panel demo-banner">
           <div className="muted">{demoTitle ?? "데모 비행"}</div>

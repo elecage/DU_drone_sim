@@ -8,7 +8,7 @@ export function ScenarioPicker({
   onClose,
 }: {
   current: ScenarioId;
-  /** 처음 열었을 때(닫기 대신 "지금 과정으로 시작") */
+  /** 처음 열었을 때(닫기 대신 "현재 과정으로 시작") */
   first: boolean;
   onPick: (id: ScenarioId) => void;
   onClose: () => void;
@@ -52,7 +52,7 @@ export function ScenarioPicker({
                   </span>
                   <strong>{s.name}</strong>
                   {!ready && <span className="sc-badge">준비 중</span>}
-                  {now && ready && <span className="sc-badge now">지금 과정</span>}
+                  {now && ready && <span className="sc-badge now">현재 과정</span>}
                 </div>
                 <div className="small">{s.summary}</div>
                 <ul className="small">

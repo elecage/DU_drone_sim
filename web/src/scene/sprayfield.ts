@@ -18,6 +18,7 @@ import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { enu } from "./course";
+import { makePad } from "./pad";
 import { insidePoly } from "../spray/site";
 import { TerrainView, heightAt, type TerrainInfo } from "./terrainview";
 
@@ -154,11 +155,7 @@ export class SprayField {
     const { scene, map } = this;
     const mat = (name: string, c: Color3, alpha = 1) => this.mat(name, c, alpha);
     // 이착륙장(H) 2m, 조종자 자리 표시
-    const pad = CreateGround("sprayPad", { width: 2, height: 2 }, scene);
-    pad.position = enu(map.pad[0], map.pad[1], z(map.pad[0], map.pad[1]) + 0.03);
-    pad.material = this.padMaterial();
-    pad.receiveShadows = true;
-    pad.parent = this.root;
+    makePad(scene, this.root, map.pad[0], map.pad[1], z(map.pad[0], map.pad[1]));
     const pm = CreateGround("sprayPilot", { width: 1, height: 1 }, scene);
     pm.position = enu(map.pilot[0], map.pilot[1], z(map.pilot[0], map.pilot[1]) + 0.03);
     pm.material = mat("sprayPilotMat", new Color3(0.2, 0.4, 0.85));
@@ -209,23 +206,6 @@ export class SprayField {
     tex.wrapU = Texture.WRAP_ADDRESSMODE;
     tex.wrapV = Texture.WRAP_ADDRESSMODE;
     const m = new StandardMaterial("rice", this.scene);
-    m.diffuseTexture = tex;
-    m.specularColor = Color3.Black();
-    return m;
-  }
-
-  private padMaterial() {
-    const tex = new DynamicTexture("sprayPadTex", { width: 128, height: 128 }, this.scene, true);
-    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-    ctx.fillStyle = "#ededed";
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = "#333";
-    ctx.font = "bold 90px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("H", 64, 70);
-    tex.update();
-    const m = new StandardMaterial("sprayPadMat", this.scene);
     m.diffuseTexture = tex;
     m.specularColor = Color3.Black();
     return m;
