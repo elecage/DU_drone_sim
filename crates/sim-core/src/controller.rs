@@ -112,6 +112,7 @@ impl Controller {
         // GPS 위치가 없으면 GPS 모드를 쓸 수 없다(자세모드로 동작)
         let mode = match (mode, nav) {
             (FlightMode::Gps, Some(_)) => FlightMode::Gps,
+            (FlightMode::Acro, _) => FlightMode::Acro,
             _ => FlightMode::Atti,
         };
         let sticks = sticks.clamped();
@@ -173,10 +174,16 @@ impl Controller {
         let fwd = DVec2::new(h.sin(), h.cos());
         let right = DVec2::new(h.cos(), -h.sin());
 
+        if mode == FlightMode::Acro {
+            return self.acro(s, sticks, a, layout, dt);
+        }
+
         // ── 수평: 목표 기울기(전방 +, 우측 +) ──
         let max_tilt = lim.max_tilt_deg.to_radians();
         let (tilt_fwd, tilt_right) = match mode {
-            FlightMode::Atti => (sticks.pitch * max_tilt, sticks.roll * max_tilt),
+            FlightMode::Atti | FlightMode::Acro => {
+                (sticks.pitch * max_tilt, sticks.roll * max_tilt)
+            }
             FlightMode::Gps => self.gps_tilt(nav.unwrap_or_default(), sticks, fwd, right, a, dt),
         };
         if mode == FlightMode::Atti {
@@ -233,6 +240,61 @@ impl Controller {
         let cos_tilt = (s.attitude * DVec3::Z).z.max(0.5);
         let collective = a.mass_kg * (GRAVITY + az) / cos_tilt;
 
+        let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
+        let mut out = Output {
+            collective_n: collective,
+            torque_nm: torque,
+            ..Default::default()
+        };
+        for (w, t) in out.w_cmd.iter_mut().zip(&thrusts).take(n) {
+            *w = (t / kt).sqrt();
+        }
+        out
+    }
+
+    /// 아크로(레이트) 모드: 스틱 = 기체 각속도(가운데 부근은 부드럽게, expo), 놓으면 그 자세를 유지한다.
+    /// 스로틀 = 전체 추력: 가운데가 제자리 비행 추력, 끝까지 올리면 최대, 끝까지 내리면 거의 0.
+    fn acro(
+        &mut self,
+        s: &BodyState,
+        sticks: Sticks,
+        a: &AirframeConfig,
+        layout: &[MotorPos],
+        dt: f64,
+    ) -> Output {
+        let lim = &a.limits;
+        let g = &a.gains;
+        let n = layout.len();
+        let kt = a.k_thrust();
+        let w_idle = rpm_to_rad(a.rotors.idle_rpm);
+        let expo = |x: f64| 0.4 * x + 0.6 * x * x * x;
+        let rate = lim.acro_rate_dps.to_radians();
+        let yaw = lim.max_yaw_rate_dps.to_radians();
+        // 기체 좌표계: x = 오른쪽 축(앞으로 숙이기 = -), y = 앞 축(오른쪽 기울이기 = +), z = 위(오른쪽 돌기 = -)
+        let rate_target = DVec3::new(
+            -expo(sticks.pitch) * rate,
+            expo(sticks.roll) * rate,
+            -expo(sticks.yaw) * yaw,
+        );
+        self.heading_target_rad = s.heading_rad();
+        self.hold_xy = None;
+        self.hold_z = None;
+        self.climb_integral = 0.0;
+        let inertia = DVec3::from(a.inertia_kg_m2);
+        let w = s.angular_velocity;
+        let rate_err = rate_target - w;
+        self.rate_integral =
+            (self.rate_integral + rate_err * dt).clamp(DVec3::splat(-0.5), DVec3::splat(0.5));
+        let alpha = rate_err * g.rate_p + self.rate_integral * g.rate_i;
+        let torque =
+            inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
+        let hover = a.mass_kg * GRAVITY;
+        let max_total = a.rotors.max_thrust_n * n as f64;
+        let collective = if sticks.throttle >= 0.0 {
+            hover + (max_total - hover) * sticks.throttle
+        } else {
+            hover * (1.0 + 0.95 * sticks.throttle)
+        };
         let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
         let mut out = Output {
             collective_n: collective,

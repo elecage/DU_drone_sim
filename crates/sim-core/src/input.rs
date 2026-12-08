@@ -40,4 +40,6 @@ pub enum FlightMode {
     #[default]
     Atti,
     Gps,
+    /// FPV 아크로(레이트) 모드: 스틱 = 각속도, 놓아도 수평으로 돌아오지 않는다. 스로틀 = 추력(가운데 ≈ 제자리)
+    Acro,
 }

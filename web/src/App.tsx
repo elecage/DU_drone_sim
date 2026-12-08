@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { SimClient } from "./sim/client";
 import {
+  FPV,
   MAX_MOTORS,
   SPRAY,
   STATE,
   type CourseSegment,
   type DamageEvent,
   type ExamScore,
+  type FpvLaps,
   type SprayStats,
   type WindSetting,
 } from "./sim/protocol";
@@ -18,6 +20,9 @@ import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/S
 import { SprayCalc } from "./ui/SprayCalc";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
+import fpvCourseJson from "../../maps/fpv-gates.json";
+import type { FpvCourse } from "./scene/fpvfield";
+import { FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
 import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
@@ -200,6 +205,12 @@ const SPRAY_MAP = sprayMapJson as unknown as SprayMap;
 const SPRAY_MAP_JSON = JSON.stringify(sprayMapJson);
 const SPRAY_RULES_JSON = JSON.stringify(sprayRulesJson);
 const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m));
+// FPV 연습 코스와 기체
+const FPV_COURSE = fpvCourseJson as unknown as FpvCourse;
+const FPV_COURSE_JSON = JSON.stringify(fpvCourseJson);
+const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-5inch.json`;
+const MAIN_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/generic-1jong.json`;
+
 /** 처음 유량의 계획 속도(m/s): sim-core Spray::new 와 같게 운용 기준 속도의 95% */
 const SPRAY_PLAN_SPEED = sprayRulesJson.operation.speed_max_mps * 0.95;
 const inSprayField = (x: number, y: number) => SPRAY_MAP.fields.some((f) => inside(f.polygon, x, y));
@@ -319,7 +330,7 @@ export default function App() {
   const windRef = useRef(wind);
   windRef.current = wind;
   // 오른쪽 위 설정 창은 한 번에 하나만 연다
-  type PanelId = "wind" | "gps" | "display" | "variant" | "spray";
+  type PanelId = "wind" | "gps" | "display" | "variant" | "spray" | "fpvcam";
   const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
   const togglePanel = (p: PanelId) => setOpenPanel((o) => (o === p ? null : p));
   // 설정 창은 닫기 버튼 말고도 3D 화면을 누르면 닫힌다(Esc는 아래 공통 처리)
@@ -405,6 +416,16 @@ export default function App() {
   /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
+  // ── FPV 비행 ──
+  const fpvMode = scenario === "fpv";
+  const fpvModeRef = useRef(false);
+  /** fpv_state()(0.1초마다), FPV가 아니면 null */
+  const [fpvHud, setFpvHud] = useState<number[] | null>(null);
+  const [acro, setAcroState] = useState(false);
+  const acroRef = useRef(false);
+  const [fpvLaps, setFpvLaps] = useState<FpvLaps | null>(null);
+  const [fpvResult, setFpvResult] = useState(false);
+  const [fpvCam, setFpvCam] = useState({ tilt: 25, fov: 100 });
   // ── 방제 실무 ──
   const sprayMode = scenario === "spray";
   const sprayModeRef = useRef(false);
@@ -419,6 +440,7 @@ export default function App() {
   const [sprayQuiz, setSprayQuiz] = useState({ calc: false, judge: false });
   const [sprayTool, setSprayTool] = useState<"calc" | "judge" | null>(null);
   const toggleSprayRef = useRef<() => void>(() => {});
+  const setAcroRef = useRef<(on: boolean) => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -459,6 +481,16 @@ export default function App() {
       }
     };
     sim.onError = setError;
+    // 기체를 바꾸면(FPV ↔ 방제기) 화면 모양·이름을 바꾸고 바람·GPS 설정을 다시 보낸다
+    sim.onAirframe = (m) => {
+      setAirframe({ name: m.airframeName, provisional: m.provisional });
+      airframeInfoRef.current = m.airframe;
+      scene.setAirframe(m.airframe, m.motorLayout);
+      sim.setWind(windRef.current);
+      sim.setGps(gpsRef.current);
+      sim.acro(acroRef.current);
+    };
+    sim.onFpvLaps = setFpvLaps;
     sim.onSprayGrid = (g) => {
       scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, SPRAY_CROP_TOP);
       setSprayStats(g.stats);
@@ -610,6 +642,12 @@ export default function App() {
             s[STATE.skidAlt] - sp[SPRAY.heightAboveCrop],
           );
         else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
+        // FPV: 다음 게이트를 초록으로
+        const fp = live.session ? null : sim.latestFpv;
+        if (fp && scene.fpv) {
+          scene.fpv.setNext(fp[FPV.finished] > 0.5 ? -1 : fp[FPV.next]);
+          scene.fpv.animate(now / 1000);
+        }
         if (!live.session && !demoRef.current) {
           const armed = s[STATE.armed] > 0.5;
           const onGround = s[STATE.onGround] > 0.5;
@@ -650,6 +688,8 @@ export default function App() {
           hudTimer = 0;
           setHud(hudFrom(s));
           setSprayHud(sp ? Array.from(sp) : null);
+          const fp = live.session ? null : sim.latestFpv;
+          setFpvHud(fp ? Array.from(fp) : null);
           if (live.session) setRpT(live.t);
         }
       }
@@ -681,8 +721,10 @@ export default function App() {
       const typing = isTyping(e.target);
       if (!live.session && !typing && !e.repeat) {
         if (e.code === "KeyE") toggleArmRef.current();
-        else if (e.code === "KeyG") setGps((g) => !g);
-        else if (e.code === "KeyF") toggleSprayRef.current();
+        else if (e.code === "KeyG") {
+          if (fpvModeRef.current) setAcroRef.current(!acroRef.current);
+          else setGps((g) => !g);
+        } else if (e.code === "KeyF") toggleSprayRef.current();
       }
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyM") setMenuFolded((v) => !v);
       // R: 기준 경로, T: 허용 범위 (비행·리플레이 모두, 모의 평가 중에는 막힘)
@@ -758,6 +800,27 @@ export default function App() {
     speak(sprayWarn.say, { mode: "interrupt" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprayWarn?.key, hud?.t]);
+  // FPV: 랩을 마칠 때마다 시간을 읽어 주고, 목표 랩을 다 돌면 결과를 연다
+  const fpvLapCount = fpvHud?.[FPV.laps] ?? 0;
+  const fpvFinished = (fpvHud?.[FPV.finished] ?? 0) > 0.5;
+  const fpvSeenLaps = useRef(0);
+  useEffect(() => {
+    if (fpvLapCount > fpvSeenLaps.current) {
+      simRef.current?.fpvLaps();
+      const best = fpvHud?.[FPV.best] ?? -1;
+      speak(`${fpvLapCount}랩, 최고 ${best.toFixed(1)}초`, { mode: "next" });
+    }
+    fpvSeenLaps.current = fpvLapCount;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fpvLapCount]);
+  useEffect(() => {
+    if (fpvFinished) {
+      speak("완주했습니다.", { mode: "queue" });
+      showFpvResult(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fpvFinished]);
+
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
   useEffect(() => {
@@ -954,10 +1017,10 @@ export default function App() {
   useEffect(() => {
     const o = sceneRef.current?.overlay;
     // 방제 연습장에는 시험 코스 기준 경로·허용 범위가 없다
-    o?.setReferenceVisible(shown.refLine && !sprayMode);
-    o?.setZonesVisible(shown.zones && !sprayMode);
+    o?.setReferenceVisible(shown.refLine && scenario === "exam1");
+    o?.setZonesVisible(shown.zones && scenario === "exam1");
     o?.setTrailVisible(shown.trail);
-  }, [shown, course, sprayMode]);
+  }, [shown, course, scenario]);
 
   const toastId = useRef(0);
   toastRef.current = (text, tone = "info") => {
@@ -1549,7 +1612,10 @@ export default function App() {
   const resetToPad = (opts: { ask?: boolean } = {}) => {
     if (!finishRecordingFirst(opts.ask ?? true)) return;
     cancelBriefing();
-    simRef.current?.reset(sprayModeRef.current ? SPRAY_MAP.pad : coursePoint("H"));
+    simRef.current?.reset(
+      sprayModeRef.current ? SPRAY_MAP.pad : fpvModeRef.current ? FPV_COURSE.start : coursePoint("H"),
+      fpvModeRef.current ? (FPV_COURSE.start_heading_deg ?? 0) : 0,
+    );
     sceneRef.current?.overlay?.clearTrails();
   };
 
@@ -1613,6 +1679,69 @@ export default function App() {
   };
   toggleSprayRef.current = toggleSpraySwitch;
 
+  /** FPV 비행으로: FPV 쿼드로 바꾸고 게이트 코스로 옮긴다. 기록 중에 취소하면 false */
+  const enterFpv = (): boolean => {
+    if (!finishRecordingFirst(true)) return false;
+    if (guideRef.current) stopGuide({ discard: true });
+    cancelBriefing();
+    if (demo) simRef.current?.demo(false);
+    stopSpeaking();
+    setLesson(null);
+    setInspect(null);
+    setRecorded(null);
+    setShowCurriculum(false);
+    setOpenPanel(null);
+    sceneRef.current?.overlay?.clearTrails();
+    const sim = simRef.current;
+    sim?.setAirframe(FPV_AIRFRAME_URL);
+    sim?.fpvOn(FPV_COURSE_JSON, FPV_COURSE.start, FPV_COURSE.start_heading_deg ?? 0);
+    sceneRef.current?.enterFpv(FPV_COURSE);
+    sceneRef.current?.setFpvCamera(fpvCam.tilt, (fpvCam.fov * Math.PI) / 180);
+    fpvModeRef.current = true;
+    setScenario("fpv");
+    setGps(false);
+    setAcro(false);
+    setFpvLaps(null);
+    setFpvResult(false);
+    setView("fpv");
+    toastRef.current("FPV 코스 — 시동 후 S 게이트부터 번호 순서로 지나가세요. G 키로 앵글 ↔ 아크로", "ok");
+    speak("FPV 연습 코스입니다. 시동을 걸고 출발 게이트부터 번호 순서대로 지나가세요.", { mode: "interrupt" });
+    return true;
+  };
+  /** FPV에서 나간다: 원래 기체로 */
+  const exitFpv = () => {
+    stopSpeaking();
+    const sim = simRef.current;
+    sim?.acro(false);
+    sim?.fpvOff(coursePoint("H"));
+    sim?.setAirframe(MAIN_AIRFRAME_URL);
+    sceneRef.current?.exitFpv();
+    sceneRef.current?.overlay?.clearTrails();
+    fpvModeRef.current = false;
+    setScenario("exam1");
+    setAcro(false);
+    setFpvHud(null);
+    setFpvResult(false);
+    setOpenPanel(null);
+    setView("pilot");
+  };
+  const setAcro = (on: boolean) => {
+    acroRef.current = on;
+    setAcroState(on);
+    simRef.current?.acro(on);
+  };
+  setAcroRef.current = (on) => {
+    setAcro(on);
+    toastRef.current(
+      on ? "아크로 모드 — 스틱을 놓아도 수평으로 돌아오지 않습니다" : "앵글 모드 — 스틱을 놓으면 수평으로 돌아옵니다",
+      on ? "warn" : "ok",
+    );
+  };
+  const showFpvResult = (on: boolean) => {
+    if (on) simRef.current?.fpvLaps();
+    setFpvResult(on);
+  };
+
   /** 교육 과정을 바꾼다: 지금 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
   const switchScenario = (id: ScenarioId) => {
     if (scenarioOf(id).status !== "ready") return;
@@ -1621,12 +1750,11 @@ export default function App() {
       saveScenario(id);
       return;
     }
-    if (id === "spray") {
-      if (enterSpray()) saveScenario(id);
-    } else {
-      if (scenario === "spray") exitSpray();
-      saveScenario(id);
-    }
+    if (!finishRecordingFirst(true)) return;
+    if (scenario === "spray") exitSpray();
+    if (scenario === "fpv") exitFpv();
+    const ok = id === "spray" ? enterSpray() : id === "fpv" ? enterFpv() : true;
+    if (ok) saveScenario(id);
   };
   switchScenarioRef.current = switchScenario;
   const showSprayResult = (on: boolean) => {
@@ -1658,6 +1786,7 @@ export default function App() {
     if (examConfirm) setExamConfirm(false);
     else if (picker === "open") setPicker(null);
     else if (sprayTool) setSprayTool(null);
+    else if (fpvResult) setFpvResult(false);
     else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
     else if (inspect) setInspect(null);
@@ -1988,20 +2117,39 @@ export default function App() {
         ) : (
           <>
             <div className="group">
-              {(sprayMode ? SPRAY_VIEWS : VIEWS).map((v) => (
+              {(sprayMode || fpvMode ? SPRAY_VIEWS : VIEWS).map((v) => (
                 <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
                   {v.label}
                 </button>
               ))}
             </div>
-            <div className="group">
-              <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
-                자세모드(ATTI)
-              </button>
-              <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
-                GPS
-              </button>
-            </div>
+            {fpvMode ? (
+              <div className="group">
+                <button
+                  className={!acro ? "on" : ""}
+                  onClick={() => setAcroRef.current(false)}
+                  title="앵글 모드: 스틱을 놓으면 수평으로 돌아옴(G 키로 전환)"
+                >
+                  앵글
+                </button>
+                <button
+                  className={acro ? "on" : ""}
+                  onClick={() => setAcroRef.current(true)}
+                  title="아크로 모드: 스틱 = 회전 속도, 놓아도 그 자세 유지(G 키로 전환)"
+                >
+                  아크로
+                </button>
+              </div>
+            ) : (
+              <div className="group">
+                <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
+                  자세모드(ATTI)
+                </button>
+                <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
+                  GPS
+                </button>
+              </div>
+            )}
             <button
               className={armed ? "on" : ""}
               disabled={!hud || !hud.onGround || demo || hud.crashed}
@@ -2025,8 +2173,25 @@ export default function App() {
                 모드 1
               </button>
             </div>
-            {!sprayMode && <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />}
-            {sprayMode ? (
+            {scenario === "exam1" && <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />}
+            {fpvMode ? (
+              <>
+                {keySensGroup}
+                <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터">
+                  출발점으로 리셋
+                </button>
+                <button className={fpvResult ? "on" : ""} onClick={() => showFpvResult(!fpvResult)}>
+                  ⏱ 랩 기록
+                </button>
+                <button className={openPanel === "fpvcam" ? "on" : ""} onClick={() => togglePanel("fpvcam")}>
+                  📷 카메라
+                </button>
+                {windBtn}
+                {voiceBtn}
+                {soundBtn}
+                {displayBtn}
+              </>
+            ) : sprayMode ? (
               <>
                 {keySensGroup}
                 <button onClick={() => resetToPad()}>이착륙장으로 리셋</button>
@@ -2281,6 +2446,31 @@ export default function App() {
           />
         </div>
       )}
+      {openPanel === "fpvcam" && fpvMode && !rp && (
+        <div className="panel wind-panel">
+          <FpvCameraPanel
+            tilt={fpvCam.tilt}
+            fov={fpvCam.fov}
+            onChange={(c) => {
+              setFpvCam(c);
+              sceneRef.current?.setFpvCamera(c.tilt, (c.fov * Math.PI) / 180);
+            }}
+            onClose={() => setOpenPanel(null)}
+          />
+        </div>
+      )}
+      {fpvMode && fpvHud && hud && !rp && <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />}
+      {fpvResult && fpvMode && !rp && (
+        <FpvResult
+          laps={fpvLaps}
+          target={fpvHud?.[FPV.target] ?? 3}
+          onRetry={() => {
+            setFpvResult(false);
+            resetToPad();
+          }}
+          onClose={() => setFpvResult(false)}
+        />
+      )}
       {sprayTool === "calc" && sprayMode && (
         <SprayCalc
           tankL={sprayHud?.[SPRAY.tankL] ?? 10}
@@ -2426,7 +2616,7 @@ export default function App() {
       <SidePanel
         account={account}
         flightsVersion={flightsVersion}
-        onReplay={course && !exam && !sprayMode ? replaySaved : undefined}
+        onReplay={course && !exam && scenario === "exam1" ? replaySaved : undefined}
         open={sideOpen}
         onOpenChange={setSideOpen}
       />
@@ -2597,7 +2787,7 @@ export default function App() {
             {sprayHud && (
               <SprayHud sp={sprayHud} speed={hud.speed} wind={Math.hypot(hud.windX, hud.windY)} warn={sprayWarn} />
             )}
-            {hud.armed && !sprayMode && !phaseStatus(check, "pre").done && (
+            {hud.armed && scenario === "exam1" && !phaseStatus(check, "pre").done && (
               <div className="warn">비행 전 점검을 마치지 않고 시동했습니다</div>
             )}
           </>
@@ -2618,7 +2808,7 @@ export default function App() {
         )}
         {error && <div className="error">오류: {error}</div>}
       </div>
-      {hud && !rp && shown.minimap && !sprayMode && (
+      {hud && !rp && shown.minimap && scenario === "exam1" && (
         <div className="panel map-panel">
           <MiniMap
             x={hud.x}
@@ -2636,8 +2826,8 @@ export default function App() {
       )}
       <div className="panel help muted" hidden={!!rp || !shown.help}>
         왼쪽 스틱 W·A·S·D / 오른쪽 스틱 방향키 · <kbd>E</kbd> 시동(조종기: CSC 0.5초) · 착륙 후 스로틀 2초 내림 = 시동
-        끔 · <kbd>G</kbd> GPS/ATTI · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 · <kbd>M</kbd> 메뉴 숨기기 · 줌 휠
-        또는 +/−
+        끔 · <kbd>G</kbd> {fpvMode ? "앵글/아크로" : "GPS/ATTI"} · <kbd>R</kbd> 기준 경로 · <kbd>T</kbd> 허용 범위 ·{" "}
+        <kbd>M</kbd> 메뉴 숨기기 · 줌 휠 또는 +/−
         {sprayMode && (
           <>
             {" · "}

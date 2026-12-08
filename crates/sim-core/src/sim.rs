@@ -37,6 +37,8 @@ pub struct Sim {
     pub damage: Damage,
     /// 방제 교육: 살포 장치·필지 살포량(없으면 실기시험)
     pub spray: Option<crate::spray::Spray>,
+    /// FPV 비행: 게이트 코스 기록
+    pub fpv: Option<crate::fpv::FpvRun>,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -65,6 +67,7 @@ impl Sim {
             obstacles: Vec::new(),
             damage: Damage::default(),
             spray: None,
+            fpv: None,
         }
     }
 
@@ -72,6 +75,8 @@ impl Sim {
     pub fn effective_mode(&self) -> FlightMode {
         if (self.mode == FlightMode::Gps || self.rth.is_some()) && self.gps.has_fix() {
             FlightMode::Gps
+        } else if self.mode == FlightMode::Acro {
+            FlightMode::Acro
         } else {
             FlightMode::Atti
         }
@@ -185,6 +190,10 @@ impl Sim {
                 DT,
             );
             self.airframe.mass_kg = sp.mass_kg();
+        }
+        // FPV: 게이트 통과·랩 시간
+        if let Some(run) = self.fpv.as_mut() {
+            run.step(self.tick as f64 * DT, self.state.position);
         }
         // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)
         if self.controller.armed && !was_armed {

@@ -27,6 +27,8 @@ import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
 import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
+import { FpvField, type FpvCourse } from "./fpvfield";
+import { FpvDroneModel } from "./fpvdrone";
 
 export { coursePoint };
 /** 비행 중 시점: 일반 조종·FPV·시험감독관. 리플레이 분석에는 추적·위·옆 시점이 더 있다 */
@@ -206,7 +208,7 @@ export class SimScene {
   readonly engine: Engine;
   readonly scene: Scene;
   private anchor: TransformNode;
-  private drone: DroneModel | null = null;
+  private drone: DroneModel | FpvDroneModel | null = null;
   private course: Course;
   private paths: PathOverlay | null = null;
   private shadows: ShadowGenerator;
@@ -361,17 +363,58 @@ export class SimScene {
   }
 
   setup(airframe: AirframeInfo, motorLayout: number[], refPath: Float32Array, segments: CourseSegment[]) {
-    this.airframe = airframe;
-    this.drone = new DroneModel(this.scene, airframe, motorLayout);
-    this.drone.root.parent = this.anchor;
-    this.drone.root.setEnabled(this.view !== "fpv");
-    for (const m of this.drone.meshes) this.shadows.addShadowCaster(m, false);
+    this.setAirframe(airframe, motorLayout);
     this.paths = new PathOverlay(this.scene, airframe.skid_height_m);
     this.paths.setReference(refPath, segments, rules.tolerances.position_radius_m, rules.tolerances.altitude_band_m);
   }
 
   get overlay() {
     return this.paths;
+  }
+
+  /** 기체 모양을 바꾼다(방제기 ↔ FPV 쿼드). FPV 카메라 위치도 기체에 맞춘다 */
+  setAirframe(airframe: AirframeInfo, motorLayout: number[]) {
+    this.drone?.root.dispose(false, true);
+    this.airframe = airframe;
+    const fpv = (airframe as { style?: string }).style === "fpv";
+    this.drone = fpv
+      ? new FpvDroneModel(this.scene, airframe, motorLayout)
+      : new DroneModel(this.scene, airframe, motorLayout);
+    this.drone.root.parent = this.anchor;
+    this.drone.root.setEnabled(this.split || this.view !== "fpv");
+    for (const m of this.drone.meshes) this.shadows.addShadowCaster(m, false);
+    const cam = this.cameras.fpv;
+    cam.position.set(0, fpv ? 0.03 : 0.08, fpv ? 0.08 : 0.34);
+    this.setFpvCamera(fpv ? 25 : -12, fpv ? 1.75 : 1.2);
+  }
+
+  /** FPV 카메라: 위로 든 각(도, 앞으로 날 때 기체가 숙여져도 앞이 보이게)과 시야각(라디안, 세로) */
+  setFpvCamera(upTiltDeg: number, fov: number) {
+    this.cameras.fpv.rotation.x = (-upTiltDeg * Math.PI) / 180;
+    this.cameras.fpv.fov = fov;
+  }
+
+  // ── FPV 비행 ──
+  private fpvField: FpvField | null = null;
+  get fpv() {
+    return this.fpvField;
+  }
+  enterFpv(course: FpvCourse) {
+    this.exitFpv();
+    this.exitSpray();
+    this.course.setExamVisible(false);
+    this.course.placeWindsock(course.pilot[0] - 4, course.pilot[1] + 2);
+    this.fpvField = new FpvField(this.scene, course, this.shadows);
+    this.placeObservers(course.pilot[0], course.pilot[1]);
+  }
+  exitFpv() {
+    if (!this.fpvField) return;
+    this.fpvField.dispose();
+    this.fpvField = null;
+    this.course.setExamVisible(true);
+    this.course.placeWindsock(6, 18);
+    const [px, py] = coursePoint("P");
+    this.placeObservers(px, py);
   }
 
   // ── 방제 교육 ──

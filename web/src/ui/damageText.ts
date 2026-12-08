@@ -7,6 +7,7 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   pole: "콘 술 막대",
   windsock: "풍향계 기둥",
   person: "사람",
+  gate: "게이트 기둥",
 };
 
 /** 받침(을/를, 과/와)을 고른다 */
