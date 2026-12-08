@@ -25,6 +25,16 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 상황 보
   await page.keyboard.press("Escape");
   await expect(id).toHaveCount(0);
 
+  // 창 숨기기: 짐벌 보조 화면·상태 줄을 숨겼다가 같은 자리 버튼으로 다시 보인다
+  await page.getByRole("button", { name: "짐벌 카메라 숨기기" }).click();
+  await expect(page.getByLabel("짐벌 카메라 화면")).toHaveCount(0);
+  await page.getByRole("button", { name: "짐벌 카메라 보이기" }).click();
+  await expect(page.getByLabel("짐벌 카메라 화면")).toBeVisible();
+  await page.getByRole("button", { name: "상태 줄 숨기기" }).click();
+  await expect(page.locator(".recon-bar.folded")).toBeVisible();
+  await page.getByRole("button", { name: "정찰 상태 보이기" }).click();
+  await expect(bar).toContainText("관찰 0/3");
+
   // 날면 배터리가 준다(추력으로 계산)
   await page.keyboard.press("KeyE");
   await page.keyboard.down("KeyW");

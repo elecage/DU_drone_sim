@@ -26,7 +26,7 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
         🔋 {b.toFixed(0)}% <span className="muted">(귀환 기준 {reserve}%)</span>
       </span>
       <span className="muted">식별 거리 {Math.round(rs[RECON.detectRange])}m</span>
-      <HideBtn label="정찰 상태 줄" onClick={() => setHidden(true)} />
+      <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
 }

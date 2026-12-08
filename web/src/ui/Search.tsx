@@ -41,7 +41,7 @@ export function GimbalFrame({
       <div className="gimbal-label">
         짐벌 카메라 · {pitch}° 아래 · 줌 {zoom}×{thermal ? " · 열화상" : ""}
       </div>
-      <HideBtn label="짐벌 카메라 화면" onClick={() => onHidden(true)} />
+      <HideBtn label="짐벌 카메라" onClick={() => onHidden(true)} />
     </div>
   );
 }
@@ -86,7 +86,7 @@ export function SearchBar({ ss }: { ss: number[] }) {
       <span className={ss[SEARCH.falseReports] > 0 ? "warn" : ""}>오보 {ss[SEARCH.falseReports]}</span>
       <span className="muted">알아볼 수 있는 거리 {Math.round(ss[SEARCH.detectRange])}m</span>
       <span className={ss[SEARCH.agl] < 3 ? "warn" : "muted"}>지면 위 {ss[SEARCH.agl].toFixed(1)}m</span>
-      <HideBtn label="수색 상태 줄" onClick={() => setHidden(true)} />
+      <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
 }
