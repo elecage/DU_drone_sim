@@ -19,6 +19,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { enu } from "./course";
 import { makePad } from "./pad";
+import { Person, lookOf } from "./person";
 import { insidePoly } from "../spray/site";
 import { TerrainView, heightAt, type TerrainInfo } from "./terrainview";
 
@@ -71,6 +72,7 @@ export class SprayField {
   private mist: Mesh;
   private heatVisible = true;
   private terrain: TerrainView | null = null;
+  private intruder: Person | null = null;
   private lastHeat: { grid: Float32Array; info: SprayGridInfo; target: number; cropTop: number } | null = null;
 
   constructor(
@@ -211,6 +213,19 @@ export class SprayField {
     m.diffuseTexture = tex;
     m.specularColor = Color3.Black();
     return m;
+  }
+
+  /** 방제 심화: 논으로 들어오는 사람(자동 비행 감시 연습). null이면 치운다 */
+  showIntruder(at: [number, number] | null) {
+    this.intruder?.dispose();
+    this.intruder = null;
+    if (!at) return;
+    const p = new Person(this.scene, "intruder", 2, lookOf(2), 0x10000000);
+    p.root.position = enu(at[0], at[1], this.ground(at[0], at[1]));
+    p.root.rotation.y = Math.PI;
+    p.applyPose(0);
+    p.root.parent = this.root;
+    this.intruder = p;
   }
 
   /** 지면 높이(지형이 없으면 0) */

@@ -567,7 +567,8 @@ function finalTitle(f: FlightRow) {
 
 function examTitle(f: FlightRow) {
   const e = f.auto_score?.exam;
-  if (!e) return "";
+  // 과정 비행(방제·FPV·수색·정찰)은 시험 코스를 날지 않으니 정지비행 채점이 뜻이 없다
+  if (!e || f.auto_score?.scenario) return "";
   const sv = f.server_score;
   const server = !sv
     ? " · 서버 채점 전(화면 채점 결과)"

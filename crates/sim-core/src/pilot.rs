@@ -518,6 +518,7 @@ mod tests {
             include_str!("../../../rules/curriculum-1jong.json"),
             include_str!("../../../rules/curriculum-spray.json"),
             include_str!("../../../rules/curriculum-forest.json"),
+            include_str!("../../../rules/curriculum-sprayauto.json"),
             include_str!("../../../rules/curriculum-fpv.json"),
             include_str!("../../../rules/curriculum-search.json"),
             include_str!("../../../rules/curriculum-recon.json"),
@@ -598,7 +599,7 @@ mod tests {
                     assert!(st.under_ratio <= 0.08, "{id}: 미살포 {}", st.under_ratio);
                 }
                 "fo08" => {
-                    assert!(st.ok_ratio >= 0.6, "{id}: 적정 {}", st.ok_ratio);
+                    assert!(st.ok_ratio >= 0.7, "{id}: 적정 {}", st.ok_ratio);
                     assert!(st.under_ratio <= 0.1, "{id}: 미살포 {}", st.under_ratio);
                     assert!(zone_ml <= 40.0, "{id}: 민감 구역 {zone_ml}mL");
                 }

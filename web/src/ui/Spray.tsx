@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { SPRAY, type SprayStats } from "../sim/protocol";
 import { rateColor } from "../scene/sprayfield";
-import { insidePoly, site } from "../spray/site";
+import { insidePoly, site, type SprayGoal } from "../spray/site";
 
 /** 목표 살포량(L/ha)·속도(m/s)·살포폭(m) → 유량(L/min) */
 export const flowFor = (rateLpha: number, speed: number, swath: number) => (rateLpha * speed * swath * 60) / 10_000;
@@ -231,9 +231,35 @@ export function SprayPanel({
 }
 
 /** 살포 결과 */
-export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose: () => void; onAnalyze?: () => void }) {
+/** 회차 기준(goal)이 있으면 그 기준으로, 없으면 연습장 기준으로 통과를 판단한다 */
+export function sprayPass(s: SprayStats, goal?: SprayGoal | null) {
+  if (!goal) return s.pass;
+  const zoneMl = s.zones.reduce((a, z) => a + z.liters * 1000, 0);
+  return (
+    (goal.ok === undefined || s.ok_ratio >= goal.ok) &&
+    (goal.under === undefined || s.under_ratio <= goal.under) &&
+    (goal.zoneMl === undefined || zoneMl <= goal.zoneMl)
+  );
+}
+
+export function SprayResult({
+  s,
+  goal,
+  onClose,
+  onAnalyze,
+}: {
+  s: SprayStats;
+  /** 지금 회차의 살포 기준(있으면 이것으로 통과 판단) */
+  goal?: SprayGoal | null;
+  onClose: () => void;
+  onAnalyze?: () => void;
+}) {
   const lg = s.log;
   const { ops: OPS, q: Q, crop, field } = site();
+  const pass = sprayPass(s, goal);
+  const okMin = goal?.ok ?? Q.pass_ok_area;
+  const underMax = goal?.under ?? Q.pass_under_area;
+  const by = goal ? "이번 회차 기준" : "기준";
   const sec = (v: number) => `${v.toFixed(1)}초`;
   const viol: [string, number][] = [
     [`${crop} 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s],
@@ -253,7 +279,7 @@ export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose:
     <div className="panel result spray-result" role="dialog" aria-label="살포 결과">
       <div className="row">
         <strong>📊 살포 결과</strong>
-        <span className={s.pass ? "ok" : "bad"}>{s.pass ? "✓ 기준 통과" : "✗ 기준 미달"}</span>
+        <span className={pass ? "ok" : "bad"}>{pass ? `✓ ${by} 통과` : `✗ ${by} 미달`}</span>
         <button onClick={onClose}>닫기</button>
       </div>
       <div className="spray-bars" aria-label="면적 비율">
@@ -272,14 +298,20 @@ export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose:
         <tbody>
           <tr>
             <td>적정(목표 ±{pct(Q.ok_band)})</td>
-            <td className={s.ok_ratio >= Q.pass_ok_area ? "num ok" : "num bad"}>
-              {pct(s.ok_ratio)} <span className="muted">(기준 {pct(Q.pass_ok_area)} 이상)</span>
+            <td className={s.ok_ratio >= okMin ? "num ok" : "num bad"}>
+              {pct(s.ok_ratio)}{" "}
+              <span className="muted">
+                ({by} {pct(okMin)} 이상)
+              </span>
             </td>
           </tr>
           <tr>
             <td>미살포(목표의 {pct(Q.under_ratio)} 미만)</td>
-            <td className={s.under_ratio <= Q.pass_under_area ? "num" : "num bad"}>
-              {pct(s.under_ratio)} <span className="muted">(기준 {pct(Q.pass_under_area)} 이하)</span>
+            <td className={s.under_ratio <= underMax ? "num" : "num bad"}>
+              {pct(s.under_ratio)}{" "}
+              <span className="muted">
+                ({by} {pct(underMax)} 이하)
+              </span>
             </td>
           </tr>
           <tr>
@@ -309,6 +341,17 @@ export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose:
               <td className={z.liters > 0.005 ? "num bad" : "num ok"}>{(z.liters * 1000).toFixed(0)} mL</td>
             </tr>
           ))}
+          {goal?.zoneMl !== undefined && (
+            <tr>
+              <td>민감 구역으로 날아간 양 합계</td>
+              <td className={s.zones.reduce((a, z) => a + z.liters * 1000, 0) <= goal.zoneMl ? "num ok" : "num bad"}>
+                {s.zones.reduce((a, z) => a + z.liters * 1000, 0).toFixed(0)} mL{" "}
+                <span className="muted">
+                  ({by} {goal.zoneMl}mL 이하)
+                </span>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
       <div className="small">운용 기준 위반(살포하는 동안, 총 살포 {sec(lg.spraying_s)})</div>

@@ -4,7 +4,7 @@
 // - 단면: 지도 위를 끌어 선을 그으면 그 선을 따라 살포량 그래프(살포폭 겹침·빈 줄이 보임)
 // - 오른쪽: 요약, 살포량 분포(면적), 필지별 표, 약액 수지, 비행·위반 시간, 그림 저장
 import { useEffect, useMemo, useRef, useState } from "react";
-import { site } from "../spray/site";
+import { site, type SprayGoal } from "../spray/site";
 import type { SprayStats } from "../sim/protocol";
 import { rateColor, type SprayMap } from "../scene/sprayfield";
 import {
@@ -139,9 +139,12 @@ export function SprayAnalysis({
   terrain,
   data,
   trail,
+  goal,
   onClose,
 }: {
   map: SprayMap;
+  /** 지금 회차의 살포 기준(있으면 이것으로 표시) */
+  goal?: SprayGoal | null;
   /** 산림 방제: 산비탈 지형(높이 음영·등고선·나무) */
   terrain?: { info: TerrainInfo; heights: Float32Array } | null;
   data: SprayGridData | null;
@@ -360,14 +363,14 @@ export function SprayAnalysis({
                   <Kpi
                     label="적정 면적"
                     value={pct(st.ok_ratio)}
-                    good={st.ok_ratio >= site().q.pass_ok_area}
-                    note={`기준 ${pct(site().q.pass_ok_area)}↑`}
+                    good={st.ok_ratio >= (goal?.ok ?? site().q.pass_ok_area)}
+                    note={`${goal ? "회차 " : ""}기준 ${pct(goal?.ok ?? site().q.pass_ok_area)}↑`}
                   />
                   <Kpi
                     label="미살포 면적"
                     value={pct(st.under_ratio)}
-                    good={st.under_ratio <= site().q.pass_under_area}
-                    note={`기준 ${pct(site().q.pass_under_area)}↓`}
+                    good={st.under_ratio <= (goal?.under ?? site().q.pass_under_area)}
+                    note={`${goal ? "회차 " : ""}기준 ${pct(goal?.under ?? site().q.pass_under_area)}↓`}
                   />
                   <Kpi label="평균 살포량" value={`${st.mean_rate_lpha.toFixed(1)}`} note={`목표 ${target} L/ha`} />
                   <Kpi label="균일도(변동계수)" value={st.cv.toFixed(2)} good={st.cv <= 0.3} note="낮을수록 고름" />

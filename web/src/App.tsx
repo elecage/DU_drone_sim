@@ -17,7 +17,7 @@ import {
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
-import { inSiteField, planSwath, setSpraySite, site, type SpraySiteId } from "./spray/site";
+import { inSiteField, planSwath, setSpraySite, site, type SprayGoal, type SpraySiteId } from "./spray/site";
 import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
@@ -38,6 +38,7 @@ import {
 import { SprayCalc } from "./ui/SprayCalc";
 import { SprayPlanPanel } from "./ui/SprayPlan";
 import { autoOps, type PlanLine } from "./spray/plan";
+import type { AutoLive } from "./curriculum/curriculum";
 import { CourseAnalysis, type AnalysisMark } from "./ui/CourseAnalysis";
 import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
@@ -61,7 +62,14 @@ import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
 import reconMapJson from "../../maps/recon-site.json";
 import type { ReconMap } from "./scene/reconfield";
 import { ReconBar, ReconIdentify, ReconResult } from "./ui/Recon";
-import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
+import {
+  isSprayScenario,
+  loadScenario,
+  saveScenario,
+  scenarioOf,
+  spraySiteOf,
+  type ScenarioId,
+} from "./scenario/scenarios";
 import { expandDemo } from "./scenario/demos";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
@@ -144,6 +152,7 @@ import {
   isSpeaking,
   whenQuiet,
   voiceSupported,
+  sprayGoalOf,
   type CheckItem,
   type Week,
 } from "./curriculum/curriculum";
@@ -549,12 +558,14 @@ export default function App() {
   const [fpvEditing, setFpvEditing] = useState<FpvCourse | null>(null);
   const [fpvCam, setFpvCam] = useState({ tilt: 25, fov: 100 });
   // ── 방제 실무 ──
-  const sprayMode = scenario === "spray" || scenario === "forest";
+  const sprayMode = isSprayScenario(scenario);
   const sprayModeRef = useRef(false);
   /** spray_state()(0.1초마다), 방제 모드가 아니면 null */
   const [sprayHud, setSprayHud] = useState<number[] | null>(null);
   const [sprayStats, setSprayStats] = useState<SprayStats | null>(null);
   const [sprayResult, setSprayResult] = useState(false);
+  // 지금 회차의 살포 기준(회차·데모를 시작하면 정하고, 다른 연습장으로 가거나 회차 밖에서 새 작업을 하면 지운다)
+  const [sprayGoal, setSprayGoal] = useState<SprayGoal | null>(null);
   /** 살포 분석 창과 그 데이터(살포량 격자는 0.5초마다 온다) */
   const [sprayAnalysis, setSprayAnalysis] = useState(false);
   const [sprayGridData, setSprayGridData] = useState<SprayGridData | null>(null);
@@ -571,6 +582,17 @@ export default function App() {
     autoRef.current = v;
     setAutoState(v);
   };
+  /** 방제 심화 단계 확인용: 이번 연습의 자동 비행(시작한 종류·끝까지 마침·사람 접근 대응) */
+  const NO_AUTO: AutoLive = { started: null, done: false, intrusion: "none" };
+  const [autoInfo, setAutoInfoState] = useState<AutoLive>(NO_AUTO);
+  const autoInfoRef = useRef<AutoLive>(NO_AUTO);
+  const setAutoInfo = (v: AutoLive) => {
+    autoInfoRef.current = v;
+    setAutoInfoState(v);
+  };
+  /** 사람 접근 알림 시각(ms, performance.now), 자동 비행 시작 시각(sim s) */
+  const intrusionRt = useRef({ at: 0, startT: 0 });
+  const onAutoPausedRef = useRef<() => void>(() => {});
   /** FPV·수색·정찰 비행 분석 창 */
   const [courseAnalysis, setCourseAnalysis] = useState(false);
   const openCourseAnalysis = () => {
@@ -630,6 +652,8 @@ export default function App() {
         if (autoRef.current) {
           autoRef.current = null;
           setAutoState(null);
+          setAutoInfo({ ...autoInfoRef.current, done: true });
+          sceneRef.current?.spray?.showIntruder(null);
           toastRef.current("자동 비행을 마쳤습니다", "ok");
         }
       }
@@ -758,7 +782,7 @@ export default function App() {
       const mission =
         mrec && mrec.count > 0
           ? mrec.finish(
-              (mrec.ctx.scenario === "spray" || mrec.ctx.scenario === "forest") && g
+              isSprayScenario(mrec.ctx.scenario) && g
                 ? { sprayGrid: { info: g.info, grid: Array.from(g.grid), targetLpha: g.stats.target_rate_lpha } }
                 : {},
             )
@@ -831,6 +855,7 @@ export default function App() {
         setAutoState({ paused: true });
         toastRef.current("수동 개입 — 자동 비행을 멈췄습니다. 재개하면 멈춘 자리로 돌아가 이어 갑니다", "warn");
         speak("수동 개입. 자동 비행을 멈췄습니다.", { mode: "interrupt" });
+        onAutoPausedRef.current();
       }
       sim.setSticks(sticks);
 
@@ -855,7 +880,7 @@ export default function App() {
         const mlog = live.session?.mission;
         const mrow = mlog ? missionAt(mlog, live.t) : null;
         const fromLog = (...kinds: string[]) => (mlog && mrow && kinds.includes(mlog.scenario) ? mrow : null);
-        const sp = live.session ? fromLog("spray", "forest") : sim.latestSpray;
+        const sp = live.session ? fromLog("spray", "sprayauto", "forest") : sim.latestSpray;
         const ssrRow = live.session ? fromLog("search") : null;
         const rsrRow = live.session ? fromLog("recon") : null;
         // 수색·정찰 기록 끝의 세 칸은 짐벌 [기울기, 줌, 열화상]
@@ -1279,6 +1304,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
 
+  // 방제 심화: 자동 비행 중(살포 15초 넘게 지나) 사람이 논으로 들어온다 → 3초 안에 멈춰야
+  useEffect(() => {
+    if (!lesson?.week.setup.intrusion || !autoState || autoState.paused || !hud || !sprayHud) return;
+    const ai = autoInfoRef.current;
+    if (ai.intrusion !== "none") {
+      // 알림 뒤 3초가 지나도 안 멈추면 늦음
+      if (ai.intrusion === "pending" && performance.now() - intrusionRt.current.at > 3000) {
+        setAutoInfo({ ...ai, intrusion: "late" });
+        toastRef.current("3초 안에 멈추지 못했습니다 — 사람이 다가오면 바로 스틱을 움직이거나 ⏸를 누르세요", "bad");
+      }
+      return;
+    }
+    if (sprayHud[SPRAY.flowing] < 0.5 || hud.t - intrusionRt.current.startT < 25) return;
+    // 기체 앞 12m, 논 경계 쪽(가까운 쪽 논둑)에 사람이 선다
+    const f = site().map.fields[0].polygon;
+    const xs = f.map((p) => p[0]);
+    const x = Math.min(Math.max(hud.x, Math.min(...xs) + 1), Math.max(...xs) - 1);
+    const ys = f.map((p) => p[1]);
+    const y = Math.min(...ys) + 2;
+    intrusionRt.current.at = performance.now();
+    setAutoInfo({ ...ai, intrusion: "pending" });
+    sceneRef.current?.spray?.showIntruder([x, y]);
+    toastRef.current("⚠ 사람이 논으로 들어옵니다! 즉시 자동 비행을 멈추세요", "bad");
+    speak("사람 접근! 즉시 멈추세요.", { mode: "interrupt" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
+
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
   useEffect(() => {
@@ -1291,7 +1343,8 @@ export default function App() {
 
   // 단계 안내: 조건을 정해진 시간 동안 지키면 다음 단계로
   useEffect(() => {
-    if (!lesson || lesson.done || !hud || rp || demo || exam) return;
+    // 자동 비행(방제 심화)은 데모처럼 날지만 학생 연습이라 단계를 확인한다
+    if (!lesson || lesson.done || !hud || rp || (demo && !autoState) || exam) return;
     const st = lesson.week.steps[lesson.step];
     if (!st) return;
     const rt = lessonRt.current;
@@ -1322,6 +1375,7 @@ export default function App() {
               zoneMl: (sprayStats?.zones ?? []).reduce((n, z) => n + z.liters, 0) * 1000,
               calcPassed: sprayQuiz.calc,
               judgePassed: sprayQuiz.judge,
+              auto: autoInfo,
             }
           : undefined,
         camera: searchMode || reconMode ? { pitch: gimbal.pitch, zoom: gimbal.zoom, thermal } : undefined,
@@ -1853,6 +1907,8 @@ export default function App() {
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
     if (sprayModeRef.current) {
+      setAutoInfo(NO_AUTO);
+      sceneRef.current?.spray?.showIntruder(null);
       const sim = simRef.current;
       if (w.setup.liquid !== undefined) sim?.sprayLiquid(w.setup.liquid);
       const link = !!w.setup.speed_link;
@@ -1860,6 +1916,7 @@ export default function App() {
       sim?.sprayLink(link, site().planSpeed);
       sim?.sprayClear();
       setSprayResult(false);
+      setSprayGoal(sprayGoalOf(w));
     }
     // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
     if (searchModeRef.current || reconModeRef.current) {
@@ -1935,7 +1992,10 @@ export default function App() {
     if (demo) simRef.current?.demo(false);
     applySetup(w);
     // 방제 데모는 살포를 보여 주므로 약액을 가득 채우고 시작한다(회차 설정이 0L여도 — 채우기는 학생 연습 몫)
-    if (sprayModeRef.current && (w.demo as { op?: string; on?: boolean }[]).some((op) => op.op === "spray" && op.on))
+    if (
+      sprayModeRef.current &&
+      (w.demo as { op?: string; on?: boolean }[]).some((op) => (op.op === "spray" && op.on) || op.op === "auto_demo")
+    )
       simRef.current?.sprayFill(1000);
     sceneRef.current?.overlay?.clearTrails();
     trailRef.current.length = 0;
@@ -1985,6 +2045,7 @@ export default function App() {
               }
             : undefined,
           recon: reconModeRef.current ? RECON_MAP : undefined,
+          auto: sprayModeRef.current ? autoDemoCtx() : undefined,
         });
         simRef.current?.lessonDemo(JSON.stringify(ops));
       });
@@ -2232,13 +2293,14 @@ export default function App() {
   };
 
   /** 방제 실무(논)·산림 방제로: 하던 연습·데모·가이드를 멈추고 그 연습장으로 옮긴다. 기록 중에 취소하면 false */
-  const enterSpray = (id: SpraySiteId = "spray"): boolean => {
+  const enterSpray = (id: SpraySiteId = "spray", course: ScenarioId = id): boolean => {
     if (!finishRecordingFirst(true)) return false;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     if (demo) simRef.current?.demo(false);
     stopSpeaking();
     setLesson(null);
+    setSprayGoal(null);
     setInspect(null);
     setRecorded(null);
     setShowCurriculum(false);
@@ -2252,13 +2314,18 @@ export default function App() {
     searchTerrainRef.current = null;
     if (site().terrain) simRef.current?.searchTerrain();
     sprayModeRef.current = true;
-    setScenario(id);
+    setScenario(course);
     setSprayStats(null);
     setSprayResult(false);
     // 방제는 보통 GPS 모드로 위치를 잡고 줄을 맞춰 난다
     setGps(true);
     setOpenPanel("spray");
-    if (id === "forest") {
+    if (course === "sprayauto") {
+      toastRef.current("방제 심화 — 🧭 작업 계획으로 줄을 정하고, 이륙한 뒤 자동 비행을 시작하세요", "ok");
+      speak("방제 심화 과정입니다. 작업 계획으로 줄을 정하고, 이륙한 뒤 자동 비행을 시작하세요.", {
+        mode: "interrupt",
+      });
+    } else if (id === "forest") {
       toastRef.current(
         "산림 방제 연습장 — 나무보다 높이 올라 임분으로 가서, 등고선을 따라 수관 위 3~5m로 날며 F 키로 살포하세요",
         "ok",
@@ -2307,8 +2374,17 @@ export default function App() {
   };
   toggleSprayRef.current = toggleSpraySwitch;
 
+  /** 방제 심화 데모: 이착륙장에서 이륙해 기본 계획(필지 자동 경로·A-B)으로 자동 비행 */
+  const autoDemoCtx = () => {
+    const f = site().map.fields[0];
+    const swath = sprayCfg ? planSwath(site(), sprayCfg.swath_m, sprayCfg.ref_height_m) : 5;
+    const height = (site().ops.alt_above_crop_m[0] + site().ops.alt_above_crop_m[1]) / 2;
+    const speed = Math.min(site().planSpeed, Math.round(site().ops.speed_max_mps * 0.9 * 10) / 10);
+    return { field: f.polygon, cropH: f.crop_height_m, pad: site().map.pad, swath, height, speed };
+  };
+
   /** 방제 자동 비행 시작(작업 계획의 줄): 지금 자리에서 줄마다 살포하며 날고 이착륙장으로 돌아와 착륙 */
-  const startAuto = (lines: PlanLine[], speed: number, height: number) => {
+  const startAuto = (lines: PlanLine[], speed: number, height: number, kind: "auto" | "ab" = "auto") => {
     const sim = simRef.current;
     const s = sim?.latest;
     if (!sim || !s || s[STATE.onGround] > 0.5) return;
@@ -2339,6 +2415,8 @@ export default function App() {
     setOpenPanel(null);
     setDemoTitle(`자동 비행 · ${lines.length}줄`);
     setAuto({ paused: false });
+    setAutoInfo({ started: kind, done: false, intrusion: "none" });
+    intrusionRt.current = { at: 0, startT: s[STATE.t] };
     sim.autoStart(JSON.stringify(ops));
     speak(`자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`, {
       mode: "interrupt",
@@ -2347,11 +2425,31 @@ export default function App() {
   const pauseAuto = (on: boolean) => {
     simRef.current?.autoPause(on);
     setAuto({ paused: on });
+    if (on) onAutoPaused();
     if (!on) toastRef.current("자동 비행 재개 — 멈춘 자리로 돌아가 이어 갑니다", "info");
   };
+  /** 자동 비행이 멈췄을 때: 사람 접근 알림 중이었으면 반응 시간을 판정하고 잠시 뒤 사람이 나간다 */
+  const onAutoPaused = () => {
+    const ai = autoInfoRef.current;
+    if (ai.intrusion !== "pending") return;
+    const dt = (performance.now() - intrusionRt.current.at) / 1000;
+    const ok = dt <= 3;
+    setAutoInfo({ ...ai, intrusion: ok ? "ok" : "late" });
+    toastRef.current(
+      ok ? `잘 멈췄습니다(${dt.toFixed(1)}초) — 사람이 나가면 재개하세요` : `늦게 멈췄습니다(${dt.toFixed(1)}초)`,
+      ok ? "ok" : "warn",
+    );
+    setTimeout(() => {
+      sceneRef.current?.spray?.showIntruder(null);
+      toastRef.current("사람이 논 밖으로 나갔습니다 — ▶ 재개하세요", "info");
+      speak("사람이 나갔습니다. 재개하세요.", { mode: "interrupt" });
+    }, 4000);
+  };
+  onAutoPausedRef.current = onAutoPaused;
   const stopAuto = () => {
     simRef.current?.demo(false);
     setAuto(null);
+    sceneRef.current?.spray?.showIntruder(null);
     toastRef.current("자동 비행을 그만두었습니다 — 직접 조종하세요", "warn");
   };
 
@@ -2674,7 +2772,7 @@ export default function App() {
       return;
     }
     if (!finishRecordingFirst(true)) return;
-    if (scenario === "spray" || scenario === "forest") exitSpray();
+    if (isSprayScenario(scenario)) exitSpray();
     if (scenario === "fpv") exitFpv();
     if (scenario === "search") exitSearch();
     if (scenario === "recon") exitRecon();
@@ -2683,16 +2781,15 @@ export default function App() {
     setSprayAnalysis(false);
     setCourseAnalysis(false);
     resetMission();
-    const ok =
-      id === "spray" || id === "forest"
-        ? enterSpray(id)
-        : id === "fpv"
-          ? enterFpv()
-          : id === "search"
-            ? enterSearch()
-            : id === "recon"
-              ? enterRecon()
-              : true;
+    const ok = isSprayScenario(id)
+      ? enterSpray(spraySiteOf(id), id)
+      : id === "fpv"
+        ? enterFpv()
+        : id === "search"
+          ? enterSearch()
+          : id === "recon"
+            ? enterRecon()
+            : true;
     if (ok) saveScenario(id);
   };
   switchScenarioRef.current = switchScenario;
@@ -2874,7 +2971,7 @@ export default function App() {
       }
       await wait(800);
     }
-    if ((m.scenario === "spray" || m.scenario === "forest") && m.sprayGrid) {
+    if (isSprayScenario(m.scenario) && m.sprayGrid) {
       const g = m.sprayGrid;
       sceneRef.current?.spray?.updateHeat(Float32Array.from(g.grid), g.info, g.targetLpha, sprayCropTop());
     }
@@ -3934,6 +4031,7 @@ export default function App() {
               simRef.current?.sprayClear();
               simRef.current?.sprayGrid();
               setSprayResult(false);
+              if (!lesson && !demo) setSprayGoal(null);
               toastRef.current("살포 지도를 지웠습니다 — 새 작업을 시작합니다", "info");
             }}
             onClose={() => setOpenPanel(null)}
@@ -4038,7 +4136,7 @@ export default function App() {
         <SprayCalc
           tankL={sprayHud?.[SPRAY.tankL] ?? 10}
           swath={sprayPlanSwath}
-          site={scenario === "forest" ? "forest" : "spray"}
+          site={spraySiteOf(scenario)}
           passed={sprayQuiz.calc}
           onPassed={() => setSprayQuiz((q) => ({ ...q, calc: true }))}
           onClose={() => setSprayTool(null)}
@@ -4046,7 +4144,7 @@ export default function App() {
       )}
       {sprayTool === "judge" && sprayMode && (
         <SprayJudge
-          site={scenario === "forest" ? "forest" : "spray"}
+          site={spraySiteOf(scenario)}
           passed={sprayQuiz.judge}
           onPassed={() => setSprayQuiz((q) => ({ ...q, judge: true }))}
           onClose={() => setSprayTool(null)}
@@ -4055,6 +4153,7 @@ export default function App() {
       {sprayResult && sprayMode && sprayStats && !rp && !sprayAnalysis && (
         <SprayResult
           s={sprayStats}
+          goal={sprayGoal}
           onClose={() => setSprayResult(false)}
           onAnalyze={() => {
             setSprayResult(false);
@@ -4068,6 +4167,7 @@ export default function App() {
           terrain={site().terrain ? searchTerrainRef.current : null}
           data={sprayGridData}
           trail={analysisTrail}
+          goal={sprayGoal}
           onClose={() => setSprayAnalysis(false)}
         />
       )}
@@ -4189,7 +4289,7 @@ export default function App() {
           }}
         />
       )}
-      {lesson && !rp && !exam && !demo && !inspect && (
+      {lesson && !rp && !exam && (!demo || autoState) && !inspect && (
         <LessonCoach
           week={lesson.week}
           step={lesson.step}
@@ -4275,7 +4375,8 @@ export default function App() {
           <DisplayPanel value={display} onChange={setDisplay} replay onClose={() => setOpenPanel(null)} />
         </div>
       )}
-      {rp && showExam && (
+      {/* 실기시험 채점표: 시험 코스 비행 리플레이에만(과정 비행은 채점표·숨기기 버튼이 없다) */}
+      {rp && !rp.mission && showExam && (
         <div className="panel exam-panel">
           <strong>자동 채점</strong>
           <ExamView exam={rp.exam} onSeek={rpSeek} />

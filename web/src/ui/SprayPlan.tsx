@@ -39,7 +39,7 @@ export function SprayPlanPanel({
   /** 지금 기체 위치(A·B 지정) */
   here: [number, number];
   onPreview: (lines: PlanLine[]) => void;
-  onStart: (lines: PlanLine[], speed: number, height: number) => void;
+  onStart: (lines: PlanLine[], speed: number, height: number, kind: "auto" | "ab") => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<"auto" | "ab">("auto");
@@ -210,7 +210,7 @@ export function SprayPlanPanel({
       <button
         className="on"
         disabled={!airborne || lines.length === 0}
-        onClick={() => onStart(lines, plan.speed, plan.height)}
+        onClick={() => onStart(lines, plan.speed, plan.height, tab)}
         title={airborne ? "" : "이륙해 공중에 있을 때 시작합니다"}
       >
         ▶ 자동 비행 시작

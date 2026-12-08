@@ -1,5 +1,6 @@
 // 수색·정찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
 // 회차 데모의 표시({op: "search_demo"}·{op: "recon_demo"})를 지금 지도·실종자 자리로 풀어 쓴다.
+import { abLines, autoOps, planLines } from "../spray/plan";
 import type { SearchMap } from "../scene/searchfield";
 import type { ReconMap } from "../scene/reconfield";
 
@@ -140,6 +141,8 @@ export function expandDemo(
   ctx: {
     search?: { map: SearchMap; targets: XY[]; top?: TopAt; ground?: (x: number, y: number) => number };
     recon?: ReconMap;
+    /** 방제 심화: 기본 계획으로 자동 비행(논, 이착륙장에서 이륙) */
+    auto?: { field: XY[]; cropH: number; pad: XY; swath: number; height: number; speed: number };
   },
 ): unknown[] {
   return demo.flatMap((raw) => {
@@ -153,6 +156,22 @@ export function expandDemo(
         ground: ctx.search.ground,
       });
     if (op.op === "recon_demo" && ctx.recon) return reconDemoOps(ctx.recon, { observe: op.observe !== false });
+    if (op.op === "auto_demo" && ctx.auto) {
+      const a = ctx.auto;
+      const z = a.cropH + a.height;
+      const b = a.field;
+      const xs = b.map((p) => p[0]);
+      const ys = b.map((p) => p[1]);
+      const x0 = Math.min(...xs);
+      const y0 = Math.min(...ys);
+      const y1 = Math.max(...ys);
+      // A-B: 서쪽 줄 양끝(경계에서 살포폭 절반 안쪽)을 A·B로, 오른쪽(동쪽)으로 옮기며 왕복
+      const lines =
+        op.kind === "ab"
+          ? abLines([x0 + a.swath / 2, y0], [x0 + a.swath / 2, y1], a.swath, Number(op.lines ?? 10), 1)
+          : planLines(b, { dir: "ns", spacing: a.swath, margin: 0, from: "low", speed: a.speed, height: a.height });
+      return autoOps({ x: a.pad[0], y: a.pad[1], alt: 0, heading: 0 }, lines, a.speed, () => z, a.pad, z);
+    }
     return [raw];
   });
 }
