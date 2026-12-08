@@ -209,7 +209,7 @@ export function SprayPanel({
 }
 
 /** 살포 결과 */
-export function SprayResult({ s, onClose }: { s: SprayStats; onClose: () => void }) {
+export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose: () => void; onAnalyze?: () => void }) {
   const lg = s.log;
   const sec = (v: number) => `${v.toFixed(1)}초`;
   const viol: [string, number][] = [
@@ -292,6 +292,11 @@ export function SprayResult({ s, onClose }: { s: SprayStats; onClose: () => void
       <div className="muted small">
         기준값은 초안입니다(교수 검수 후 확정). 살포량 지도: 파랑 미살포 · 초록 적정 · 빨강 과다.
       </div>
+      {onAnalyze && (
+        <button className="on" onClick={onAnalyze}>
+          🔬 전체 지도로 자세히 분석
+        </button>
+      )}
     </div>
   );
 }

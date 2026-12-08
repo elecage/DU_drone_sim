@@ -1,0 +1,203 @@
+// 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 정찰 도로·건물·경로점·관심 지점.
+import type { SprayMap } from "../scene/sprayfield";
+import { rateColor } from "../scene/sprayfield";
+import type { FpvCourse } from "../scene/fpvfield";
+import type { SearchMap } from "../scene/searchfield";
+import type { ReconMap } from "../scene/reconfield";
+import {
+  boundsOf,
+  drawGrid,
+  drawMark,
+  drawPoly,
+  drawText,
+  rect,
+  type Bounds,
+  type GridInfo,
+  type MapView,
+  type XY,
+} from "./map2d";
+
+export const MAP_BG = "#4d6b3a";
+
+// ── 방제 ──
+export function sprayBounds(m: SprayMap, margin = 6): Bounds {
+  const pts: XY[] = [...m.fields.flatMap((f) => f.polygon), ...m.zones.flatMap((z) => z.polygon), m.pad, m.pilot];
+  return boundsOf(pts, margin);
+}
+
+/** 살포량 격자(칸마다 L)를 목표 대비 비율로 칠한다. 목표의 5% 미만은 비운다 */
+export function drawSprayHeat(
+  ctx: CanvasRenderingContext2D,
+  v: MapView,
+  grid: Float32Array,
+  info: GridInfo,
+  targetLpha: number,
+  color: (r: number) => [number, number, number] = rateColor,
+  alpha = 210,
+) {
+  const cellHa = (info.cell * info.cell) / 10_000;
+  drawGrid(ctx, v, info, (k) => {
+    const r = grid[k] / cellHa / targetLpha;
+    if (!(r >= 0.05)) return null;
+    const [a, b, c] = color(r);
+    return [a, b, c, alpha];
+  });
+}
+
+export function drawSprayBase(ctx: CanvasRenderingContext2D, v: MapView, m: SprayMap) {
+  for (const f of m.fields) drawPoly(ctx, v, f.polygon, { fill: "rgba(120,150,60,0.55)" });
+  for (const z of m.zones) drawPoly(ctx, v, z.polygon, { fill: "rgba(230,230,235,0.55)" });
+}
+
+export function drawSprayOutlines(ctx: CanvasRenderingContext2D, v: MapView, m: SprayMap, labels = false) {
+  for (const f of m.fields) {
+    drawPoly(ctx, v, f.polygon, { stroke: "#f4f1de", width: 1.5 });
+    if (labels) {
+      const c = center(f.polygon);
+      drawText(ctx, v, c[0], c[1], f.name, { color: "rgba(255,255,255,0.75)", font: "bold 12px system-ui" });
+    }
+  }
+  for (const z of m.zones) {
+    drawPoly(ctx, v, z.polygon, { stroke: "#ff8c42", width: 1.5, dash: [4, 3] });
+    if (labels) {
+      const c = center(z.polygon);
+      drawText(ctx, v, c[0], c[1], `⚠ ${z.name}`, { color: "#ffb380", font: "bold 11px system-ui" });
+    }
+  }
+  drawMark(ctx, v, m.pad[0], m.pad[1], {
+    r: 6,
+    fill: "#2b2f33",
+    stroke: "#fff",
+    label: "H",
+    font: "bold 8px system-ui",
+  });
+  drawMark(ctx, v, m.pilot[0], m.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
+}
+
+const center = (poly: XY[]): XY => {
+  const b = boundsOf(poly);
+  return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+};
+
+// ── FPV ──
+export function fpvBounds(c: FpvCourse, margin = 8): Bounds {
+  return boundsOf([...c.gates.map((g) => [g.center[0], g.center[1]] as XY), c.start, c.pilot], margin);
+}
+
+/** 게이트를 위에서 본 선(폭)으로, 다음 게이트는 초록·크게, 지난 순서 번호 */
+export function drawFpv(ctx: CanvasRenderingContext2D, v: MapView, c: FpvCourse, next: number) {
+  // 코스 순서 선(S → 1 → … → S)
+  const order: XY[] = [
+    ...c.gates.map((g) => [g.center[0], g.center[1]] as XY),
+    [c.gates[0].center[0], c.gates[0].center[1]],
+  ];
+  drawPoly(ctx, v, order, { stroke: "rgba(255,255,255,0.3)", width: 1, dash: [3, 4] }, false);
+  c.gates.forEach((g, i) => {
+    const h = (g.heading_deg * Math.PI) / 180;
+    // 게이트 면은 진행 방향(기수)에 수직
+    const rx = Math.cos(h) * (g.width / 2);
+    const ry = -Math.sin(h) * (g.width / 2);
+    const isNext = i === next;
+    drawPoly(
+      ctx,
+      v,
+      [
+        [g.center[0] - rx, g.center[1] - ry],
+        [g.center[0] + rx, g.center[1] + ry],
+      ],
+      { stroke: isNext ? "#3ddc84" : "#ff9f1c", width: isNext ? 4 : 2.5 },
+      false,
+    );
+    drawText(ctx, v, g.center[0], g.center[1], i === 0 ? "S" : String(i), {
+      color: isNext ? "#3ddc84" : "#fff",
+      font: "bold 11px system-ui",
+      dy: -10,
+    });
+  });
+  drawMark(ctx, v, c.pilot[0], c.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
+}
+
+// ── 수색 ──
+export function searchBounds(m: SearchMap, margin = 6): Bounds {
+  return boundsOf([...m.area, m.start, m.pilot], margin);
+}
+
+export function drawSearch(
+  ctx: CanvasRenderingContext2D,
+  v: MapView,
+  m: SearchMap,
+  seen?: { grid: Uint8Array; info: GridInfo } | null,
+) {
+  drawPoly(ctx, v, m.area, { fill: "rgba(90,120,60,0.5)", stroke: "#f4f1de", width: 1.5 });
+  if (seen) drawGrid(ctx, v, seen.info, (k) => (seen.grid[k] ? [70, 140, 255, 110] : null));
+  for (const [x, y, , h] of m.trees) {
+    const [, py0] = v.px(0, 0);
+    const [, py1] = v.px(0, Math.max(1.2, h * 0.25));
+    drawMark(ctx, v, x, y, { r: Math.max(2, Math.abs(py0 - py1)), fill: "#2e5a2a", stroke: "rgba(0,0,0,0.3)" });
+  }
+  drawMark(ctx, v, m.start[0], m.start[1], {
+    r: 6,
+    fill: "#2b2f33",
+    stroke: "#fff",
+    label: "H",
+    font: "bold 8px system-ui",
+  });
+  drawMark(ctx, v, m.pilot[0], m.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
+}
+
+// ── 정찰 ──
+export function reconBounds(m: ReconMap, margin = 8): Bounds {
+  return boundsOf(
+    [
+      ...m.waypoints.map((w) => [w[0], w[1]] as XY),
+      ...m.pois.map((p) => p.pos as XY),
+      ...m.buildings.flatMap((b) => rect(b[0], b[1], b[2], b[3])),
+      ...m.lots.flatMap((l) => rect(l[0], l[1], l[2], l[3])),
+      m.start,
+      m.pilot,
+    ],
+    margin,
+  );
+}
+
+export function drawRecon(ctx: CanvasRenderingContext2D, v: MapView, m: ReconMap, next: number, observed?: boolean[]) {
+  const roadW = Math.max(2, 6 * v.scale);
+  for (const r of m.roads) drawPoly(ctx, v, r, { stroke: "#5b5e63", width: roadW }, false);
+  for (const [x, y, w, d] of m.lots) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#5b5e63" });
+  for (const [x, y, w, d] of m.buildings) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#9aa0a6", stroke: "#2b2f33" });
+  // 경로(출발 → 경로점 → 출발)
+  const route: XY[] = [m.start, ...m.waypoints.map((w) => [w[0], w[1]] as XY), m.start];
+  drawPoly(ctx, v, route, { stroke: "rgba(255,255,255,0.45)", width: 1, dash: [3, 4] }, false);
+  m.waypoints.forEach((w, i) => {
+    const done = i < next;
+    const isNext = i === next;
+    drawMark(ctx, v, w[0], w[1], {
+      r: isNext ? 8 : 6.5,
+      fill: done ? "#6b7075" : isNext ? "#3ddc84" : "#2b2f33",
+      stroke: "#fff",
+      label: String(i + 1),
+      font: "bold 9px system-ui",
+    });
+  });
+  m.pois.forEach((p, i) => {
+    const ok = observed?.[i];
+    const [px, py] = v.px(p.pos[0], p.pos[1]);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = ok ? "#3ddc84" : "#ff9f1c";
+    ctx.strokeStyle = "#1b1f23";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-4.5, -4.5, 9, 9);
+    ctx.strokeRect(-4.5, -4.5, 9, 9);
+    ctx.restore();
+  });
+  drawMark(ctx, v, m.start[0], m.start[1], {
+    r: 6,
+    fill: "#2b2f33",
+    stroke: "#fff",
+    label: "H",
+    font: "bold 8px system-ui",
+  });
+  drawMark(ctx, v, m.pilot[0], m.pilot[1], { r: 3.5, fill: "#5aa9ff", stroke: "#fff" });
+}

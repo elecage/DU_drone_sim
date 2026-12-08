@@ -21,6 +21,21 @@ import sprayMapJson from "../../maps/practice-paddy.json";
 import sprayRulesJson from "../../rules/spray-basic.json";
 import type { SprayMap } from "./scene/sprayfield";
 import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/Spray";
+import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
+import { Minimap } from "./ui/Minimap";
+import type { GridInfo, TrailPt } from "./map2d/map2d";
+import {
+  drawFpv,
+  drawRecon,
+  drawSearch,
+  drawSprayBase,
+  drawSprayHeat,
+  drawSprayOutlines,
+  fpvBounds,
+  reconBounds,
+  searchBounds,
+  sprayBounds,
+} from "./map2d/layers";
 import { SprayCalc } from "./ui/SprayCalc";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
@@ -475,6 +490,14 @@ export default function App() {
   const [sprayHud, setSprayHud] = useState<number[] | null>(null);
   const [sprayStats, setSprayStats] = useState<SprayStats | null>(null);
   const [sprayResult, setSprayResult] = useState(false);
+  /** 살포 분석 창과 그 데이터(살포량 격자는 0.5초마다 온다) */
+  const [sprayAnalysis, setSprayAnalysis] = useState(false);
+  const [sprayGridData, setSprayGridData] = useState<SprayGridData | null>(null);
+  /** 지나온 길(0.1초마다, 과정 연습장에서만): 미니맵·살포 분석 */
+  const trailRef = useRef<TrailPt[]>([]);
+  const [analysisTrail, setAnalysisTrail] = useState<TrailPt[]>([]);
+  /** 수색: 본 곳 격자(미니맵) */
+  const searchSeenRef = useRef<{ grid: Uint8Array; info: GridInfo } | null>(null);
   const [sprayHeat, setSprayHeat] = useState(true);
   /** 속도 연동 유량(방제 설정·회차 준비) */
   const [sprayLink, setSprayLink] = useState(false);
@@ -537,6 +560,7 @@ export default function App() {
     sim.onSearchGrid = (g) => {
       const f = scene.search;
       if (!f || !g.stats) return;
+      searchSeenRef.current = { grid: g.grid, info: g.info };
       f.updateCover(g.grid, g.info);
       const key = JSON.stringify(g.stats.targets.map((t) => t.pos));
       if (key !== searchTargetsKey.current) {
@@ -564,6 +588,9 @@ export default function App() {
     sim.onSprayGrid = (g) => {
       scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, SPRAY_CROP_TOP);
       setSprayStats(g.stats);
+      setSprayGridData({ grid: g.grid, info: g.info, stats: g.stats });
+      // 살포 분석의 비행 경로도 살포량 지도와 함께(0.5초마다) 새로 읽는다
+      setAnalysisTrail(trailRef.current.slice());
     };
     sim.onRecording = (on) => {
       recordingRef.current = on;
@@ -654,6 +681,7 @@ export default function App() {
     keyboard.attach();
     let lastFrame = performance.now();
     let hudTimer = 0;
+    let trailSprayed = 0;
     let lastSource = "";
     // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
     let lastArmed: boolean | null = null;
@@ -766,6 +794,38 @@ export default function App() {
         if (hudTimer > 0.1) {
           hudTimer = 0;
           setHud(hudFrom(s));
+          // 지나온 길(과정 연습장): 살포 중인지, 운용 기준을 벗어났는지도 함께
+          if (
+            !live.session &&
+            (sprayModeRef.current || fpvModeRef.current || searchModeRef.current || reconModeRef.current)
+          ) {
+            const tr = trailRef.current;
+            const x = s[STATE.x];
+            const y = s[STATE.y];
+            let on = false;
+            let warn: string | undefined;
+            if (sp) {
+              const sprayed = sp[SPRAY.sprayedL];
+              // 살포 지도를 지우면(새 작업) 길도 처음부터
+              if (sprayed + 1e-6 < trailSprayed) tr.length = 0;
+              trailSprayed = sprayed;
+              on = sp[SPRAY.flowing] > 0.5;
+              if (on && s[STATE.onGround] < 0.5) {
+                const w = sprayWarnings(
+                  Array.from(sp),
+                  Math.hypot(s[STATE.vx], s[STATE.vy]),
+                  Math.hypot(s[STATE.windX], s[STATE.windY]),
+                  inSprayField(x, y),
+                ).find((k) => k.key !== "empty");
+                warn = w?.key;
+              }
+            }
+            const last = tr[tr.length - 1];
+            if (!last || Math.hypot(x - last.x, y - last.y) > 0.05 || on !== !!last.on) {
+              tr.push({ x, y, t: s[STATE.t], on, warn });
+              if (tr.length > 60_000) tr.splice(0, 10_000);
+            }
+          }
           setSprayHud(sp ? Array.from(sp) : null);
           const fp = live.session ? null : sim.latestFpv;
           setFpvHud(fp ? Array.from(fp) : null);
@@ -1508,7 +1568,11 @@ export default function App() {
     // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
     if (demo) simRef.current?.demo(false);
     applySetup(w);
+    // 방제 데모는 살포를 보여 주므로 약액을 가득 채우고 시작한다(회차 설정이 0L여도 — 채우기는 학생 연습 몫)
+    if (sprayModeRef.current && (w.demo as { op?: string; on?: boolean }[]).some((op) => op.op === "spray" && op.on))
+      simRef.current?.sprayFill(1000);
     sceneRef.current?.overlay?.clearTrails();
+    trailRef.current.length = 0;
     const title = `${w.week}회차 데모 · ${w.title}`;
     setDemoTitle(title);
     const start = () => {
@@ -1753,6 +1817,8 @@ export default function App() {
       fpvModeRef.current ? (FPV_COURSE.start_heading_deg ?? 0) : 0,
     );
     sceneRef.current?.overlay?.clearTrails();
+    // 방제는 살포 지도가 남으므로 길도 남긴다(순간이동 구간은 끊어 그림), 다른 과정은 처음부터
+    if (!sprayModeRef.current) trailRef.current.length = 0;
     // 정찰은 리셋하면 임무를 처음부터(배터리 새로): 경고·지난 결과도 처음부터
     if (reconModeRef.current) {
       batteryWarned.current = 0;
@@ -2033,6 +2099,9 @@ export default function App() {
     if (scenario === "fpv") exitFpv();
     if (scenario === "search") exitSearch();
     if (scenario === "recon") exitRecon();
+    trailRef.current.length = 0;
+    searchSeenRef.current = null;
+    setSprayAnalysis(false);
     const ok =
       id === "spray"
         ? enterSpray()
@@ -2076,6 +2145,7 @@ export default function App() {
     else if (picker === "open") setPicker(null);
     else if (sprayTool) setSprayTool(null);
     else if (fpvResult) setFpvResult(false);
+    else if (sprayAnalysis) setSprayAnalysis(false);
     else if (searchResult) setSearchResult(false);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
@@ -2288,6 +2358,69 @@ export default function App() {
       바람 {wind.speed > 0 ? `${wind.speed}m/s` : "없음"}
     </button>
   );
+
+  // ── 미니맵(과정 연습장): 바탕은 과정마다, 기체·지나온 길은 공용 ──
+  const minimapFrame = () => {
+    const st = simRef.current?.latest;
+    if (!st) return null;
+    return { x: st[STATE.x], y: st[STATE.y], heading: st[STATE.headingDeg], trail: trailRef.current };
+  };
+  const minimap =
+    scenario === "spray" ? (
+      <Minimap
+        bounds={sprayBounds(SPRAY_MAP)}
+        getFrame={minimapFrame}
+        draw={(ctx, v) => {
+          drawSprayBase(ctx, v, SPRAY_MAP);
+          const g = sprayGridData;
+          if (g && sprayHeat) drawSprayHeat(ctx, v, g.grid, g.info, g.stats.target_rate_lpha);
+          drawSprayOutlines(ctx, v, SPRAY_MAP);
+        }}
+        trailStyle={(p) =>
+          p.warn
+            ? { stroke: "#ff3df2", width: 2.5 }
+            : p.on
+              ? { stroke: "rgba(255,255,255,0.95)", width: 1.8 }
+              : { stroke: "rgba(255,255,255,0.45)", width: 1, dash: [2, 3] }
+        }
+        legend={
+          <>
+            <span className="muted">흰 실선 살포 · 점선 이동 · </span>
+            <span style={{ color: "#ff8cf7" }}>분홍 기준 위반</span>
+          </>
+        }
+      />
+    ) : scenario === "fpv" ? (
+      <Minimap
+        bounds={fpvBounds(FPV_COURSE)}
+        getFrame={minimapFrame}
+        radius={30}
+        draw={(ctx, v) => drawFpv(ctx, v, FPV_COURSE, Math.round(simRef.current?.latestFpv?.[FPV.next] ?? 0))}
+        legend={<span className="muted">초록 = 다음 게이트 · 노랑 화살표 = 기체</span>}
+      />
+    ) : scenario === "search" ? (
+      <Minimap
+        bounds={searchBounds(SEARCH_MAP)}
+        getFrame={minimapFrame}
+        draw={(ctx, v) => drawSearch(ctx, v, SEARCH_MAP, searchCover ? searchSeenRef.current : null)}
+        legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
+      />
+    ) : scenario === "recon" ? (
+      <Minimap
+        bounds={reconBounds(RECON_MAP)}
+        getFrame={minimapFrame}
+        draw={(ctx, v) =>
+          drawRecon(
+            ctx,
+            v,
+            RECON_MAP,
+            Math.round(simRef.current?.latestRecon?.[RECON.nextWp] ?? 0),
+            reconStats?.pois.map((p) => p.observed),
+          )
+        }
+        legend={<span className="muted">초록 = 다음 경로점 · ◆ 관심 지점</span>}
+      />
+    ) : null;
 
   return (
     <div className="app">
@@ -2591,6 +2724,16 @@ export default function App() {
                 </button>
                 <button className={sprayResult ? "on" : ""} onClick={() => showSprayResult(!sprayResult)}>
                   📊 살포 결과
+                </button>
+                <button
+                  className={sprayAnalysis ? "on" : ""}
+                  onClick={() => {
+                    simRef.current?.sprayGrid();
+                    setSprayAnalysis((v) => !v);
+                  }}
+                  title="전체 지도에서 어디에 얼마나 뿌렸는지 분석합니다(단면·필지별·경로·위반 구간)"
+                >
+                  🔬 살포 분석
                 </button>
                 <button
                   className={sprayHeat ? "on" : ""}
@@ -2897,9 +3040,25 @@ export default function App() {
           onClose={() => setSprayTool(null)}
         />
       )}
-      {sprayResult && sprayMode && sprayStats && !rp && (
-        <SprayResult s={sprayStats} onClose={() => setSprayResult(false)} />
+      {sprayResult && sprayMode && sprayStats && !rp && !sprayAnalysis && (
+        <SprayResult
+          s={sprayStats}
+          onClose={() => setSprayResult(false)}
+          onAnalyze={() => {
+            setSprayResult(false);
+            setSprayAnalysis(true);
+          }}
+        />
       )}
+      {sprayAnalysis && sprayMode && !rp && (
+        <SprayAnalysis
+          map={SPRAY_MAP}
+          data={sprayGridData}
+          trail={analysisTrail}
+          onClose={() => setSprayAnalysis(false)}
+        />
+      )}
+      {scenario !== "exam1" && !rp && !sprayAnalysis && minimap}
       {briefing && !demo && !inspect && (
         <div className="panel demo-banner">
           <div className="muted">{demoTitle ?? "데모 비행"}</div>
