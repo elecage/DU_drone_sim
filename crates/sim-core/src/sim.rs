@@ -227,7 +227,12 @@ impl Sim {
                 self.state.heading_rad(),
                 !self.state.on_ground,
                 self.state.crashed,
-                if self.controller.armed { p } else { 5.0 },
+                // 시동 전에도 비행제어기·짐벌·영상 송신은 켜져 있다
+                if self.controller.armed {
+                    p
+                } else {
+                    run.map.electronics_w
+                },
                 DT,
             );
         }
