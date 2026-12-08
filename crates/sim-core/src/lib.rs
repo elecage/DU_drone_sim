@@ -11,6 +11,7 @@ pub mod compare;
 pub mod controller;
 pub mod course;
 pub mod damage;
+pub mod droplet;
 pub mod fpv;
 pub mod gps;
 pub mod input;

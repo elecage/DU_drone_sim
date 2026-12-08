@@ -5,6 +5,9 @@ import { SPRAY, type SprayStats } from "../sim/protocol";
 import { rateColor } from "../scene/sprayfield";
 import { insidePoly, site, sprayPass, type SprayGoal } from "../spray/site";
 
+/** 전선 접근 위반 거리(m) — sim-core spray.rs WIRE_NEAR_M과 같다 */
+export const WIRE_NEAR_M = 3;
+
 /** 목표 살포량(L/ha)·속도(m/s)·살포폭(m) → 유량(L/min) */
 export const flowFor = (rateLpha: number, speed: number, swath: number) => (rateLpha * speed * swath * 60) / 10_000;
 
@@ -32,11 +35,14 @@ export function sprayWarnings(
   const { ops: OPS, crop, field } = site();
   const out: SprayWarn[] = [];
   const on = sp[SPRAY.switchOn] > 0.5;
-  // 전선: 살포와 상관없이 5m 안이면 경고(가늘어 잘 안 보이고, 로터가 걸리면 추락)
+  // 전선: 살포와 상관없이 5m 안이면 미리 경고, 3m(WIRE_NEAR_M) 안은 위반으로 기록된다(로터가 걸리면 추락)
   if (extra.wireDist !== undefined && extra.wireDist < 5)
     out.push({
       key: "wire",
-      text: `전선까지 ${extra.wireDist.toFixed(1)} m — 전선에서 멀어지세요(로터가 걸리면 추락)`,
+      text:
+        extra.wireDist < WIRE_NEAR_M
+          ? `전선까지 ${extra.wireDist.toFixed(1)} m — ${WIRE_NEAR_M}m 안은 위반입니다. 바로 멀어지세요(로터가 걸리면 추락)`
+          : `전선까지 ${extra.wireDist.toFixed(1)} m — ${WIRE_NEAR_M}m 안으로 들어가면 위반입니다. 멀어지세요`,
       say: "전선이 가깝습니다. 멀어지세요.",
     });
   if (on && sp[SPRAY.liquidL] <= 0.01)
@@ -144,10 +150,11 @@ export function SprayHud({ sp, speed, wind, warn }: { sp: number[]; speed: numbe
         {sp[SPRAY.sprayedL].toFixed(2)} L · 기체 {sp[SPRAY.massKg].toFixed(1)} kg
       </div>
       <div className="small">
-        <span className={h < lo || h > hi ? "bad" : "ok"}>
+        {/* 높이·속도 기준은 뿌리는 동안의 기준: 살포하지 않을 때(이동·이착륙)는 색을 쓰지 않는다 */}
+        <span className={!flowing ? "" : h < lo || h > hi ? "bad" : "ok"}>
           {crop} 위 {h.toFixed(1)} m ({lo}~{hi})
         </span>{" "}
-        · <span className={speed > OPS.speed_max_mps ? "bad" : ""}>속도 {speed.toFixed(1)} m/s</span> ·{" "}
+        · <span className={flowing && speed > OPS.speed_max_mps ? "bad" : ""}>속도 {speed.toFixed(1)} m/s</span> ·{" "}
         <span className={wind > OPS.wind_max_mps ? "bad" : ""}>풍속 {wind.toFixed(1)} m/s</span>
       </div>
       {warn && <div className="bad spray-warn">⚠ {warn.text}</div>}
@@ -270,6 +277,32 @@ export function SprayPanel({
   );
 }
 
+/**
+ * 운용 기준 위반 시간 목록(살포 결과·살포 분석이 같은 기록을 쓴다): [항목, 위반 시간(초), 넘으면 ✗인 시간].
+ * 전선 접근은 조금이라도 있으면 ✗(회차 기준 0초)
+ */
+export function sprayViolations(lg: SprayStats["log"]): [string, number, number][] {
+  const { ops: OPS, crop, field } = site();
+  const viol: [string, number, number][] = [
+    [`${crop} 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s, 0.5],
+    [`${crop} 위 ${OPS.alt_above_crop_m[1]}m보다 높게`, lg.alt_high_s, 0.5],
+    [`속도 ${OPS.speed_max_mps}m/s 초과`, lg.fast_s, 0.5],
+    [`풍속 ${OPS.wind_max_mps}m/s 초과 중 살포`, lg.wind_s, 0.5],
+    ["정지 중 살포", lg.stop_s, 0.5],
+    ["선회 중 살포", lg.turn_s, 0.5],
+    [`${field} 밖 살포`, lg.outside_s, 0.5],
+  ];
+  if (OPS.pilot_range_m) {
+    viol.push([`조종자와 ${OPS.pilot_range_m[0]}m 안에서 살포`, lg.near_s ?? 0, 0.5]);
+    viol.push([`조종자와 ${OPS.pilot_range_m[1]}m 넘게 떨어져 살포`, lg.far_s ?? 0, 0.5]);
+  }
+  if (OPS.contour_tol_deg !== undefined) viol.push(["등고선을 가로질러(비탈 위아래로) 살포", lg.across_s ?? 0, 0.5]);
+  if (site().map.no_spray?.length) viol.push(["살포 제외 구역(전선 아래) 살포", lg.nospray_s ?? 0, 0.5]);
+  if (site().map.wires?.length)
+    viol.push([`전선 ${WIRE_NEAR_M}m 안으로 접근(살포와 상관없이)`, lg.near_wire_s ?? 0, 0]);
+  return viol;
+}
+
 /** 살포 결과 */
 export function SprayResult({
   s,
@@ -284,28 +317,13 @@ export function SprayResult({
   onAnalyze?: () => void;
 }) {
   const lg = s.log;
-  const { ops: OPS, q: Q, crop, field } = site();
+  const { q: Q, field } = site();
   const pass = sprayPass(s, goal);
   const okMin = goal?.ok ?? Q.pass_ok_area;
   const underMax = goal ? goal.under : Q.pass_under_area;
   const by = goal ? "이번 회차 기준" : "기준";
   const sec = (v: number) => `${v.toFixed(1)}초`;
-  const viol: [string, number][] = [
-    [`${crop} 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s],
-    [`${crop} 위 ${OPS.alt_above_crop_m[1]}m보다 높게`, lg.alt_high_s],
-    [`속도 ${OPS.speed_max_mps}m/s 초과`, lg.fast_s],
-    [`풍속 ${OPS.wind_max_mps}m/s 초과 중 살포`, lg.wind_s],
-    ["정지 중 살포", lg.stop_s],
-    ["선회 중 살포", lg.turn_s],
-    [`${field} 밖 살포`, lg.outside_s],
-  ];
-  if (OPS.pilot_range_m) {
-    viol.push([`조종자와 ${OPS.pilot_range_m[0]}m 안에서 살포`, lg.near_s ?? 0]);
-    viol.push([`조종자와 ${OPS.pilot_range_m[1]}m 넘게 떨어져 살포`, lg.far_s ?? 0]);
-  }
-  if (OPS.contour_tol_deg !== undefined) viol.push(["등고선을 가로질러(비탈 위아래로) 살포", lg.across_s ?? 0]);
-  if (site().map.no_spray?.length) viol.push(["살포 제외 구역(전선 아래) 살포", lg.nospray_s ?? 0]);
-  if (site().map.wires?.length) viol.push(["전선 3m 안으로 접근(살포와 상관없이)", lg.near_wire_s ?? 0]);
+  const viol = sprayViolations(lg);
   return (
     <div className="panel result spray-result" role="dialog" aria-label="살포 결과">
       <div className="row">
@@ -390,9 +408,9 @@ export function SprayResult({
       </table>
       <div className="small">운용 기준 위반(살포하는 동안, 총 살포 {sec(lg.spraying_s)})</div>
       <ul className="spray-viol">
-        {viol.map(([t, v]) => (
-          <li key={t} className={v > 0.5 ? "bad" : "ok"}>
-            {v > 0.5 ? "✗" : "✓"} {t}: {sec(v)}
+        {viol.map(([t, v, lim]) => (
+          <li key={t} className={v > lim ? "bad" : "ok"}>
+            {v > lim ? "✗" : "✓"} {t}: {sec(v)}
           </li>
         ))}
       </ul>

@@ -791,6 +791,41 @@ impl Terrain {
         };
     }
 
+    /// (x, y) 바로 위 나무 꼭대기 높이(절대 높이 m): 수관(원뿔·둥근 꼴, 반지름 `crown_r`)이 그 점을 덮는 나무 중 가장 높은 것.
+    /// 원뿔 수관은 가운데에서 가장자리로 갈수록 낮아진다(소나무). 덮는 나무가 없으면 None
+    pub fn canopy_top(&self, x: f64, y: f64) -> Option<f64> {
+        let g = &self.tree_grid;
+        if g.cells.is_empty() {
+            return None;
+        }
+        let pad = 6.0;
+        let ci = |x: f64| (((x - g.x0) / g.cell).floor().max(0.0) as usize).min(g.nx - 1);
+        let cj = |y: f64| (((y - g.y0) / g.cell).floor().max(0.0) as usize).min(g.ny - 1);
+        let mut best: Option<f64> = None;
+        for j in cj(y - pad)..=cj(y + pad) {
+            for i in ci(x - pad)..=ci(x + pad) {
+                for &k in &g.cells[j * g.nx + i] {
+                    let t = &self.trees[k as usize];
+                    let d = (t.x - x).hypot(t.y - y);
+                    if d > t.crown_r || t.crown_r <= 0.0 {
+                        continue;
+                    }
+                    let depth = t.height - t.crown_bottom;
+                    let top = if t.kind == 1 {
+                        // 둥근 수관: 반구 모양
+                        t.base
+                            + t.crown_bottom
+                            + depth * (1.0 - (d / t.crown_r).powi(2)).max(0.0).sqrt()
+                    } else {
+                        t.base + t.height - depth * d / t.crown_r
+                    };
+                    best = Some(best.map_or(top, |b: f64| b.max(top)));
+                }
+            }
+        }
+        best
+    }
+
     /// 선분 p→q를 나무 수관이 가리는지(열화상이면 잎 사이로 일부 보이게 수관을 60%로)
     pub fn occluded(&self, p: [f64; 3], q: [f64; 3], thermal: bool) -> bool {
         let g = &self.tree_grid;

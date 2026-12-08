@@ -6,7 +6,8 @@
 //    + 로터 가장자리 소용돌이(하강풍 바깥 고리에서 밖·위로 말려 올라감)
 //    + 작물 위에서 하강풍이 옆으로 퍼짐.
 //  - 방울은 기체 속도를 그대로 가지고 나와 공기에 늦춰지고, 작물(수관) 높이에 닿으면 내려앉아 사라진다.
-// 살포량 지도의 비산 계산(sim-core spray.rs: 굵은 방울은 하강풍에 눌려 가까이, 작은 방울은 멀리)과 같은 뜻을 눈으로 보여 준다.
+// 살포량 지도(sim-core droplet.rs)와 같은 공기 흐름·방울 식·상수를 쓴다: 지도는 방울 무리의 평균 경로로,
+// 화면은 방울마다(난류 포함) 움직인다. 상수를 바꾸면 droplet.rs의 같은 이름 상수도 함께 바꾼다.
 import type { Scene } from "@babylonjs/core/scene";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Particle } from "@babylonjs/core/Particles/particle";
@@ -15,6 +16,23 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 const G = 9.81;
+/** 하강풍(sim-core droplet.rs와 같은 값): 제자리 세기(m/s), 앞으로 날 때 반으로 줄어드는 속도, 깊이에 따라 줄어드는 거리 */
+const DOWNWASH_W0 = 6.0;
+const DOWNWASH_HALF_SPEED = 3.5;
+const DOWNWASH_FADE_M = 3.0;
+/** 노즐에서 뿜어지는 아래쪽 속도(m/s) */
+const JET_COARSE = 4.5;
+const JET_FINE = 3.0;
+/** 노즐 높이 = 스키드 바닥 + 0.3m(팔 아래 노즐, spray.rs nozzle_h와 같다) */
+const NOZZLE_ABOVE_SKID = 0.3;
+/** 정지 공기 낙하 속도(m/s, droplet.rs settle_mps) */
+const settle = (um: number) => Math.max(0.1, 0.0043 * um - 0.16);
+/** 굵은 방울(대표 200μm의 0.8~1.25배)·작은 방울(70~130μm) 낙하 속도 범위 — droplet.rs bins와 같다 */
+const COARSE_SETTLE: [number, number] = [settle(200 * 0.8), settle(200 * 1.25)];
+const FINE_SETTLE: [number, number] = [settle(70), settle(130)];
+/** 깊이 depth의 하강풍 공기가 로터를 지난 뒤 걸린 시간(s) — droplet.rs downwash_lag */
+const downwashLag = (depth: number, w0: number) =>
+  depth <= 0 ? 0 : Math.min(6, (DOWNWASH_FADE_M / Math.max(0.3, w0)) * (Math.exp(depth / DOWNWASH_FADE_M) - 1));
 
 export interface PlumeState {
   /** 기체 위치(ENU, 스키드 바닥 높이 m) */
@@ -64,8 +82,8 @@ export class SprayPlume {
     private scene: Scene,
     private top: (x: number, y: number) => number,
   ) {
-    this.coarse = this.make("sprayCoarse", 2500, [0.9, 1.4], [0.05, 0.1], new Color4(0.93, 0.97, 1, 0.55));
-    this.fine = this.make("sprayFine", 3000, [0.15, 0.4], [0.18, 0.42], new Color4(0.93, 0.97, 1, 0.22));
+    this.coarse = this.make("sprayCoarse", 2500, COARSE_SETTLE, [0.05, 0.1], new Color4(0.93, 0.97, 1, 0.55));
+    this.fine = this.make("sprayFine", 3000, FINE_SETTLE, [0.18, 0.42], new Color4(0.93, 0.97, 1, 0.22));
     this.coarse.particleTexture = dotTexture(scene, "coarseDot", "rgba(235,245,255,1)", "rgba(235,245,255,0)");
     this.fine.particleTexture = dotTexture(scene, "fineDot", "rgba(240,248,255,0.8)", "rgba(240,248,255,0)");
   }
@@ -99,14 +117,14 @@ export class SprayPlume {
     this.s = st;
     const on = st.flowing;
     const w = Math.hypot(st.wx, st.wy);
-    // 노즐: 로터 아래 줄(기체 폭쯤, 살포폭의 절반), 노즐 높이 = 스키드 - 0.2m
+    // 노즐: 로터 아래 줄(기체 폭쯤, 살포폭의 절반 — droplet.rs nozzle_half), 노즐 높이 = 스키드 + 0.3m
     const half = Math.min(1.4, Math.max(0.6, st.swath * 0.25));
-    this.at.set(st.x, st.skid - 0.2, st.y);
+    this.at.set(st.x, st.skid + NOZZLE_ABOVE_SKID, st.y);
     for (const ps of [this.coarse, this.fine]) {
       ps.minEmitBox = new Vector3(-half, 0, -0.35);
       ps.maxEmitBox = new Vector3(half, 0, 0.35);
       // 방울은 기체 속도를 가지고 노즐에서 아래로 뿜어져 나온다(ENU → 화면: x=동, y=위, z=북)
-      const down = ps === this.coarse ? 4.5 : 3;
+      const down = ps === this.coarse ? JET_COARSE : JET_FINE;
       ps.direction1 = new Vector3(st.vx - 0.6, -down - 0.8, st.vy - 0.6);
       ps.direction2 = new Vector3(st.vx + 0.6, -down + 0.8, st.vy + 0.6);
     }
@@ -127,19 +145,20 @@ export class SprayPlume {
     let ux = s.wx + a * Math.sin(this.t * f1 + ph);
     let uz = s.wy + a * Math.cos(this.t * f2 + ph * 1.7);
     let uy = 0.45 * a * Math.sin(this.t * (f1 + f2) * 0.5 + ph * 2.3);
-    // 하강풍: 기체 아래 원기둥. 앞으로 날면 약해지고(전진 비행의 양력) 뒤로 끌린다
+    // 하강풍: 기체 아래 원기둥. 앞으로 날면 약해지고(전진 비행의 양력), 그 깊이까지 내려오는 동안
+    // 기체는 앞으로 갔고 공기는 바람에 실려 갔으므로 원기둥 가운데가 뒤로·바람 쪽으로 끌린다
     const sp = Math.hypot(s.vx, s.vy);
-    const depth = s.skid - py;
+    const depth = s.skid + NOZZLE_ABOVE_SKID - py;
     if (s.flowing && depth > -0.3 && depth < 7) {
-      const lag = Math.max(0, depth) / 3.5;
-      const cx = s.x - s.vx * lag;
-      const cz = s.y - s.vy * lag;
+      const w0 = DOWNWASH_W0 / (1 + sp / DOWNWASH_HALF_SPEED);
+      const lag = downwashLag(depth, w0);
+      const cx = s.x + (s.wx - s.vx) * lag;
+      const cz = s.y + (s.wy - s.vy) * lag;
       const R = Math.min(2.2, Math.max(1.0, s.swath * 0.32)) + 0.12 * Math.max(0, depth);
       const dx = px - cx;
       const dz = pz - cz;
       const r = Math.hypot(dx, dz) || 1e-6;
-      const w0 = 4.2 / (1 + sp / 3.5);
-      const fade = Math.exp(-Math.max(0, depth) / 3);
+      const fade = Math.exp(-Math.max(0, depth) / DOWNWASH_FADE_M);
       if (r < R) {
         // 원기둥 안: 아래로(가운데 셈), 작물 가까이 오면 옆으로 퍼짐
         const core = 1 - (r / R) * (r / R);

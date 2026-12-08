@@ -722,11 +722,49 @@ const sino = (n: number) =>
       ? String(n)
       : `${n >= 20 ? SINO[Math.floor(n / 10)] : ""}${n >= 10 ? "십" : ""}${SINO[n % 10]}`;
 /**
+ * 기호·단위를 말로: 괄호·줄표·가운뎃점·화살표는 쉼으로, 그림 문자(✓·⚠·이모지)는 빼고,
+ * 숫자 뒤 단위(m/s·m·L·mL·ha·kg·°)와 범위(2~3)는 읽는 말로 바꾼다(음성이 "괄호", "엠 슬래시 에스"로 읽지 않게)
+ */
+export function speechSymbols(t: string): string {
+  // 단위는 숫자 바로 뒤(띄어 쓴 "모드 2 L 스틱" 같은 글은 그대로)
+  const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
+  const steps: ((x: string) => string)[] = [
+    (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    (x) => x.replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, ""),
+    unit("\\s?m\\/s", "미터 매초"),
+    unit("\\s?L\\/min", "리터 매분"),
+    unit("\\s?L\\/ha", "리터 퍼 헥타르"),
+    unit("m²", "제곱미터"),
+    unit("mL(?![A-Za-z])", "밀리리터"),
+    unit("\\s?kg(?![A-Za-z])", "킬로그램"),
+    unit("ha(?![A-Za-z])", "헥타르"),
+    unit("m(?![A-Za-z/²])", "미터"),
+    unit("L(?![A-Za-z/])", "리터"),
+    unit("\\s?°", "도"),
+    // 범위: "2~3미터", "2미터 ~ 3미터"
+    (x) => x.replace(/(\d[가-힣]*)\s*~\s*(\d)/g, "$1에서 $2"),
+    // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
+    (x) => x.replace(/[)\]}」』](?=[가-힣])/g, " "),
+    (x) => x.replace(/[()[\]{}「」『』]/g, ", "),
+    (x) => x.replace(/\s*[—–]\s*|\s*·\s*/g, ", "),
+    (x) => x.replace(/\s*,(\s*,)+/g, ","),
+    (x) => x.replace(/,\s*([.!?])/g, "$1"),
+    (x) => x.replace(/([.!?])\s*,\s*/g, "$1 "),
+    (x) => x.replace(/^\s*,\s*/, "").replace(/\s*,\s*$/, ""),
+    (x) => x.replace(/\s{2,}/g, " ").trim(),
+  ];
+  return steps.reduce((x, f) => f(x), t);
+}
+
+/**
  * 화면 글을 읽기 좋게 고친다. 윈도우 한국어 음성은 "1번"을 "하나번"으로 읽으므로 "일번"처럼 한자어 수로 바꾼다
  * ("첫 번째"의 "번째"는 그대로).
  */
 export function speechText(t: string): string {
-  const s = t.replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
+  const s = speechSymbols(t).replace(
+    /(?<!\d)(\d{1,2})(\s?)번(?!째)/g,
+    (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`,
+  );
   // 문장 끝 부호가 없으면 마침표를 붙인다: 윈도우 음성은 끝 부호가 없으면 끝 쉼 없이 끝나 마지막 0.2초쯤이 잘려 들린다
   return /[.!?。…]$/.test(s.trim()) ? s : `${s.trim()}.`;
 }

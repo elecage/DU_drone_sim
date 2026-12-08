@@ -266,7 +266,10 @@ export class SimClient {
   arm(on: boolean) {
     this.send({ type: "arm", on });
   }
+  /** 마지막으로 처음 자리로 되돌린 때(performance.now): 되돌려 꺼진 시동을 "자동 꺼짐"으로 알리지 않게 */
+  lastResetAt = -Infinity;
   reset(start: [number, number], headingDeg = 0) {
+    this.lastResetAt = performance.now();
     this.send({ type: "reset", start, headingDeg });
   }
   /** 물리 계산 멈춤(리플레이 중) */

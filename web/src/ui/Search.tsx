@@ -69,6 +69,9 @@ export function pipAvoiding(
 }
 
 /** 수색 상태(화면 위). ss = search_state() */
+/** 초 → "분:초" */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
 export function SearchBar({
   ss,
   kits,
@@ -103,6 +106,20 @@ export function SearchBar({
         </span>
       )}
       {kits !== undefined && <span className="muted">📦 {kits}개(P)</span>}
+      {ss.length > SEARCH.battery && (
+        <span
+          className={
+            ss[SEARCH.battery] < ss[SEARCH.reservePct]
+              ? "bad"
+              : ss[SEARCH.battery] < ss[SEARCH.reservePct] + 15
+                ? "warn"
+                : ""
+          }
+          title={`귀환 기준 ${ss[SEARCH.reservePct]}% — 그 아래로 내려가기 전에 돌아오세요`}
+        >
+          🔋 {Math.round(ss[SEARCH.battery])}% · 비행 {clock(ss[SEARCH.flightS])}
+        </span>
+      )}
       <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );

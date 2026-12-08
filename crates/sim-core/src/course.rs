@@ -104,6 +104,10 @@ pub struct Segment {
     /// 수색 데모: 이 구간을 시작할 때 구조 물품 투하
     #[serde(default)]
     pub drop: bool,
+    /// 방제 자동 비행: 살포하는 거리 범위 [시작, 끝](구간 시작점에서 수평 m, 경계 안 줄).
+    /// 속도 연동 살포면 이 범위에서는 빨라지거나 느려지는 동안에도 뿌린다(없으면 일정한 속도일 때만)
+    #[serde(default)]
+    pub spray_span: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +184,8 @@ struct Builder {
     camera: Option<[f64; 3]>,
     report: bool,
     drop: bool,
+    /// 다음 구간의 살포 거리 범위(방제 자동 비행)
+    spray_span: Option<[f64; 2]>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -281,6 +287,7 @@ impl Builder {
             camera: self.camera,
             report: std::mem::take(&mut self.report),
             drop: std::mem::take(&mut self.drop),
+            spray_span: self.spray_span.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -676,6 +683,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         camera: None,
         report: false,
         drop: false,
+        spray_span: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -753,6 +761,9 @@ pub enum DemoOp {
         face: bool,
         #[serde(default)]
         label: Option<String>,
+        /// 방제 자동 비행: 이 이동에서 살포하는 거리 범위(속도 연동 살포일 때)
+        #[serde(default)]
+        spray_span: Option<[f64; 2]>,
     },
     /// 수색·정찰 데모: 짐벌 카메라(아래로 숙인 각, 줌, 열화상). 다음 구간부터
     Camera {
@@ -848,6 +859,7 @@ pub fn lesson_course(
         camera: None,
         report: false,
         drop: false,
+        spray_span: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -1003,6 +1015,7 @@ pub fn lesson_course(
                 speed,
                 face,
                 label,
+                spray_span,
             } => {
                 bd.maneuver = "lesson".into();
                 let (dx, dy) = (to[0] - bd.pos[0], to[1] - bd.pos[1]);
@@ -1018,6 +1031,7 @@ pub fn lesson_course(
                 }
                 bd.note = note;
                 bd.call = Some(String::new());
+                bd.spray_span = *spray_span;
                 bd.line(*to, speed.unwrap_or(c.v), &txt(label, "이동"));
             }
             DemoOp::Yaw { deg, label } => {

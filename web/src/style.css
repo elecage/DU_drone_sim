@@ -95,6 +95,9 @@ button.on {
 .help {
   bottom: 12px;
   right: 12px;
+  /* 왼쪽 아래 상태 정보(최대 420px)를 가리지 않게 그 오른쪽에서만, 길면 줄바꿈 */
+  max-width: max(280px, calc(100% - 470px));
+  white-space: normal;
 }
 .muted {
   color: #b7c0c7;

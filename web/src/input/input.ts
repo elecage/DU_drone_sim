@@ -186,6 +186,12 @@ export const KEY_SENSITIVITY: Record<KeySensitivity, { label: string; throttle: 
   mid: { label: "보통", throttle: 0.35, yaw: 0.35, move: 0.25 }, // 약 1.75m/s, 1.05m/s 상승, 32°/s
   high: { label: "높음", throttle: 0.6, yaw: 0.6, move: 0.6 }, // 약 4.2m/s(예전 값)
 };
+/** FPV(앵글 모드, 기울기 최대 약 55°·빠른 회전): 같은 감도라도 더 크게 — 방제기 값으로는 게이트를 지날 만큼 기울일 수 없다 */
+export const KEY_SENSITIVITY_FPV: Record<KeySensitivity, { throttle: number; yaw: number; move: number }> = {
+  low: { throttle: 0.4, yaw: 0.4, move: 0.35 },
+  mid: { throttle: 0.55, yaw: 0.6, move: 0.55 },
+  high: { throttle: 0.8, yaw: 0.85, move: 0.85 },
+};
 export const loadKeySensitivity = (): KeySensitivity => {
   const v = localStorage.getItem("keySensitivity");
   return v === "low" || v === "mid" || v === "high" ? v : "mid";
@@ -213,6 +219,8 @@ export class KeyboardSticks {
   /** 스틱 모드(감도를 스로틀·러더·이동 축에 맞게 나눠 주려고) */
   mode: StickMode = 2;
   sensitivity: KeySensitivity = "mid";
+  /** FPV 비행 중이면 FPV 감도 표(KEY_SENSITIVITY_FPV)를 쓴다 */
+  fpv = false;
   /** 지상에서는 스로틀 내림 키를 끝까지(-1)로: 착륙 후 시동 끄기(스로틀 최저 2초)를 키보드로도 할 수 있게 */
   onGround = false;
 
@@ -242,7 +250,7 @@ export class KeyboardSticks {
 
   update(dtS: number): RawSticks {
     const dir = (neg: string, pos: string) => (this.down.has(pos) ? 1 : 0) - (this.down.has(neg) ? 1 : 0);
-    const k = KEY_SENSITIVITY[this.sensitivity];
+    const k = (this.fpv ? KEY_SENSITIVITY_FPV : KEY_SENSITIVITY)[this.sensitivity];
     // 모드 2: 왼쪽 상하 = 스로틀, 모드 1: 오른쪽 상하 = 스로틀. 좌우 왼쪽 = 러더.
     const thr = (neg: string, pos: string) => {
       const d = dir(neg, pos);

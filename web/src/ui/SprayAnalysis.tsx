@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { site, type SprayGoal } from "../spray/site";
 import type { SprayStats } from "../sim/protocol";
 import { rateColor, type SprayMap } from "../scene/sprayfield";
+import { sprayViolations } from "./Spray";
 import {
   drawPoly,
   drawTrail,
@@ -52,24 +53,9 @@ export function divergeColor(r: number): [number, number, number] {
 const css = (c: number[]) => `rgb(${c.join(",")})`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-const WARN_KEYS = ["wind", "out", "stop", "low", "high", "fast", "near", "far"];
-const warnName = (k: string): string => {
-  const { ops, crop, field } = site();
-  const names: Record<string, string> = {
-    wind: `풍속 ${ops.wind_max_mps}m/s 초과`,
-    out: `${field} 밖 살포`,
-    stop: "멈춘 채 살포",
-    low: `${crop} 위 ${ops.alt_above_crop_m[0]}m보다 낮게`,
-    high: `${crop} 위 ${ops.alt_above_crop_m[1]}m보다 높게`,
-    fast: `속도 ${ops.speed_max_mps}m/s 초과`,
-    near: "조종자에게 너무 가깝게",
-    far: "조종자에게서 너무 멀리",
-  };
-  return names[k] ?? k;
-};
 const VIOL = "#ff3df2";
 
-/** 필지별·전체 분석(칸 가운데가 필지 안인 칸) */
+/** 필지별·전체 분석(칸 가운데가 필지 안이고 살포 제외 구역 밖인 칸) */
 function analyze(map: SprayMap, d: SprayGridData) {
   const { grid, info } = d;
   const target = d.stats.target_rate_lpha;
@@ -81,6 +67,8 @@ function analyze(map: SprayMap, d: SprayGridData) {
     for (let i = 0; i < info.nx; i++) {
       const x = info.x0 + (i + 0.5) * info.cell;
       const y = info.y0 + (j + 0.5) * info.cell;
+      // 살포 제외 구역(전선 아래) 칸은 필지에서 뺀다(살포 결과 sim-core Grid와 같은 기준)
+      if ((map.no_spray ?? []).some((z) => insidePoly(z.polygon, x, y))) continue;
       const fi = map.fields.findIndex((f) => insidePoly(f.polygon, x, y));
       if (fi < 0) continue;
       const rate = grid[j * info.nx + i] / cellHa;
@@ -456,14 +444,13 @@ export function SprayAnalysis({
                       <td>살포 없이 난 거리</td>
                       <td className="num">{Math.round(flight.offDist)} m</td>
                     </tr>
-                    {WARN_KEYS.filter((k) => !!site().ops.pilot_range_m || (k !== "near" && k !== "far")).map((k) => (
-                      <tr key={k}>
+                    {/* 위반 시간은 살포 결과와 같은 기록(1kHz 판정)으로 — 길의 분홍 표시는 0.1초 간격 표본 */}
+                    {sprayViolations(st.log).map(([t, v, lim]) => (
+                      <tr key={t}>
                         <td>
-                          <span className="dot" style={{ background: VIOL }} /> {warnName(k)}
+                          <span className="dot" style={{ background: VIOL }} /> {t}
                         </td>
-                        <td className={(flight.warn[k] ?? 0) > 0.5 ? "num bad" : "num ok"}>
-                          {(flight.warn[k] ?? 0).toFixed(1)}초
-                        </td>
+                        <td className={v > lim ? "num bad" : "num ok"}>{v.toFixed(1)}초</td>
                       </tr>
                     ))}
                   </tbody>

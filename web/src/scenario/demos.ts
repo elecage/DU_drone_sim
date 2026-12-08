@@ -1,6 +1,6 @@
 // 수색·정찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
 // 회차 데모의 표시({op: "search_demo"}·{op: "recon_demo"})를 지금 지도·실종자 자리로 풀어 쓴다.
-import { abLines, autoOps, planFields } from "../spray/plan";
+import { abLines, autoOps, planFields, type PlanLine } from "../spray/plan";
 import { patternPoints } from "../search/pattern";
 import type { SearchMap } from "../scene/searchfield";
 import type { ReconMap } from "../scene/reconfield";
@@ -216,6 +216,49 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
   return ops;
 }
 
+/** 방제 심화 데모의 논·기본 계획 값 */
+export interface AutoDemoCtx {
+  field: XY[];
+  /** 모든 필지(다랑이는 단마다)와 살포 제외 구역 */
+  fields?: XY[][];
+  exclude?: XY[][];
+  cropH: number;
+  pad: XY;
+  swath: number;
+  height: number;
+  speed: number;
+  /** 지면 높이(지형이 있으면), 안전 고도 */
+  ground?: (x: number, y: number) => number;
+  safeAlt?: number;
+}
+
+/**
+ * 방제 심화 데모의 기본 계획 줄.
+ * A-B: 서쪽 줄 양끝(경계에서 살포폭 절반 안쪽)을 A·B로, 오른쪽(동쪽)으로 옮기며 왕복.
+ * 필지 자동: 모든 필지(다랑이는 단마다, dir "ew"면 등고선 따라 동서), 살포 제외 구역은 비움.
+ */
+export function autoDemoLines(op: { kind?: unknown; dir?: unknown; lines?: unknown }, a: AutoDemoCtx): PlanLine[] {
+  const b = a.field;
+  const xs = b.map((p) => p[0]);
+  const ys = b.map((p) => p[1]);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const y1 = Math.max(...ys);
+  const plan = {
+    dir: (op.dir === "ew" ? "ew" : "ns") as "ns" | "ew",
+    spacing: a.swath,
+    margin: 0,
+    from: "low" as const,
+    speed: a.speed,
+    height: a.height,
+  };
+  return op.kind === "ab"
+    ? abLines([x0 + a.swath / 2, y0], [x0 + a.swath / 2, y1], a.swath, Number(op.lines ?? 10), 1)
+    : a.fields && a.fields.length > 1
+      ? planFields(a.fields, plan, a.exclude ?? [])
+      : planFields([b], plan, a.exclude ?? []);
+}
+
 /** 회차 데모의 표시를 풀어 쓴다(표시가 없으면 그대로) */
 export function expandDemo(
   demo: unknown[],
@@ -223,20 +266,7 @@ export function expandDemo(
     search?: { map: SearchMap; targets: XY[]; top?: TopAt; ground?: (x: number, y: number) => number };
     recon?: ReconMap;
     /** 방제 심화: 기본 계획으로 자동 비행(논, 이착륙장에서 이륙) */
-    auto?: {
-      field: XY[];
-      /** 모든 필지(다랑이는 단마다)와 살포 제외 구역 */
-      fields?: XY[][];
-      exclude?: XY[][];
-      cropH: number;
-      pad: XY;
-      swath: number;
-      height: number;
-      speed: number;
-      /** 지면 높이(지형이 있으면), 안전 고도 */
-      ground?: (x: number, y: number) => number;
-      safeAlt?: number;
-    };
+    auto?: AutoDemoCtx;
   },
 ): unknown[] {
   return demo.flatMap((raw) => {
@@ -262,30 +292,9 @@ export function expandDemo(
       const a = ctx.auto;
       const ground = a.ground ?? (() => 0);
       const z = (x: number, y: number) => ground(x, y) + a.cropH + a.height;
-      const b = a.field;
-      const xs = b.map((p) => p[0]);
-      const ys = b.map((p) => p[1]);
-      const x0 = Math.min(...xs);
-      const y0 = Math.min(...ys);
-      const y1 = Math.max(...ys);
-      // A-B: 서쪽 줄 양끝(경계에서 살포폭 절반 안쪽)을 A·B로, 오른쪽(동쪽)으로 옮기며 왕복
-      // 필지 자동: 모든 필지(다랑이는 단마다, dir "ew"면 등고선 따라 동서), 살포 제외 구역은 비움
-      const plan = {
-        dir: (op.dir === "ew" ? "ew" : "ns") as "ns" | "ew",
-        spacing: a.swath,
-        margin: 0,
-        from: "low" as const,
-        speed: a.speed,
-        height: a.height,
-      };
-      const lines =
-        op.kind === "ab"
-          ? abLines([x0 + a.swath / 2, y0], [x0 + a.swath / 2, y1], a.swath, Number(op.lines ?? 10), 1)
-          : a.fields && a.fields.length > 1
-            ? planFields(a.fields, plan, a.exclude ?? [])
-            : planFields([b], plan, a.exclude ?? []);
+      const lines = autoDemoLines(op, a);
       const safe = Math.max(a.safeAlt ?? 0, z(a.pad[0], a.pad[1]));
-      return autoOps({ x: a.pad[0], y: a.pad[1], alt: 0, heading: 0 }, lines, a.speed, z, a.pad, safe);
+      return autoOps({ x: a.pad[0], y: a.pad[1], alt: 0, heading: 0 }, lines, a.speed, z, a.pad, safe, a.exclude ?? []);
     }
     return [raw];
   });

@@ -329,7 +329,7 @@ impl Sim {
                     .battery_out(&mut self.state, self.tick as f64 * DT);
             }
         }
-        // 수색: 카메라 시야로 본 칸·대상
+        // 수색: 카메라 시야로 본 칸·대상, 배터리(추력 전력 + 짐벌·열화상·영상). 다 쓰면 모터가 멈춘다
         if let Some(run) = self.search.as_mut() {
             run.step_at(
                 self.terrain_t0 + self.tick as f64 * DT,
@@ -337,6 +337,24 @@ impl Sim {
                 self.state.heading_rad(),
                 !self.state.on_ground,
             );
+            let p = if self.controller.armed {
+                let kt = self.airframe.k_thrust();
+                let n = self.layout.len();
+                let thrusts: Vec<f64> =
+                    self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
+                crate::recon::power_w(
+                    &thrusts,
+                    self.airframe.rotors.prop_diameter_m,
+                    run.map.electronics_w,
+                )
+            } else {
+                run.map.electronics_w
+            };
+            run.drain(p, !self.state.on_ground, DT);
+            if run.battery_pct() <= 0.0 && !self.state.on_ground && !self.state.crashed {
+                self.damage
+                    .battery_out(&mut self.state, self.tick as f64 * DT);
+            }
         }
         // 정찰: 추력으로 배터리 소모, 경로점·관심 지점 관찰
         if let (Some(run), true) = (self.recon.as_mut(), self.orbit.is_some()) {
