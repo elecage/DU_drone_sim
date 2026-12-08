@@ -220,6 +220,14 @@ export class SimClient {
     this.send({ type: "demo", on });
   }
   /** 커리큘럼 회차 데모(데모 동작 배열 JSON) */
+  /** 방제 자동 비행(A-B·필지 자동 경로) 시작 */
+  autoStart(opsJson: string) {
+    this.send({ type: "autoStart", opsJson });
+  }
+  /** 자동 비행 일시정지·재개 */
+  autoPause(on: boolean) {
+    this.send({ type: "autoPause", on });
+  }
   lessonDemo(opsJson: string) {
     this.send({ type: "lessonDemo", opsJson });
   }

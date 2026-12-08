@@ -660,6 +660,9 @@ pub enum DemoOp {
         heading: f64,
         #[serde(default)]
         xy: Option<[f64; 2]>,
+        /// 공중에서 시작(자동 비행: 지금 고도, 스키드 기준). 0이면 지상
+        #[serde(default)]
+        z: f64,
     },
     /// 방제 데모: 살포 스위치를 켜고 끈다(다음 구간부터)
     Spray { on: bool },
@@ -775,10 +778,14 @@ pub fn lesson_course(
         Some(DemoOp::Start { at, heading, .. }) => (point(at)?, *heading),
         _ => (c.h_pt, 0.0),
     };
+    let start_z = match ops.first() {
+        Some(DemoOp::Start { z, .. }) => z.max(0.0),
+        _ => 0.0,
+    };
     let mut bd = Builder {
         o,
         segs: vec![],
-        pos: [start[0], start[1], 0.0],
+        pos: [start[0], start[1], start_z],
         heading,
         t: 0.0,
         maneuver: String::new(),
@@ -798,7 +805,8 @@ pub fn lesson_course(
     });
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
         || matches!(first, Some(DemoOp::Maneuver { id }) if id == "takeoff");
-    if !has_takeoff {
+    // 공중에서 시작하는 자동 비행은 시동·이륙이 없다
+    if !has_takeoff && start_z < 0.3 {
         bd.maneuver = "takeoff".into();
         bd.say("시동").hover(2.0, "이착륙장에서 시동");
     }

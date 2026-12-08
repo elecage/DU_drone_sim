@@ -134,6 +134,10 @@ export type ToWorker =
   | { type: "demo"; on: boolean }
   /** 수업 데모: 커리큘럼 회차의 demo 배열(JSON) */
   | { type: "lessonDemo"; opsJson: string }
+  /** 방제 자동 비행(A-B·필지 자동 경로): 지금 자리에서 동작 목록을 날린다(리셋 없음). 데모처럼 "demo"로 알린다 */
+  | { type: "autoStart"; opsJson: string }
+  /** 자동 비행 일시정지·재개(멈춘 동안 조종자 스틱) */
+  | { type: "autoPause"; on: boolean }
   | { type: "sticks"; sticks: Sticks }
   | { type: "gpsSignal"; on: boolean }
   | { type: "rtk"; on: boolean }

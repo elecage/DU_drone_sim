@@ -114,6 +114,7 @@ impl FpvCourse {
             at: String::new(),
             heading: self.start_heading_deg,
             xy: Some(self.start),
+            z: 0.0,
         }];
         let Some(g0) = self.gates.first() else {
             return ops;
