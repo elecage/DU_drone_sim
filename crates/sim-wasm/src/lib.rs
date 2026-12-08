@@ -955,7 +955,7 @@ impl WasmSim {
     ///  작물 위 높이(m), 지금 살포폭(m), 뿌린 양(L), 기체 무게(kg)]
     pub fn spray_state(&self) -> Vec<f64> {
         match &self.sim.spray {
-            None => vec![0.0; 16],
+            None => vec![0.0; 12],
             Some(sp) => vec![
                 1.0,
                 sp.liquid_l,

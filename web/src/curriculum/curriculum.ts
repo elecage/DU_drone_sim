@@ -726,30 +726,34 @@ const sino = (n: number) =>
  * 숫자 뒤 단위(m/s·m·L·mL·ha·kg·°)와 범위(2~3)는 읽는 말로 바꾼다(음성이 "괄호", "엠 슬래시 에스"로 읽지 않게)
  */
 export function speechSymbols(t: string): string {
-  return (
-    t
-      .replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, "")
-      .replace(/(\d)\s*~\s*(\d)/g, "$1에서 $2")
-      .replace(/(\d)\s*m\/s/g, "$1미터 매초")
-      .replace(/(\d)\s*L\/min/g, "$1리터 매분")
-      .replace(/(\d)\s*L\/ha/g, "$1리터 퍼 헥타르")
-      .replace(/(\d)\s*mL(?![A-Za-z])/g, "$1밀리리터")
-      .replace(/(\d)\s*kg(?![A-Za-z])/g, "$1킬로그램")
-      .replace(/(\d)\s*ha(?![A-Za-z])/g, "$1헥타르")
-      .replace(/(\d)\s*m(?![A-Za-z/])/g, "$1미터")
-      .replace(/(\d)\s*L(?![A-Za-z/])/g, "$1리터")
-      .replace(/(\d)\s*°/g, "$1도")
-      // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
-      .replace(/[)\]}」』](?=[가-힣])/g, " ")
-      .replace(/[()[\]{}「」『』]/g, ", ")
-      .replace(/\s*[—–]\s*|\s*[·→←↔]\s*/g, ", ")
-      .replace(/\s*,(\s*,)+/g, ",")
-      .replace(/,\s*([.!?])/g, "$1")
-      .replace(/^\s*,\s*/, "")
-      .replace(/\s*,\s*$/, "")
-      .replace(/\s{2,}/g, " ")
-      .trim()
-  );
+  // 단위는 숫자 바로 뒤(띄어 쓴 "모드 2 L 스틱" 같은 글은 그대로)
+  const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
+  const steps: ((x: string) => string)[] = [
+    (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    (x) => x.replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, ""),
+    unit("\\s?m\\/s", "미터 매초"),
+    unit("\\s?L\\/min", "리터 매분"),
+    unit("\\s?L\\/ha", "리터 퍼 헥타르"),
+    unit("m²", "제곱미터"),
+    unit("mL(?![A-Za-z])", "밀리리터"),
+    unit("\\s?kg(?![A-Za-z])", "킬로그램"),
+    unit("ha(?![A-Za-z])", "헥타르"),
+    unit("m(?![A-Za-z/²])", "미터"),
+    unit("L(?![A-Za-z/])", "리터"),
+    unit("\\s?°", "도"),
+    // 범위: "2~3미터", "2미터 ~ 3미터"
+    (x) => x.replace(/(\d[가-힣]*)\s*~\s*(\d)/g, "$1에서 $2"),
+    // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
+    (x) => x.replace(/[)\]}」』](?=[가-힣])/g, " "),
+    (x) => x.replace(/[()[\]{}「」『』]/g, ", "),
+    (x) => x.replace(/\s*[—–]\s*|\s*·\s*/g, ", "),
+    (x) => x.replace(/\s*,(\s*,)+/g, ","),
+    (x) => x.replace(/,\s*([.!?])/g, "$1"),
+    (x) => x.replace(/([.!?])\s*,\s*/g, "$1 "),
+    (x) => x.replace(/^\s*,\s*/, "").replace(/\s*,\s*$/, ""),
+    (x) => x.replace(/\s{2,}/g, " ").trim(),
+  ];
+  return steps.reduce((x, f) => f(x), t);
 }
 
 /**

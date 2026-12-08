@@ -415,7 +415,12 @@ pub struct Spray {
     last_heading: Option<f64>,
     /// 방울이 내려앉는 자리 계산 결과(입력을 반올림한 열쇠가 같으면 다시 쓴다)
     landing_cache: Option<(LandingKey, Vec<Landing>)>,
+    /// 방울 무리마다 부드럽게 바꾼 내려앉는 자리(돌풍·반올림으로 자리가 툭툭 튀지 않게 — 난류가 섞어 주는 몫)
+    landing_smooth: Vec<DVec2>,
 }
+
+/// 내려앉는 자리를 따라가는 시간 상수(s)
+const LANDING_SMOOTH_S: f64 = 1.0;
 
 /// 방울 무리 하나가 내려앉는 자리(뿌린 자리 기준 m), 퍼지는 폭(m), 부피 비율, 작은 방울인지
 #[derive(Debug, Clone, Copy)]
@@ -463,6 +468,7 @@ impl Spray {
             lost_l: 0.0,
             log: SprayLog::default(),
             landing_cache: None,
+            landing_smooth: Vec::new(),
             pending_l: 0.0,
             pending_ticks: 0,
             last_heading: None,
@@ -529,6 +535,7 @@ impl Spray {
         self.sprayed_l = 0.0;
         self.lost_l = 0.0;
         self.log = SprayLog::default();
+        self.landing_smooth.clear();
         self.pending_l = 0.0;
         self.pending_ticks = 0;
     }
@@ -720,6 +727,9 @@ impl Spray {
                     DVec2::new(wind.x, wind.y),
                     vol,
                 );
+            } else {
+                // 살포가 멈췄다가 다시 시작하면(다음 줄) 내려앉는 자리를 새로 잡는다
+                self.landing_smooth.clear();
             }
         }
     }
@@ -779,19 +789,25 @@ impl Spray {
     ) {
         let sigma = self.swath_now_m / 4.0;
         let mut lost = 0.0;
-        for l in self.landings(dir, vel, h, wind) {
+        let mut ls = self.landings(dir, vel, h, wind);
+        // 내려앉는 자리를 부드럽게(뿌리기 시작할 때는 바로 그 자리에서)
+        let a = (DEPOSIT_EVERY as f64 * crate::sim::DT) / LANDING_SMOOTH_S;
+        if self.landing_smooth.len() != ls.len() {
+            self.landing_smooth = ls.iter().map(|l| l.off).collect();
+        }
+        for (l, sm) in ls.iter_mut().zip(self.landing_smooth.iter_mut()) {
+            *sm += (l.off - *sm) * a.min(1.0);
+            l.off = *sm;
+        }
+        for l in ls {
             let v = vol * l.weight;
             if v <= 0.0 {
                 continue;
             }
+            // 굵은 방울은 살포 자국(살포폭 삼각형 — 이웃 줄과 겹쳐 고르게 되는 모양)을 내려앉는 자리로 옮겨 쌓는다.
+            // 둥글게 퍼뜨리면 줄 간격과 맞지 않아 줄무늬가 생긴다. 작은 방울은 난류로 퍼진 둥근 모양으로
             lost += if l.fine {
                 self.grid.deposit(at + l.off, sigma + l.spread, v)
-            } else if l.spread > 0.3 {
-                // 오래 떠 있던 굵은 방울(높이 날았거나 바람이 셈): 자국이 흐려진다
-                let a = self
-                    .grid
-                    .deposit_swath(at + l.off, dir, self.swath_now_m, v * 0.5);
-                a + self.grid.deposit(at + l.off, sigma + l.spread, v * 0.5)
             } else {
                 self.grid
                     .deposit_swath(at + l.off, dir, self.swath_now_m, v)

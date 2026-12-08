@@ -752,7 +752,19 @@ export default function App() {
   } | null>(null);
   /** 상황 데모의 다음 장면(렌더마다 최신 상태로 다시 묶는다) */
   const incidentStepRef = useRef<(ev: "returned" | "gps_lost" | "intruder" | "done") => void>(() => {});
-  const resumeFromBreakRef = useRef<(ground?: boolean) => void>(() => {});
+  const resumeFromBreakRef = useRef<(ground?: boolean) => boolean>(() => false);
+  /**
+   * 상황 데모를 끝낸다(데모를 멈추거나 다른 연습·과정으로 갈 때): 남은 장면 타이머가 새 연습에 손대지 않게 하고,
+   * 데모가 끊어 둔 GPS 신호를 되돌리고, 자동 비행 기록도 지운다(꺼지는 데모를 "귀환 끝"으로 보지 않게)
+   */
+  const endIncidentDemo = () => {
+    if (!incidentDemoRef.current) return;
+    incidentDemoRef.current = null;
+    setGpsSignal(true);
+    returningRef.current = false;
+    autoRef.current = null;
+    setAutoState(null);
+  };
   const onAutoPausedRef = useRef<() => void>(() => {});
   /** FPV·수색·정찰 비행 분석 창 */
   const [courseAnalysis, setCourseAnalysis] = useState(false);
@@ -1421,6 +1433,25 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconBattery]);
+  // 수색: 배터리 경고(귀환 기준 +10%, 기준) — 정찰과 같은 방식
+  const searchBattery = Math.floor(searchHud?.[SEARCH.battery] ?? 100);
+  const searchReserve = searchHud?.[SEARCH.reservePct] ?? 25;
+  const searchBattWarned = useRef(0);
+  useEffect(() => {
+    if (!searchMode || rp || !searchHud || searchHud.length <= SEARCH.battery) return;
+    if (searchBattery >= searchReserve + 10)
+      searchBattWarned.current = 0; // 새 배터리
+    else if (searchBattery < searchReserve && searchBattWarned.current < 2) {
+      searchBattWarned.current = 2;
+      toastRef.current(`배터리 ${searchReserve}% 아래 — 지금 바로 귀환해 착륙하세요`, "bad");
+      speak(`배터리 ${searchReserve}퍼센트 아래입니다. 지금 바로 귀환하세요.`, { mode: "interrupt" });
+    } else if (searchBattery < searchReserve + 10 && searchBattWarned.current < 1) {
+      searchBattWarned.current = 1;
+      toastRef.current(`배터리 ${searchBattery}% — 귀환을 준비하세요`, "warn");
+      speak("배터리가 얼마 남지 않았습니다. 귀환을 준비하세요.", { mode: "next" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchBattery]);
   // 발견한 상황만 바깥 화면에 표시
   useEffect(() => {
     const r = sceneRef.current?.recon;
@@ -2111,6 +2142,7 @@ export default function App() {
 
   // ── 모의 평가 ──
   const startExam = () => {
+    endIncidentDemo();
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setExamConfirm(false);
@@ -2250,7 +2282,7 @@ export default function App() {
 
   const toggleDemo = () => {
     if (demo || briefing) {
-      incidentDemoRef.current = null;
+      endIncidentDemo();
       cancelBriefing();
       simRef.current?.demo(false);
       stopSpeaking();
@@ -2277,6 +2309,9 @@ export default function App() {
   // ── 회차별 과정 ──
   /** 회차 설정을 맞춘다. fresh: 수색이면 실종자 자리를 새로(연습 시작). 데모는 지금 자리를 그대로 쓴다 */
   const applySetup = (w: Week, opts: { fresh?: boolean } = {}) => {
+    endIncidentDemo();
+    // GPS 끊김 회차가 끊어 둔 신호는 새 회차에서 되돌린다(끊김은 회차가 다시 정함)
+    setGpsSignal(true);
     setGps(w.setup.gps);
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
@@ -2695,6 +2730,7 @@ export default function App() {
 
   /** 이착륙장으로 리셋. 추락 안내 창에서 누르면 묻지 않고 기록을 끝낸다 */
   const resetToPad = (opts: { ask?: boolean } = {}) => {
+    endIncidentDemo();
     if (!finishRecordingFirst(opts.ask ?? true)) return;
     cancelBriefing();
     simRef.current?.reset(
@@ -2779,6 +2815,7 @@ export default function App() {
   };
   /** 실기시험장으로 돌아간다 */
   const exitSpray = () => {
+    endIncidentDemo();
     stopSpeaking();
     if (demo) simRef.current?.demo(false);
     setLesson(null);
@@ -2842,7 +2879,7 @@ export default function App() {
     const sim = simRef.current;
     const s = sim?.latest;
     // 학생은 이륙한 뒤에 시작한다. 상황 데모는 이착륙장에서 바로(자동 이륙)
-    if (!sim || !s || (s[STATE.onGround] > 0.5 && !opts.ground)) return;
+    if (!sim || !s || (s[STATE.onGround] > 0.5 && !opts.ground)) return false;
     if (!opts.resume) autoPlanRef.current = { lines, speed, height, kind };
     returningRef.current = false;
     const f = site().map.fields[0];
@@ -2850,7 +2887,7 @@ export default function App() {
     // 지형이 있는 연습장(다랑이·산림)인데 아직 지형을 못 받았으면 땅 높이를 0으로 잘못 계산하므로 시작하지 않는다
     if (site().terrain && !tr) {
       toastRef.current("지형을 불러오는 중입니다 — 잠시 뒤 다시 시작하세요", "warn");
-      return;
+      return false;
     }
     const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
     // 비행 고도(스키드) = 지면 + 작물(수관) 높이 + 계획 높이. 경계 밖 속도 붙이는 구간도 같은 높이로
@@ -2892,6 +2929,7 @@ export default function App() {
         : `자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`,
       { mode: "interrupt" },
     );
+    return true;
   };
   /** 비행 고도 함수와 이착륙장·안전 고도(자동 비행 경로용) */
   const autoGeom = (height: number) => {
@@ -2934,16 +2972,17 @@ export default function App() {
     speak(`${why}. 중단점을 저장하고 돌아옵니다.`, { mode: "interrupt" });
   };
   /** 중단점에서 이어 하기: 이륙한 뒤 남은 줄을 같은 속도·높이로 */
-  const resumeFromBreak = (ground = false) => {
+  /** 이어서 날기 시작했으면 true */
+  const resumeFromBreak = (ground = false): boolean => {
     const plan = autoPlanRef.current;
-    if (!plan || !breakPt) return;
+    if (!plan || !breakPt) return false;
     const lines = resumeLines(plan.lines, breakPt.line, breakPt.at);
     if (!lines.length) {
       setBreakPt(null);
       toastRef.current("남은 줄이 없습니다 — 작업이 끝났습니다", "info");
-      return;
+      return false;
     }
-    startAuto(lines, plan.speed, plan.height, plan.kind, { resume: true, ground });
+    return startAuto(lines, plan.speed, plan.height, plan.kind, { resume: true, ground });
   };
   /** 상황 데모의 다음 장면: 실제 조종자가 할 대응을 데모 조종사가 이어서 한다 */
   incidentStepRef.current = (ev) => {
@@ -2952,7 +2991,7 @@ export default function App() {
     const later = (ms: number, fn: () => void) =>
       setTimeout(() => {
         // 그사이 데모를 멈췄거나 다른 데모를 시작했으면 하지 않는다
-        if (incidentDemoRef.current === cur) fn();
+        if (incidentDemoRef.current === cur && sprayModeRef.current) fn();
       }, ms);
     const sim = simRef.current;
     if (ev === "intruder") {
@@ -2981,8 +3020,8 @@ export default function App() {
         }
         later(3000, () => {
           cur.phase = "auto";
-          resumeFromBreakRef.current(true);
-          setDemoTitle(`${cur.title} · 중단점에서 이어 하기`);
+          if (resumeFromBreakRef.current(true)) setDemoTitle(`${cur.title} · 중단점에서 이어 하기`);
+          else endIncidentDemo(); // 남은 줄이 없거나 시작하지 못함: 데모는 여기까지
         });
       });
       return;
@@ -2992,7 +3031,10 @@ export default function App() {
       cur.phase = "wait";
       later(2500, () => {
         const s = sim?.latest;
-        if (!sim || !s || s[STATE.onGround] > 0.5) return;
+        if (!sim || !s || s[STATE.onGround] > 0.5) {
+          endIncidentDemo();
+          return;
+        }
         const pad = site().map.pad;
         const alt = Math.max(s[STATE.skidAlt], 3);
         cur.phase = "manual";
@@ -3017,7 +3059,10 @@ export default function App() {
     }
     // done: 자동 비행이 끝남(또는 직접 조종 귀환을 마침). 기다리는 장면 사이의 꺼짐은 넘긴다
     if (cur.phase === "wait") return;
+    const manual = cur.phase === "manual";
     incidentDemoRef.current = null;
+    // 직접 조종 귀환을 마쳤는데 이착륙장 밖에 내려 신호가 안 돌아왔으면 조금 뒤 되돌린다
+    if (manual) setTimeout(() => setGpsSignal(true), 3000);
   };
   resumeFromBreakRef.current = resumeFromBreak;
   const pauseAuto = (on: boolean) => {
@@ -3599,6 +3644,7 @@ export default function App() {
     // 예전 방제 심화(sprayauto)는 방제 실무로
     const id = normScenario(raw);
     if (scenarioOf(id).status !== "ready") return;
+    endIncidentDemo();
     setPicker(null);
     if (id === scenario) {
       saveScenario(id);
