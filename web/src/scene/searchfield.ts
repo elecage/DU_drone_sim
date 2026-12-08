@@ -15,6 +15,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import { enu } from "./course";
 import { makePad } from "./pad";
 import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
 import { TerrainView, heightAt, waterLevel, type TerrainInfo } from "./terrainview";
 import { Person, lookOf } from "./person";
 
@@ -117,6 +118,7 @@ export class SearchField {
     }
     // 헷갈리는 물체(바위·통나무·옷가지 색 천): 실종자가 아닌 후보 자리 근처
     const rock = mat("rock", new Color3(0.45, 0.44, 0.42));
+    mat("trail", new Color3(0.55, 0.45, 0.32));
     const log = mat("log", new Color3(0.42, 0.3, 0.18));
     (map.candidates ?? []).forEach(([x, y], i) => {
       const k = i % 3;
@@ -167,6 +169,25 @@ export class SearchField {
     line.color = new Color3(1, 0.55, 0.1);
     line.parent = this.root;
     line.isPickable = false;
+    // 등산로: 폭 1.6m 흙길을 지형에 붙여 그린다(실제 길이라 밤에도 보이는 길잡이가 맞다)
+    (info.trails ?? []).forEach((tr, k) => {
+      if (tr.length < 2) return;
+      const left: Vector3[] = [];
+      const right: Vector3[] = [];
+      tr.forEach(([x, y], i) => {
+        const [ax, ay] = tr[Math.max(0, i - 1)];
+        const [bx, by] = tr[Math.min(tr.length - 1, i + 1)];
+        const L = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = (-(by - ay) / L) * 0.8;
+        const ny = ((bx - ax) / L) * 0.8;
+        left.push(new Vector3(x + nx, z(x + nx, y + ny) + 0.06, y + ny));
+        right.push(new Vector3(x - nx, z(x - nx, y - ny) + 0.06, y - ny));
+      });
+      const m = CreateRibbon(`trail${k}`, { pathArray: [left, right], sideOrientation: 2 }, this.scene);
+      m.material = this.mats["trail"];
+      m.isPickable = false;
+      m.parent = this.root;
+    });
     // 헷갈리는 물체: 바위·통나무·버려진 옷가지(구역 안에 흩어짐, 결정적)
     const rock = this.mats["rock"];
     const log = this.mats["log"];

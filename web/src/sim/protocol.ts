@@ -112,7 +112,7 @@ export type ToWorker =
   | { type: "fpvDemo"; courseJson: string; laps: number; speed: number }
   | { type: "fpvLaps" }
   /** 수색·구조 켜기(나무 = 장애물, seed로 대상 자리)·끄기 */
-  | { type: "search"; on: boolean; mapJson?: string; seed?: number; start: [number, number] }
+  | { type: "search"; on: boolean; mapJson?: string; seed?: number; terrainSeed?: number; start: [number, number] }
   /** 짐벌 카메라: 아래로 든 각(도), 줌 */
   | { type: "searchCamera"; pitch: number; zoom: number; thermal: boolean }
   /** 수색 환경: 밤·안개·비·탐조등(알아볼 수 있는 거리) */

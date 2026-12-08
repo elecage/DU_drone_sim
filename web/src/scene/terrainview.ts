@@ -23,6 +23,8 @@ export interface TerrainInfo {
   water: { level0: number; rise_mps: number; max_level: number } | null;
   /** [x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무·2 피해 소나무)] */
   trees: [number, number, number, number, number, number, number][];
+  /** 등산로(산림): 4m 간격 점으로 된 선들 */
+  trails?: [number, number][][];
 }
 
 export const waterLevel = (t: TerrainInfo, time: number) =>

@@ -153,8 +153,9 @@ export class SimClient {
     this.send({ type: "reconStats" });
   }
   /** 수색·구조 켜기(seed로 대상 자리를 고른다) */
-  searchOn(mapJson: string, seed: number, start: [number, number]) {
-    this.send({ type: "search", on: true, mapJson, seed, start });
+  /** 수색 켜기: seed로 실종자 자리·자세, terrainSeed(0이 아니면)로 무작위 지형 */
+  searchOn(mapJson: string, seed: number, start: [number, number], terrainSeed = 0) {
+    this.send({ type: "search", on: true, mapJson, seed, start, terrainSeed });
   }
   searchOff(start: [number, number]) {
     this.latestSearch = null;

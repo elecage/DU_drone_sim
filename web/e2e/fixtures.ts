@@ -17,6 +17,8 @@ export const test = base.extend<{ errors: string[] }>({
       (window as unknown as { __defect?: string }).__defect ??= "none";
       // 처음 열 때 나오는 교육 과정 고르기 창은 건너뛴다(그 창을 보는 테스트만 지운다)
       if (!localStorage.getItem("du-drone-sim.scenario")) localStorage.setItem("du-drone-sim.scenario", "exam1");
+      // 수색 무작위 지형은 끈다(나무·강 자리가 매번 달라 비행 경로가 흔들린다. 무작위를 보는 테스트만 켠다)
+      if (!localStorage.getItem("du-drone-sim.search.random")) localStorage.setItem("du-drone-sim.search.random", "0");
       window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
         window.__said.push(u.text);
         setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);
