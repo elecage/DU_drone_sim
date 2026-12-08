@@ -516,6 +516,10 @@ export interface SprayStats {
     stop_s: number;
     turn_s: number;
     outside_s: number;
+    /** 산림 방제: 조종자에게 가깝게·멀리, 등고선을 가로질러 살포 */
+    near_s?: number;
+    far_s?: number;
+    across_s?: number;
   };
   pass: boolean;
 }

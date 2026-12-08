@@ -4,7 +4,7 @@
 // - 단면: 지도 위를 끌어 선을 그으면 그 선을 따라 살포량 그래프(살포폭 겹침·빈 줄이 보임)
 // - 오른쪽: 요약, 살포량 분포(면적), 필지별 표, 약액 수지, 비행·위반 시간, 그림 저장
 import { useEffect, useMemo, useRef, useState } from "react";
-import sprayRules from "../../../rules/spray-basic.json";
+import { site } from "../spray/site";
 import type { SprayStats } from "../sim/protocol";
 import { rateColor, type SprayMap } from "../scene/sprayfield";
 import {
@@ -17,9 +17,10 @@ import {
   type TrailPt,
   type XY,
 } from "../map2d/map2d";
-import { drawSprayBase, drawSprayHeat, drawSprayOutlines, MAP_BG, sprayBounds } from "../map2d/layers";
+import { drawSprayBase, drawSprayHeat, drawSprayOutlines, drawTerrain, MAP_BG, sprayBounds } from "../map2d/layers";
+import type { TerrainInfo } from "../scene/terrainview";
 
-const Q = sprayRules.quality;
+const Q = site().q; // 등급 경계(ok_band·under·over)는 논·산림이 같다
 const OK_LO = 1 - Q.ok_band;
 const OK_HI = 1 + Q.ok_band;
 
@@ -51,13 +52,20 @@ export function divergeColor(r: number): [number, number, number] {
 const css = (c: number[]) => `rgb(${c.join(",")})`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-const WARN_NAME: Record<string, string> = {
-  wind: `풍속 ${sprayRules.operation.wind_max_mps}m/s 초과`,
-  out: "필지 밖 살포",
-  stop: "멈춘 채 살포",
-  low: `작물 위 ${sprayRules.operation.alt_above_crop_m[0]}m보다 낮게`,
-  high: `작물 위 ${sprayRules.operation.alt_above_crop_m[1]}m보다 높게`,
-  fast: `속도 ${sprayRules.operation.speed_max_mps}m/s 초과`,
+const WARN_KEYS = ["wind", "out", "stop", "low", "high", "fast", "near", "far"];
+const warnName = (k: string): string => {
+  const { ops, crop, field } = site();
+  const names: Record<string, string> = {
+    wind: `풍속 ${ops.wind_max_mps}m/s 초과`,
+    out: `${field} 밖 살포`,
+    stop: "멈춘 채 살포",
+    low: `${crop} 위 ${ops.alt_above_crop_m[0]}m보다 낮게`,
+    high: `${crop} 위 ${ops.alt_above_crop_m[1]}m보다 높게`,
+    fast: `속도 ${ops.speed_max_mps}m/s 초과`,
+    near: "조종자에게 너무 가깝게",
+    far: "조종자에게서 너무 멀리",
+  };
+  return names[k] ?? k;
 };
 const VIOL = "#ff3df2";
 
@@ -128,11 +136,14 @@ function cellAt(d: SprayGridData, x: number, y: number) {
 
 export function SprayAnalysis({
   map,
+  terrain,
   data,
   trail,
   onClose,
 }: {
   map: SprayMap;
+  /** 산림 방제: 산비탈 지형(높이 음영·등고선·나무) */
+  terrain?: { info: TerrainInfo; heights: Float32Array } | null;
   data: SprayGridData | null;
   trail: TrailPt[];
   onClose: () => void;
@@ -167,7 +178,7 @@ export function SprayAnalysis({
     return () => ro.disconnect();
   }, []);
 
-  const target = data?.stats.target_rate_lpha ?? Q.target_rate_lpha;
+  const target = data?.stats.target_rate_lpha ?? site().q.target_rate_lpha;
   const colorOf = mode === "grade" ? rateColor : divergeColor;
 
   useEffect(() => {
@@ -177,6 +188,7 @@ export function SprayAnalysis({
     if (!ctx) return;
     ctx.fillStyle = MAP_BG;
     ctx.fillRect(0, 0, size.w, size.h);
+    if (terrain) drawTerrain(ctx, view, terrain.info, terrain.heights, 0);
     drawSprayBase(ctx, view, map);
     if (data) drawSprayHeat(ctx, view, data.grid, data.info, target, colorOf, 235);
     drawSprayOutlines(ctx, view, map, true);
@@ -217,7 +229,7 @@ export function SprayAnalysis({
       ctx.lineWidth = 1.5;
       ctx.strokeRect(cx, cy, Math.max(3, s), Math.max(3, s));
     }
-  }, [data, trail, mode, showPath, showViol, section, hover, size, view, map, target, colorOf]);
+  }, [data, trail, mode, showPath, showViol, section, hover, size, view, map, terrain, target, colorOf]);
 
   const an = useMemo(() => (data ? analyze(map, data) : null), [map, data]);
   const prof = useMemo(() => (data && section ? profile(data, section[0], section[1]) : null), [data, section]);
@@ -348,14 +360,14 @@ export function SprayAnalysis({
                   <Kpi
                     label="적정 면적"
                     value={pct(st.ok_ratio)}
-                    good={st.ok_ratio >= Q.pass_ok_area}
-                    note={`기준 ${pct(Q.pass_ok_area)}↑`}
+                    good={st.ok_ratio >= site().q.pass_ok_area}
+                    note={`기준 ${pct(site().q.pass_ok_area)}↑`}
                   />
                   <Kpi
                     label="미살포 면적"
                     value={pct(st.under_ratio)}
-                    good={st.under_ratio <= Q.pass_under_area}
-                    note={`기준 ${pct(Q.pass_under_area)}↓`}
+                    good={st.under_ratio <= site().q.pass_under_area}
+                    note={`기준 ${pct(site().q.pass_under_area)}↓`}
                   />
                   <Kpi label="평균 살포량" value={`${st.mean_rate_lpha.toFixed(1)}`} note={`목표 ${target} L/ha`} />
                   <Kpi label="균일도(변동계수)" value={st.cv.toFixed(2)} good={st.cv <= 0.3} note="낮을수록 고름" />
@@ -439,10 +451,10 @@ export function SprayAnalysis({
                       <td>살포 없이 난 거리</td>
                       <td className="num">{Math.round(flight.offDist)} m</td>
                     </tr>
-                    {Object.keys(WARN_NAME).map((k) => (
+                    {WARN_KEYS.filter((k) => !!site().ops.pilot_range_m || (k !== "near" && k !== "far")).map((k) => (
                       <tr key={k}>
                         <td>
-                          <span className="dot" style={{ background: VIOL }} /> {WARN_NAME[k]}
+                          <span className="dot" style={{ background: VIOL }} /> {warnName(k)}
                         </td>
                         <td className={(flight.warn[k] ?? 0) > 0.5 ? "num bad" : "num ok"}>
                           {(flight.warn[k] ?? 0).toFixed(1)}초

@@ -166,6 +166,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: Terrai
   const span = Math.max(1, hi - lo);
   const base: Record<string, [number, number, number]> = {
     forest: [70, 95, 55],
+    pest: [70, 95, 55],
     coast: [190, 175, 130],
     tidal: [95, 88, 75],
     river: [105, 130, 75],
@@ -181,7 +182,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: Terrai
     }
     const k2 = 0.7 + 0.45 * ((z - lo) / span);
     // 10m 등고선
-    const contour = Math.abs(((z % 10) + 10) % 10) < 0.35 && t.kind === "forest";
+    const contour = Math.abs(((z % 10) + 10) % 10) < 0.35 && (t.kind === "forest" || t.kind === "pest");
     const f = contour ? 0.75 : k2;
     return [Math.min(255, br * f), Math.min(255, bg * f), Math.min(255, bb * f), 255];
   });
@@ -190,7 +191,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: Terrai
   ctx.globalAlpha = 0.85;
   for (const [x, y, , , , , kind] of t.trees) {
     const [px, py] = v.px(x, y);
-    ctx.fillStyle = kind === 0 ? "#1f3d22" : "#3d6a2c";
+    ctx.fillStyle = kind === 0 ? "#1f3d22" : kind === 2 ? "#a0522d" : "#3d6a2c";
     ctx.fillRect(px - r / 2, py - r / 2, r, r);
   }
   ctx.globalAlpha = 1;

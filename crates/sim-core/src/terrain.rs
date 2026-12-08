@@ -6,12 +6,15 @@
 //! - `tidal` 서해안 갯벌: 남쪽 제방, 넓고 평평한 갯벌과 굽이진 갯골, 시간이 지나면 밀물로 물이 차오른다.
 //! - `river` 강: 가운데로 굽이치는 강, 양쪽 둔치(풀·갈대)와 제방, 모래톱.
 //!
+//! - `pest` 산림 방제지: 남쪽 임도(출발점)·밭에서 북쪽으로 오르는 산비탈(약 15°), 동쪽 소계곡.
+//!   `stand`(방제 대상 소나무림) 안은 키가 고른 소나무를 심고 일부는 피해목(재선충 등)으로 둔다.
+//!
 //! 높이는 출발점 지면이 0이 되도록 맞춘다(기압 고도 = 이륙 지점 기준). 실종자 후보 자리도 지형마다 그럴듯한 곳에서 고른다.
 
 use serde::{Deserialize, Serialize};
 
-/// 지형 설정(`maps/search-*.json`의 `terrain`)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 지형 설정(`maps/search-*.json`·`maps/forest-*.json`의 `terrain`)
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TerrainSpec {
     /// forest | coast | tidal | river
     pub kind: String,
@@ -26,6 +29,18 @@ pub struct TerrainSpec {
     /// 나무 수(대략). 0이면 지형 기본값
     #[serde(default)]
     pub trees: usize,
+    /// 방제 대상 임분(소나무림) 다각형: 이 안은 키가 고른 소나무만 심는다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stand: Vec<[f64; 2]>,
+    /// 임분 수관(나무 꼭대기) 높이(m, 지면 기준)
+    #[serde(default)]
+    pub stand_height_m: f64,
+    /// 임분 안 피해목 비율(0~1)
+    #[serde(default)]
+    pub damaged: f64,
+    /// 나무를 심지 않는 곳(임도·밭·마을·계곡)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<Vec<[f64; 2]>>,
 }
 
 fn default_seed() -> u64 {
@@ -61,7 +76,7 @@ pub struct Tree {
     pub height: f64,
     pub crown_r: f64,
     pub crown_bottom: f64,
-    /// 0 소나무(원뿔 수관), 1 참나무(둥근 수관)
+    /// 0 소나무(원뿔 수관), 1 참나무(둥근 수관), 2 피해 소나무(잎이 붉게 마름)
     pub kind: u8,
 }
 
@@ -149,6 +164,21 @@ impl Rng {
     fn range(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.f()
     }
+}
+
+/// 점이 다각형 둘레(바깥 포함) `d` m 안에 있는지(다각형 꼭짓점 상자로 어림)
+fn near_poly(poly: &[[f64; 2]], x: f64, y: f64, d: f64) -> bool {
+    if poly.len() < 3 {
+        return false;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in poly {
+        x0 = x0.min(p[0]);
+        y0 = y0.min(p[1]);
+        x1 = x1.max(p[0]);
+        y1 = y1.max(p[1]);
+    }
+    x > x0 - d && x < x1 + d && y > y0 - d && y < y1 + d
 }
 
 /// 부드러운 값 잡음(격자 `scale` m), 대략 [-1, 1]
@@ -247,6 +277,22 @@ impl Terrain {
                         * smoothstep(sy + 50.0, sy + 70.0, y);
                     dike + (1.0 - smoothstep(sy + 6.0, sy + 14.0, y)) * 0.0 + flat - ch - ch2
                 }
+                "pest" => {
+                    // 임도(출발점 줄)에서 북쪽으로 오르는 산비탈(기울기 약 0.27 ≈ 15°, 부드럽게 시작),
+                    // 동쪽으로 살짝 기울고, 동쪽 95m에 소계곡, 위쪽은 봉우리·골이 생긴다. 남쪽(밭·마을)은 평평
+                    let d = y - (sy + 14.0);
+                    let up = 0.27 * (d + (d * d + 64.0).sqrt()) / 2.0;
+                    let k = smoothstep(sy + 6.0, sy + 20.0, y);
+                    let tilt = 0.02 * (x - sx);
+                    let small = 0.8 * noise(seed, x, y, 60.0);
+                    let hills =
+                        7.0 * noise(seed + 1, x, y, 70.0) * smoothstep(sy + 115.0, sy + 175.0, y);
+                    let valley = -7.0
+                        * (1.0 - smoothstep(0.0, 22.0, (x - (sx + 95.0)).abs()))
+                        * smoothstep(sy + 12.0, sy + 40.0, y);
+                    let south = -0.4 * smoothstep(sy - 6.0, sy - 12.0, y);
+                    up + (tilt + small + hills + valley) * k + south
+                }
                 "river" => {
                     // 굽이치는 강(폭 약 24m, 깊이 -2m), 둔치 +0.6m, 제방 +4m(물길에서 60m 밖)
                     let d = (x - river_x(y)).abs();
@@ -339,13 +385,56 @@ impl Terrain {
         } else {
             match spec.kind.as_str() {
                 "forest" => 1400,
+                "pest" => 2000,
                 "coast" => 260,
                 "river" => 220,
                 _ => 0,
             }
         };
+        // 방제 대상 임분: 조림지처럼 약 3m 간격 줄(조금씩 흐트러짐)
+        if spec.kind == "pest" && spec.stand.len() >= 3 {
+            let sh = if spec.stand_height_m > 0.0 {
+                spec.stand_height_m
+            } else {
+                12.0
+            };
+            let (mut bx0, mut by0, mut bx1, mut by1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &spec.stand {
+                bx0 = bx0.min(p[0]);
+                by0 = by0.min(p[1]);
+                bx1 = bx1.max(p[0]);
+                by1 = by1.max(p[1]);
+            }
+            let gap = 3.0;
+            let mut y = by0 + gap * 0.5;
+            while y < by1 {
+                let mut x = bx0 + gap * 0.5;
+                while x < bx1 {
+                    let (tx, ty) = (x + rng.range(-0.8, 0.8), y + rng.range(-0.8, 0.8));
+                    x += gap;
+                    // 군데군데 빈 자리
+                    if rng.f() < 0.08 || !crate::spray::inside(&spec.stand, tx, ty) {
+                        continue;
+                    }
+                    let height = rng.range(sh - 1.2, sh + 0.5);
+                    let damaged = rng.f() < spec.damaged;
+                    self.trees.push(Tree {
+                        x: tx,
+                        y: ty,
+                        base: self.height(tx, ty),
+                        trunk_r: rng.range(0.12, 0.2),
+                        height,
+                        crown_r: rng.range(1.4, 2.0),
+                        crown_bottom: height * rng.range(0.45, 0.55),
+                        kind: if damaged { 2 } else { 0 },
+                    });
+                }
+                y += gap;
+            }
+        }
+        let stand_n = self.trees.len();
         let mut tries = 0;
-        while self.trees.len() < want && tries < want * 20 {
+        while self.trees.len() < want + stand_n && tries < want * 20 {
             tries += 1;
             let (x, y) = (rng.range(x0 + 2.0, x1 - 2.0), rng.range(y0 + 2.0, y1 - 2.0));
             // 출발점 둘레는 비워 둔다
@@ -354,6 +443,69 @@ impl Terrain {
             }
             let g = self.height(x, y);
             if self.water.is_some_and(|w| g < w.max_level + 0.3) {
+                continue;
+            }
+            if spec.open.iter().any(|p| crate::spray::inside(p, x, y)) {
+                continue;
+            }
+            // 방제 대상 임분: 키가 고른 소나무(일부 피해목)
+            let in_stand = spec.stand.len() >= 3 && crate::spray::inside(&spec.stand, x, y);
+            if spec.kind == "pest" {
+                if in_stand || y < sy + 12.0 {
+                    continue;
+                }
+                if self
+                    .trees
+                    .iter()
+                    .rev()
+                    .take(400)
+                    .any(|t| (t.x - x).hypot(t.y - y) < 2.6)
+                {
+                    continue;
+                }
+                let sh = if spec.stand_height_m > 0.0 {
+                    spec.stand_height_m
+                } else {
+                    12.0
+                };
+                let (pine, mut height) = if in_stand {
+                    (true, rng.range(sh - 1.2, sh + 0.5))
+                } else {
+                    let pine = rng.f() < 0.45;
+                    (
+                        pine,
+                        if pine {
+                            rng.range(9.0, 15.0)
+                        } else {
+                            rng.range(8.0, 13.0)
+                        },
+                    )
+                };
+                // 임분 둘레 15m 안의 다른 나무는 임분보다 크게 솟지 않게(가장자리 선회 때 걸리지 않게)
+                if !in_stand && near_poly(&spec.stand, x, y, 15.0) {
+                    height = height.min(sh + 0.3);
+                }
+                let damaged = in_stand && rng.f() < spec.damaged;
+                self.trees.push(Tree {
+                    x,
+                    y,
+                    base: g,
+                    trunk_r: rng.range(0.12, 0.22),
+                    height,
+                    crown_r: if pine {
+                        rng.range(1.5, 2.3)
+                    } else {
+                        rng.range(2.4, 3.6)
+                    },
+                    crown_bottom: height * rng.range(0.42, 0.55),
+                    kind: if damaged {
+                        2
+                    } else if pine {
+                        0
+                    } else {
+                        1
+                    },
+                });
                 continue;
             }
             // 지형마다 나무가 있는 곳·종류
@@ -558,7 +710,7 @@ mod tests {
             bounds: [-120.0, -20.0, 120.0, 220.0],
             cell_m: 2.0,
             start: [0.0, -2.0],
-            trees: 0,
+            ..Default::default()
         }
     }
 

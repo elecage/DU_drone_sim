@@ -7,6 +7,8 @@
 //! - 비산: 큰 입자(대부분)는 다운워시에 눌려 빨리 떨어지고, 작은 입자(`fine_fraction`)는 천천히 떨어져
 //!   바람에 멀리 밀린다 → 필지 밖·민감 구역(시설하우스 등)으로 나간 양을 따로 센다.
 //! - 운용 기준 위반(고도·속도·풍속·정지/선회 중 살포·필지 밖 살포)은 살포하는 동안의 시간으로 센다.
+//! - 산림 방제(지도에 `terrain`이 있으면): 지형 위 임분 수관이 "작물"이다. 수관 높이 = 지면 + `crop_height_m`.
+//!   조종자와의 거리(가깝거나 멂)·등고선을 가로지른 살포도 센다(드론 산림병해충 방제사업 매뉴얼).
 //!
 //! 수치는 단순화한 교육용 모델이다. 실측·교관 검증으로 계수를 맞춘다(docs/spraying-sim-plan.md).
 
@@ -46,6 +48,18 @@ pub struct SprayOps {
     pub speed_max_mps: f64,
     pub stop_speed_mps: f64,
     pub turn_rate_dps: f64,
+    /// 유량을 정할 계획 속도(m/s). 없으면 최고 속도의 95%
+    #[serde(default)]
+    pub plan_speed_mps: Option<f64>,
+    /// 유량을 정할 계획 높이(작물 위 m): 그 높이의 살포폭으로 유량을 맞춘다. 없으면 기준 살포폭
+    #[serde(default)]
+    pub plan_height_m: Option<f64>,
+    /// 살포하는 동안 조종자와 기체의 수평 거리 [최소, 최대](m)
+    #[serde(default)]
+    pub pilot_range_m: Option<[f64; 2]>,
+    /// 경사지 살포는 등고선을 따라: 진행 방향이 등고선에서 이 각(도)보다 벗어나면 센다
+    #[serde(default)]
+    pub contour_tol_deg: Option<f64>,
 }
 
 /// 품질 기준(`rules/spray-basic.json`의 quality)
@@ -115,6 +129,9 @@ pub struct SprayMap {
     pub fields: Vec<MapField>,
     #[serde(default)]
     pub zones: Vec<MapZone>,
+    /// 산림 방제: 지형(산비탈·임분). 있으면 작물 높이는 지면 위 수관 높이다
+    #[serde(default)]
+    pub terrain: Option<crate::terrain::TerrainSpec>,
 }
 fn default_cell() -> f64 {
     0.5
@@ -293,6 +310,11 @@ pub struct SprayLog {
     pub stop_s: f64,
     pub turn_s: f64,
     pub outside_s: f64,
+    /// 조종자에게 너무 가깝게·멀리(산림 방제)
+    pub near_s: f64,
+    pub far_s: f64,
+    /// 등고선을 가로질러(경사 방향으로) 살포
+    pub across_s: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -312,6 +334,10 @@ pub struct Spray {
     pub speed_link: bool,
     /// 유량을 정할 때 쓴 계획 속도(m/s)
     pub plan_speed_mps: f64,
+    /// 유량을 정할 때 쓴 살포폭(m)
+    pub plan_swath_m: f64,
+    /// 산림 방제 지형(지면 높이)
+    pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지금 실제로 나오고 있는지(스위치·시동·비행·약액)
     pub flowing: bool,
     /// 지금 작물 위 높이(m), 지금 살포폭(m)
@@ -333,8 +359,12 @@ impl Spray {
     /// `full_mass_kg`: 기체 JSON의 이륙 중량(약제 가득). 빈 무게 = 이것 - 탱크 용량
     pub fn new(cfg: SprayConfig, map: SprayMap, rules: SprayRules, full_mass_kg: f64) -> Self {
         let grid = Grid::new(&map);
-        let plan = rules.operation.speed_max_mps * 0.95;
-        let flow = Self::flow_for(&cfg, rules.quality.target_rate_lpha, plan);
+        let ops = rules.operation;
+        let plan = ops.plan_speed_mps.unwrap_or(ops.speed_max_mps * 0.95);
+        let plan_swath = ops
+            .plan_height_m
+            .map_or(cfg.swath_m, |h| Self::swath_at(&cfg, h));
+        let flow = Self::flow_with(&cfg, rules.quality.target_rate_lpha, plan, plan_swath);
         Self {
             cfg,
             map,
@@ -346,6 +376,8 @@ impl Spray {
             flow_lpm: flow,
             speed_link: false,
             plan_speed_mps: plan,
+            plan_swath_m: plan_swath,
+            terrain: None,
             flowing: false,
             height_above_crop: 0.0,
             swath_now_m: cfg.swath_m,
@@ -360,7 +392,22 @@ impl Spray {
 
     /// 목표 살포량(L/ha)을 속도(m/s)·기준 살포폭으로 맞추는 유량(L/min)
     pub fn flow_for(cfg: &SprayConfig, rate_lpha: f64, speed_mps: f64) -> f64 {
-        (rate_lpha * speed_mps * cfg.swath_m * 60.0 / 10_000.0).clamp(0.0, cfg.max_flow_lpm)
+        Self::flow_with(cfg, rate_lpha, speed_mps, cfg.swath_m)
+    }
+
+    fn flow_with(cfg: &SprayConfig, rate_lpha: f64, speed_mps: f64, swath_m: f64) -> f64 {
+        (rate_lpha * speed_mps * swath_m * 60.0 / 10_000.0).clamp(0.0, cfg.max_flow_lpm)
+    }
+
+    /// 작물 위 높이(스키드 바닥, m)에서의 살포폭: 노즐 높이에 비례(기준 높이의 0.5~1.6배)
+    pub fn swath_at(cfg: &SprayConfig, height_above_crop: f64) -> f64 {
+        let nozzle_h = (height_above_crop + 0.3).max(0.2);
+        cfg.swath_m * (nozzle_h / cfg.ref_height_m).clamp(0.5, 1.6)
+    }
+
+    /// 지면 높이(지형이 없으면 0)
+    pub fn ground_at(&self, x: f64, y: f64) -> f64 {
+        self.terrain.as_ref().map_or(0.0, |t| t.height(x, y))
     }
 
     pub fn mass_kg(&self) -> f64 {
@@ -382,13 +429,28 @@ impl Spray {
         self.pending_ticks = 0;
     }
 
-    /// 그 자리의 작물 높이(필지 밖은 0)
+    /// 그 자리의 작물(임분이면 수관) 윗면 높이(m, 고도 기준). 필지 밖은 지면
     pub fn crop_height_at(&self, x: f64, y: f64) -> f64 {
-        self.map
-            .fields
-            .iter()
-            .find(|f| inside(&f.polygon, x, y))
-            .map_or(0.0, |f| f.crop_height_m)
+        self.ground_at(x, y)
+            + self
+                .map
+                .fields
+                .iter()
+                .find(|f| inside(&f.polygon, x, y))
+                .map_or(0.0, |f| f.crop_height_m)
+    }
+
+    /// 등고선에서 벗어난 각(도): 진행 방향과 경사 방향 사이. 평평하면(경사 5% 미만) None
+    fn off_contour_deg(&self, x: f64, y: f64, dir: DVec2) -> Option<f64> {
+        let t = self.terrain.as_ref()?;
+        let g = DVec2::new(
+            t.height(x + 1.0, y) - t.height(x - 1.0, y),
+            t.height(x, y + 1.0) - t.height(x, y - 1.0),
+        ) / 2.0;
+        if g.length() < 0.05 {
+            return None;
+        }
+        Some((dir.dot(g.normalize()).abs().min(1.0)).asin().to_degrees())
     }
 
     fn in_field(&self, x: f64, y: f64) -> bool {
@@ -411,7 +473,7 @@ impl Spray {
         let crop = self.crop_height_at(pos.x, pos.y);
         self.height_above_crop = skid_alt - crop;
         let nozzle_h = (skid_alt + 0.3 - crop).max(0.2);
-        self.swath_now_m = self.cfg.swath_m * (nozzle_h / self.cfg.ref_height_m).clamp(0.5, 1.6);
+        self.swath_now_m = Self::swath_at(&self.cfg, self.height_above_crop);
         let speed = DVec2::new(vel.x, vel.y).length();
         let ops = self.rules.operation;
         // 속도 연동이면 멈춘(정지 기준 미만) 동안은 나오지 않는다
@@ -458,6 +520,25 @@ impl Spray {
             }
             if outside {
                 lg.outside_s += dt;
+            }
+            if let Some([near, far]) = ops.pilot_range_m {
+                let d = DVec2::new(pos.x - self.map.pilot[0], pos.y - self.map.pilot[1]).length();
+                if d < near {
+                    lg.near_s += dt;
+                } else if d > far {
+                    lg.far_s += dt;
+                }
+            }
+            if let Some(tol) = ops.contour_tol_deg {
+                if speed >= ops.stop_speed_mps {
+                    let dir = DVec2::new(vel.x, vel.y) / speed;
+                    if self
+                        .off_contour_deg(pos.x, pos.y, dir)
+                        .is_some_and(|a| a > tol)
+                    {
+                        self.log.across_s += dt;
+                    }
+                }
             }
         }
 
@@ -613,6 +694,20 @@ pub fn test_spray() -> Spray {
         fine_fraction: 0.08,
     };
     Spray::new(cfg, map, rules, 28.0)
+}
+
+/// 산림 방제 연습장(산비탈 소나무림)과 같은 10L 기체
+#[cfg(test)]
+pub fn test_forest() -> Spray {
+    let map = SprayMap::from_json(include_str!("../../../maps/forest-pest.json")).unwrap();
+    let rules = SprayRules::from_json(include_str!("../../../rules/forest-pest.json")).unwrap();
+    let mut s = test_spray();
+    let t = std::sync::Arc::new(crate::terrain::Terrain::generate(
+        map.terrain.as_ref().unwrap(),
+    ));
+    s = Spray::new(s.cfg, map, rules, s.dry_mass_kg + s.cfg.tank_l);
+    s.terrain = Some(t);
+    s
 }
 
 #[cfg(test)]
@@ -811,5 +906,157 @@ mod tests {
             DVec3::ZERO,
         );
         assert!(s.log.outside_s > 2.0);
+    }
+
+    /// 지형을 따라(수관 위 `above` m) 직선으로 날며 뿌린다
+    fn fly_over(s: &mut Spray, from: DVec2, to: DVec2, above: f64, speed: f64) {
+        let d = (to - from).length();
+        let dir = (to - from) / d;
+        let dt = 0.001;
+        let steps = (d / speed / dt) as usize;
+        let heading = dir.x.atan2(dir.y);
+        for k in 0..steps {
+            let p = from + dir * speed * (k as f64 * dt);
+            let alt = s.crop_height_at(p.x, p.y) + above;
+            let pos = DVec3::new(p.x, p.y, alt + 0.55);
+            let vel = DVec3::new(dir.x * speed, dir.y * speed, 0.0);
+            s.step(pos, vel, heading, false, true, alt, DVec3::ZERO, dt);
+        }
+    }
+
+    #[test]
+    fn forest_terrain_stand_and_canopy() {
+        let s = test_forest();
+        let t = s.terrain.clone().unwrap();
+        // 이착륙장(임도)은 높이 0, 임분은 산비탈(아래 끝 → 위 끝 15m 넘게 오름)
+        assert!(t.height(0.0, 0.0).abs() < 0.3);
+        let (lo, hi) = (t.height(0.0, 35.0), t.height(0.0, 105.0));
+        assert!(
+            lo > 2.0 && hi - lo > 15.0 && hi - lo < 25.0,
+            "임분 {lo}~{hi}"
+        );
+        // 작물(수관) 높이 = 지면 + 12m, 임분 밖은 지면
+        assert!((s.crop_height_at(0.0, 70.0) - t.height(0.0, 70.0) - 12.0).abs() < 1e-9);
+        assert!((s.crop_height_at(0.0, -25.0) - t.height(0.0, -25.0)).abs() < 1e-9);
+        // 임분: 키가 고른 소나무(꼭대기가 수관보다 0.5m 넘게 솟지 않음), 피해목 5~20%
+        let stand = &s.map.fields[0].polygon;
+        let in_stand: Vec<_> = t
+            .trees
+            .iter()
+            .filter(|tr| inside(stand, tr.x, tr.y))
+            .collect();
+        assert!(in_stand.len() > 400, "임분 나무 {}", in_stand.len());
+        assert!(in_stand.iter().all(|tr| tr.kind != 1 && tr.height <= 12.5));
+        let dmg = in_stand.iter().filter(|tr| tr.kind == 2).count() as f64 / in_stand.len() as f64;
+        assert!((0.05..0.2).contains(&dmg), "피해목 {dmg}");
+        // 임분 둘레 15m 안 나무도 수관보다 크게 솟지 않는다. 밭·마을·임도에는 나무가 없다
+        for tr in &t.trees {
+            if tr.x > -65.0
+                && tr.x < 65.0
+                && tr.y > 20.0
+                && tr.y < 120.0
+                && !inside(stand, tr.x, tr.y)
+            {
+                assert!(tr.height <= 12.31, "둘레 나무 {}m", tr.height);
+            }
+            for z in &s.map.zones[..3] {
+                assert!(!inside(&z.polygon, tr.x, tr.y), "{} 안에 나무", z.name);
+            }
+            assert!(tr.y > 6.0, "임도·밭에 나무 ({}, {})", tr.x, tr.y);
+        }
+    }
+
+    #[test]
+    fn forest_plan_flow_uses_swath_at_plan_height() {
+        let s = test_forest();
+        // 수관 위 4m → 노즐 4.3m ÷ 기준 2.5m = 1.72 → 1.6배(8m)
+        assert!((s.plan_swath_m - 8.0).abs() < 1e-9);
+        assert!((s.plan_speed_mps - 4.0).abs() < 1e-9);
+        // 10L/ha × 4m/s × 8m × 60 ÷ 10,000 = 1.92 L/min
+        assert!((s.flow_lpm - 1.92).abs() < 1e-9, "{}", s.flow_lpm);
+    }
+
+    #[test]
+    fn forest_contour_lines_and_pilot_distance() {
+        // 등고선을 따라(동서) 뿌리면 가로지름 0, 비탈 위아래(남북)로 뿌리면 거의 전부 가로지름
+        let mut s = test_forest();
+        s.fill(10.0);
+        s.on = true;
+        fly_over(
+            &mut s,
+            DVec2::new(-45.0, 60.0),
+            DVec2::new(45.0, 60.0),
+            4.0,
+            4.0,
+        );
+        assert!(s.log.spraying_s > 20.0);
+        assert!(
+            s.log.across_s < 0.05 * s.log.spraying_s,
+            "등고선 {:?}",
+            s.log
+        );
+        assert!(s.log.alt_low_s + s.log.alt_high_s < 0.01, "{:?}", s.log);
+        assert_eq!(s.log.near_s + s.log.far_s, 0.0);
+        let mut s = test_forest();
+        s.fill(10.0);
+        s.on = true;
+        fly_over(
+            &mut s,
+            DVec2::new(0.0, 40.0),
+            DVec2::new(0.0, 100.0),
+            4.0,
+            4.0,
+        );
+        assert!(s.log.across_s > 0.9 * s.log.spraying_s, "비탈 {:?}", s.log);
+        // 조종자(-22, -2) 20m 안에서 뿌리면 가깝다, 150m 넘으면 멀다
+        let mut s = test_forest();
+        s.fill(10.0);
+        s.on = true;
+        fly_over(
+            &mut s,
+            DVec2::new(-30.0, 5.0),
+            DVec2::new(-14.0, 5.0),
+            4.0,
+            4.0,
+        );
+        assert!(s.log.near_s > 2.0, "{:?}", s.log);
+        let mut s = test_forest();
+        s.fill(10.0);
+        s.on = true;
+        fly_over(
+            &mut s,
+            DVec2::new(40.0, 150.0),
+            DVec2::new(80.0, 150.0),
+            4.0,
+            4.0,
+        );
+        assert!(s.log.far_s > 5.0, "{:?}", s.log);
+    }
+
+    #[test]
+    fn forest_contour_passes_cover_the_stand() {
+        // 아래쪽부터 등고선을 따라 8m 간격(계획 살포폭)으로 왕복하면 적정 면적이 대부분
+        let mut s = test_forest();
+        s.fill(10.0);
+        let lines = 9;
+        for k in 0..lines {
+            let y = 35.0 + 70.0 / lines as f64 * (k as f64 + 0.5);
+            let (a, b) = if k % 2 == 0 {
+                (-56.0, 56.0)
+            } else {
+                (56.0, -56.0)
+            };
+            s.on = true;
+            fly_over(&mut s, DVec2::new(a, y), DVec2::new(b, y), 4.0, 4.0);
+            s.on = false;
+        }
+        let st = s.stats();
+        eprintln!(
+            "산림: 뿌림 {:.2}L 평균 {:.1}L/ha 적정 {:.2} 미살포 {:.2} 과다 {:.2}",
+            st.sprayed_l, st.mean_rate_lpha, st.ok_ratio, st.under_ratio, st.over_ratio
+        );
+        assert!(st.ok_ratio >= 0.75, "적정 {}", st.ok_ratio);
+        assert!(st.under_ratio <= 0.08, "미살포 {}", st.under_ratio);
+        assert!(st.sprayed_l < 10.0, "한 탱크 안: {}", st.sprayed_l);
     }
 }

@@ -494,6 +494,83 @@ mod tests {
         }
     }
 
+    /// 산림 방제 과정 데모: 산비탈·나무가 있는 지형에서 끝까지 날고(충돌 없이), 수관 위 고도·등고선·살포 결과가 기준 안인지
+    #[test]
+    fn forest_curriculum_demos_fly_over_the_slope() {
+        use crate::course::{lesson_course, DemoOp};
+        let rules = test_rules();
+        let cur: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/curriculum-forest.json")).unwrap();
+        for w in cur["weeks"].as_array().unwrap() {
+            let id = w["id"].as_str().unwrap();
+            let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).expect(id);
+            if ops.is_empty() {
+                continue;
+            }
+            let course = lesson_course(&rules, &ops, CourseOptions::default()).expect(id);
+            let s0 = &course.segments[0];
+            let mut sim = Sim::new(
+                test_airframe(),
+                [s0.start[0], s0.start[1]],
+                s0.start_heading_deg.to_radians(),
+            );
+            let mut sp = crate::spray::test_forest();
+            sp.fill(10.0);
+            sp.speed_link = w["setup"]["speed_link"].as_bool().unwrap_or(false);
+            sim.terrain = sp.terrain.clone();
+            sim.airframe.mass_kg = sp.mass_kg();
+            sim.spray = Some(sp);
+            let wind = &w["setup"]["wind"];
+            sim.set_wind(WindConfig {
+                speed_mps: wind["speed"].as_f64().unwrap(),
+                from_deg: wind["fromDeg"].as_f64().unwrap(),
+                gust_mps: wind["gust"].as_f64().unwrap(),
+                ..WindConfig::default()
+            });
+            sim.mode = FlightMode::Gps;
+            let mut pilot = DemoPilot::new(course);
+            while !pilot.finished() {
+                let k = pilot.step(&sim, DT);
+                sim.set_sticks(k);
+                let on = pilot.course.segments[pilot.reference().segment].spray;
+                sim.spray.as_mut().unwrap().on = on;
+                sim.step();
+            }
+            assert!(sim.state.on_ground, "{id}: 착지하지 않음");
+            assert!(
+                sim.damage.events.is_empty(),
+                "{id}: 파손 {:?}",
+                sim.damage.events
+            );
+            let st = sim.spray.as_ref().unwrap().stats();
+            let zone_ml = st.zones.iter().map(|z| z.liters).sum::<f64>() * 1000.0;
+            let lg = st.log;
+            eprintln!(
+                "{id}: 뿌림 {:.2}L 적정 {:.2} 미살포 {:.2} 과다 {:.2} 민감 {:.1}mL 살포 {:.0}s 낮음 {:.1} 높음 {:.1} 빠름 {:.1} 정지 {:.1} 선회 {:.1} 밖 {:.1} 가로 {:.1} 가까움 {:.1} 멂 {:.1}",
+                st.sprayed_l, st.ok_ratio, st.under_ratio, st.over_ratio, zone_ml, lg.spraying_s,
+                lg.alt_low_s, lg.alt_high_s, lg.fast_s, lg.stop_s, lg.turn_s, lg.outside_s, lg.across_s, lg.near_s, lg.far_s
+            );
+            assert!(lg.alt_low_s + lg.alt_high_s < 1.0, "{id}: 고도 {lg:?}");
+            assert!(
+                lg.across_s + lg.near_s + lg.far_s + lg.fast_s < 0.5,
+                "{id}: {lg:?}"
+            );
+            match id {
+                "f06" => assert!(st.sprayed_l > 0.4, "{id}: 뿌린 양 {}", st.sprayed_l),
+                "f07" => {
+                    assert!(st.ok_ratio >= 0.75, "{id}: 적정 {}", st.ok_ratio);
+                    assert!(st.under_ratio <= 0.08, "{id}: 미살포 {}", st.under_ratio);
+                }
+                "f08" => {
+                    assert!(st.ok_ratio >= 0.6, "{id}: 적정 {}", st.ok_ratio);
+                    assert!(st.under_ratio <= 0.1, "{id}: 미살포 {}", st.under_ratio);
+                    assert!(zone_ml <= 40.0, "{id}: 민감 구역 {zone_ml}mL");
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// 커리큘럼 회차별 데모가 모두 끝까지 날고, 판정 구간에서 경로를 잘 따라가는지(기본 방향, 모두 반대 방향)
     #[test]
     fn curriculum_demos_fly() {
