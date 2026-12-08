@@ -159,6 +159,10 @@ export class SimClient {
   searchCamera(pitch: number, zoom: number, thermal = false) {
     this.send({ type: "searchCamera", pitch, zoom, thermal });
   }
+  /** 수색 환경(밤·안개·비·탐조등) */
+  searchEnv(e: { night: boolean; fog: number; rain: number; spotlight: boolean }) {
+    this.send({ type: "searchEnv", ...e });
+  }
   /** 수색 지형(onSearchTerrain으로 온다) */
   searchTerrain() {
     this.send({ type: "searchTerrain" });

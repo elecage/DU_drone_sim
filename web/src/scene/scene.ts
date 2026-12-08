@@ -6,6 +6,10 @@ import { Scene } from "@babylonjs/core/scene";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { SpotLight } from "@babylonjs/core/Lights/spotLight";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import "@babylonjs/core/Particles/particleSystemComponent";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
@@ -253,6 +257,8 @@ export class SimScene {
     const sun = new DirectionalLight("sun", new Vector3(-0.35, -1, 0.45), this.scene);
     sun.position = new Vector3(20, 60, -30);
     sun.intensity = 0.75;
+    this.sky = sky;
+    this.sun = sun;
     // 그림자: 지면에 비친 기체 그림자는 고도·위치를 가늠하는 가장 중요한 단서다
     this.shadows = new ShadowGenerator(2048, sun);
     this.shadows.useBlurExponentialShadowMap = true;
@@ -423,6 +429,7 @@ export class SimScene {
   }
   exitSearch() {
     if (!this.searchField) return;
+    this.setEnvironment({ night: false, fog: 0, rain: 0, spotlight: false });
     this.searchField.dispose();
     this.searchField = null;
     this.closeGimbal();
@@ -497,6 +504,95 @@ export class SimScene {
     }
     cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER;
   }
+  // ── 환경: 밤·안개·비, 탐조등 ──
+  private sky!: HemisphericLight;
+  private sun!: DirectionalLight;
+  /** 지금 환경(밤이면 기체 불빛 등을 켤 때 참고) */
+  env = { night: false, fog: 0, rain: 0, spotlight: false };
+  private rainPs: ParticleSystem | null = null;
+  private spot: SpotLight | null = null;
+  private envHook = false;
+  /** 밤·안개(0~1)·비(0~1)·탐조등. 열화상 보조 화면은 안개를 덜 받는다 */
+  setEnvironment(e: { night: boolean; fog: number; rain: number; spotlight: boolean }) {
+    this.env = { ...e };
+    const n = e.night;
+    const fogC = n
+      ? new Color3(0.05, 0.06, 0.09)
+      : new Color3(0.72 - 0.1 * e.rain, 0.75 - 0.1 * e.rain, 0.78 - 0.08 * e.rain);
+    const clear = e.fog > 0 || e.rain > 0 ? fogC : n ? new Color3(0.02, 0.03, 0.07) : new Color3(0.62, 0.78, 0.93);
+    this.scene.clearColor = new Color4(clear.r, clear.g, clear.b, 1);
+    this.sky.intensity = n ? 0.1 : 0.7 - 0.25 * Math.max(e.fog, e.rain);
+    this.sky.diffuse = n ? new Color3(0.55, 0.62, 0.9) : new Color3(1, 1, 1);
+    this.sun.intensity = n ? 0.06 : 0.75 - 0.5 * Math.max(e.fog, e.rain);
+    this.shadows.setDarkness(n ? 0.9 : 0.35 + 0.4 * Math.max(e.fog, e.rain));
+    this.scene.ambientColor = n ? new Color3(0.04, 0.04, 0.06) : new Color3(0.25, 0.25, 0.25);
+    const density = e.fog > 0 ? 0.004 + 0.045 * e.fog : e.rain > 0 ? 0.004 + 0.01 * e.rain : n ? 0.006 : 0;
+    this.scene.fogMode = density > 0 ? Scene.FOGMODE_EXP2 : Scene.FOGMODE_NONE;
+    this.scene.fogDensity = density;
+    this.scene.fogColor = fogC;
+    // 열화상 보조 화면: 안개를 덜(적외선은 안개를 더 잘 뚫는다)
+    if (!this.envHook) {
+      this.envHook = true;
+      let saved = 0;
+      this.scene.onBeforeCameraRenderObservable.add((cam) => {
+        saved = this.scene.fogDensity;
+        if (cam === this.gimbal && this.thermal) this.scene.fogDensity = saved * 0.3;
+      });
+      this.scene.onAfterCameraRenderObservable.add(() => {
+        this.scene.fogDensity = saved;
+      });
+    }
+    // 비: 카메라 둘레로 떨어지는 빗줄기
+    if (e.rain > 0 && !this.rainPs) {
+      const ps = new ParticleSystem("rain", 4000, this.scene);
+      const tex = new DynamicTexture("rainTex", { width: 4, height: 32 }, this.scene, false);
+      const c = tex.getContext() as unknown as CanvasRenderingContext2D;
+      const g = c.createLinearGradient(0, 0, 0, 32);
+      g.addColorStop(0, "rgba(255,255,255,0)");
+      g.addColorStop(1, "rgba(220,230,255,0.9)");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 4, 32);
+      tex.update();
+      tex.hasAlpha = true;
+      ps.particleTexture = tex;
+      ps.minEmitBox = new Vector3(-25, 20, -25);
+      ps.maxEmitBox = new Vector3(25, 22, 25);
+      ps.direction1 = new Vector3(-0.5, -12, -0.5);
+      ps.direction2 = new Vector3(0.5, -14, 0.5);
+      ps.minLifeTime = 1.4;
+      ps.maxLifeTime = 1.8;
+      ps.minSize = 0.05;
+      ps.maxSize = 0.08;
+      ps.minScaleY = 8;
+      ps.maxScaleY = 12;
+      ps.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED;
+      ps.color1 = new Color4(0.8, 0.85, 1, 0.5);
+      ps.color2 = new Color4(0.8, 0.85, 1, 0.35);
+      ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
+      ps.emitter = this.anchor.position;
+      ps.start();
+      this.rainPs = ps;
+    }
+    if (this.rainPs) {
+      this.rainPs.emitRate = 2500 * e.rain;
+      if (e.rain <= 0) {
+        this.rainPs.dispose();
+        this.rainPs = null;
+      }
+    }
+    // 탐조등: 기체 밑에서 짐벌이 보는 쪽으로
+    if (n && e.spotlight && !this.spot) {
+      const sp = new SpotLight("searchlight", Vector3.Zero(), new Vector3(0, -1, 0.5), Math.PI / 5, 8, this.scene);
+      sp.intensity = 2.2;
+      sp.range = 80;
+      sp.diffuse = new Color3(1, 0.97, 0.88);
+      this.spot = sp;
+    } else if (!(n && e.spotlight) && this.spot) {
+      this.spot.dispose();
+      this.spot = null;
+    }
+  }
+
   /** 보조 화면이 있으면 [지금 시점, 짐벌] 두 카메라로 그린다 */
   private applyCameras() {
     if (this.split) return;
@@ -576,6 +672,16 @@ export class SimScene {
     c.side.position.set(p.x + 14, p.y + 0.3, p.z);
     c.side.setTarget(p);
     // 짐벌 카메라: 기체 아래에 달려 기수 방향을 보고, 롤·피치 흔들림은 짐벌이 잡는다
+    if (this.spot) {
+      // 탐조등: 짐벌 방향(기수 + 숙인 각)
+      const pr = (this.gimbalPitch * Math.PI) / 180;
+      this.spot.position.set(p.x, p.y - 0.3, p.z);
+      this.spot.direction.set(Math.sin(h) * Math.cos(pr), -Math.sin(pr), Math.cos(h) * Math.cos(pr));
+    }
+    if (this.rainPs) {
+      const cam = this.scene.activeCamera?.position ?? p;
+      this.rainPs.emitter = new Vector3(cam.x, cam.y - 8, cam.z);
+    }
     if (this.gimbal) {
       // 스키드보다 아래(자기 다리가 화면을 가리지 않게)
       this.gimbal.position.set(p.x, p.y - (this.airframe?.skid_height_m ?? 0.5) - 0.12, p.z);

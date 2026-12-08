@@ -51,6 +51,7 @@ import searchRiver from "../../maps/search-river.json";
 import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { SearchMaps } from "./ui/SearchMaps";
+import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
 import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
 import reconMapJson from "../../maps/recon-site.json";
 import type { ReconMap } from "./scene/reconfield";
@@ -491,6 +492,10 @@ export default function App() {
   searchMapRef.current = searchMap;
   const searchTerrainRef = useRef<{ info: TerrainInfo; heights: Float32Array } | null>(null);
   const [searchMapsOpen, setSearchMapsOpen] = useState(false);
+  /** 수색 환경(밤·안개·비·탐조등) */
+  const [searchEnv, setSearchEnvState] = useState<SearchEnvState>({ night: false, weather: "clear", spotlight: false });
+  const searchEnvRef = useRef(searchEnv);
+  const [searchEnvOpen, setSearchEnvOpen] = useState(false);
   const [searchStats, setSearchStats] = useState<SearchStats | null>(null);
   const searchStatsRef = useRef(searchStats);
   searchStatsRef.current = searchStats;
@@ -611,7 +616,7 @@ export default function App() {
       const key = JSON.stringify(g.stats.targets.map((t) => t.pos));
       if (key !== searchTargetsKey.current) {
         searchTargetsKey.current = key;
-        f.setTargets(g.stats.targets.map((t) => t.pos));
+        f.setTargets(g.stats.targets);
       }
       setSearchStats(g.stats);
     };
@@ -1650,6 +1655,12 @@ export default function App() {
       setGimbal({ pitch: 45, zoom: 1 });
       setThermal(false);
       sceneRef.current?.setThermal(false);
+      // 수색 과정: 회차 환경(밤·날씨)
+      if (searchModeRef.current)
+        applySearchEnv(
+          { night: !!w.setup.night, weather: w.setup.weather ?? "clear", spotlight: false },
+          { quiet: true },
+        );
       // 수색 과정: 회차 지형으로 바꾼다(바꾸면 실종자 자리도 새로)
       const tm = searchModeRef.current ? searchMapById(w.setup.terrain) : undefined;
       if (tm && tm.id !== searchMapRef.current.id) chooseSearchMap(tm);
@@ -1748,7 +1759,10 @@ export default function App() {
           search: searchModeRef.current
             ? {
                 map: searchMapRef.current,
-                targets: (searchStatsRef.current?.targets ?? []).map((t) => t.pos),
+                // 걷는 사람은 데모 중에 자리를 옮기므로 보고 순서에서 뒤로
+                targets: [...(searchStatsRef.current?.targets ?? [])]
+                  .sort((a, b) => (a.walk_to ? 1 : 0) - (b.walk_to ? 1 : 0))
+                  .map((t) => t.pos),
                 // 지형이 있으면 지면·나무 위로 날고, 실종자 높이에 맞춰 짐벌을 숙인다
                 ...(searchTerrainRef.current
                   ? {
@@ -2199,6 +2213,7 @@ export default function App() {
     sceneRef.current?.enterSearch(searchMapRef.current);
     searchTerrainRef.current = null;
     simRef.current?.searchTerrain();
+    applySearchEnv(searchEnvRef.current, { quiet: true });
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     sceneRef.current?.setThermal(false);
     searchModeRef.current = true;
@@ -2240,6 +2255,22 @@ export default function App() {
     else simRef.current?.searchCamera(g.pitch, g.zoom, thermalRef.current);
     sceneRef.current?.setGimbal(g.pitch, g.zoom);
   };
+  /** 수색 환경을 sim-core(알아볼 수 있는 거리)와 화면(어둠·안개·비·탐조등)에 맞춘다. 비가 오면 바람·돌풍도 */
+  const applySearchEnv = (e: SearchEnvState, opts: { quiet?: boolean } = {}) => {
+    searchEnvRef.current = e;
+    setSearchEnvState(e);
+    const v = {
+      night: e.night,
+      fog: e.weather === "fog" ? 1 : 0,
+      rain: e.weather === "rain" ? 1 : 0,
+      spotlight: e.night && e.spotlight,
+    };
+    simRef.current?.searchEnv(v);
+    sceneRef.current?.setEnvironment(v);
+    if (e.weather === "rain" && windRef.current.speed < 3)
+      setWind({ ...windRef.current, speed: 3, gust: Math.max(windRef.current.gust ?? 0, 2) });
+    if (!opts.quiet) toastRef.current(`수색 환경: ${envLabel(e)}`, "info");
+  };
   /** 수색 지형을 바꾼다(수색 중이면 그 지형 출발점으로 옮기고 새 수색) */
   const chooseSearchMap = (m: SearchMap) => {
     setSearchMapState(m);
@@ -2263,6 +2294,7 @@ export default function App() {
     sceneRef.current?.setThermal(thermalRef.current);
     searchTerrainRef.current = null;
     simRef.current?.searchTerrain();
+    applySearchEnv(searchEnvRef.current, { quiet: true });
     trailRef.current.length = 0;
     sceneRef.current?.overlay?.clearTrails();
     setRevealed(false);
@@ -2413,6 +2445,7 @@ export default function App() {
     else if (fpvEditing) setFpvEditing(null);
     else if (fpvCoursesOpen) setFpvCoursesOpen(false);
     else if (searchMapsOpen) setSearchMapsOpen(false);
+    else if (searchEnvOpen) setSearchEnvOpen(false);
     else if (searchResult) setSearchResult(false);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
@@ -2976,6 +3009,13 @@ export default function App() {
                   🗺 지형: {searchMap.terrain_name ?? "기본"} ▾
                 </button>
                 <button
+                  className={searchEnvOpen ? "on" : "attn"}
+                  onClick={() => setSearchEnvOpen((v) => !v)}
+                  title="낮·밤, 맑음·안개·비, 탐조등"
+                >
+                  {envLabel(searchEnv)} ▾
+                </button>
+                <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
                   title="수색·구조 과정: 회차별 설명·데모·단계별 연습"
@@ -3347,6 +3387,9 @@ export default function App() {
         <ReconResult map={RECON_MAP} s={reconStats} onRetry={() => resetToPad()} onClose={() => setReconPanel(null)} />
       )}
       {searchMode && searchHud && !rp && <SearchBar ss={searchHud} />}
+      {searchEnvOpen && searchMode && !rp && (
+        <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
+      )}
       {searchMapsOpen && searchMode && !rp && (
         <SearchMaps
           maps={SEARCH_MAPS}
@@ -3362,7 +3405,7 @@ export default function App() {
           onReveal={() => {
             const on = !revealed;
             setRevealed(on);
-            sceneRef.current?.search?.reveal(on ? searchStats.targets.map((t) => t.pos) : null);
+            sceneRef.current?.search?.reveal(on ? searchStats.targets : null);
           }}
           onNew={newSearch}
           onClose={() => setSearchResult(false)}

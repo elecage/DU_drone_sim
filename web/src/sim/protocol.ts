@@ -113,6 +113,8 @@ export type ToWorker =
   | { type: "search"; on: boolean; mapJson?: string; seed?: number; start: [number, number] }
   /** 짐벌 카메라: 아래로 든 각(도), 줌 */
   | { type: "searchCamera"; pitch: number; zoom: number; thermal: boolean }
+  /** 수색 환경: 밤·안개·비·탐조등(알아볼 수 있는 거리) */
+  | { type: "searchEnv"; night: boolean; fog: number; rain: number; spotlight: boolean }
   /** 수색 지형(높이·물·나무)을 "searchTerrain"으로 */
   | { type: "searchTerrain" }
   | { type: "searchReport" }
@@ -437,7 +439,16 @@ export interface SearchStats {
   total: number;
   false_reports: number;
   missed_seen: number;
-  targets: { pos: [number, number]; found_at: number | null; error_m: number | null; seen: boolean }[];
+  targets: {
+    pos: [number, number];
+    /** 0 누움, 1 앉음, 2 서서 손짓, 3 걷기 */
+    pose: number;
+    walk_to: [number, number] | null;
+    walk_mps: number;
+    found_at: number | null;
+    error_m: number | null;
+    seen: boolean;
+  }[];
   reports: { t: number; aim: [number, number]; target: number | null }[];
 }
 

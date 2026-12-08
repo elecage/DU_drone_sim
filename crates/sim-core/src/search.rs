@@ -162,13 +162,41 @@ pub fn camera_sees3(pos: DVec3, heading_rad: f64, cam: Camera, p: [f64; 3], rang
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Target {
+    /// 자리(걷는 사람은 걷기 시작점)
     pub pos: [f64; 2],
+    /// 자세: 0 쓰러져 누움, 1 앉아 있음, 2 서서 손짓(구조 요청), 3 걷기
+    pub pose: u8,
+    /// 걷는 사람: 시작점과 끝점 사이를 이 빠르기(m/s)로 오간다
+    pub walk_to: Option<[f64; 2]>,
+    pub walk_mps: f64,
     /// 발견 보고한 시각(s)
     pub found_at: Option<f64>,
     /// 보고한 조준점과의 거리(m)
     pub error_m: Option<f64>,
     /// 카메라에 알아볼 수 있게 잡힌 적이 있는지(보고를 놓쳤는지 알려 주기용)
     pub seen: bool,
+}
+
+impl Target {
+    /// 시각 `t`의 위치(걷는 사람은 시작점↔끝점을 왕복)
+    pub fn pos_at(&self, t: f64) -> [f64; 2] {
+        let Some(b) = self.walk_to else {
+            return self.pos;
+        };
+        let a = self.pos;
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+        let s = (t.max(0.0) * self.walk_mps) % (2.0 * len);
+        let f = if s <= len { s / len } else { 2.0 - s / len };
+        [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+    }
+    /// 눈에 보이는 몸 가운데 높이(지면에서): 누움 0.3, 앉음 0.6, 섬·걷기 1.0
+    pub fn body_h(&self) -> f64 {
+        match self.pose {
+            0 => 0.3,
+            1 => 0.6,
+            _ => 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,6 +220,42 @@ pub struct SearchStats {
     pub reports: Vec<Report>,
 }
 
+/// 수색 환경: 밤·안개·비. 가시광 카메라와 열화상이 알아볼 수 있는 거리가 다르게 준다
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct SearchEnv {
+    pub night: bool,
+    /// 안개 짙기 0~1
+    pub fog: f64,
+    /// 비 세기 0~1
+    pub rain: f64,
+    /// 탐조등(밤에 가시광 카메라를 돕는다)
+    pub spotlight: bool,
+}
+
+impl SearchEnv {
+    /// 알아볼 수 있는 거리 배율(교육용 어림값, 교수 검수 필요)
+    /// - 가시광: 밤 0.25(탐조등 0.5), 안개 1 → 0.35, 비 1 → 0.6
+    /// - 열화상: 낮에는 땅이 데워져 대비가 낮아 0.8, 밤 1.0, 안개 1 → 0.6, 비 1 → 0.5(빗물이 열을 식히고 적외선을 흡수)
+    pub fn visibility(&self, thermal: bool) -> f64 {
+        let (fog, rain) = (self.fog.clamp(0.0, 1.0), self.rain.clamp(0.0, 1.0));
+        if thermal {
+            let base = if self.night { 1.0 } else { 0.8 };
+            base * (1.0 - 0.4 * fog) * (1.0 - 0.5 * rain)
+        } else {
+            let base = if self.night {
+                if self.spotlight {
+                    0.5
+                } else {
+                    0.25
+                }
+            } else {
+                1.0
+            };
+            base * (1.0 - 0.65 * fog) * (1.0 - 0.4 * rain)
+        }
+    }
+}
+
 /// 한 번의 수색 기록
 #[derive(Debug, Clone)]
 pub struct SearchRun {
@@ -213,6 +277,8 @@ pub struct SearchRun {
     /// 지형(높이·물·나무), 지금 시각(밀물 수면)
     terrain: Option<std::sync::Arc<Terrain>>,
     t: f64,
+    /// 환경(밤·안개·비·탐조등)
+    pub env: SearchEnv,
 }
 
 /// 몇 스텝마다 시야를 계산할지(1kHz → 10Hz)
@@ -266,14 +332,46 @@ impl SearchRun {
             let j = ((s >> 33) as usize) % (i + 1);
             idx.swap(i, j);
         }
+        // 자세도 seed로: 누움·앉음·손짓·걷기(물 위·물가로 걸어 들어가지 않게)
+        let mut ps = seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1;
+        let mut next = || {
+            ps ^= ps << 13;
+            ps ^= ps >> 7;
+            ps ^= ps << 17;
+            ps
+        };
         let targets = idx
             .iter()
             .take(map.target_count.min(map.candidates.len()))
-            .map(|&k| Target {
-                pos: map.candidates[k],
-                found_at: None,
-                error_m: None,
-                seen: false,
+            .map(|&k| {
+                let pos = map.candidates[k];
+                let mut pose = (next() % 4) as u8;
+                let mut walk_to = None;
+                if pose == 3 {
+                    let ang = (next() % 360) as f64 * std::f64::consts::PI / 180.0;
+                    let to = [pos[0] + 14.0 * ang.cos(), pos[1] + 14.0 * ang.sin()];
+                    let dry = |p: [f64; 2]| {
+                        terrain.as_ref().is_none_or(|t| {
+                            t.water
+                                .is_none_or(|w| t.height(p[0], p[1]) > w.max_level + 0.3)
+                        })
+                    };
+                    let mid = [(pos[0] + to[0]) / 2.0, (pos[1] + to[1]) / 2.0];
+                    if dry(pos) && dry(to) && dry(mid) {
+                        walk_to = Some(to);
+                    } else {
+                        pose = 0;
+                    }
+                }
+                Target {
+                    pos,
+                    pose,
+                    walk_to,
+                    walk_mps: 0.6,
+                    found_at: None,
+                    error_m: None,
+                    seen: false,
+                }
             })
             .collect();
         Self {
@@ -292,15 +390,21 @@ impl SearchRun {
             ticks: 0,
             terrain,
             t: 0.0,
+            env: SearchEnv::default(),
         }
     }
 
-    /// 대상(사람)이 보이는 점: 지면·수면 0.3m 위
-    fn target_point(&self, p: [f64; 2]) -> [f64; 3] {
+    /// 대상(사람)이 보이는 점: 지금 위치, 지면·수면 위 몸 가운데 높이(자세)
+    fn target_point(&self, p: [f64; 2], body_h: f64) -> [f64; 3] {
         match &self.terrain {
-            Some(tr) => [p[0], p[1], tr.target_z(p[0], p[1], self.t)],
+            Some(tr) => [p[0], p[1], tr.target_z(p[0], p[1], self.t) - 0.3 + body_h],
             None => [p[0], p[1], 0.0],
         }
+    }
+
+    /// k번째 대상의 지금 위치
+    pub fn target_pos(&self, k: usize) -> [f64; 2] {
+        self.targets[k].pos_at(self.t)
     }
 
     /// 지금 지형(없으면 None)
@@ -314,12 +418,25 @@ impl SearchRun {
 
     /// 알아볼 수 있는 거리(m)
     pub fn detect_range(&self) -> f64 {
-        self.map.detect_range_m * self.camera.zoom.max(1.0)
+        self.map.detect_range_m
+            * self.camera.zoom.max(1.0)
+            * self.env.visibility(self.camera.thermal)
     }
 
     /// 점이 지금 카메라 화면 안에 알아볼 수 있게 들어오는지(지형이 있으면 나무 수관에 가리지 않을 때만)
     fn in_view(&self, pos: DVec3, heading_rad: f64, p: [f64; 2], range: f64) -> bool {
-        let q = self.target_point(p);
+        self.in_view_h(pos, heading_rad, p, range, 0.3)
+    }
+
+    fn in_view_h(
+        &self,
+        pos: DVec3,
+        heading_rad: f64,
+        p: [f64; 2],
+        range: f64,
+        body_h: f64,
+    ) -> bool {
+        let q = self.target_point(p, body_h);
         if !camera_sees3(pos, heading_rad, self.camera, q, range) {
             return false;
         }
@@ -368,7 +485,8 @@ impl SearchRun {
             }
         }
         for k in 0..self.targets.len() {
-            if !self.targets[k].seen && self.in_view(pos, heading_rad, self.targets[k].pos, range) {
+            let (p, h) = (self.target_pos(k), self.targets[k].body_h());
+            if !self.targets[k].seen && self.in_view_h(pos, heading_rad, p, range, h) {
                 self.targets[k].seen = true;
             }
         }
@@ -385,10 +503,19 @@ impl SearchRun {
             .iter()
             .enumerate()
             .filter(|(_, g)| g.found_at.is_none())
-            .map(|(k, g)| (k, (g.pos[0] - aim[0]).hypot(g.pos[1] - aim[1])))
+            .map(|(k, g)| {
+                let p = g.pos_at(self.t);
+                (k, (p[0] - aim[0]).hypot(p[1] - aim[1]))
+            })
             .filter(|&(k, d)| {
                 d <= self.map.report_radius_m
-                    && self.in_view(pos, heading_rad, self.targets[k].pos, range)
+                    && self.in_view_h(
+                        pos,
+                        heading_rad,
+                        self.targets[k].pos_at(self.t),
+                        range,
+                        self.targets[k].body_h(),
+                    )
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((k, d)) = hit {
@@ -493,6 +620,40 @@ mod tests {
         assert!(st.targets[0].error_m.unwrap() < 1.5);
         // 같은 대상을 다시 보고하면 오보
         assert_eq!(run.report(3.0, pos, 0.0), None);
+    }
+
+    /// 환경: 밤에는 가시광이 짧아지고 열화상은 그대로, 안개·비에서는 둘 다 줄지만 열화상이 덜 준다(안개)
+    #[test]
+    fn night_fog_rain_change_who_can_see() {
+        let day = SearchEnv::default();
+        let night = SearchEnv { night: true, ..day };
+        let fog = SearchEnv { fog: 1.0, ..day };
+        let rain = SearchEnv { rain: 1.0, ..day };
+        assert!(
+            day.visibility(false) > day.visibility(true),
+            "낮: 가시광이 낫다"
+        );
+        assert!(
+            night.visibility(true) > 3.0 * night.visibility(false),
+            "밤: 열화상"
+        );
+        assert!(
+            fog.visibility(true) > fog.visibility(false),
+            "안개: 열화상이 낫다"
+        );
+        assert!(
+            rain.visibility(true) < day.visibility(true),
+            "비: 열화상도 준다"
+        );
+        let lit = SearchEnv {
+            spotlight: true,
+            ..night
+        };
+        assert!(lit.visibility(false) > night.visibility(false), "탐조등");
+        let mut run = SearchRun::new(test_map(), 1);
+        let r0 = run.detect_range();
+        run.env = night;
+        assert!(run.detect_range() < r0 * 0.3);
     }
 
     /// 지형 위 수색: 조준점은 비탈 지면에 닿고, 나무 수관 밑은 비스듬히 보면 가려진다(열화상은 덜 가려짐)

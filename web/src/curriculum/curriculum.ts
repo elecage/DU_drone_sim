@@ -156,6 +156,9 @@ export interface Week {
     acro?: boolean;
     /** 수색: 지형(maps/search-*.json id) */
     terrain?: string;
+    /** 수색: 밤, 날씨 */
+    night?: boolean;
+    weather?: "clear" | "fog" | "rain";
   };
   /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
   tool?: "calc" | "judge";

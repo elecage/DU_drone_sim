@@ -214,6 +214,9 @@ async function handle(msg: ToWorker) {
       case "searchCamera":
         sim?.search_camera(msg.pitch, msg.zoom, msg.thermal);
         break;
+      case "searchEnv":
+        sim?.search_env(msg.night, msg.fog, msg.rain, msg.spotlight);
+        break;
       case "searchTerrain": {
         if (!sim) break;
         const heights = sim.search_terrain_heights();

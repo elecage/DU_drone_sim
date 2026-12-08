@@ -122,7 +122,9 @@ impl WasmSim {
         });
         self.sim.terrain = terrain.clone();
         let cam = self.sim.search.as_ref().map(|r| r.camera);
+        let env = self.sim.search.as_ref().map(|r| r.env).unwrap_or_default();
         let mut run = sim_core::search::SearchRun::with_terrain(map, seed as u64, terrain);
+        run.env = env;
         if let Some(c) = cam {
             run.camera = c;
         }
@@ -156,6 +158,18 @@ impl WasmSim {
             .as_ref()
             .map(|t| t.h.clone())
             .unwrap_or_default()
+    }
+
+    /// 수색 환경: 밤, 안개(0~1), 비(0~1), 탐조등
+    pub fn search_env(&mut self, night: bool, fog: f64, rain: f64, spotlight: bool) {
+        if let Some(r) = self.sim.search.as_mut() {
+            r.env = sim_core::search::SearchEnv {
+                night,
+                fog,
+                rain,
+                spotlight,
+            };
+        }
     }
 
     /// 짐벌 카메라: 아래로 기울인 각(도), 줌 배율, 열화상

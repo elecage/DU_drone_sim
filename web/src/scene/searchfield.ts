@@ -20,6 +20,29 @@ import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { TerrainView, heightAt, waterLevel, type TerrainInfo } from "./terrainview";
+import { Person, lookOf } from "./person";
+
+/** sim-core search::Target(자세·걷기) */
+export interface SearchTarget {
+  pos: [number, number];
+  pose?: number;
+  walk_to?: [number, number] | null;
+  walk_mps?: number;
+}
+
+/** 시각 t의 위치와 걷는 방향(라디안, 걷지 않으면 null): sim-core Target::pos_at과 같은 식 */
+export function targetAt(t: SearchTarget, time: number): [number, number, number | null] {
+  const a = t.pos;
+  const b = t.walk_to;
+  if (!b) return [a[0], a[1], null];
+  const len = Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1]));
+  const s = (Math.max(0, time) * (t.walk_mps ?? 0.6)) % (2 * len);
+  const back = s > len;
+  const f = back ? 2 - s / len : s / len;
+  const dx = (b[0] - a[0]) * (back ? -1 : 1);
+  const dy = (b[1] - a[1]) * (back ? -1 : 1);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(dx, dy)];
+}
 
 export interface SearchMap {
   id: string;
@@ -45,14 +68,14 @@ export const OVERLAY_LAYER = 0x01000000;
 
 export class SearchField {
   readonly root: TransformNode;
-  private people: TransformNode[] = [];
+  private people: Person[] = [];
   private flags: Mesh[] = [];
   private aim: Mesh;
   private cover: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SearchGridInfo } | null = null;
   private coverVisible = true;
   private mats: Record<string, StandardMaterial> = {};
   private terrain: TerrainView | null = null;
-  private targets: [number, number][] = [];
+  private targets: SearchTarget[] = [];
   private time = 0;
 
   constructor(
@@ -184,58 +207,34 @@ export class SearchField {
     return this.terrain ? Math.max(g, waterLevel(this.terrain.info, this.time)) : g;
   }
 
-  /** 시각(밀물 수면, 물에 뜬 사람) */
+  /** 시각: 밀물 수면, 걷는 사람 이동·팔다리 동작(sim-core Target::pos_at과 같은 식), 물에 뜬 사람 */
   setTime(time: number) {
-    if (!this.terrain?.info.water) return;
     this.time = time;
-    this.terrain.setTime(time);
+    this.terrain?.setTime(time);
     this.people.forEach((p, i) => {
       const t = this.targets[i];
-      if (t) p.position.y = this.personZ(t[0], t[1]);
+      if (!t) return;
+      const [x, y, heading] = targetAt(t, time);
+      p.root.position = enu(x, y, this.personZ(x, y));
+      if (heading !== null) p.root.rotation.y = heading;
+      p.applyPose(time);
     });
   }
 
-  /** 실종자를 둔다(옷 색은 여러 가지). 열화상 카메라용 열 덩어리를 함께 둔다 */
-  setTargets(pos: [number, number][]) {
-    for (const p of this.people) p.dispose(false, true);
+  /** 실종자를 둔다: 자세(누움·앉음·손짓·걷기), 옷 색 여러 가지. 열화상에서는 사람 모양 그대로 하얗게 */
+  setTargets(targets: SearchTarget[]) {
+    for (const p of this.people) p.dispose();
     this.people = [];
-    this.targets = pos;
-    const colors = [new Color3(0.85, 0.15, 0.12), new Color3(0.15, 0.35, 0.85), new Color3(0.9, 0.75, 0.1)];
-    pos.forEach(([x, y], i) => {
-      const node = new TransformNode(`person${i}`, this.scene);
-      node.parent = this.root;
-      node.position = enu(x, y, this.personZ(x, y));
-      node.rotation.y = i * 1.3;
-      const cloth = new StandardMaterial(`cloth${i}`, this.scene);
-      cloth.diffuseColor = colors[i % colors.length];
-      cloth.specularColor = Color3.Black();
-      // 누워 있는 사람: 몸통·다리·머리
-      const body = CreateBox(`personBody${i}`, { width: 0.45, height: 0.25, depth: 0.7 }, this.scene);
-      body.position.set(0, 0.13, 0.1);
-      body.material = cloth;
-      body.parent = node;
-      const legs = CreateBox(`personLegs${i}`, { width: 0.38, height: 0.2, depth: 0.85 }, this.scene);
-      legs.position.set(0, 0.1, -0.65);
-      legs.material = this.mats["rock"] ?? cloth;
-      legs.parent = node;
-      const head = CreateSphere(`personHead${i}`, { diameter: 0.24, segments: 8 }, this.scene);
-      head.position.set(0, 0.13, 0.6);
-      head.material = this.mats["trunk"];
-      head.parent = node;
-      this.shadows?.addShadowCaster(body, false);
-      // 열 덩어리: 열화상 카메라에서만 하얗게
-      const heat = CreateSphere(`personHeat${i}`, { diameter: 1.4, segments: 8 }, this.scene);
-      heat.scaling.y = 0.4;
-      heat.position.set(0, 0.2, 0);
-      const hm = new StandardMaterial(`heatMat${i}`, this.scene);
-      hm.emissiveColor = new Color3(1, 1, 1);
-      hm.disableLighting = true;
-      heat.material = hm;
-      heat.layerMask = HEAT_LAYER;
-      heat.isPickable = false;
-      heat.parent = node;
-      this.people.push(node);
+    this.targets = targets;
+    targets.forEach((t, i) => {
+      const p = new Person(this.scene, `person${i}`, t.pose ?? 0, lookOf(i), HEAT_LAYER, (m) =>
+        this.shadows?.addShadowCaster(m, false),
+      );
+      p.root.parent = this.root;
+      p.root.rotation.y = i * 1.3 + 0.4;
+      this.people.push(p);
     });
+    this.setTime(this.time);
   }
 
   /** 조준점 위치(없으면 숨김). z: 조준점 높이(지형) */
@@ -245,7 +244,8 @@ export class SearchField {
   }
 
   /** 정답 보기: 실종자 위에 깃발 */
-  reveal(pos: [number, number][] | null) {
+  reveal(targets: SearchTarget[] | null) {
+    const pos = targets?.map((t) => targetAt(t, this.time)) ?? null;
     for (const f of this.flags) f.dispose();
     this.flags = [];
     if (!pos) return;
