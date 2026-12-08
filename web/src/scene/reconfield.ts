@@ -36,6 +36,34 @@ export interface ReconPoi {
   report?: string;
   /** 임무 시작 몇 초 뒤에 일어나는지(0·없음 = 처음부터) */
   t_start?: number;
+  /** 움직이는 대상(도주 차량 등): 고리 경로와 속도(m/s). recon.rs path_pos와 같은 식으로 움직인다 */
+  path?: [number, number][];
+  speed?: number;
+}
+
+/** 고리 경로(마지막 점 → 첫 점으로 이어짐)를 speed로 t초 달린 자리와 진행 방향(heading, 북 0 시계, 도). recon.rs path_pos와 같음 */
+export function pathPos(
+  path: [number, number][],
+  speed: number,
+  t: number,
+): { x: number; y: number; heading: number } | null {
+  if (path.length < 2) return null;
+  const segs = path.map((a, i) => {
+    const b = path[(i + 1) % path.length];
+    return { a, b, l: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+  });
+  const total = segs.reduce((s, g) => s + g.l, 0);
+  if (total <= 0) return { x: path[0][0], y: path[0][1], heading: 0 };
+  let d = (((speed * t) % total) + total) % total;
+  for (const g of segs) {
+    if (d <= g.l) {
+      const f = g.l > 0 ? d / g.l : 0;
+      const heading = (Math.atan2(g.b[0] - g.a[0], g.b[1] - g.a[1]) * 180) / Math.PI;
+      return { x: g.a[0] + (g.b[0] - g.a[0]) * f, y: g.a[1] + (g.b[1] - g.a[1]) * f, heading };
+    }
+    d -= g.l;
+  }
+  return { x: path[0][0], y: path[0][1], heading: 0 };
 }
 /** 관심 지점의 문항들(한 문항짜리 예전 형식도) */
 export const poiQuestions = (p: ReconPoi) =>

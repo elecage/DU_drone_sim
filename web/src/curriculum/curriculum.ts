@@ -88,6 +88,9 @@ export interface StepCheck {
   fpv_gates_min?: number;
   /** 마친 랩 수 이상 */
   fpv_laps_min?: number;
+  /** FPV: 배터리 남은 양(%) 이상, 최고 랩이 첫 랩보다 이만큼(s) 이상 빠르게 */
+  fpv_battery_min?: number;
+  fpv_improve_s?: number;
   // ── 수색·정찰(짐벌 카메라) ──
   /** 짐벌을 아래로 숙인 각(도) 이상, 줌 배율 이상, 열화상 켜짐 */
   pitch_min?: number;
@@ -97,10 +100,18 @@ export interface StepCheck {
   coverage_min?: number;
   found_min?: number;
   false_max?: number;
+  /** 수색: 탐색 패턴(종류)을 켜고 꺾는 점의 이 비율(0~1) 이상 지나기, 구조 물품을 실종자 5m 안에 떨어뜨린 횟수 */
+  pattern?: "parallel" | "square" | "sector";
+  pattern_min?: number;
+  drop_ok_min?: number;
   /** 정찰: 지난 경로점 수, 발견 보고한 상황 수(observed_min), 맞힌 문항 수, 남은 배터리(%) 이상, 임무 완수 */
   wp_min?: number;
   observed_min?: number;
   correct_min?: number;
+  /** 정찰: 선회(오빗)로 난 시간(s), 움직이는 대상을 찾은 뒤 화면에 담아 쫓은 시간(s), 열화상을 켬 */
+  orbit_min?: number;
+  track_min?: number;
+  thermal_on?: boolean;
   battery_min?: number;
   mission_pass?: boolean;
 }
@@ -176,6 +187,10 @@ export interface SearchLive {
   coverage: number;
   found: number;
   falseReports: number;
+  /** 탐색 패턴(종류·지난 비율), 구조 물품 전달 성공 수 */
+  pattern?: string;
+  patternDone?: number;
+  dropsOk?: number;
 }
 export interface ReconLive {
   wp: number;
@@ -183,6 +198,9 @@ export interface ReconLive {
   correct: number;
   battery: number;
   pass: boolean;
+  orbit?: number;
+  track?: number;
+  thermal?: boolean;
 }
 
 /** FPV 과정 단계 확인에 쓰는 상태 */
@@ -191,6 +209,10 @@ export interface FpvLive {
   acro: boolean;
   laps: number;
   gatesPassed: number;
+  /** 배터리 남은 양(%), 첫 랩·최고 랩 시간(s, 없으면 -1) */
+  battery?: number;
+  firstLap?: number;
+  bestLap?: number;
 }
 
 export interface Week {
@@ -221,8 +243,10 @@ export interface Week {
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
-    /** 수색: 밤, 날씨 */
+    /** 수색·정찰: 밤, 날씨 */
     night?: boolean;
+    /** 정찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
+    must?: string[];
     weather?: "clear" | "fog" | "rain";
   };
   /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
@@ -533,6 +557,19 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `실종자 ${c.found_min}명 발견 보고 (지금 ${se?.found ?? 0}명)`,
       ok: (se?.found ?? 0) >= c.found_min,
     });
+  if (c.pattern !== undefined || c.pattern_min !== undefined) {
+    const name = { parallel: "평행", square: "확장 사각형", sector: "섹터" }[c.pattern ?? "parallel"];
+    const want = c.pattern_min ?? 1;
+    out.push({
+      label: `🧭 ${name} 패턴 꺾는 점 ${Math.round(want * 100)}% 지나기 (지금 ${Math.round((se?.pattern === (c.pattern ?? se?.pattern) ? (se?.patternDone ?? 0) : 0) * 100)}%)`,
+      ok: (!c.pattern || se?.pattern === c.pattern) && (se?.patternDone ?? 0) >= want,
+    });
+  }
+  if (c.drop_ok_min !== undefined)
+    out.push({
+      label: `구조 물품을 실종자 5m 안에 ${c.drop_ok_min}번 떨어뜨리기(P) (지금 ${se?.dropsOk ?? 0}번)`,
+      ok: (se?.dropsOk ?? 0) >= c.drop_ok_min,
+    });
   if (c.false_max !== undefined)
     out.push({
       label: `오보 ${c.false_max}번 이하 (지금 ${se?.falseReports ?? 0}번)`,
@@ -551,6 +588,17 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `상황 보고 ${c.correct_min}문항 맞힘 (지금 ${rc?.correct ?? 0}문항)`,
       ok: (rc?.correct ?? 0) >= c.correct_min,
     });
+  if (c.orbit_min !== undefined)
+    out.push({
+      label: `선회(O)로 ${c.orbit_min}초 돌기 (지금 ${Math.floor(rc?.orbit ?? 0)}초)`,
+      ok: (rc?.orbit ?? 0) >= c.orbit_min,
+    });
+  if (c.track_min !== undefined)
+    out.push({
+      label: `도주 차량을 찾아 ${c.track_min}초 넘게 화면에 담아 쫓기 (지금 ${Math.floor(rc?.track ?? 0)}초)`,
+      ok: (rc?.track ?? 0) >= c.track_min,
+    });
+  if (c.thermal_on) out.push({ label: "🌡 열화상 켜기", ok: !!rc?.thermal });
   if (c.battery_min !== undefined)
     out.push({
       label: `배터리 ${c.battery_min}% 이상 (지금 ${Math.floor(rc?.battery ?? 0)}%)`,
@@ -562,6 +610,19 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `${c.fpv_laps_min}랩 완주 (지금 ${fp?.laps ?? 0}랩)`,
       ok: (fp?.laps ?? 0) >= c.fpv_laps_min,
     });
+  if (c.fpv_battery_min !== undefined)
+    out.push({
+      label: `배터리 ${c.fpv_battery_min}% 넘게 남기고 (지금 ${Math.floor(fp?.battery ?? 100)}%)`,
+      ok: (fp?.battery ?? 100) >= c.fpv_battery_min,
+    });
+  if (c.fpv_improve_s !== undefined) {
+    const first = fp?.firstLap ?? -1;
+    const best = fp?.bestLap ?? -1;
+    out.push({
+      label: `최고 랩을 첫 랩보다 ${c.fpv_improve_s}초 빠르게 (첫 ${first > 0 ? first.toFixed(1) : "--"}초 · 최고 ${best > 0 ? best.toFixed(1) : "--"}초)`,
+      ok: first > 0 && best > 0 && best <= first - c.fpv_improve_s,
+    });
+  }
   return out;
 }
 

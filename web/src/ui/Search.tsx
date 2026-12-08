@@ -69,7 +69,17 @@ export function pipAvoiding(
 }
 
 /** 수색 상태(화면 위). ss = search_state() */
-export function SearchBar({ ss }: { ss: number[] }) {
+export function SearchBar({
+  ss,
+  kits,
+  pattern,
+}: {
+  ss: number[];
+  /** 남은 구조 물품 수 */
+  kits?: number;
+  /** 탐색 패턴 안내: 이름, 다음 점 번호, 점 수, 다음 점까지 거리(m, -1 = 끝) */
+  pattern?: { name: string; next: number; total: number; dist: number };
+}) {
   const [hidden, setHidden] = useState(false);
   if (hidden)
     return (
@@ -86,6 +96,13 @@ export function SearchBar({ ss }: { ss: number[] }) {
       <span className={ss[SEARCH.falseReports] > 0 ? "warn" : ""}>오보 {ss[SEARCH.falseReports]}</span>
       <span className="muted">알아볼 수 있는 거리 {Math.round(ss[SEARCH.detectRange])}m</span>
       <span className={ss[SEARCH.agl] < 3 ? "warn" : "muted"}>지면 위 {ss[SEARCH.agl].toFixed(1)}m</span>
+      {pattern && (
+        <span className="ok">
+          🧭 {pattern.name} {Math.min(pattern.next + 1, pattern.total)}/{pattern.total}
+          {pattern.dist >= 0 ? ` · 다음 점 ${Math.round(pattern.dist)}m` : " · 끝"}
+        </span>
+      )}
+      {kits !== undefined && <span className="muted">📦 {kits}개(P)</span>}
       <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
@@ -129,6 +146,20 @@ export function SearchResult({
             <td>카메라에 잡혔지만 보고하지 않음</td>
             <td className={s.missed_seen ? "num bad" : "num"}>{s.missed_seen}명</td>
           </tr>
+          {!!s.drops?.length && (
+            <tr>
+              <td>구조 물품 투하(5m 안 = 전달)</td>
+              <td className="num">
+                {s.drops.map((d, i) => (
+                  <span key={i} className={d.ok ? "ok" : "warn"}>
+                    {i ? " · " : ""}
+                    {Number.isFinite(d.dist) ? `${d.dist.toFixed(1)}m` : "—"}
+                    {d.ok ? " ✓" : ""}
+                  </span>
+                ))}
+              </td>
+            </tr>
+          )}
           {s.targets.map((g, i) => (
             <tr key={i}>
               <td>실종자 {i + 1}</td>

@@ -12,6 +12,7 @@ export class SimClient {
   /** 수색 상태(SEARCH 칸 순서), 수색이 아니면 null */
   latestSearch: Float64Array | null = null;
   onSearchReport?: (result: number) => void;
+  onSearchDrop?: (d: import("./protocol").SearchDrop | null) => void;
   /** 정찰 상태(RECON 칸 순서), 정찰이 아니면 null */
   latestRecon: Float64Array | null = null;
   /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
@@ -56,6 +57,7 @@ export class SimClient {
       else if (m.type === "airframe") this.onAirframe?.(m);
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "searchReport") this.onSearchReport?.(m.result);
+      else if (m.type === "searchDrop") this.onSearchDrop?.(m.drop);
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconReport") this.onReconReport?.(m.result);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
@@ -145,8 +147,15 @@ export class SimClient {
     this.latestRecon = null;
     this.send({ type: "recon", on: false, start });
   }
-  reconCamera(pitch: number, zoom: number) {
-    this.send({ type: "reconCamera", pitch, zoom });
+  reconCamera(pitch: number, zoom: number, thermal = false) {
+    this.send({ type: "reconCamera", pitch, zoom, thermal });
+  }
+  reconNight(on: boolean) {
+    this.send({ type: "reconNight", on });
+  }
+  /** 선회(오빗) 켜기·끄기 */
+  orbit(on: boolean, x = 0, y = 0) {
+    this.send({ type: "orbit", on, x, y });
   }
   reconAnswer(poi: number, q: number, choice: number) {
     this.send({ type: "reconAnswer", poi, q, choice });
@@ -179,6 +188,10 @@ export class SimClient {
   reconReport() {
     this.send({ type: "reconReport" });
   }
+  /** 구조 물품 투하(P) */
+  searchDrop() {
+    this.send({ type: "searchDrop" });
+  }
   searchReport() {
     this.send({ type: "searchReport" });
   }
@@ -187,8 +200,9 @@ export class SimClient {
     this.send({ type: "searchGrid" });
   }
   /** FPV 코스 전체 데모(자동 조종, laps바퀴, speed m/s) */
-  fpvDemo(courseJson: string, laps: number, speed: number) {
-    this.send({ type: "fpvDemo", courseJson, laps, speed });
+  /** FPV 코스 데모: racing이면 게이트를 매끄럽게 이은 레이싱 선(멈추지 않음) */
+  fpvDemo(courseJson: string, laps: number, speed: number, racing = false) {
+    this.send({ type: "fpvDemo", courseJson, laps, speed, racing });
   }
   /** 랩 기록을 요청한다(onFpvLaps로 온다) */
   fpvLaps() {

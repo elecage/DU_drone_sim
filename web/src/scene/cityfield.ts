@@ -20,6 +20,7 @@ import { enu } from "./course";
 import { makePad } from "./pad";
 import { Person, type PersonLook } from "./person";
 import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
+import { pathPos } from "./reconfield";
 import type { CityMap, CityPerson, Vehicle } from "../scenario/cityGen";
 
 const PAINT: Record<string, Color3> = {
@@ -89,6 +90,40 @@ export class CityField {
   private lastT = -1;
   /** 임무 시간(s): 늦게 일어난 상황 때문에 통제된 차로의 차를 없앤다 */
   private missionT = 0;
+  /** 도주 차량(상황 번호) */
+  private chasers: { node: TransformNode; inc: number }[] = [];
+  /** 신호등 등(교차로·방향마다 빨강·노랑·초록 재질) */
+  private sigMats = new Map<string, StandardMaterial[]>();
+  private signalMats(j: number, axis: "x" | "y") {
+    const key = `${j}${axis}`;
+    let m = this.sigMats.get(key);
+    if (!m) {
+      m = [0, 1, 2].map((i) => {
+        const mm = new StandardMaterial(`sig-${key}-${i}`, this.scene);
+        mm.diffuseColor = new Color3(0.08, 0.08, 0.08);
+        mm.specularColor = Color3.Black();
+        return mm;
+      });
+      this.sigMats.set(key, m);
+    }
+    return m;
+  }
+  /** 신호 단계: 0 초록, 1 노랑, 2 빨강(green()과 같은 주기) */
+  private signalState(axis: "x" | "y", j: number, t: number) {
+    const ph = (t + j * 7) % 40;
+    if (axis === "y") return ph < 17 ? 0 : ph < 20 ? 1 : 2;
+    return ph >= 20 && ph < 37 ? 0 : ph >= 37 ? 1 : 2;
+  }
+  private updateSignals(t: number) {
+    const on = [new Color3(0.1, 1, 0.35), new Color3(1, 0.75, 0.05), new Color3(1, 0.1, 0.08)];
+    for (const [key, mats] of this.sigMats) {
+      const j = Number(key.slice(0, -1));
+      const st = this.signalState(key.slice(-1) as "x" | "y", j, t);
+      // 등 순서: 빨강(0)·노랑(1)·초록(2)
+      const lit = [2, 1, 0][st];
+      mats.forEach((m, i) => (m.emissiveColor = i === lit ? on[st] : Color3.Black()));
+    }
+  }
 
   constructor(
     private scene: Scene,
@@ -191,13 +226,32 @@ export class CityField {
         this.bin(t, this.mat("cTank", new Color3(0.2, 0.42, 0.72)));
       }
     });
-    // 신호등
+    // 신호등: 교차로 모퉁이 기둥(교차로마다 2개)에 남북용·동서용 등 머리. 등 색은 다니는 차가 따르는 신호와 같은 주기
     const pole = this.mat("cPole", new Color3(0.3, 0.31, 0.33));
     const sigHead = this.mat("cSig", new Color3(0.1, 0.1, 0.1));
-    for (const [x, y] of c.signals) {
-      this.box("sigPole", 0.2, 5.5, 0.2, x, y, 2.75, pole);
-      this.box("sigHead", 1.4, 0.45, 0.4, x, y, 5.6, sigHead);
-    }
+    c.signals.forEach(([x, y], k) => {
+      const j = Math.floor(k / 2);
+      this.box("sigPole", 0.2, 6.2, 0.2, x, y, 3.1, pole);
+      for (const axis of ["y", "x"] as const) {
+        const z = axis === "y" ? 5.9 : 5.3;
+        // 남북 차가 보는 머리는 동서로 길게(앞뒤 양면에 등), 동서 차가 보는 머리는 남북으로 길게
+        const along = axis === "y";
+        this.box("sigHead", along ? 1.3 : 0.36, 0.42, along ? 0.36 : 1.3, x, y, z, sigHead);
+        const lamps = this.signalMats(j, axis);
+        lamps.forEach((m, i) => {
+          const o = (i - 1) * 0.4;
+          const l = CreateBox(
+            "sigLamp",
+            { width: along ? 0.26 : 0.44, height: 0.26, depth: along ? 0.44 : 0.26 },
+            scene,
+          );
+          l.position = enu(x + (along ? o : 0), y + (along ? 0 : o), z);
+          l.material = m;
+          l.parent = this.root;
+          l.isPickable = false;
+        });
+      }
+    });
     // 늦게 일어나는 상황의 물체는 상황마다 묶어 두었다가 그 시각에 켠다
     const lateGroups = new Map<number, TransformNode>();
     const groupFor = (inc?: number) => {
@@ -354,6 +408,41 @@ export class CityField {
     this.mats.set(key, m);
     return m;
   }
+
+  /** 밤: 창문에 불(벽은 어둡게, 창만 빛남). 낮이면 끈다 */
+  setNight(on: boolean) {
+    for (const [key, m] of this.mats) {
+      if (!key.startsWith("wall-")) continue;
+      if (!on) {
+        m.emissiveTexture = null;
+        continue;
+      }
+      let t = this.nightTex.get(key);
+      if (!t) {
+        const kind = key.split("-")[1];
+        t = new DynamicTexture(`${key}-night`, { width: 64, height: 64 }, this.scene, true);
+        const g = t.getContext() as unknown as CanvasRenderingContext2D;
+        g.fillStyle = "rgb(0,0,0)";
+        g.fillRect(0, 0, 64, 64);
+        // 사무동은 흰 형광등, 집(아파트·빌라)은 따뜻한 불빛, 상가는 밝은 간판 불빛
+        g.fillStyle =
+          kind === "office"
+            ? "rgb(150,160,170)"
+            : kind === "shop" || kind === "police"
+              ? "rgb(190,170,120)"
+              : "rgb(170,130,70)";
+        if (kind === "office") g.fillRect(3, 6, 58, 50);
+        else if (kind === "villa") g.fillRect(16, 16, 32, 26);
+        else g.fillRect(6, 14, 52, 30);
+        t.update();
+        t.wrapU = Texture.WRAP_ADDRESSMODE;
+        t.wrapV = Texture.WRAP_ADDRESSMODE;
+        this.nightTex.set(key, t);
+      }
+      m.emissiveTexture = t;
+    }
+  }
+  private nightTex = new Map<string, DynamicTexture>();
 
   private bin(m: Mesh, mat: StandardMaterial) {
     if (this.group) {
@@ -580,6 +669,8 @@ export class CityField {
         t.material = tire;
         t.parent = node;
       }
+    // 도주 차량: 상황 경로를 따라 움직인다(setMissionTime)
+    if (v.chase && v.inc !== undefined) this.chasers.push({ node, inc: v.inc });
     if (v.hazard) {
       const hz = new StandardMaterial(`hz-${this.hazards.length}`, this.scene);
       hz.diffuseColor = new Color3(1, 0.55, 0.05);
@@ -639,6 +730,13 @@ export class CityField {
   /** 늦게 일어나는 상황: 임무 시간이 되면 보인다 */
   setMissionTime(t: number) {
     this.missionT = t;
+    for (const c of this.chasers) {
+      const p = this.map.pois[c.inc];
+      const at = p?.path ? pathPos(p.path, p.speed ?? 0, Math.max(0, t - (p.t_start ?? 0))) : null;
+      if (!at) continue;
+      c.node.position = enu(at.x, at.y, 0);
+      c.node.rotation.y = (at.heading * Math.PI) / 180;
+    }
     for (const l of this.late) if (l.node.isEnabled() !== t >= l.t) l.node.setEnabled(t >= l.t);
   }
 
@@ -671,8 +769,7 @@ export class CityField {
 
   /** 신호: 교차로마다 40초 주기(남북 초록 0~17초, 노랑 3초, 동서 초록 20~37초, 노랑 3초), 교차로마다 조금씩 어긋남 */
   private green(axis: "x" | "y", j: number, t: number) {
-    const ph = (t + j * 7) % 40;
-    return axis === "y" ? ph < 17 : ph >= 20 && ph < 37;
+    return this.signalState(axis, j, t) === 0;
   }
 
   /** 다니는 차: 앞차·빨간불 정지선 앞에서 멈추고(부드럽게 감속), 차로 끝에 가면 처음으로 돌아온다 */
@@ -711,6 +808,7 @@ export class CityField {
     const dt = this.lastT < 0 ? 0 : t - this.lastT;
     this.lastT = t;
     if (dt > 0 && dt < 0.5) this.stepTraffic(t, dt);
+    this.updateSignals(t);
     for (const w of this.walkers) {
       const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
       const s = (t * w.spd) % (2 * L);
@@ -737,6 +835,8 @@ export class CityField {
     this.root.dispose(false, true);
     // 한 번도 쓰이지 않은 재질은 메시와 함께 정리되지 않는다
     for (const m of [this.ringOn, this.ringOff, this.ringDone]) m.dispose();
+    for (const t of this.nightTex.values()) t.dispose();
+    this.nightTex.clear();
     this.rings = [];
     this.walkers = [];
     this.idle = [];

@@ -223,7 +223,14 @@ async function handle(msg: ToWorker) {
         break;
       }
       case "reconCamera":
-        sim?.recon_camera(msg.pitch, msg.zoom);
+        sim?.recon_camera(msg.pitch, msg.zoom, msg.thermal);
+        break;
+      case "reconNight":
+        sim?.recon_night(msg.on);
+        break;
+      case "orbit":
+        if (msg.on) sim?.orbit_start(msg.x, msg.y);
+        else sim?.orbit_stop();
         break;
       case "reconAnswer":
         if (sim) post({ type: "reconAnswer", poi: msg.poi, result: sim.recon_answer(msg.poi, msg.q, msg.choice) });
@@ -248,6 +255,12 @@ async function handle(msg: ToWorker) {
       }
       case "reconReport":
         if (sim) post({ type: "reconReport", result: sim.recon_report() });
+        break;
+      case "searchDrop":
+        if (sim) {
+          const j = sim.search_drop();
+          post({ type: "searchDrop", drop: j ? JSON.parse(j) : null });
+        }
         break;
       case "searchReport":
         if (sim) post({ type: "searchReport", result: sim.search_report() });
@@ -330,7 +343,12 @@ async function handle(msg: ToWorker) {
       case "fpvDemo": {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });
-        const opsJson = msg.type === "fpvDemo" ? sim.fpv_demo_ops(msg.courseJson, msg.laps, msg.speed) : msg.opsJson;
+        const opsJson =
+          msg.type === "fpvDemo"
+            ? msg.racing
+              ? sim.fpv_racing_ops(msg.courseJson, msg.laps, msg.speed)
+              : sim.fpv_demo_ops(msg.courseJson, msg.laps, msg.speed)
+            : msg.opsJson;
         // 회차 데모도 지금 코스 방향(🧭)을 따른다
         const segments = JSON.parse(sim.start_lesson_demo(rulesJson, opsJson, variantJson));
         const refPath = lesson_reference_path(rulesJson, opsJson, variantJson);

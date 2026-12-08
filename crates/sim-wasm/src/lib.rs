@@ -253,6 +253,20 @@ impl WasmSim {
     }
 
     /// 발견 보고: 맞힌 대상 번호, 오보면 -1, 조준점이 땅에 없으면(하늘) -2
+    /// 구조 물품 투하(P): 떨어진 결과(JSON), 남은 물품이 없거나 수색이 아니면 빈 문자열
+    pub fn search_drop(&mut self) -> String {
+        let t = self.sim.terrain_time();
+        let pos = self.sim.state.position;
+        let vel = self.sim.state.velocity;
+        let wind = self.sim.wind.velocity();
+        self.sim
+            .search
+            .as_mut()
+            .and_then(|r| r.drop(t, pos, vel, wind))
+            .and_then(|d| serde_json::to_string(&d).ok())
+            .unwrap_or_default()
+    }
+
     pub fn search_report(&mut self) -> i32 {
         let t = self.sim.terrain_time();
         let pos = self.sim.state.position;
@@ -318,20 +332,52 @@ impl WasmSim {
         self.sim.boxes.clear();
     }
 
-    pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64) {
+    pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64, thermal: bool) {
         if let Some(r) = self.sim.recon.as_mut() {
             r.camera = sim_core::search::Camera {
                 pitch_deg: pitch_deg.clamp(0.0, 90.0),
                 zoom: zoom.max(1.0),
-                thermal: false,
+                thermal,
             };
         }
     }
 
-    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수]
+    /// 정찰 야간: 열화상이 아니면 식별 거리가 반으로 준다
+    pub fn recon_night(&mut self, on: bool) {
+        if let Some(r) = self.sim.recon.as_mut() {
+            r.night = on;
+        }
+    }
+
+    /// 선회 시작: 정찰이면 짐벌 조준점, 아니면 (x, y) 둘레. 시작했으면 true
+    pub fn orbit_start(&mut self, x: f64, y: f64) -> bool {
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        let c = self
+            .sim
+            .recon
+            .as_ref()
+            .and_then(|r| r.aim(pos, h))
+            .unwrap_or([x, y]);
+        self.sim.start_orbit(c)
+    }
+
+    pub fn orbit_stop(&mut self) {
+        self.sim.stop_orbit();
+    }
+
+    /// 선회 상태: [켜짐, 중심 x, y, 반지름, 접선 속도]
+    pub fn orbit_state(&self) -> Vec<f64> {
+        match &self.sim.orbit {
+            None => vec![0.0; 5],
+            Some(o) => vec![1.0, o.center.x, o.center.y, o.radius, o.speed],
+        }
+    }
+
+    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수, 선회 켜짐, 선회 반지름, 야간]
     pub fn recon_state(&self) -> Vec<f64> {
         match &self.sim.recon {
-            None => vec![0.0; 16],
+            None => vec![0.0; 19],
             Some(r) => {
                 let st = r.stats();
                 let aim = r.aim(self.sim.state.position, self.sim.state.heading_rad());
@@ -354,6 +400,9 @@ impl WasmSim {
                     r.map.waypoint_alt_tol_m,
                     r.elapsed,
                     r.false_reports as f64,
+                    if self.sim.orbit.is_some() { 1.0 } else { 0.0 },
+                    self.sim.orbit.as_ref().map_or(0.0, |o| o.radius),
+                    if r.night { 1.0 } else { 0.0 },
                 ]
             }
         }
@@ -388,7 +437,7 @@ impl WasmSim {
     /// FPV 기록: [켜짐, 다음 게이트, 게이트 수, 마친 랩, 목표 랩, 지금 랩 시간(출발 전 -1), 최고 랩(-1), 끝남]
     pub fn fpv_state(&self) -> Vec<f64> {
         match &self.sim.fpv {
-            None => vec![0.0; 8],
+            None => vec![0.0; 11],
             Some(r) => {
                 let mut v = vec![1.0];
                 v.extend(r.state(self.sim.tick as f64 * sim_core::sim::DT));
@@ -406,6 +455,17 @@ impl WasmSim {
     ) -> Result<String, JsError> {
         let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
         Ok(serde_json::to_string(&course.demo_ops(laps, speed))?)
+    }
+
+    /// FPV 레이싱 선 데모(JSON): 게이트를 매끄럽게 이어 멈추지 않고 `laps`바퀴, 순항 `speed` m/s
+    pub fn fpv_racing_ops(
+        &self,
+        course_json: &str,
+        laps: u32,
+        speed: f64,
+    ) -> Result<String, JsError> {
+        let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
+        Ok(serde_json::to_string(&course.racing_ops(laps, speed))?)
     }
 
     /// FPV 랩 기록(JSON): {laps: [s], splits: [s], finished}
@@ -447,7 +507,11 @@ impl WasmSim {
             r
         });
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
-        let search = self.sim.search.take();
+        // 출발점으로 리셋하면 구조 물품을 다시 싣는다(떨어뜨린 기록은 지움)
+        let search = self.sim.search.take().map(|mut r| {
+            r.drops.clear();
+            r
+        });
         let terrain = self.sim.terrain.take();
         let terrain_t = self.sim.terrain_time();
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
@@ -456,6 +520,7 @@ impl WasmSim {
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
             n.camera = r.camera;
+            n.night = r.night;
             n
         });
         self.sim = Sim::new(

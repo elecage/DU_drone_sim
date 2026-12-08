@@ -26,6 +26,7 @@ import {
   drawFpv,
   drawRecon,
   drawSearch,
+  drawSearchGuide,
   drawSprayBase,
   drawSprayHeat,
   drawSprayOutlines,
@@ -62,6 +63,7 @@ import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
 import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
 import { HideBtn } from "./ui/Fold";
+import { PATTERN_NAME, PATTERN_REACH_M, patternPoints, patternSpacing, type PatternKind } from "./search/pattern";
 import reconMapJson from "../../maps/recon-site.json";
 import { poiQuestions, type ReconMap } from "./scene/reconfield";
 import { foundOrder, isFound, ReconBar, ReconCard, reconCoreOk, ReconResult } from "./ui/Recon";
@@ -388,6 +390,8 @@ export default function App() {
       ) as Record<ScenarioId, string>,
   );
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
+  const lessonRef = useRef(lesson);
+  lessonRef.current = lesson;
   const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
   const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
   /** 수업 데모 구간(없으면 시험 코스)과 제목 */
@@ -511,6 +515,18 @@ export default function App() {
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
   const reconStatsRef = useRef<ReconStats | null>(null);
+  /** 수색 탐색 패턴 안내: 종류, 꺾는 점, 다음 점 번호 */
+  const [searchPattern, setSearchPatternState] = useState<{
+    kind: PatternKind;
+    points: [number, number][];
+    next: number;
+  } | null>(null);
+  const searchPatternRef = useRef<typeof searchPattern>(null);
+  const setSearchPattern = (p: typeof searchPattern) => {
+    searchPatternRef.current = p;
+    setSearchPatternState(p);
+    sceneRef.current?.search?.setGuide(p?.points ?? null, p?.next ?? 0);
+  };
   /** 숫자키로 보냈지만 아직 결과가 안 온 문항(상황:문항) */
   const pendingAnswers = useRef(new Set<string>());
   /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
@@ -575,6 +591,19 @@ export default function App() {
     sceneRef.current?.setGimbalShown(!gimbalHidden);
   }, [gimbalHidden]);
   const [thermal, setThermalState] = useState(false);
+  /** 정찰 야간: 어두운 시가지(열화상이 아니면 식별 거리 절반) */
+  const [reconNight, setReconNightState] = useState(false);
+  const reconNightRef = useRef(false);
+  /** 회차 연습: 꼭 나올 정찰 상황(자유 연습은 없음) */
+  const reconMustRef = useRef<string[]>([]);
+  const setReconNight = (on: boolean) => {
+    reconNightRef.current = on;
+    setReconNightState(on);
+    simRef.current?.reconNight(on);
+    sceneRef.current?.setEnvironment({ night: on, fog: 0, rain: 0, spotlight: false });
+    const r = sceneRef.current?.recon;
+    if (r && "setNight" in r) r.setNight(on);
+  };
   const thermalRef = useRef(false);
   /** 열화상: 보조 화면(흑백)과 sim-core 판정(숲에서 잎 사이로 일부 보임)을 함께 */
   const setThermal = (on: boolean) => {
@@ -582,6 +611,7 @@ export default function App() {
     setThermalState(on);
     sceneRef.current?.setThermal(on);
     if (searchModeRef.current) simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, on);
+    if (reconModeRef.current) simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, on);
   };
   const [searchCover, setSearchCover] = useState(true);
   const [revealed, setRevealed] = useState(false);
@@ -843,6 +873,29 @@ export default function App() {
           "warn",
         );
       else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
+    };
+    // 구조 물품 투하(P): 떨어지는 모습을 보여 주고, 땅에 닿으면 결과를 알린다
+    sim.onSearchDrop = (d) => {
+      if (!d) {
+        toastRef.current("남은 구조 물품이 없습니다(2개)", "warn");
+        return;
+      }
+      scene.search?.addDrop(d.from, d.at, d.fall_s);
+      setTimeout(
+        () => {
+          sim.searchGrid();
+          const m = Number.isFinite(d.dist) ? `${d.dist.toFixed(1)}m` : "";
+          if (d.ok) {
+            toastRef.current(`구조 물품이 실종자 ${m} 옆에 떨어졌습니다 — 전달 성공`, "ok");
+            speak("구조 물품 전달 성공.", { mode: "interrupt" });
+          } else
+            toastRef.current(
+              `구조 물품이 가장 가까운 실종자에게서 ${m} 떨어진 곳에 떨어졌습니다(5m 안이어야 전달). 바람을 생각해 바람 부는 쪽에서 떨어뜨리세요`,
+              "warn",
+            );
+        },
+        Math.max(300, d.fall_s * 1000),
+      );
     };
     sim.onSearchReport = (r) => {
       sim.searchGrid();
@@ -1108,6 +1161,9 @@ export default function App() {
         if (fp && scene.fpv) {
           scene.fpv.setNext(fp[FPV.finished] > 0.5 ? -1 : fp[FPV.next]);
           scene.fpv.animate(now / 1000);
+          // 고스트: 이번 랩을 기록하고(랩을 마치면 최고 기록이면 저장), 저장된 최고 랩을 같은 랩 시간에 맞춰 보인다
+          if (!live.session && !demoRef.current) ghostStep(fp, s);
+          else ghostPause(fp);
         }
         if (!live.session && !demoRef.current) {
           const armed = s[STATE.armed] > 0.5;
@@ -1358,10 +1414,37 @@ export default function App() {
     const id = setTimeout(() => setReconCard(null), 1500);
     return () => clearTimeout(id);
   }, [cardDone, reconCard]);
+  // 선회 중에는 짐벌이 중심을 계속 내려다보게(높이·반지름이 바뀌면 기울기를 맞춤)
+  const orbitOn = (reconHud?.[RECON.orbitOn] ?? 0) > 0.5;
+  const orbitR = Math.round(reconHud?.[RECON.orbitR] ?? 0);
+  const altNow = Math.round(hud?.alt ?? 0);
+  useEffect(() => {
+    if (!orbitOn || orbitR <= 0) return;
+    const want = Math.round((Math.atan2(Math.max(1, altNow - 1), orbitR) * 180) / Math.PI);
+    if (Math.abs(want - gimbalRef.current.pitch) >= 3) setGimbal({ ...gimbalRef.current, pitch: want });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orbitOn, orbitR, altNow]);
   const reconLanded = !!reconStats?.landed_home && (reconStats?.waypoints_done ?? 0) > 0;
   useEffect(() => {
     if (reconLanded) setReconPanel("result");
   }, [reconLanded]);
+
+  // 수색 탐색 패턴: 다음 꺾는 점에 다가가면 다음으로(다 지나면 알림)
+  const hx = Math.round(hud?.x ?? 0);
+  const hy = Math.round(hud?.y ?? 0);
+  useEffect(() => {
+    const p = searchPatternRef.current;
+    if (!p || !hud || hud.onGround || p.next >= p.points.length) return;
+    const [px, py] = p.points[p.next];
+    if (Math.hypot(hud.x - px, hud.y - py) > PATTERN_REACH_M) return;
+    const next = p.next + 1;
+    setSearchPattern({ ...p, next });
+    if (next >= p.points.length) {
+      toastRef.current(`탐색 패턴(${PATTERN_NAME[p.kind]})을 마쳤습니다`, "ok");
+      speak("탐색 패턴을 마쳤습니다.", { mode: "next" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hx, hy]);
 
   // 수색: 본 곳 지도를 1초마다
   useEffect(() => {
@@ -1623,6 +1706,9 @@ export default function App() {
               coverage: searchHud[SEARCH.coverage],
               found: searchHud[SEARCH.found],
               falseReports: searchHud[SEARCH.falseReports],
+              pattern: searchPattern?.kind,
+              patternDone: searchPattern ? searchPattern.next / Math.max(1, searchPattern.points.length) : 0,
+              dropsOk: searchStats?.drops?.filter((d) => d.ok).length ?? 0,
             }
           : undefined,
         recon: reconHud
@@ -1630,6 +1716,15 @@ export default function App() {
               wp: reconHud[RECON.nextWp],
               observed: reconHud[RECON.observed],
               correct: reconStats?.correct_n ?? reconStats?.pois.filter((p) => p.correct).length ?? 0,
+              orbit: reconStats?.orbit_s ?? 0,
+              // 추적 시간은 움직이는 대상(도주 차량)만 센다
+              track: Math.max(
+                0,
+                ...(reconStats?.pois
+                  .filter((_, i) => !!reconMapRef.current.pois[i]?.path)
+                  .map((p) => p.track_s ?? 0) ?? [0]),
+              ),
+              thermal,
               battery: reconHud[RECON.battery],
               pass: !!reconStats?.pass,
             }
@@ -1643,6 +1738,9 @@ export default function App() {
               gatesPassed:
                 fpvHud[FPV.laps] * fpvHud[FPV.gates] +
                 (fpvHud[FPV.next] === 0 && fpvHud[FPV.lapTime] >= 0 ? fpvHud[FPV.gates] : fpvHud[FPV.next]),
+              battery: fpvHud.length > FPV.battery ? fpvHud[FPV.battery] : 100,
+              firstLap: fpvLaps?.laps[0] ?? -1,
+              bestLap: fpvLaps?.laps.length ? Math.min(...fpvLaps.laps) : -1,
             }
           : undefined,
       },
@@ -1690,6 +1788,7 @@ export default function App() {
       }
     }
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
+    if (seg.drop && searchModeRef.current) simRef.current?.searchDrop();
     if (seg.report && reconModeRef.current) simRef.current?.reconReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
@@ -2201,8 +2300,15 @@ export default function App() {
         simRef.current?.searchCamera(45, 1);
         sceneRef.current?.search?.reveal(null);
         setRevealed(false);
+        setSearchPattern(null);
         setSearchResult(false);
         setTimeout(() => simRef.current?.searchGrid(), 300);
+      }
+      if (reconModeRef.current) {
+        // 회차가 정한 상황(도주 차량 등)·밤
+        reconMustRef.current = w.setup.must ?? [];
+        if (!!w.setup.night !== reconNightRef.current) setReconNight(!!w.setup.night);
+        if (!w.setup.night && thermalRef.current) setThermal(false);
       }
       if (reconModeRef.current && opts.fresh) newReconMission({ quiet: true });
       else if (reconModeRef.current) {
@@ -2248,7 +2354,13 @@ export default function App() {
     setLesson(null);
     // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
     if (demo) simRef.current?.demo(false);
+    simRef.current?.orbit(false);
     applySetup(w);
+    // 정찰: 회차가 꼭 필요로 하는 상황(도주 차량 등)이 지금 시가지에 없으면 새로 만든다
+    if (reconModeRef.current && w.setup.must?.length) {
+      const has = reconMapRef.current.pois.map((p) => p.id);
+      if (!w.setup.must.every((id) => has.includes(id))) newReconMission({ quiet: true });
+    }
     // 방제 데모는 살포를 보여 주므로 약액을 가득 채우고 시작한다(회차 설정이 0L여도 — 채우기는 학생 연습 몫)
     if (
       sprayModeRef.current &&
@@ -2854,6 +2966,102 @@ export default function App() {
     toastRef.current(`코스: ${c.level ? `${c.level} · ` : ""}${c.title}`, "ok");
   };
   /** FPV 코스 전체 데모: 자동 조종(앵글 모드)이 게이트마다 앞에서 기수를 맞추고 순서대로 지난다 */
+  /** 고스트(내 최고 랩): 코스마다 [랩 시간, x, y, z, 기수]를 0.05초마다. localStorage에 둔다 */
+  const ghostRec = useRef<{ laps: number; pts: number[][]; paused?: boolean }>({ laps: 0, pts: [] });
+  const ghostKey = (id: string) => `du-drone-sim.fpv.ghost.${id}`;
+  /** 코스별 고스트(없으면 null) — 코스마다 한 번만 읽고, 바뀌면 여기와 localStorage를 함께 고친다 */
+  const ghostCache = useRef(new Map<string, { best: number; pts: number[][] } | null>());
+  const ghostFor = (id: string) => {
+    const c = ghostCache.current;
+    if (!c.has(id)) {
+      try {
+        c.set(id, JSON.parse(localStorage.getItem(ghostKey(id)) ?? "null"));
+      } catch {
+        c.set(id, null);
+      }
+    }
+    return c.get(id) ?? null;
+  };
+  /** 데모·리플레이 중에는 기록하지 않고, 끝난 뒤 지금 랩 수부터 새로 센다(데모가 돈 랩을 내 기록으로 저장하지 않게) */
+  const ghostPause = (fp: ArrayLike<number>) => {
+    ghostRec.current = { laps: fp[FPV.laps], pts: [], paused: true };
+    sceneRef.current?.fpv?.setGhost(null);
+  };
+  const ghostStep = (fp: ArrayLike<number>, s: ArrayLike<number>) => {
+    const course = fpvCourseRef.current;
+    const rec = ghostRec.current;
+    const lapT = fp[FPV.lapTime];
+    const laps = fp[FPV.laps];
+    // 데모가 끝난 뒤 첫 프레임: 그때의 랩은 내 랩이 아니다 — 다음 랩 시작부터 기록
+    if (rec.paused) {
+      if (laps !== rec.laps || lapT < 0.2) ghostRec.current = { laps, pts: [] };
+    } else if (laps !== rec.laps) {
+      // 랩을 마침: 기록 끝 시각이 그 랩 시간
+      const last = rec.pts[rec.pts.length - 1];
+      if (laps > rec.laps && last && last[0] > 3) {
+        const best = ghostFor(course.id)?.best ?? Infinity;
+        if (last[0] < best) {
+          ghostCache.current.set(course.id, { best: last[0], pts: rec.pts });
+          try {
+            localStorage.setItem(ghostKey(course.id), JSON.stringify({ best: last[0], pts: rec.pts }));
+          } catch {
+            /* 저장 공간이 없으면 이번 판만 */
+          }
+          toastRef.current(`👻 고스트 저장 — 이 코스 최고 랩 ${last[0].toFixed(2)}초. 다음 랩부터 함께 납니다`, "ok");
+        }
+      }
+      rec.laps = laps;
+      rec.pts = [];
+    }
+    if (lapT >= 0 && !ghostRec.current.paused) {
+      const recNow = ghostRec.current;
+      const lastT = recNow.pts.length ? recNow.pts[recNow.pts.length - 1][0] : -1;
+      if (lapT < lastT) recNow.pts = [];
+      if (lapT - lastT >= 0.05)
+        recNow.pts.push([
+          Math.round(lapT * 100) / 100,
+          Math.round(s[STATE.x] * 100) / 100,
+          Math.round(s[STATE.y] * 100) / 100,
+          Math.round(s[STATE.z] * 100) / 100,
+          Math.round(s[STATE.headingDeg]),
+        ]);
+    }
+    // 고스트 보이기: 같은 랩 시간의 자리(둘 사이를 이어서)
+    const g = ghostFor(course.id);
+    if (!g || lapT < 0 || !ghostOnRef.current) {
+      sceneRef.current?.fpv?.setGhost(null);
+      return;
+    }
+    const pts = g.pts;
+    let i = 0;
+    while (i + 1 < pts.length && pts[i + 1][0] < lapT) i++;
+    const a = pts[i];
+    const b = pts[Math.min(i + 1, pts.length - 1)];
+    if (!a || lapT > g.best) {
+      sceneRef.current?.fpv?.setGhost(null);
+      return;
+    }
+    const f = b[0] > a[0] ? Math.min(1, Math.max(0, (lapT - a[0]) / (b[0] - a[0]))) : 0;
+    sceneRef.current?.fpv?.setGhost({
+      x: a[1] + (b[1] - a[1]) * f,
+      y: a[2] + (b[2] - a[2]) * f,
+      z: a[3] + (b[3] - a[3]) * f,
+      heading: a[4],
+    });
+  };
+  const [ghostOn, setGhostOnState] = useState(true);
+  const ghostOnRef = useRef(true);
+  const setGhostOn = (on: boolean) => {
+    ghostOnRef.current = on;
+    setGhostOnState(on);
+  };
+  const clearGhost = () => {
+    const id = fpvCourseRef.current.id;
+    localStorage.removeItem(ghostKey(id));
+    ghostCache.current.set(id, null);
+    sceneRef.current?.fpv?.setGhost(null);
+    toastRef.current("이 코스의 고스트(최고 랩)를 지웠습니다", "info");
+  };
   const fpvCourseDemo = (laps = 1, restart = false) => {
     const c = fpvCourseRef.current;
     if (!restart && (demo || briefing)) {
@@ -2874,12 +3082,15 @@ export default function App() {
     setFpvLaps(null);
     const title = `FPV 코스 데모 · ${c.title}`;
     setDemoTitle(title);
-    speak(`${c.title} 코스 데모입니다. 게이트마다 앞에서 기수를 맞추고, 문 가운데를 번호 순서대로 지나갑니다.`, {
-      mode: "interrupt",
-    });
+    speak(
+      `${c.title} 코스 데모입니다. 게이트를 번호 순서대로, 멈추지 않고 매끄러운 레이싱 선으로 지나갑니다. 곡선은 미리 돌기 시작합니다.`,
+      {
+        mode: "interrupt",
+      },
+    );
     startAfterBriefing(() => {
       setDemoTitle(title);
-      simRef.current?.fpvDemo(JSON.stringify(c), laps, 4);
+      simRef.current?.fpvDemo(JSON.stringify(c), laps, 4.5, true);
     });
   };
   /** FPV에서 나간다: 원래 기체로 */
@@ -2950,6 +3161,7 @@ export default function App() {
     setGps(true);
     setThermal(false);
     setRevealed(false);
+    setSearchPattern(null);
     setSearchStats(null);
     setSearchResult(false);
     setView("chase");
@@ -2965,6 +3177,7 @@ export default function App() {
     return true;
   };
   const exitSearch = () => {
+    setSearchPattern(null);
     stopSpeaking();
     simRef.current?.searchOff(coursePoint("H"));
     simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
@@ -2980,7 +3193,7 @@ export default function App() {
   const setGimbal = (g: { pitch: number; zoom: number }) => {
     gimbalRef.current = g;
     setGimbalState(g);
-    if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom);
+    if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom, thermalRef.current);
     else simRef.current?.searchCamera(g.pitch, g.zoom, thermalRef.current);
     sceneRef.current?.setGimbal(g.pitch, g.zoom);
   };
@@ -3034,6 +3247,7 @@ export default function App() {
     trailRef.current.length = 0;
     sceneRef.current?.overlay?.clearTrails();
     setRevealed(false);
+    setSearchPattern(null);
     setSearchResult(false);
     setTimeout(() => simRef.current?.searchGrid(), 400);
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
@@ -3052,6 +3266,7 @@ export default function App() {
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.search?.reveal(null);
     setRevealed(false);
+    setSearchPattern(null);
     setSearchResult(false);
     resetMission();
     setTimeout(() => simRef.current?.searchGrid(), 300);
@@ -3062,6 +3277,63 @@ export default function App() {
     setSearchResult(on);
   };
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
+  /** 탐색 패턴 안내(수색): 끔 → 평행 → 확장 사각형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
+  const cyclePattern = () => {
+    const order: (PatternKind | null)[] = [null, "parallel", "square", "sector"];
+    const cur = searchPatternRef.current?.kind ?? null;
+    const kind = order[(order.indexOf(cur) + 1) % order.length];
+    if (!kind) {
+      setSearchPattern(null);
+      toastRef.current("탐색 패턴 안내를 껐습니다", "info");
+      return;
+    }
+    const m = searchMapRef.current;
+    const xs = m.area.map((p) => p[0]);
+    const ys = m.area.map((p) => p[1]);
+    const area = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    const h = hudRef.current;
+    const start: [number, number] = h && !h.onGround ? [h.x, h.y] : [m.start[0], m.start[1]];
+    const s = patternSpacing(simRef.current?.latestSearch?.[SEARCH.detectRange] ?? m.detect_range_m);
+    const points = patternPoints(kind, start, area, s);
+    setSearchPattern({ kind, points, next: 0 });
+    toastRef.current(
+      `탐색 패턴: ${PATTERN_NAME[kind]} — 줄 간격 ${s}m, 꺾는 점 ${points.length}개. 노란 빛기둥으로 가세요`,
+      "ok",
+    );
+  };
+
+  /** 선회(오빗, O 키): 짐벌 조준점을 중심으로 돈다. 다시 누르면 끝 */
+  const toggleOrbit = () => {
+    if (demoRef.current) {
+      toastRef.current("데모 중에는 선회를 켤 수 없습니다", "warn");
+      return;
+    }
+    const rs = simRef.current?.latestRecon;
+    if ((rs?.[RECON.orbitOn] ?? 0) > 0.5) {
+      simRef.current?.orbit(false);
+      toastRef.current("선회 끝", "info");
+      return;
+    }
+    const h = hudRef.current;
+    if (!h || h.onGround) {
+      toastRef.current("선회는 날고 있을 때만 할 수 있습니다", "warn");
+      return;
+    }
+    if (!h.gps.signal || h.gps.fix <= 0) {
+      toastRef.current("선회는 GPS 위치가 있어야 합니다", "warn");
+      return;
+    }
+    if ((rs?.[RECON.aimOk] ?? 0) < 0.5) {
+      toastRef.current("짐벌 조준점이 땅을 보고 있지 않습니다 — 돌 중심에 조준점을 맞추세요(K로 짐벌 내리기)", "warn");
+      return;
+    }
+    simRef.current?.orbit(true, h.x, h.y);
+    toastRef.current(
+      "선회 시작 — 조준점 둘레를 돌며 카메라가 중심을 봅니다. 엘리베이터 = 반지름, 에일러론 = 빠르기·방향, 러더를 크게 또는 O = 끝",
+      "ok",
+    );
+    speak("선회를 시작합니다.", { mode: "interrupt" });
+  };
   searchKeyRef.current = (code) => {
     const g = gimbalRef.current;
     const card = reconCardRef.current;
@@ -3071,6 +3343,8 @@ export default function App() {
         if (missionRef.current) toastRef.current("임무가 끝났습니다 — 🔄 새 임무나 출발점으로 리셋", "warn");
         else simRef.current?.reconReport();
       } else simRef.current?.searchReport();
+    } else if (code === "KeyP" && searchModeRef.current) {
+      simRef.current?.searchDrop();
     } else if (reconModeRef.current && card !== null && /^Digit[1-9]$/.test(code)) {
       // 보고 카드: 지금 문항(처음으로 답하지 않은 문항)에 숫자키로 답한다. 결과가 오기 전에 또 누르면 다음 문항으로
       const st = reconStatsRef.current;
@@ -3086,6 +3360,7 @@ export default function App() {
     } else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
     else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
     else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
+    else if (code === "KeyO" && reconModeRef.current) toggleOrbit();
     else return false;
     return true;
   };
@@ -3093,6 +3368,8 @@ export default function App() {
   /** 정찰·감시로: 정찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
   const enterRecon = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
+    // 자유 연습: 꼭 나올 상황 없음(회차를 고르면 회차 준비가 다시 정한다)
+    reconMustRef.current = [];
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     if (demo) simRef.current?.demo(false);
@@ -3129,7 +3406,7 @@ export default function App() {
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY)
+      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, { must: reconMustRef.current })
       : seed
         ? generateRecon(RECON_BASE, seed)
         : RECON_BASE;
@@ -3138,8 +3415,12 @@ export default function App() {
     reconMapRef.current = map;
     setReconMap(map);
     simRef.current?.reconOn(JSON.stringify(map), map.start);
-    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
+    simRef.current?.reconNight(reconNightRef.current);
     sceneRef.current?.enterRecon(map);
+    // 새 시가지에도 밤(창문 불빛)을 다시
+    const rf = sceneRef.current?.recon;
+    if (rf && "setNight" in rf) rf.setNight(reconNightRef.current);
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     batteryWarned.current = 0;
     setReconStats(null);
@@ -3149,6 +3430,8 @@ export default function App() {
   };
   /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
   const newReconMission = (opts: { quiet?: boolean } = {}) => {
+    // 회차 연습이 아니면(자유 연습에서 새 임무) 꼭 나올 상황을 정하지 않는다
+    if (!lessonRef.current && !demoRef.current) reconMustRef.current = [];
     loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     resetMission();
     trailRef.current.length = 0;
@@ -3163,6 +3446,8 @@ export default function App() {
     stopSpeaking();
     simRef.current?.reconOff(coursePoint("H"));
     simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
+    simRef.current?.orbit(false);
+    if (reconNightRef.current) setReconNight(false);
     sceneRef.current?.exitRecon();
     sceneRef.current?.overlay?.clearTrails();
     reconModeRef.current = false;
@@ -3871,7 +4156,7 @@ export default function App() {
       onRect={setMiniRect}
       bounds={searchBounds(searchMapRef.current)}
       getFrame={minimapFrame}
-      draw={(ctx, v) =>
+      draw={(ctx, v) => {
         drawSearch(
           ctx,
           v,
@@ -3879,9 +4164,16 @@ export default function App() {
           searchCover ? searchSeenRef.current : null,
           searchTerrainRef.current,
           simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
-        )
-      }
-      legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
+        );
+        drawSearchGuide(
+          ctx,
+          v,
+          searchPatternRef.current?.points ?? null,
+          searchPatternRef.current?.next ?? 0,
+          searchStatsRef.current?.drops ?? [],
+        );
+      }}
+      legend={<span className="muted">파랑 = 카메라로 본 곳 · 노랑 = 탐색 패턴 · 주황 = 떨어뜨린 물품</span>}
     />
   ) : scenario === "recon" ? (
     <Minimap
@@ -4090,6 +4382,27 @@ export default function App() {
                 >
                   🎯 발견 보고
                 </button>
+                <button
+                  className={orbitOn ? "on" : ""}
+                  onClick={() => toggleOrbit()}
+                  title="선회(오빗, O 키): 짐벌 조준점을 중심으로 같은 반지름으로 돌며 카메라가 중심을 봅니다"
+                >
+                  🔄 선회
+                </button>
+                <button
+                  className={reconNight ? "on" : ""}
+                  onClick={() => setReconNight(!reconNight)}
+                  title="야간 정찰: 어두워 맨눈 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
+                >
+                  🌙 야간
+                </button>
+                <button
+                  className={thermal ? "on" : ""}
+                  onClick={() => setThermal(!thermal)}
+                  title="열화상: 사람의 열이 하얗게 보입니다(보조 화면). 야간에는 식별 거리가 줄지 않습니다"
+                >
+                  🌡 열화상
+                </button>
                 <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
                   <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>
                   <button disabled>{gimbal.pitch}°</button>
@@ -4155,6 +4468,19 @@ export default function App() {
                 <button onClick={() => resetToPad()}>출발점으로 리셋</button>
                 <button className="attn" onClick={() => simRef.current?.searchReport()} title="F 키">
                   📍 발견 보고
+                </button>
+                <button
+                  onClick={() => simRef.current?.searchDrop()}
+                  title="구조 물품(구명조끼·구급 키트) 투하(P 키): 실종자 5m 안에 떨어지면 전달. 바람에 밀립니다"
+                >
+                  📦 투하({searchStats?.kits_left ?? 2})
+                </button>
+                <button
+                  className={searchPattern ? "on" : ""}
+                  onClick={() => cyclePattern()}
+                  title="탐색 패턴 안내: 끔 → 평행 → 확장 사각형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
+                >
+                  🧭 {searchPattern ? PATTERN_NAME[searchPattern.kind] : "패턴"}
                 </button>
                 <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
                   <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>
@@ -4241,9 +4567,20 @@ export default function App() {
                 <button
                   className={demo || briefing ? "on" : ""}
                   onClick={() => fpvCourseDemo(1)}
-                  title="자동 조종으로 이 코스를 한 바퀴 날아 보여 줍니다"
+                  title="자동 조종으로 이 코스를 레이싱 선(멈추지 않는 매끄러운 길)으로 한 바퀴 날아 보여 줍니다"
                 >
                   {demo || briefing ? "■ 데모 멈추기" : "▶ 코스 데모"}
+                </button>
+                <button
+                  className={ghostOn ? "on" : ""}
+                  onClick={() => setGhostOn(!ghostOn)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearGhost();
+                  }}
+                  title="고스트: 이 코스 내 최고 랩을 반투명 기체로 함께 날립니다(랩을 마치면 더 빠를 때 저장). 오른쪽 클릭 = 지우기"
+                >
+                  👻 고스트
                 </button>
                 <button className={fpvResult ? "on" : ""} onClick={() => showFpvResult(!fpvResult)}>
                   ⏱ 랩 기록
@@ -4657,7 +4994,28 @@ export default function App() {
           onClose={() => setReconPanel(null)}
         />
       )}
-      {searchMode && searchHud && (!rp || rp.mission) && <SearchBar ss={searchHud} />}
+      {searchMode && searchHud && (!rp || rp.mission) && (
+        <SearchBar
+          ss={searchHud}
+          kits={searchStats?.kits_left}
+          pattern={
+            searchPattern
+              ? {
+                  name: PATTERN_NAME[searchPattern.kind],
+                  next: searchPattern.next,
+                  total: searchPattern.points.length,
+                  dist:
+                    hud && searchPattern.next < searchPattern.points.length
+                      ? Math.hypot(
+                          hud.x - searchPattern.points[searchPattern.next][0],
+                          hud.y - searchPattern.points[searchPattern.next][1],
+                        )
+                      : -1,
+                }
+              : undefined
+          }
+        />
+      )}
       {searchEnvOpen && searchMode && !rp && (
         <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
       )}

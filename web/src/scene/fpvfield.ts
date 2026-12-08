@@ -153,6 +153,41 @@ export class FpvField {
     if (g) this.arrow.position = enu(g.center[0], g.center[1], g.center[2] + g.height / 2 + 1.3);
   }
 
+  /** 고스트(내 최고 랩): 반투명 파란 기체. null이면 숨김. z는 기체 중심 높이, heading은 도(북 0, 시계) */
+  setGhost(p: { x: number; y: number; z: number; heading: number } | null) {
+    if (!p) {
+      this.ghost?.setEnabled(false);
+      return;
+    }
+    if (!this.ghost) {
+      const g = new TransformNode("ghost", this.root.getScene());
+      g.parent = this.root;
+      const m = new StandardMaterial("ghostMat", this.root.getScene());
+      m.diffuseColor = new Color3(0.3, 0.7, 1);
+      m.emissiveColor = new Color3(0.15, 0.45, 0.8);
+      m.alpha = 0.45;
+      const body = CreateBox("ghostBody", { width: 0.12, height: 0.05, depth: 0.2 }, this.root.getScene());
+      body.material = m;
+      body.parent = g;
+      for (const [x, z] of [
+        [0.1, 0.1],
+        [-0.1, 0.1],
+        [0.1, -0.1],
+        [-0.1, -0.1],
+      ]) {
+        const r = CreateCylinder("ghostProp", { diameter: 0.13, height: 0.01, tessellation: 16 }, this.root.getScene());
+        r.position.set(x, 0.03, z);
+        r.material = m;
+        r.parent = g;
+      }
+      this.ghost = g;
+    }
+    this.ghost.setEnabled(true);
+    this.ghost.position = enu(p.x, p.y, p.z);
+    this.ghost.rotation.y = (p.heading * Math.PI) / 180;
+  }
+  private ghost: TransformNode | null = null;
+
   /** 화살표를 돌린다(눈에 띄게) */
   animate(t: number) {
     this.arrow.rotation.y = t * 2;
@@ -160,5 +195,6 @@ export class FpvField {
 
   dispose() {
     this.root.dispose(false, true);
+    this.ghost = null;
   }
 }

@@ -207,6 +207,26 @@ pub struct Report {
     pub target: Option<usize>,
 }
 
+/// 구조 물품(구명조끼·구급 키트) 투하 한 번
+#[derive(Debug, Clone, Serialize)]
+pub struct Drop {
+    pub t: f64,
+    /// 떨어뜨린 자리(x, y, 높이)와 땅에 닿은 자리(x, y, z)
+    pub from: [f64; 3],
+    pub at: [f64; 3],
+    /// 떨어지는 데 걸린 시간(s)
+    pub fall_s: f64,
+    /// 가장 가까운 실종자(번호), 그 거리(m), 성공(DROP_OK_M 안)
+    pub target: Option<usize>,
+    pub dist: f64,
+    pub ok: bool,
+}
+
+/// 투하 성공: 실종자에게서 이 거리(m) 안에 떨어지면(손이 닿는 거리)
+pub const DROP_OK_M: f64 = 5.0;
+/// 실을 수 있는 구조 물품 수
+pub const DROP_KITS: u32 = 2;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchStats {
     /// 수색 구역 중 알아볼 수 있게 본 면적 비율
@@ -218,6 +238,9 @@ pub struct SearchStats {
     pub missed_seen: usize,
     pub targets: Vec<Target>,
     pub reports: Vec<Report>,
+    /// 구조 물품 투하, 남은 물품 수
+    pub drops: Vec<Drop>,
+    pub kits_left: u32,
 }
 
 /// 수색 환경: 밤·안개·비. 가시광 카메라와 열화상이 알아볼 수 있는 거리가 다르게 준다
@@ -263,6 +286,7 @@ pub struct SearchRun {
     pub camera: Camera,
     pub targets: Vec<Target>,
     pub reports: Vec<Report>,
+    pub drops: Vec<Drop>,
     /// 격자: 원점(왼쪽 아래), 칸 수
     x0: f64,
     y0: f64,
@@ -379,6 +403,7 @@ impl SearchRun {
             camera: Camera::default(),
             targets,
             reports: vec![],
+            drops: vec![],
             x0,
             y0,
             nx,
@@ -534,6 +559,56 @@ impl SearchRun {
         self.seen_cells as f64 / self.area_cells.max(1) as f64
     }
 
+    /// 구조 물품 투하: 기체 위치·속도에서 1kg 물품(항력 면적 0.05m²)을 놓으면 중력·공기 저항·바람을 받으며 떨어진다.
+    /// 땅(지형이 있으면 지면)에 닿은 자리를 실종자와 견준다. 남은 물품이 없으면 None
+    pub fn drop(&mut self, t: f64, pos: DVec3, vel: DVec3, wind: DVec3) -> Option<Drop> {
+        if self.drops.len() as u32 >= DROP_KITS {
+            return None;
+        }
+        // 1kg, 공기 밀도 1.2, 항력 계수 0.5, 면적 0.05m² → 가속도 = k·|v|·v, k = 0.5·1.2·0.5·0.05
+        let k = 0.015;
+        let (mut p, mut v) = (pos, vel);
+        let dt = 0.01;
+        let mut fall = 0.0;
+        loop {
+            let rel = v - wind;
+            let a = DVec3::new(0.0, 0.0, -9.81) - rel * (k * rel.length());
+            v += a * dt;
+            p += v * dt;
+            fall += dt;
+            // 땅 또는 수면(물에 떨어지면 물 위에 뜬다)
+            let g = self.terrain().map_or(0.0, |tr| {
+                tr.water_at(p.x, p.y, self.t)
+                    .unwrap_or_else(|| tr.height(p.x, p.y))
+            });
+            if p.z <= g || fall > 30.0 {
+                p.z = g;
+                break;
+            }
+        }
+        let tt = self.t;
+        let near = self
+            .targets
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let q = g.pos_at(tt);
+                (i, (q[0] - p.x).hypot(q[1] - p.y))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let d = Drop {
+            t,
+            from: pos.to_array(),
+            at: p.to_array(),
+            fall_s: fall,
+            target: near.map(|n| n.0),
+            dist: near.map_or(f64::INFINITY, |n| n.1),
+            ok: near.is_some_and(|n| n.1 <= DROP_OK_M),
+        };
+        self.drops.push(d.clone());
+        Some(d)
+    }
+
     pub fn stats(&self) -> SearchStats {
         let found = self.targets.iter().filter(|g| g.found_at.is_some()).count();
         SearchStats {
@@ -548,6 +623,8 @@ impl SearchRun {
                 .count(),
             targets: self.targets.clone(),
             reports: self.reports.clone(),
+            drops: self.drops.clone(),
+            kits_left: DROP_KITS.saturating_sub(self.drops.len() as u32),
         }
     }
 }
@@ -748,5 +825,49 @@ mod tests {
         }
         assert!(run.coverage() > 0.95, "커버리지 {}", run.coverage());
         assert!(run.targets.iter().all(|g| g.seen));
+    }
+
+    /// 구조 물품 투하: 바람 없이 정지 상태면 바로 아래, 바람이 불면 바람 쪽으로 밀린다. 물품은 2개
+    #[test]
+    fn drop_falls_and_drifts_with_wind() {
+        let mut run = SearchRun::new(test_map(), 1);
+        let t0 = run.targets[0].pos;
+        let d = run
+            .drop(
+                0.0,
+                DVec3::new(t0[0], t0[1], 20.0),
+                DVec3::ZERO,
+                DVec3::ZERO,
+            )
+            .unwrap();
+        assert!(
+            d.ok && d.dist < 0.1,
+            "바로 위에서 떨어뜨리면 그 자리: {}",
+            d.dist
+        );
+        assert!(
+            d.fall_s > 1.9 && d.fall_s < 3.0,
+            "20m 낙하 약 2초+: {}",
+            d.fall_s
+        );
+        let d2 = run
+            .drop(
+                0.0,
+                DVec3::new(t0[0], t0[1], 20.0),
+                DVec3::ZERO,
+                DVec3::new(5.0, 0.0, 0.0),
+            )
+            .unwrap();
+        assert!(
+            d2.at[0] - t0[0] > 1.0,
+            "동쪽 바람 5m/s에 밀림: {}",
+            d2.at[0] - t0[0]
+        );
+        assert!(
+            run.drop(0.0, DVec3::new(0.0, 0.0, 20.0), DVec3::ZERO, DVec3::ZERO)
+                .is_none(),
+            "물품 2개뿐"
+        );
+        assert_eq!(run.stats().kits_left, 0);
     }
 }

@@ -35,6 +35,40 @@ pub enum Path {
     },
     /// 제자리 기수 전환
     Yaw { from_deg: f64, to_deg: f64 },
+    /// 이어진 곡선(FPV 레이싱 선): 점들을 잇는 길을 한 번에 달린다(처음에만 가속, 끝에만 감속). 기수는 진행 방향
+    Route { pts: Vec<[f64; 3]> },
+}
+
+/// 곡선 경로: 점마다 시작에서 잰 거리
+fn route_lengths(pts: &[[f64; 3]]) -> Vec<f64> {
+    let mut acc = vec![0.0];
+    for w in pts.windows(2) {
+        acc.push(acc.last().unwrap() + dist3(w[0], w[1]));
+    }
+    acc
+}
+
+/// 곡선 경로 위 거리 d의 자리와 단위 진행 방향
+fn route_at(pts: &[[f64; 3]], lens: &[f64], d: f64) -> ([f64; 3], [f64; 3]) {
+    let n = pts.len();
+    if n < 2 {
+        return (pts.first().copied().unwrap_or([0.0; 3]), [0.0, 1.0, 0.0]);
+    }
+    let d = d.clamp(0.0, lens[n - 1]);
+    let i = match lens.binary_search_by(|x| x.total_cmp(&d)) {
+        Ok(i) => i.min(n - 2),
+        Err(i) => i.saturating_sub(1).min(n - 2),
+    };
+    let l = (lens[i + 1] - lens[i]).max(1e-9);
+    let f = (d - lens[i]) / l;
+    let (a, b) = (pts[i], pts[i + 1]);
+    let pos = [
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+    ];
+    let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
+    (pos, u)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +101,9 @@ pub struct Segment {
     /// 수색 데모: 이 구간을 시작할 때 발견 보고(화면 가운데 조준점)
     #[serde(default)]
     pub report: bool,
+    /// 수색 데모: 이 구간을 시작할 때 구조 물품 투하
+    #[serde(default)]
+    pub drop: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +179,7 @@ struct Builder {
     spray: bool,
     camera: Option<[f64; 3]>,
     report: bool,
+    drop: bool,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -160,7 +198,7 @@ fn maneuver_call(id: &str) -> Option<&'static str> {
 }
 
 fn is_translation(p: &Path) -> bool {
-    matches!(p, Path::Line { .. } | Path::Arc { .. })
+    matches!(p, Path::Line { .. } | Path::Arc { .. } | Path::Route { .. })
 }
 
 /// 구호를 따로 정하지 않은 구간의 기본 구호
@@ -242,6 +280,7 @@ impl Builder {
             spray: self.spray,
             camera: self.camera,
             report: std::mem::take(&mut self.report),
+            drop: std::mem::take(&mut self.drop),
         });
         self.t += duration;
         self.pos = end;
@@ -636,6 +675,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         spray: false,
         camera: None,
         report: false,
+        drop: false,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -727,6 +767,19 @@ pub enum DemoOp {
         #[serde(default)]
         label: Option<String>,
     },
+    /// FPV 레이싱 선: 점들을 매끄럽게 이은 길을 멈추지 않고 달린다(기수는 진행 방향)
+    Route {
+        pts: Vec<[f64; 3]>,
+        #[serde(default)]
+        speed: Option<f64>,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    /// 수색 데모: 제자리에서 구조 물품 투하
+    Drop {
+        #[serde(default)]
+        label: Option<String>,
+    },
     /// 기수 방위(도, 0 = 전방, 오른쪽 +)
     Yaw {
         deg: f64,
@@ -794,6 +847,7 @@ pub fn lesson_course(
         spray: false,
         camera: None,
         report: false,
+        drop: false,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -821,6 +875,8 @@ pub fn lesson_course(
             | DemoOp::Yaw { label, .. }
             | DemoOp::Fly { label, .. }
             | DemoOp::Report { label }
+            | DemoOp::Drop { label }
+            | DemoOp::Route { label, .. }
             | DemoOp::Land { label } => label.clone(),
             _ => None,
         };
@@ -838,6 +894,39 @@ pub fn lesson_course(
                 bd.call = Some(String::new());
                 bd.report = true;
                 bd.hover(2.5, &txt(label, "발견 보고"));
+            }
+            DemoOp::Route { pts, speed, label } => {
+                bd.maneuver = "lesson".into();
+                bd.note = note;
+                bd.call = Some(String::new());
+                let mut all = vec![bd.pos];
+                all.extend(pts.iter().copied());
+                let lens = route_lengths(&all);
+                let total = *lens.last().unwrap_or(&0.0);
+                let v = speed.unwrap_or(c.v);
+                let end = *all.last().unwrap();
+                let (_, u) = route_at(&all, &lens, total);
+                let end_heading = if u[0].hypot(u[1]) > 1e-6 {
+                    u[0].atan2(u[1]).to_degrees()
+                } else {
+                    bd.heading
+                };
+                bd.push(
+                    &txt(label, "레이싱 선"),
+                    Path::Route { pts: all },
+                    trapezoid_time(total, v),
+                    v,
+                    false,
+                    end,
+                    end_heading,
+                );
+            }
+            DemoOp::Drop { label } => {
+                bd.maneuver = "lesson".into();
+                bd.note = note;
+                bd.call = Some(String::new());
+                bd.drop = true;
+                bd.hover(3.0, &txt(label, "구조 물품 투하"));
             }
             DemoOp::Takeoff { alt, label } => {
                 bd.maneuver = "takeoff".into();
@@ -1020,6 +1109,24 @@ impl Course {
                 rp.vel = [tx * v, ty * v, 0.0];
                 rp.heading_deg = arc_heading(phi, dir > 0.0);
                 rp.yaw_rate_dps = dir * (v / radius).to_degrees();
+            }
+            Path::Route { pts } => {
+                let lens = route_lengths(pts);
+                let total = *lens.last().unwrap_or(&0.0);
+                let (d, v) = trapezoid(tau, total, s.speed);
+                let (pos, u) = route_at(pts, &lens, d);
+                rp.pos = pos;
+                rp.vel = [u[0] * v, u[1] * v, u[2] * v];
+                if u[0].hypot(u[1]) > 1e-6 {
+                    rp.heading_deg = u[0].atan2(u[1]).to_degrees();
+                    // 조금 앞 방향과 견주어 기수 각속도(곡선을 따라 미리 돌린다)
+                    let ahead = (v * 0.2).max(0.3);
+                    let (_, u2) = route_at(pts, &lens, d + ahead);
+                    if u2[0].hypot(u2[1]) > 1e-6 && v > 0.1 {
+                        let dh = wrap_deg(u2[0].atan2(u2[1]).to_degrees() - rp.heading_deg);
+                        rp.yaw_rate_dps = dh / (ahead / v);
+                    }
+                }
             }
             Path::Yaw { from_deg, to_deg } => {
                 // 앞뒤 0.5초는 정지, 가운데는 일정 각속도

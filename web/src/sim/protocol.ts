@@ -121,7 +121,7 @@ export type ToWorker =
   /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
   | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
   /** FPV 코스 전체 데모: 코스에서 데모 동작을 만들어 수업 데모처럼 난다 */
-  | { type: "fpvDemo"; courseJson: string; laps: number; speed: number }
+  | { type: "fpvDemo"; courseJson: string; laps: number; speed: number; racing?: boolean }
   | { type: "fpvLaps" }
   /** 수색·구조 켜기(나무 = 장애물, seed로 대상 자리)·끄기 */
   | { type: "search"; on: boolean; mapJson?: string; seed?: number; terrainSeed?: number; start: [number, number] }
@@ -132,11 +132,15 @@ export type ToWorker =
   /** 수색 지형(높이·물·나무)을 "searchTerrain"으로 */
   | { type: "searchTerrain" }
   | { type: "searchReport" }
+  | { type: "searchDrop" }
   | { type: "reconReport" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
-  | { type: "reconCamera"; pitch: number; zoom: number }
+  | { type: "reconCamera"; pitch: number; zoom: number; thermal: boolean }
+  | { type: "reconNight"; on: boolean }
+  /** 선회(오빗): 정찰이면 짐벌 조준점 둘레(없으면 x, y) */
+  | { type: "orbit"; on: boolean; x: number; y: number }
   | { type: "reconAnswer"; poi: number; q: number; choice: number }
   | { type: "reconStats" }
   | { type: "sprayGrid" }
@@ -202,6 +206,8 @@ export type FromWorker =
   | { type: "reconStats"; stats: ReconStats | null }
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }
+  /** 구조 물품 투하 결과(남은 물품이 없으면 null) */
+  | { type: "searchDrop"; drop: SearchDrop | null }
   /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
   | { type: "reconReport"; result: number }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
@@ -342,6 +348,8 @@ export interface CourseSegment {
   camera?: [number, number, number] | null;
   /** 수색 데모: 구간을 시작할 때 발견 보고 */
   report?: boolean;
+  /** 수색 데모: 이 구간을 시작할 때 구조 물품 투하 */
+  drop?: boolean;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */
@@ -417,6 +425,10 @@ export const RECON = {
   /** 임무 시간(s), 오보 수 */
   elapsed: 14,
   falseReports: 15,
+  /** 선회 켜짐, 선회 반지름(m), 야간 */
+  orbitOn: 16,
+  orbitR: 17,
+  night: 18,
 } as const;
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */
@@ -441,6 +453,8 @@ export interface ReconStats {
     found?: boolean;
     found_t?: number | null;
     t_start?: number;
+    /** 찾은 뒤 화면에 담아 둔(추적한) 시간(s) */
+    track_s?: number;
   }[];
   /** 맞힌 문항 수 / 전체 문항 수 */
   correct_n?: number;
@@ -448,6 +462,9 @@ export interface ReconStats {
   /** 발견한 상황 수, 오보 수 */
   found_n?: number;
   false_reports?: number;
+  /** 선회(오빗)로 난 시간(s), 야간 */
+  orbit_s?: number;
+  night?: boolean;
   battery_pct: number;
   used_wh: number;
   landed_home: boolean;
@@ -499,6 +516,20 @@ export interface SearchStats {
     seen: boolean;
   }[];
   reports: { t: number; aim: [number, number]; target: number | null }[];
+  /** 구조 물품 투하, 남은 물품 수 */
+  drops?: SearchDrop[];
+  kits_left?: number;
+}
+
+/** crates/sim-core/src/search.rs 의 Drop */
+export interface SearchDrop {
+  t: number;
+  from: [number, number, number];
+  at: [number, number, number];
+  fall_s: number;
+  target: number | null;
+  dist: number;
+  ok: boolean;
 }
 
 /** WasmSim.fpv_state() 칸 순서 */
@@ -511,6 +542,10 @@ export const FPV = {
   lapTime: 5,
   best: 6,
   finished: 7,
+  /** 배터리(4S 1300mAh): 전압(V, 부하), 쓴 용량(mAh), 남은 양(%) */
+  volts: 8,
+  mah: 9,
+  battery: 10,
 } as const;
 
 /** WasmSim.fpv_laps() */

@@ -106,6 +106,90 @@ impl FpvCourse {
         v
     }
 
+    /// 레이싱 선 데모: 게이트마다 앞 4m·가운데·뒤 4m를 잇고(기둥은 돌아가며), 그 점들을 매끄러운 곡선(Catmull-Rom)으로
+    /// 다듬어 `laps`바퀴를 멈추지 않고 달린다(기수는 진행 방향, 처음에만 가속·끝에만 감속). 끝나면 출발점에 착륙.
+    pub fn racing_ops(&self, laps: u32, speed: f64) -> Vec<crate::course::DemoOp> {
+        use crate::course::DemoOp;
+        let mut ops = vec![DemoOp::Start {
+            at: String::new(),
+            heading: self.start_heading_deg,
+            xy: Some(self.start),
+            z: 0.0,
+        }];
+        let Some(g0) = self.gates.first() else {
+            return ops;
+        };
+        let z_of = |g: &Gate| (g.center[2] - 0.05).max(0.5);
+        ops.push(DemoOp::Takeoff {
+            alt: z_of(g0),
+            label: Some("출발 게이트 높이까지 상승".into()),
+        });
+        let obstacles = self.obstacles();
+        let n = self.gates.len();
+        let order: Vec<usize> = (0..laps.max(1))
+            .flat_map(|_| 0..n)
+            .chain(std::iter::once(0))
+            .collect();
+        let mut keys: Vec<[f64; 3]> = vec![[self.start[0], self.start[1], z_of(g0)]];
+        for &i in &order {
+            let g = &self.gates[i];
+            let (c, nrm, z) = (g.c(), g.normal(), z_of(g));
+            for p in [c - nrm * 5.0, c, c + nrm * 5.0] {
+                let to = [p.x, p.y, z];
+                let from = *keys.last().unwrap();
+                keys.extend(detour(&obstacles, from, to));
+                keys.push(to);
+            }
+        }
+        // Catmull-Rom: 점 사이를 6조각으로(게이트 앞·가운데·뒤 점은 그대로 지난다)
+        let mut pts = vec![];
+        for i in 0..keys.len().saturating_sub(1) {
+            let p0 = keys[i.saturating_sub(1)];
+            let (p1, p2) = (keys[i], keys[i + 1]);
+            let p3 = keys[(i + 2).min(keys.len() - 1)];
+            for k in 1..=6 {
+                let t = k as f64 / 6.0;
+                let (t2, t3) = (t * t, t * t * t);
+                let mut q = [0.0; 3];
+                for d in 0..3 {
+                    q[d] = 0.5
+                        * (2.0 * p1[d]
+                            + (-p0[d] + p2[d]) * t
+                            + (2.0 * p0[d] - 5.0 * p1[d] + 4.0 * p2[d] - p3[d]) * t2
+                            + (-p0[d] + 3.0 * p1[d] - 3.0 * p2[d] + p3[d]) * t3);
+                }
+                pts.push(q);
+            }
+        }
+        ops.push(DemoOp::Route {
+            pts,
+            speed: Some(speed),
+            label: Some(format!(
+                "레이싱 선 {}바퀴 — 게이트 사이를 멈추지 않고, 곡선은 미리 돌며",
+                laps.max(1)
+            )),
+        });
+        let last = *keys.last().unwrap();
+        for via in detour(&obstacles, last, [self.start[0], self.start[1], last[2]]) {
+            ops.push(DemoOp::Fly {
+                to: via,
+                speed: Some(4.0),
+                face: true,
+                label: Some("기둥을 피해 돌아가기".into()),
+            });
+        }
+        ops.push(DemoOp::Fly {
+            to: [self.start[0], self.start[1], last[2]],
+            speed: Some(4.0),
+            face: true,
+            label: Some("출발점 상공으로".into()),
+        });
+        ops.push(DemoOp::Land {
+            label: Some("착륙".into()),
+        });
+        ops
+    }
+
     /// 코스 전체 데모(수업 데모 동작): 출발 → 이륙 → 게이트마다 앞 3m에서 기수를 맞추고 문을 지나 2m 뒤로
     /// → `laps`바퀴 → 출발 게이트를 지나 출발점에 착륙. 두 점 사이가 기둥에 막히면 옆으로 돌아간다.
     pub fn demo_ops(&self, laps: u32, speed: f64) -> Vec<crate::course::DemoOp> {
@@ -236,10 +320,61 @@ pub fn detour(obstacles: &[Obstacle], a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]>
     vec![]
 }
 
+/// FPV 배터리: 4S 1300mAh 리포(약 19Wh). 추력으로 쓰는 전력만큼 줄고, 전류가 크면 전압이 처진다(내부 저항).
+#[derive(Debug, Clone, Serialize)]
+pub struct FpvBattery {
+    pub wh: f64,
+    pub used_wh: f64,
+    /// 쓴 용량(mAh), 지금 전류(A), 지금 전압(V, 부하 걸린)
+    pub mah: f64,
+    pub amps: f64,
+    pub volts: f64,
+}
+
+/// 셀 수, 팩 내부 저항(Ω), 영상·비행제어기·수신기 전력(W)
+pub const FPV_CELLS: f64 = 4.0;
+const FPV_R_PACK: f64 = 0.06;
+pub const FPV_ELECTRONICS_W: f64 = 8.0;
+/// 경고 전압(셀당, 부하): 이 아래면 착륙
+pub const FPV_LOW_CELL_V: f64 = 3.5;
+
+impl Default for FpvBattery {
+    fn default() -> Self {
+        Self {
+            wh: 19.2,
+            used_wh: 0.0,
+            mah: 0.0,
+            amps: 0.0,
+            volts: FPV_CELLS * 4.2,
+        }
+    }
+}
+
+impl FpvBattery {
+    /// 남은 양(0~1)
+    pub fn soc(&self) -> f64 {
+        (1.0 - self.used_wh / self.wh).clamp(0.0, 1.0)
+    }
+    /// 쉬고 있을 때 셀 전압: 가득 4.2V, 다 쓰면 3.3V(가운데 대체로 평평)
+    pub fn rest_cell_v(&self) -> f64 {
+        let s = self.soc();
+        3.3 + 0.55 * s + 0.35 * s.powi(3)
+    }
+    pub fn drain(&mut self, power_w: f64, dt: f64) {
+        let voc = FPV_CELLS * self.rest_cell_v();
+        self.amps = power_w / voc.max(1.0);
+        self.volts = voc - self.amps * FPV_R_PACK;
+        self.used_wh += power_w * dt / 3600.0;
+        self.mah += self.amps * dt / 3.6;
+    }
+}
+
 /// 한 번의 코스 비행 기록
 #[derive(Debug, Clone, Serialize)]
 pub struct FpvRun {
     pub course: FpvCourse,
+    /// 배터리(4S 1300mAh)
+    pub battery: FpvBattery,
     /// 다음에 지나야 할 게이트
     pub next: usize,
     /// 지금 랩을 시작한 시각(출발 게이트를 지나기 전이면 None)
@@ -263,6 +398,7 @@ impl FpvRun {
             splits: vec![],
             finished: false,
             last: None,
+            battery: FpvBattery::default(),
         }
     }
 
@@ -312,7 +448,7 @@ impl FpvRun {
     }
 
     /// 화면용 상태: [다음 게이트, 게이트 수, 마친 랩, 목표 랩, 지금 랩 시간(s, 출발 전 -1), 최고 랩(-1), 끝남]
-    pub fn state(&self, t: f64) -> [f64; 7] {
+    pub fn state(&self, t: f64) -> [f64; 10] {
         [
             self.next as f64,
             self.course.gates.len() as f64,
@@ -321,6 +457,9 @@ impl FpvRun {
             self.lap_start.map_or(-1.0, |t0| t - t0),
             self.best().unwrap_or(-1.0),
             if self.finished { 1.0 } else { 0.0 },
+            self.battery.volts,
+            self.battery.mah,
+            self.battery.soc() * 100.0,
         ]
     }
 }
@@ -452,6 +591,89 @@ mod tests {
             let course = FpvCourse::from_json(json).unwrap();
             let ops = course.demo_ops(1, 4.0);
             let demo = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+            let mut sim = fpv_sim();
+            sim.arm(false);
+            sim.obstacles = course.obstacles();
+            sim.fpv = Some(FpvRun::new(course.clone()));
+            let mut pilot = DemoPilot::new(demo);
+            while !pilot.finished() {
+                let k = pilot.step(&sim, crate::sim::DT);
+                sim.set_sticks(k);
+                sim.step();
+            }
+            let run = sim.fpv.as_ref().unwrap();
+            assert!(
+                !sim.state.crashed && sim.damage.events.is_empty(),
+                "{}: 충돌 {:?}",
+                course.id,
+                sim.damage.events
+            );
+            assert_eq!(run.laps.len(), 1, "{}: 다음 게이트 {}", course.id, run.next);
+        }
+    }
+
+    /// FPV 배터리: 제자리 비행은 몇 분, 전류가 크면 전압이 처지고, 다 쓰면 공중에서 모터가 멈춰 추락
+    #[test]
+    fn fpv_battery_drains_sags_and_cuts_out() {
+        let mut b = FpvBattery::default();
+        assert!((b.rest_cell_v() - 4.2).abs() < 1e-9);
+        b.drain(100.0, 0.001);
+        let v_light = b.volts;
+        b.drain(600.0, 0.001);
+        assert!(
+            b.volts < v_light - 0.5,
+            "큰 전류에 전압 처짐: {} → {}",
+            v_light,
+            b.volts
+        );
+        let mut sim = fpv_sim();
+        sim.fpv = Some(FpvRun::new(test_course()));
+        sim.set_sticks(sticks(0.6, 0.0));
+        for _ in 0..1500 {
+            sim.step();
+        }
+        sim.set_sticks(sticks(0.0, 0.0));
+        let before = sim.fpv.as_ref().unwrap().battery.used_wh;
+        for _ in 0..10_000 {
+            sim.step();
+        }
+        let wh = sim.fpv.as_ref().unwrap().battery.used_wh - before;
+        let minutes = 19.2 / (wh * 6.0) / 60.0 * 60.0;
+        assert!(minutes > 3.0 && minutes < 15.0, "제자리 비행 {minutes}분");
+        sim.fpv.as_mut().unwrap().battery.used_wh = 19.19;
+        for _ in 0..3000 {
+            sim.step();
+        }
+        assert!(
+            sim.state.crashed || sim.state.on_ground,
+            "배터리를 다 쓰면 떨어진다"
+        );
+    }
+
+    /// 레이싱 선 데모: 4개 코스에서 멈추지 않고(8m/s) 게이트를 모두 지나 1랩, 부딪히지 않고, 게이트마다 멈추는 데모보다 빠르다
+    #[test]
+    fn racing_line_demo_is_continuous_and_clean() {
+        use crate::course::{lesson_course, CourseOptions};
+        use crate::pilot::DemoPilot;
+        let rules = crate::rules::test_rules();
+        for json in [
+            include_str!("../../../maps/fpv-1-intro.json"),
+            include_str!("../../../maps/fpv-2-basic.json"),
+            include_str!("../../../maps/fpv-3-mid.json"),
+            include_str!("../../../maps/fpv-4-adv.json"),
+        ] {
+            let course = FpvCourse::from_json(json).unwrap();
+            let demo = lesson_course(&rules, &course.racing_ops(1, 4.5), CourseOptions::default())
+                .unwrap();
+            let slow =
+                lesson_course(&rules, &course.demo_ops(1, 4.0), CourseOptions::default()).unwrap();
+            assert!(
+                demo.duration() < slow.duration() * 0.7,
+                "{}: {} vs {}",
+                course.id,
+                demo.duration(),
+                slow.duration()
+            );
             let mut sim = fpv_sim();
             sim.arm(false);
             sim.obstacles = course.obstacles();

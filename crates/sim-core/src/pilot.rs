@@ -139,7 +139,30 @@ impl DemoPilot {
                 (acc.dot(right) / GRAVITY).atan() / max_tilt,
             )
         };
+        // 레이싱 선(곡선 경로): 숙련된 FPV 레이서처럼 늦지 않게, 계획 가속도 + 위치·속도 오차를 곧바로 고친다
+        let racing = matches!(
+            self.course.segments[r.segment].path,
+            crate::course::Path::Route { .. }
+        );
         let (pitch, roll) = match sim.effective_mode() {
+            FlightMode::Atti | FlightMode::Acro if racing => {
+                let vel_at = |t: f64| {
+                    let q = self.course.sample(t.max(0.0));
+                    DVec2::new(q.vel[0], q.vel[1])
+                };
+                let acc_plan = (vel_at(r.t + 0.05) - vel_at(r.t - 0.05)) / 0.1;
+                let e = DVec2::new(r.pos[0], r.pos[1]) - s.position.truncate();
+                let ev = DVec2::new(r.vel[0], r.vel[1]) - s.velocity.truncate();
+                let cda = 0.5 * (a.aero.drag_area_m2[0] + a.aero.drag_area_m2[1]);
+                let v = s.velocity.truncate();
+                let drag = (v * (0.5 * AIR_DENSITY * cda * v.length())
+                    + v * (a.aero.rotor_drag_coeff * a.mass_kg * GRAVITY))
+                    / a.mass_kg;
+                self.integral = DVec2::ZERO;
+                self.seen.clear();
+                let acc = (acc_plan + drag + e * 8.0 + ev * 5.0).clamp_length_max(1.2 * GRAVITY);
+                tilt_stick(acc)
+            }
             FlightMode::Atti | FlightMode::Acro => {
                 self.atti_hand(sim, &r, dt, skid_alt, tilt_stick)
             }

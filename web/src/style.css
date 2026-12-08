@@ -2321,3 +2321,14 @@ tr.comment-row td {
   font-size: 11px;
   padding: 0 4px;
 }
+
+/* FPV OSD: 전압이 낮으면 빨갛게 깜빡임(실제 OSD 경고처럼) */
+.fpv-osd .osd-warn {
+  color: #ff5a4a;
+  animation: osd-blink 0.8s steps(2, start) infinite;
+}
+@keyframes osd-blink {
+  to {
+    visibility: hidden;
+  }
+}
