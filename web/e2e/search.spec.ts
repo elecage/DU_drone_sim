@@ -63,3 +63,19 @@ test("수색·구조: 발견 보고(오보), 짐벌·줌, 본 면적, 결과와 
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
   await expect(page.locator(".panel.hud")).toContainText("임시 1종 방제기", { timeout: 20_000 });
 });
+
+test("수색 무작위 지형: 켜면 새 수색마다 지형이 바뀌고, 산림에는 등산로가 있다", async ({ page, errors }) => {
+  void errors;
+  test.setTimeout(240_000);
+  await page.addInitScript(() => localStorage.setItem("du-drone-sim.search.random", "1"));
+  await open(page);
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "수색·구조 시작" }).click();
+  await expect(page.getByLabel("수색 상태")).toContainText("찾음 0/", { timeout: 20_000 });
+  await page.getByRole("button", { name: /지형:/ }).click();
+  const maps = page.getByRole("dialog", { name: "수색 지형 고르기" });
+  await expect(maps.getByRole("checkbox", { name: /무작위 지형/ })).toBeChecked();
+  await maps.locator("li", { hasText: "산림" }).getByRole("button", { name: "이 지형으로" }).click();
+  await page.getByRole("button", { name: "🔄 새 수색" }).click();
+  await expect(page.locator(".toasts")).toContainText("지형과 실종자 자리가 바뀌었습니다");
+});

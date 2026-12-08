@@ -121,7 +121,14 @@ impl WasmSim {
     }
 
     /// 수색·구조: 나무를 장애물로 두고 `seed`로 대상 자리를 골라 새 수색을 시작한다
-    pub fn search_setup(&mut self, map_json: &str, seed: u32) -> Result<(), JsError> {
+    /// `terrain_seed`가 0이 아니면 무작위 지형: 그 seed로 생김새(산 높이·능선·강/절벽 쪽)까지 바꾼다.
+    /// 출발점 둘레에 물·나무가 있으면 다음 seed로 다시 만든다
+    pub fn search_setup(
+        &mut self,
+        map_json: &str,
+        seed: u32,
+        terrain_seed: u32,
+    ) -> Result<(), JsError> {
         let map = sim_core::search::SearchMap::from_json(map_json)?;
         self.obstacles = map.obstacles();
         self.sim.obstacles = self.obstacles.clone();
@@ -129,7 +136,21 @@ impl WasmSim {
         let terrain = map.terrain.as_ref().map(|spec| {
             let mut spec = spec.clone();
             spec.start = map.start;
-            self.terrain_for(&spec)
+            if terrain_seed == 0 {
+                return self.terrain_for(&spec);
+            }
+            spec.vary = true;
+            let mut t = None;
+            for k in 0..12u64 {
+                spec.seed = terrain_seed as u64 + k * 7919;
+                let cand = self.terrain_for(&spec);
+                let ok = cand.start_safe(map.start[0], map.start[1]);
+                t = Some(cand);
+                if ok {
+                    break;
+                }
+            }
+            t.expect("지형")
         });
         self.sim.terrain = terrain.clone();
         // 새 수색: 지형 시간(밀물)을 처음부터
@@ -150,7 +171,7 @@ impl WasmSim {
         self.sim.terrain = None;
     }
 
-    /// 지형(JSON, 수색·산림 방제): {kind, x0, y0, cell, nx, ny, water: {level0, rise_mps, max_level} | null,
+    /// 지형(JSON, 수색·산림 방제): {kind, x0, y0, cell, nx, ny, water: {level0, rise_mps, max_level} | null, trails: [[[x, y]…]…],
     /// trees: [[x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무·2 피해목)]]}. 지형이 없으면 null
     pub fn search_terrain(&self) -> Result<String, JsError> {
         match self.sim.terrain.as_deref() {
@@ -159,6 +180,7 @@ impl WasmSim {
                 "x0": t.x0, "y0": t.y0, "cell": t.cell, "nx": t.nx, "ny": t.ny,
                 "water": t.water,
                 "trees": t.trees.iter().map(|r| [r.x, r.y, r.base, r.height, r.crown_r, r.crown_bottom, r.kind as f64]).collect::<Vec<_>>(),
+                "trails": t.trails,
             }))?),
             None => Ok("null".into()),
         }

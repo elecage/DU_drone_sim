@@ -20,6 +20,8 @@ export interface MissionContext {
   /** 수색: 지도 id, 실종자 자리 seed, 환경 */
   searchMap?: string;
   searchSeed?: number;
+  /** 수색: 무작위 지형 seed(없거나 0이면 지도에 정해진 지형) */
+  searchTerrainSeed?: number;
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */
   sprayGrid?: { info: SprayGridInfo; grid: number[]; targetLpha: number };

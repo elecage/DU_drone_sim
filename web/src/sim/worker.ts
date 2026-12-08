@@ -198,7 +198,7 @@ async function handle(msg: ToWorker) {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });
         if (msg.on) {
-          sim.search_setup(msg.mapJson ?? "", msg.seed ?? 1);
+          sim.search_setup(msg.mapJson ?? "", msg.seed ?? 1, msg.terrainSeed ?? 0);
           searchOn = true;
         } else {
           sim.search_off();

@@ -7,11 +7,16 @@ export function SearchMaps({
   maps,
   current,
   onChoose,
+  random,
+  onRandom,
   onClose,
 }: {
   maps: SearchMap[];
   current: SearchMap;
   onChoose: (m: SearchMap) => void;
+  /** 무작위 지형: 새 수색마다 지형(산 높이·능선·강/절벽 쪽·나무·등산로)도 바뀐다 */
+  random: boolean;
+  onRandom: (on: boolean) => void;
   onClose: () => void;
 }) {
   return (
@@ -20,6 +25,13 @@ export function SearchMaps({
         <strong>🗺 수색 지형</strong>
         <span className="muted small">우리나라에서 수색이 많은 곳</span>
         <button onClick={onClose}>닫기</button>
+      </div>
+      <label className="choice">
+        <input type="checkbox" checked={random} onChange={(e) => onRandom(e.target.checked)} /> 🎲 무작위 지형 — 새
+        수색마다 지형(산 높이·능선·강과 절벽 쪽·나무·등산로)과 실종자 자리가 바뀝니다
+      </label>
+      <div className="muted small">
+        끄면 지형마다 정해진 땅에서 실종자 자리만 바뀝니다(평가처럼 같은 조건으로 비교할 때).
       </div>
       <ul className="fpv-course-list">
         {maps.map((m) => (

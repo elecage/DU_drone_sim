@@ -193,6 +193,23 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: Terrai
     const f = contour ? 0.75 : k2;
     return [Math.min(255, br * f), Math.min(255, bg * f), Math.min(255, bb * f), 255];
   });
+  // 등산로: 흙색 점선
+  if (t.trails?.length) {
+    ctx.save();
+    ctx.strokeStyle = "#d8c08a";
+    ctx.lineWidth = Math.max(1.5, v.scale * 1.6);
+    ctx.setLineDash([6, 4]);
+    for (const tr of t.trails) {
+      ctx.beginPath();
+      tr.forEach(([x, y], i) => {
+        const [px, py] = v.px(x, y);
+        if (i) ctx.lineTo(px, py);
+        else ctx.moveTo(px, py);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   // 나무(많으면 작게)
   const r = Math.max(1, Math.min(3, v.scale * 1.5));
   ctx.globalAlpha = 0.85;

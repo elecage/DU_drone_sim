@@ -275,6 +275,8 @@ const weekKey = (id: ScenarioId) =>
 // 수색 지형 4가지(우리나라 수색 현장): 강·해안가·갯벌·산림
 const SEARCH_MAPS = [searchRiver, searchCoast, searchTidal, searchForest] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
+/** 무작위 지형 켬/끔("0"이면 끔) */
+const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
 const searchMapById = (id: string | null | undefined) => SEARCH_MAPS.find((m) => m.id === id);
 const ZOOMS = [1, 2, 4];
 
@@ -538,6 +540,14 @@ export default function App() {
   const [searchCover, setSearchCover] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const searchSeedRef = useRef(1);
+  /** 무작위 지형 seed(0이면 지도에 정해진 지형). 새 수색마다 실종자 자리와 함께 바꾼다 */
+  const searchTerrainSeedRef = useRef(0);
+  const [searchRandom, setSearchRandomState] = useState(() => localStorage.getItem(SEARCH_RANDOM_KEY) !== "0");
+  const searchRandomRef = useRef(searchRandom);
+  const rollSearch = () => {
+    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    searchTerrainSeedRef.current = searchRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0;
+  };
   const searchTargetsKey = useRef("");
   const searchKeyRef = useRef<(code: string) => boolean>(() => false);
   // ── FPV 비행 ──
@@ -2026,7 +2036,7 @@ export default function App() {
       const tm = searchModeRef.current ? searchMapById(w.setup.terrain) : undefined;
       if (tm && tm.id !== searchMapRef.current.id) chooseSearchMap(tm);
       else if (searchModeRef.current && opts.fresh) {
-        searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+        rollSearch();
         searchTargetsKey.current = "";
         // 지난 자리의 수색 기록은 버린다(데모가 옛 자리로 가지 않게)
         setSearchStats(null);
@@ -2035,7 +2045,11 @@ export default function App() {
           JSON.stringify(searchMapRef.current),
           searchSeedRef.current,
           searchMapRef.current.start,
+          searchTerrainSeedRef.current,
         );
+        // 무작위 지형: 새 지형(높이·나무·등산로)을 다시 받는다
+        searchTerrainRef.current = null;
+        simRef.current?.searchTerrain();
         simRef.current?.searchCamera(45, 1);
         sceneRef.current?.search?.reveal(null);
         setRevealed(false);
@@ -2736,10 +2750,15 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
-    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    rollSearch();
     searchTargetsKey.current = "";
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
-    simRef.current?.searchOn(JSON.stringify(searchMapRef.current), searchSeedRef.current, searchMapRef.current.start);
+    simRef.current?.searchOn(
+      JSON.stringify(searchMapRef.current),
+      searchSeedRef.current,
+      searchMapRef.current.start,
+      searchTerrainSeedRef.current,
+    );
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.enterSearch(searchMapRef.current);
     searchTerrainRef.current = null;
@@ -2820,12 +2839,12 @@ export default function App() {
       cancelBriefing();
       simRef.current?.demo(false);
     }
-    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    rollSearch();
     searchTargetsKey.current = "";
     setSearchStats(null);
     searchStatsRef.current = null;
     searchSeenRef.current = null;
-    simRef.current?.searchOn(JSON.stringify(m), searchSeedRef.current, m.start);
+    simRef.current?.searchOn(JSON.stringify(m), searchSeedRef.current, m.start, searchTerrainSeedRef.current);
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.enterSearch(m);
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
@@ -2841,16 +2860,23 @@ export default function App() {
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
   };
   const newSearch = () => {
-    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    rollSearch();
     searchTargetsKey.current = "";
-    simRef.current?.searchOn(JSON.stringify(searchMapRef.current), searchSeedRef.current, searchMapRef.current.start);
+    simRef.current?.searchOn(
+      JSON.stringify(searchMapRef.current),
+      searchSeedRef.current,
+      searchMapRef.current.start,
+      searchTerrainSeedRef.current,
+    );
+    searchTerrainRef.current = null;
+    simRef.current?.searchTerrain();
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.search?.reveal(null);
     setRevealed(false);
     setSearchResult(false);
     resetMission();
     setTimeout(() => simRef.current?.searchGrid(), 300);
-    toastRef.current("새 수색 — 실종자가 다른 자리에 있습니다", "info");
+    toastRef.current("새 수색 — 지형과 실종자 자리가 바뀌었습니다", "info");
   };
   const showSearchResult = (on: boolean) => {
     if (on) simRef.current?.searchGrid();
@@ -2977,6 +3003,7 @@ export default function App() {
               fpvCourse: sc === "fpv" ? fpvCourseRef.current : undefined,
               searchMap: sc === "search" ? searchMapRef.current.id : undefined,
               searchSeed: sc === "search" ? searchSeedRef.current : undefined,
+              searchTerrainSeed: sc === "search" ? searchTerrainSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
             });
       setRecorded(null);
@@ -3122,9 +3149,12 @@ export default function App() {
       if (m.searchEnv) applySearchEnv(m.searchEnv, { quiet: true });
       if (m.searchSeed) {
         searchSeedRef.current = m.searchSeed;
+        // 이 기능 전 기록은 지형 seed가 없다(0 = 지도에 정해진 지형)
+        searchTerrainSeedRef.current = m.searchTerrainSeed ?? 0;
         searchTargetsKey.current = "";
         const sm = searchMapRef.current;
-        simRef.current?.searchOn(JSON.stringify(sm), m.searchSeed, sm.start);
+        searchTerrainRef.current = null;
+        simRef.current?.searchOn(JSON.stringify(sm), m.searchSeed, sm.start, searchTerrainSeedRef.current);
         simRef.current?.searchTerrain();
         setTimeout(() => simRef.current?.searchGrid(), 300);
       }
@@ -4329,6 +4359,13 @@ export default function App() {
           maps={SEARCH_MAPS}
           current={searchMap}
           onChoose={chooseSearchMap}
+          random={searchRandom}
+          onRandom={(on) => {
+            localStorage.setItem(SEARCH_RANDOM_KEY, on ? "1" : "0");
+            searchRandomRef.current = on;
+            setSearchRandomState(on);
+            newSearch();
+          }}
           onClose={() => setSearchMapsOpen(false)}
         />
       )}

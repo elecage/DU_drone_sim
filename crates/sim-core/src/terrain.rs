@@ -41,6 +41,9 @@ pub struct TerrainSpec {
     /// 나무를 심지 않는 곳(임도·밭·마을·계곡)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<Vec<[f64; 2]>>,
+    /// 무작위 지형: seed로 산 높이·능선·강/절벽 쪽 같은 생김새도 바꾼다(끄면 seed는 기복만 바꾼다)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vary: bool,
 }
 
 fn default_seed() -> u64 {
@@ -125,6 +128,9 @@ pub struct Terrain {
     pub trees: Vec<Tree>,
     /// 실종자가 있을 만한 자리(지형마다): [x, y]
     pub candidates: Vec<[f64; 2]>,
+    /// 등산로(산림): 4m 간격 점으로 된 선들. 길 위에는 나무가 없다
+    #[serde(default)]
+    pub trails: Vec<Vec<[f64; 2]>>,
     /// 나무 찾기용 칸(8m)
     #[serde(skip)]
     tree_grid: TreeGrid,
@@ -164,6 +170,65 @@ impl Rng {
     fn range(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.f()
     }
+}
+
+/// 선분 a–b와 점 p 사이 거리
+fn seg_dist(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 1e-9 {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a[0] + t * dx - p[0]).hypot(a[1] + t * dy - p[1])
+}
+
+/// 꺾은선을 `step` m 간격 점으로
+fn densify(pts: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let mut out = vec![];
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let n = ((a[0] - b[0]).hypot(a[1] - b[1]) / step).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let t = k as f64 / n as f64;
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+    }
+    if let Some(&l) = pts.last() {
+        out.push(l);
+    }
+    out
+}
+
+/// 산림 등산로: 계곡 입구(출발점 북쪽)에서 갈지자로 산을 오르는 길과, 중턱을 가로지르는 능선길
+fn forest_trails(spec: &TerrainSpec) -> Vec<Vec<[f64; 2]>> {
+    let mut rng = Rng::new(spec.seed ^ 0x7A11_0A0D);
+    let [x0, _, x1, y1] = spec.bounds;
+    let (sx, sy) = (spec.start[0], spec.start[1]);
+    let lo = x0 + 20.0;
+    let hi = x1 - 20.0;
+    let mut main = vec![[sx, sy + 14.0], [sx + rng.range(-6.0, 6.0), sy + 30.0]];
+    let mut dir = if rng.f() < 0.5 { -1.0 } else { 1.0 };
+    let top = y1 - 25.0;
+    while let Some(&[x, y]) = main.last() {
+        if y >= top {
+            break;
+        }
+        let nx = (x + dir * rng.range(22.0, 42.0)).clamp(lo, hi);
+        let ny = (y + rng.range(20.0, 32.0)).min(top);
+        main.push([nx, ny]);
+        dir = -dir;
+    }
+    // 중턱 능선길: 동서로 가로지르며 조금 굽는다
+    let ym = sy + rng.range(95.0, 140.0);
+    let mut cross = vec![];
+    let n = 8;
+    for k in 0..=n {
+        let x = lo + (hi - lo) * k as f64 / n as f64;
+        cross.push([x, ym + rng.range(-10.0, 10.0)]);
+    }
+    vec![densify(&main, 4.0), densify(&cross, 4.0)]
 }
 
 /// 점이 다각형 둘레(바깥 포함) `d` m 안에 있는지(다각형 꼭짓점 상자로 어림)
@@ -221,6 +286,7 @@ impl Terrain {
             water: None,
             trees: vec![],
             candidates: vec![],
+            trails: vec![],
             tree_grid: TreeGrid::default(),
             obstacles: vec![],
         }
@@ -234,44 +300,67 @@ impl Terrain {
         let seed = spec.seed;
         let kind = spec.kind.as_str();
         let (sx, sy) = (spec.start[0], spec.start[1]);
+        // 무작위 지형(vary): 생김새를 정하는 값들을 seed로 고른다. 아니면 지금까지의 기본값
+        let mut pr = Rng::new(seed ^ 0x7A2B_5EED);
+        let mut pick = |a: f64, b: f64, def: f64| if spec.vary { pr.range(a, b) } else { def };
+        let side = if pick(0.0, 1.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+        let f_peak = pick(32.0, 55.0, 45.0);
+        let f_top = pick(170.0, 240.0, 220.0);
+        let f_ridge = pick(5.0, 13.0, 9.0);
+        let f_wl = pick(28.0, 50.0, 38.0);
+        let f_phase = pick(0.0, std::f64::consts::TAU, 0.0);
+        let f_hills = pick(4.0, 9.0, 6.0);
+        let c_shore = pick(75.0, 115.0, 95.0);
+        let c_cliff = pick(45.0, 70.0, 55.0);
+        let t_amp = pick(15.0, 35.0, 25.0);
+        let t_phase = pick(0.0, std::f64::consts::TAU, 0.0);
+        let r_off = pick(38.0, 48.0, 35.0);
+        let r_amp = pick(8.0, 16.0, 18.0);
+        let r_wl = pick(50.0, 90.0, 70.0);
+        // 해안 절벽·갯벌 둘째 갯골·강이 출발점 어느 쪽인지(side): 동쪽(+1) 또는 서쪽(-1)
+        let mx = move |x: f64| sx + side * (x - sx);
         // 강 물길 가운데 x(y에 따라 굽이침)
-        // 강은 출발점 동쪽 35m쯤을 굽이쳐 흐른다(출발점은 둔치)
-        let river_x = |y: f64| {
-            sx + 35.0 + 18.0 * ((y - sy) / 70.0).sin() + 6.0 * noise(seed + 7, 0.0, y, 40.0)
+        // 강은 출발점 동쪽(또는 서쪽) 35m쯤을 굽이쳐 흐른다(출발점은 둔치)
+        let river_x = move |y: f64| {
+            sx + side
+                * (r_off + r_amp * ((y - sy) / r_wl).sin() + 6.0 * noise(seed + 7, 0.0, y, 40.0))
         };
         let raw = |x: f64, y: f64| -> f64 {
             match kind {
                 "forest" => {
                     // 북쪽으로 오르는 산(최고 약 45m), 동서로 능선·계곡, 출발점 부근은 평평한 계곡 입구
-                    let up = 45.0 * smoothstep(sy + 10.0, sy + 220.0, y);
-                    let ridge = 9.0 * (x / 38.0).cos() * smoothstep(sy + 30.0, sy + 120.0, y);
-                    let hills = 6.0 * noise(seed, x, y, 45.0) + 2.0 * noise(seed + 1, x, y, 14.0);
+                    let up = f_peak * smoothstep(sy + 10.0, sy + f_top, y);
+                    let ridge =
+                        f_ridge * (x / f_wl + f_phase).cos() * smoothstep(sy + 30.0, sy + 120.0, y);
+                    let hills =
+                        f_hills * noise(seed, x, y, 45.0) + 2.0 * noise(seed + 1, x, y, 14.0);
                     let flat = smoothstep(18.0, 40.0, (x - sx).hypot(y - sy));
                     (up + ridge + hills) * flat
                 }
                 "coast" => {
                     // 해안선 y ≈ sy+95(조금 굽음): 남쪽 육지 2~4m, 모래사장, 북쪽 바다(최대 -6m), 동쪽 절벽 언덕
-                    let shore = sy + 95.0 + 10.0 * noise(seed, x, 0.0, 60.0);
+                    let shore = sy + c_shore + 10.0 * noise(seed, x, 0.0, 60.0);
                     let d = shore - y;
                     let land = if d > 0.0 {
                         (0.6 + d * 0.06).min(3.5) + 0.6 * noise(seed + 1, x, y, 20.0)
                     } else {
                         (d * 0.12).max(-6.0) + 0.3 * noise(seed + 2, x, y, 10.0)
                     };
-                    let cliff =
-                        16.0 * smoothstep(sx + 55.0, sx + 75.0, x) * smoothstep(-30.0, 10.0, d);
+                    let cliff = 16.0
+                        * smoothstep(sx + c_cliff, sx + c_cliff + 20.0, mx(x))
+                        * smoothstep(-30.0, 10.0, d);
                     land + cliff
                 }
                 "tidal" => {
                     // 남쪽 제방(+3m) 뒤로 넓은 갯벌(-0.2m 안팎), 굽이진 갯골(-1.5m)
                     let dike = 3.0 * (1.0 - smoothstep(sy + 6.0, sy + 14.0, y));
                     let flat = -0.25 + 0.15 * noise(seed, x, y, 25.0) - 0.004 * (y - sy).max(0.0);
-                    let ch_x =
-                        25.0 * ((y - sy) / 55.0).sin() + 15.0 * noise(seed + 3, 0.0, y, 50.0);
+                    let ch_x = t_amp * ((y - sy) / 55.0 + t_phase).sin()
+                        + 15.0 * noise(seed + 3, 0.0, y, 50.0);
                     let ch = 1.4
                         * (1.0 - smoothstep(2.0, 7.0, (x - ch_x).abs()))
                         * smoothstep(sy + 20.0, sy + 40.0, y);
-                    let ch2_x = sx - 60.0 + 20.0 * ((y - sy) / 40.0).cos();
+                    let ch2_x = sx - side * (60.0 - 20.0 * ((y - sy) / 40.0).cos());
                     let ch2 = 1.0
                         * (1.0 - smoothstep(1.5, 5.0, (x - ch2_x).abs()))
                         * smoothstep(sy + 50.0, sy + 70.0, y);
@@ -340,11 +429,15 @@ impl Terrain {
             water,
             trees: vec![],
             candidates: vec![],
+            trails: vec![],
             tree_grid: TreeGrid::default(),
             obstacles: vec![],
         };
-        t.plant(spec, &river_x);
-        t.place_candidates(spec, &river_x);
+        if kind == "forest" {
+            t.trails = forest_trails(spec);
+        }
+        t.plant(spec, &river_x, &mx);
+        t.place_candidates(spec, &river_x, &mx);
         t.index_trees();
         t
     }
@@ -376,7 +469,32 @@ impl Terrain {
         self.water_at(x, y, t).unwrap_or_else(|| self.height(x, y)) + 0.3
     }
 
-    fn plant(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64) {
+    /// 가장 가까운 등산로까지 거리(m). 등산로가 없으면 무한대
+    pub fn trail_dist(&self, x: f64, y: f64) -> f64 {
+        self.trails
+            .iter()
+            .flat_map(|l| l.windows(2))
+            .map(|w| seg_dist(w[0], w[1], [x, y]))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// 출발점이 안전한지: 8m 안에 물(가장 높이 찼을 때)이 없고 6m 안에 나무가 없다(갯벌은 제방 위라 바로 앞이 갯벌)
+    pub fn start_safe(&self, sx: f64, sy: f64) -> bool {
+        let dry = |x: f64, y: f64| {
+            self.water
+                .is_none_or(|w| self.height(x, y) > w.max_level + 0.2)
+        };
+        let mut ok = true;
+        for k in 0..16 {
+            let a = k as f64 * std::f64::consts::TAU / 16.0;
+            for r in [0.0, 4.0, 8.0] {
+                ok &= dry(sx + r * a.cos(), sy + r * a.sin());
+            }
+        }
+        ok && !self.trees.iter().any(|t| (t.x - sx).hypot(t.y - sy) < 6.0)
+    }
+
+    fn plant(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64, mx: &dyn Fn(f64) -> f64) {
         let mut rng = Rng::new(spec.seed ^ 0x7EE5);
         let [x0, y0, x1, y1] = spec.bounds;
         let (sx, sy) = (spec.start[0], spec.start[1]);
@@ -448,6 +566,10 @@ impl Terrain {
             if spec.open.iter().any(|p| crate::spray::inside(p, x, y)) {
                 continue;
             }
+            // 등산로 위(폭 약 2m)와 길가에는 나무가 없다
+            if !self.trails.is_empty() && self.trail_dist(x, y) < 2.6 {
+                continue;
+            }
             // 방제 대상 임분: 키가 고른 소나무(일부 피해목)
             let in_stand = spec.stand.len() >= 3 && crate::spray::inside(&spec.stand, x, y);
             if spec.kind == "pest" {
@@ -513,7 +635,7 @@ impl Terrain {
                 // 산 아래는 참나무가 많고 위로 갈수록 소나무(능선)
                 "forest" => (true, 0.35 + 0.5 * smoothstep(0.0, 40.0, g)),
                 // 해안 솔숲: 바닷가에서 20m 넘게 떨어진 육지
-                "coast" => (g > 1.8 && x < sx + 50.0, 0.9),
+                "coast" => (g > 1.8 && mx(x) < sx + 50.0, 0.9),
                 // 강: 제방 비탈과 둔치 가장자리(물길에서 18~60m)
                 "river" => {
                     let d = (x - river_x(y)).abs();
@@ -561,7 +683,12 @@ impl Terrain {
         }
     }
 
-    fn place_candidates(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64) {
+    fn place_candidates(
+        &mut self,
+        spec: &TerrainSpec,
+        river_x: &dyn Fn(f64) -> f64,
+        mx: &dyn Fn(f64) -> f64,
+    ) {
         let mut rng = Rng::new(spec.seed ^ 0xCA5E);
         let [x0, y0, x1, y1] = spec.bounds;
         let (sx, sy) = (spec.start[0], spec.start[1]);
@@ -581,12 +708,17 @@ impl Terrain {
             let g = self.height(x, y);
             let wet = self.water.is_some_and(|w| g < w.max_level - 0.05);
             let ok = match spec.kind.as_str() {
-                // 산: 비탈·계곡 아무 데나(나무 밑일 수 있음)
-                "forest" => true,
+                // 산: 비탈·계곡 아무 데나(나무 밑일 수 있음). 길 잃은 등산객이 많아 절반은 등산로에서 35m 안
+                "forest" => {
+                    out.len() % 2 == 1 || self.trails.is_empty() || {
+                        let d = self.trail_dist(x, y);
+                        (3.0..35.0).contains(&d)
+                    }
+                }
                 // 해안: 모래사장·갯바위(물가 15m 안 육지) 또는 얕은 물
                 "coast" => {
                     let w = self.water.map_or(0.0, |w| w.max_level);
-                    (g > w - 1.0 && g < w + 1.5) || (x > sx + 50.0 && g > w)
+                    (g > w - 1.0 && g < w + 1.5) || (mx(x) > sx + 50.0 && g > w)
                 }
                 // 갯벌: 제방에서 30m 넘게 나간 갯벌 위(밀물에 고립)
                 "tidal" => y > sy + 30.0 && self.water.is_some_and(|w| g > w.level0 + 0.4),
@@ -856,5 +988,58 @@ mod tests {
         assert!(t.occluded(above, under, false), "수관 밑은 가려진다");
         // 수관 밖 먼 곳은 안 가린다(나무 없는 출발점 쪽)
         assert!(!t.occluded([0.0, -2.0, 15.0], [0.0, 4.0, 0.3], false));
+    }
+
+    /// 무작위 지형(vary): seed마다 생김새가 바뀌고, 출발점은 (대부분) 물·나무에서 떨어져 있다
+    #[test]
+    fn varied_terrain_changes_and_keeps_start_safe() {
+        for kind in ["forest", "coast", "tidal", "river"] {
+            let mut safe = 0;
+            let mut terr = vec![];
+            for seed in 1..=10u64 {
+                let mut sp = spec(kind);
+                sp.vary = true;
+                sp.seed = seed * 7919;
+                let t = Terrain::generate(&sp);
+                if t.start_safe(0.0, -2.0) {
+                    safe += 1;
+                }
+                terr.push(t);
+            }
+            // 두 지형의 격자점 높이 차이(평균, m)
+            let diff = |a: &Terrain, b: &Terrain| {
+                a.h.iter()
+                    .zip(&b.h)
+                    .map(|(p, q)| (p - q).abs() as f64)
+                    .sum::<f64>()
+                    / a.h.len() as f64
+            };
+            let d = diff(&terr[0], &terr[1]).min(diff(&terr[2], &terr[3]));
+            eprintln!("{kind}: 안전 {safe}/10, 지형 차이 평균 {d:.2}m");
+            assert!(safe >= 7, "{kind}: 출발점 안전 {safe}/10");
+            assert!(d > 0.15, "{kind}: seed로 지형이 바뀌지 않음");
+        }
+    }
+
+    /// 산림 등산로: 출발점 가까이에서 시작해 위로 오르고, 길 위에는 나무가 없고, 실종자 자리 절반은 길 가까이
+    #[test]
+    fn forest_has_trails_without_trees() {
+        let t = Terrain::generate(&spec("forest"));
+        assert_eq!(t.trails.len(), 2);
+        let main = &t.trails[0];
+        assert!(main[0][1] < 20.0 && main.last().unwrap()[1] > 150.0);
+        assert!(t.trees.iter().all(|r| t.trail_dist(r.x, r.y) >= 2.6));
+        let near = t
+            .candidates
+            .iter()
+            .filter(|p| t.trail_dist(p[0], p[1]) < 35.0)
+            .count();
+        assert!(
+            near * 2 >= t.candidates.len(),
+            "길 가까이 {near}/{}",
+            t.candidates.len()
+        );
+        // 다른 지형에는 등산로가 없다
+        assert!(Terrain::generate(&spec("coast")).trails.is_empty());
     }
 }
