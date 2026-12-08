@@ -3,7 +3,7 @@ name: 공식 채점 함수 배포
 # Supabase Edge Function `score`(서버 재채점)를 배포한다. 직접 실행하거나, main에 채점·함수 코드가 바뀌면 돈다.
 # 저장소 Settings → Secrets and variables → Actions 에 다음 두 값이 있어야 한다(없으면 배포를 건너뛴다):
 #   SUPABASE_ACCESS_TOKEN — Supabase 계정의 Access Token(Account → Access Tokens)
-#   SUPABASE_PROJECT_REF  — 프로젝트 주소 https://<이 값>.supabase.co
+#   SUPABASE_PROJECT_REF  — 프로젝트 ID(Project Settings → General), 주소 https://<이 값>.supabase.co 의 그 값
 # 함수 안에서 쓰는 SUPABASE_URL·SUPABASE_ANON_KEY·SUPABASE_SERVICE_ROLE_KEY 는 Supabase가 자동으로 넣어 준다.
 on:
   workflow_dispatch:
@@ -49,4 +49,4 @@ jobs:
           version: latest
       - name: 배포
         if: steps.cfg.outputs.skip != 'true'
-        run: supabase functions deploy score --project-ref "$SUPABASE_PROJECT_REF" --use-api
+        run: supabase functions deploy score --remote="$SUPABASE_PROJECT_REF" --use-api --yes
