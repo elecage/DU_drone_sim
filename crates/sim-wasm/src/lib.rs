@@ -197,6 +197,72 @@ impl WasmSim {
         }
     }
 
+    /// 정찰·감시: 건물을 장애물로 두고 임무를 시작한다
+    pub fn recon_setup(&mut self, map_json: &str) -> Result<(), JsError> {
+        let map = sim_core::recon::ReconMap::from_json(map_json)?;
+        self.obstacles = map.obstacles();
+        self.sim.obstacles = self.obstacles.clone();
+        let cam = self.sim.recon.as_ref().map(|r| r.camera);
+        let mut run = sim_core::recon::ReconRun::new(map);
+        if let Some(c) = cam {
+            run.camera = c;
+        }
+        self.sim.recon = Some(run);
+        Ok(())
+    }
+
+    pub fn recon_off(&mut self) {
+        self.sim.recon = None;
+    }
+
+    pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64) {
+        if let Some(r) = self.sim.recon.as_mut() {
+            r.camera = sim_core::search::Camera {
+                pitch_deg: pitch_deg.clamp(0.0, 90.0),
+                zoom: zoom.max(1.0),
+            };
+        }
+    }
+
+    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 관찰 마친 지점 수, 관심 지점 수, 조준점 x, y, 조준점 있음, 식별 거리]
+    pub fn recon_state(&self) -> Vec<f64> {
+        match &self.sim.recon {
+            None => vec![0.0; 10],
+            Some(r) => {
+                let st = r.stats();
+                let aim = r.aim(self.sim.state.position, self.sim.state.heading_rad());
+                vec![
+                    1.0,
+                    r.next_wp as f64,
+                    st.waypoints_total as f64,
+                    st.battery_pct,
+                    st.pois.iter().filter(|p| p.observed).count() as f64,
+                    st.pois.len() as f64,
+                    aim.map_or(0.0, |a| a[0]),
+                    aim.map_or(0.0, |a| a[1]),
+                    if aim.is_some() { 1.0 } else { 0.0 },
+                    r.detect_range(),
+                ]
+            }
+        }
+    }
+
+    /// 식별 문제 답: 관찰을 마친 지점이면 받고 true
+    pub fn recon_answer(&mut self, poi: u32, choice: u32) -> bool {
+        self.sim
+            .recon
+            .as_mut()
+            .is_some_and(|r| r.answer(poi as usize, choice as usize))
+    }
+
+    /// 정찰 결과(JSON)
+    pub fn recon_stats(&self) -> Result<String, JsError> {
+        match &self.sim.recon {
+            Some(r) => Ok(serde_json::to_string(&r.stats())?),
+            None => Ok("null".into()),
+        }
+    }
+
     pub fn fpv_off(&mut self) {
         self.sim.fpv = None;
     }
@@ -253,6 +319,12 @@ impl WasmSim {
         });
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
         let search = self.sim.search.take();
+        // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
+        let recon = self.sim.recon.take().map(|r| {
+            let mut n = sim_core::recon::ReconRun::new(r.map);
+            n.camera = r.camera;
+            n
+        });
         self.sim = Sim::new(
             self.sim.airframe.clone(),
             [start_x, start_y],
@@ -266,6 +338,7 @@ impl WasmSim {
         }
         self.sim.fpv = fpv;
         self.sim.search = search;
+        self.sim.recon = recon;
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;

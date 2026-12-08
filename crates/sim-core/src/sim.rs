@@ -41,6 +41,8 @@ pub struct Sim {
     pub fpv: Option<crate::fpv::FpvRun>,
     /// 수색·구조: 카메라 커버리지·대상 발견
     pub search: Option<crate::search::SearchRun>,
+    /// 정찰·감시: 경로점·관심 지점 관찰·배터리
+    pub recon: Option<crate::recon::ReconRun>,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -71,6 +73,7 @@ impl Sim {
             spray: None,
             fpv: None,
             search: None,
+            recon: None,
         }
     }
 
@@ -204,6 +207,23 @@ impl Sim {
                 self.state.position,
                 self.state.heading_rad(),
                 !self.state.on_ground,
+            );
+        }
+        // 정찰: 추력으로 배터리 소모, 경로점·관심 지점 관찰
+        if let Some(run) = self.recon.as_mut() {
+            let kt = self.airframe.k_thrust();
+            let n = self.layout.len();
+            let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
+            let p = crate::recon::power_w(&thrusts, self.airframe.rotors.prop_diameter_m);
+            let skid = self.state.position.z - self.airframe.skid_height_m;
+            run.step(
+                self.tick as f64 * DT,
+                self.state.position,
+                skid,
+                self.state.heading_rad(),
+                !self.state.on_ground,
+                if self.controller.armed { p } else { 5.0 },
+                DT,
             );
         }
         // 홈 지점: 시동할 때마다 새로 기록(그때 GPS가 없으면 처음 잡힐 때)

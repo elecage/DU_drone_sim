@@ -16,6 +16,7 @@ pub mod gps;
 pub mod input;
 pub mod physics;
 pub mod pilot;
+pub mod recon;
 pub mod record;
 pub mod rth;
 pub mod rules;

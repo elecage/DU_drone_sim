@@ -106,6 +106,22 @@ pub fn aim_point(pos: DVec3, heading_rad: f64, cam: Camera) -> Option<[f64; 2]> 
     Some([p.x, p.y])
 }
 
+/// 점 `p`(지면)가 지금 카메라 화면 안에 `range` 거리 안으로 들어오는지(정찰·감시도 쓴다)
+pub fn camera_sees(pos: DVec3, heading_rad: f64, cam: Camera, p: [f64; 2], range: f64) -> bool {
+    let d = DVec3::new(p[0], p[1], 0.0) - pos;
+    if d.length() > range {
+        return false;
+    }
+    let (f, r, u) = axes(heading_rad, cam.pitch_deg);
+    let z = d.dot(f);
+    if z <= 0.0 {
+        return false;
+    }
+    let th = (HFOV_DEG / 2.0).to_radians().tan() / cam.zoom.max(1.0);
+    let tv = (VFOV_DEG / 2.0).to_radians().tan() / cam.zoom.max(1.0);
+    (d.dot(r) / z).abs() <= th && (d.dot(u) / z).abs() <= tv
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Target {
     pub pos: [f64; 2],
@@ -233,18 +249,7 @@ impl SearchRun {
 
     /// 점이 지금 카메라 화면 안에 알아볼 수 있게 들어오는지
     fn in_view(&self, pos: DVec3, heading_rad: f64, p: [f64; 2], range: f64) -> bool {
-        let d = DVec3::new(p[0], p[1], 0.0) - pos;
-        if d.length() > range {
-            return false;
-        }
-        let (f, r, u) = axes(heading_rad, self.camera.pitch_deg);
-        let z = d.dot(f);
-        if z <= 0.0 {
-            return false;
-        }
-        let th = (HFOV_DEG / 2.0).to_radians().tan() / self.camera.zoom.max(1.0);
-        let tv = (VFOV_DEG / 2.0).to_radians().tan() / self.camera.zoom.max(1.0);
-        (d.dot(r) / z).abs() <= th && (d.dot(u) / z).abs() <= tv
+        camera_sees(pos, heading_rad, self.camera, p, range)
     }
 
     /// 매 스텝: 날고 있으면 10Hz로 카메라 시야 안의 칸을 "봄"으로 표시한다
