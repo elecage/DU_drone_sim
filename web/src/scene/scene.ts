@@ -416,6 +416,8 @@ export class SimScene {
     this.course.setExamVisible(false);
     this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
     this.searchField = new SearchField(this.scene, map, this.shadows);
+    // 지형(산림·해안·갯벌·강)이면 평평한 바닥을 숨기고 지형을 그린다(setTerrain)
+    this.course.setBaseGroundVisible(!map.terrain);
     this.placeObservers(map.pilot[0], map.pilot[1]);
     this.openGimbal();
   }
@@ -457,6 +459,7 @@ export class SimScene {
   }
   private backToExam() {
     this.course.setExamVisible(true);
+    this.course.setBaseGroundVisible(true);
     this.course.placeWindsock(6, 18);
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);

@@ -51,6 +51,7 @@ impl Gate {
         let top = self.center[2] + self.height / 2.0 + 0.05;
         let post = |s: f64| Obstacle {
             kind: ObstacleKind::Gate,
+            base: 0.0,
             x: self.center[0] + r.x * s,
             y: self.center[1] + r.y * s,
             radius: 0.05,
@@ -96,6 +97,7 @@ impl FpvCourse {
         let mut v: Vec<Obstacle> = self.gates.iter().flat_map(|g| g.posts()).collect();
         v.extend(self.poles.iter().map(|p| Obstacle {
             kind: ObstacleKind::Flag,
+            base: 0.0,
             x: p[0],
             y: p[1],
             radius: p[2],

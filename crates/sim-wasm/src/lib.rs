@@ -27,6 +27,8 @@ pub struct WasmSim {
     wind: WindConfig,
     gps: GpsConfig,
     obstacles: Vec<Obstacle>,
+    /// 지형 캐시(같은 지형 설정이면 다시 만들지 않는다)
+    terrain_cache: Option<(String, std::sync::Arc<sim_core::terrain::Terrain>)>,
 }
 
 /// `variant_json`: 코스 방향 `{"triangle_right_first", "circle_ccw", "emergency_left"}`. 빈 문자열이면 기본 방향
@@ -65,6 +67,7 @@ impl WasmSim {
             wind: WindConfig::default(),
             gps: GpsConfig::default(),
             obstacles: Vec::new(),
+            terrain_cache: None,
         })
     }
 
@@ -81,11 +84,12 @@ impl WasmSim {
 
     /// 아크로(레이트) 모드 켜기·끄기(끄면 자세모드)
     pub fn set_acro(&mut self, on: bool) {
-        self.sim.mode = if on {
-            FlightMode::Acro
-        } else {
-            FlightMode::Atti
-        };
+        // 끌 때는 아크로였을 때만 앵글(자세)로: GPS 모드를 덮어쓰지 않는다(기체를 바꿀 때마다 다시 보내므로)
+        if on {
+            self.sim.mode = FlightMode::Acro;
+        } else if self.sim.mode == FlightMode::Acro {
+            self.sim.mode = FlightMode::Atti;
+        }
     }
 
     /// FPV 코스: 게이트 기둥을 장애물로 두고 기록을 시작한다(시험장 장애물은 치운다)
@@ -102,8 +106,23 @@ impl WasmSim {
         let map = sim_core::search::SearchMap::from_json(map_json)?;
         self.obstacles = map.obstacles();
         self.sim.obstacles = self.obstacles.clone();
+        // 지형(산림·해안·갯벌·강): 높이·물·나무를 만들고(같은 설정이면 다시 쓰기) 물리·수색이 함께 쓴다
+        let terrain = map.terrain.as_ref().map(|spec| {
+            let mut spec = spec.clone();
+            spec.start = map.start;
+            let key = serde_json::to_string(&spec).unwrap_or_default();
+            match &self.terrain_cache {
+                Some((k, t)) if *k == key => t.clone(),
+                _ => {
+                    let t = std::sync::Arc::new(sim_core::terrain::Terrain::generate(&spec));
+                    self.terrain_cache = Some((key, t.clone()));
+                    t
+                }
+            }
+        });
+        self.sim.terrain = terrain.clone();
         let cam = self.sim.search.as_ref().map(|r| r.camera);
-        let mut run = sim_core::search::SearchRun::new(map, seed as u64);
+        let mut run = sim_core::search::SearchRun::with_terrain(map, seed as u64, terrain);
         if let Some(c) = cam {
             run.camera = c;
         }
@@ -113,28 +132,56 @@ impl WasmSim {
 
     pub fn search_off(&mut self) {
         self.sim.search = None;
+        self.sim.terrain = None;
     }
 
-    /// 짐벌 카메라: 아래로 기울인 각(도), 줌 배율
-    pub fn search_camera(&mut self, pitch_deg: f64, zoom: f64) {
+    /// 수색 지형(JSON): {kind, x0, y0, cell, nx, ny, water: {level0, rise_mps, max_level} | null,
+    /// trees: [[x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무)]]}. 지형이 없으면 null
+    pub fn search_terrain(&self) -> Result<String, JsError> {
+        match self.sim.terrain.as_deref() {
+            Some(t) => Ok(serde_json::to_string(&serde_json::json!({
+                "kind": t.kind,
+                "x0": t.x0, "y0": t.y0, "cell": t.cell, "nx": t.nx, "ny": t.ny,
+                "water": t.water,
+                "trees": t.trees.iter().map(|r| [r.x, r.y, r.base, r.height, r.crown_r, r.crown_bottom, r.kind as f64]).collect::<Vec<_>>(),
+            }))?),
+            None => Ok("null".into()),
+        }
+    }
+
+    /// 수색 지형 높이 격자((nx+1) × (ny+1), 행 우선). 지형이 없으면 빈 배열
+    pub fn search_terrain_heights(&self) -> Vec<f32> {
+        self.sim
+            .terrain
+            .as_ref()
+            .map(|t| t.h.clone())
+            .unwrap_or_default()
+    }
+
+    /// 짐벌 카메라: 아래로 기울인 각(도), 줌 배율, 열화상
+    pub fn search_camera(&mut self, pitch_deg: f64, zoom: f64, thermal: bool) {
         if let Some(r) = self.sim.search.as_mut() {
             r.camera = sim_core::search::Camera {
                 pitch_deg: pitch_deg.clamp(0.0, 90.0),
                 zoom: zoom.max(1.0),
+                thermal,
             };
         }
     }
 
-    /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m)]
+    /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m), 조준점 높이, 지면 위 높이]
     pub fn search_state(&self) -> Vec<f64> {
         match &self.sim.search {
-            None => vec![0.0; 9],
+            None => vec![0.0; 11],
             Some(r) => {
                 let st = r.stats();
-                let aim = sim_core::search::aim_point(
+                let t = self.sim.tick as f64 * DT;
+                let aim = sim_core::search::aim_point_on(
                     self.sim.state.position,
                     self.sim.state.heading_rad(),
                     r.camera,
+                    r.terrain(),
+                    t,
                 );
                 vec![
                     1.0,
@@ -146,6 +193,9 @@ impl WasmSim {
                     aim.map_or(0.0, |a| a[1]),
                     if aim.is_some() { 1.0 } else { 0.0 },
                     r.detect_range(),
+                    // 조준점 높이, 지면(물 위면 수면) 위 높이
+                    aim.map_or(0.0, |a| a[2]),
+                    self.sim.agl_m(),
                 ]
             }
         }
@@ -159,7 +209,7 @@ impl WasmSim {
         match self.sim.search.as_mut() {
             None => -2,
             Some(r) => {
-                if sim_core::search::aim_point(pos, h, r.camera).is_none() {
+                if sim_core::search::aim_point_on(pos, h, r.camera, r.terrain(), t).is_none() {
                     return -2;
                 }
                 r.report(t, pos, h).map_or(-1, |k| k as i32)
@@ -220,6 +270,7 @@ impl WasmSim {
             r.camera = sim_core::search::Camera {
                 pitch_deg: pitch_deg.clamp(0.0, 90.0),
                 zoom: zoom.max(1.0),
+                thermal: false,
             };
         }
     }
@@ -330,6 +381,7 @@ impl WasmSim {
         });
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
         let search = self.sim.search.take();
+        let terrain = self.sim.terrain.take();
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
@@ -350,6 +402,7 @@ impl WasmSim {
         self.sim.fpv = fpv;
         self.sim.search = search;
         self.sim.recon = recon;
+        self.sim.terrain = terrain;
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;

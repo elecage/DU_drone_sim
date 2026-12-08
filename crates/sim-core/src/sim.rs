@@ -43,6 +43,8 @@ pub struct Sim {
     pub search: Option<crate::search::SearchRun>,
     /// 정찰·감시: 경로점·관심 지점 관찰·배터리
     pub recon: Option<crate::recon::ReconRun>,
+    /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
+    pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -74,6 +76,7 @@ impl Sim {
             fpv: None,
             search: None,
             recon: None,
+            terrain: None,
         }
     }
 
@@ -167,6 +170,13 @@ impl Sim {
             self.rth = None;
             out.w_cmd = [0.0; crate::physics::MAX_MOTORS];
         }
+        let (gx, gy) = (self.state.position.x, self.state.position.y);
+        let t_now = self.tick as f64 * DT;
+        let ground = self.ground_height(gx, gy);
+        let water = self
+            .terrain
+            .as_ref()
+            .and_then(|t| t.water_at(gx, gy, t_now));
         physics::step(
             &mut self.state,
             &out.w_cmd[..self.layout.len()],
@@ -174,13 +184,20 @@ impl Sim {
             &self.airframe,
             self.wind.velocity(),
             DT,
+            ground,
+            water,
         );
+        let obstacles: &[crate::damage::Obstacle] = match &self.terrain {
+            Some(t) if !t.obstacles.is_empty() => &t.obstacles,
+            _ => &self.obstacles,
+        };
         self.damage.check(
             &mut self.state,
             &self.airframe,
             &self.layout,
-            &self.obstacles,
-            self.tick as f64 * DT,
+            obstacles,
+            t_now,
+            ground,
         );
         // 살포: 약액을 뿌리고 그만큼 기체가 가벼워진다
         if let Some(sp) = self.spray.as_mut() {
@@ -203,7 +220,8 @@ impl Sim {
         }
         // 수색: 카메라 시야로 본 칸·대상
         if let Some(run) = self.search.as_mut() {
-            run.step(
+            run.step_at(
+                self.tick as f64 * DT,
                 self.state.position,
                 self.state.heading_rad(),
                 !self.state.on_ground,
@@ -259,6 +277,23 @@ impl Sim {
     /// 스키드 기준 고도(m). 실기시험 기준고도(3~5m)는 이 값으로 판정한다.
     pub fn skid_altitude_m(&self) -> f64 {
         self.state.position.z - self.airframe.skid_height_m
+    }
+
+    /// 지면 높이(지형이 없으면 0)
+    pub fn ground_height(&self, x: f64, y: f64) -> f64 {
+        self.terrain.as_ref().map_or(0.0, |t| t.height(x, y))
+    }
+
+    /// 지면(물 위면 수면) 위 스키드 높이
+    pub fn agl_m(&self) -> f64 {
+        let (x, y) = (self.state.position.x, self.state.position.y);
+        let t = self.tick as f64 * DT;
+        let surface = self
+            .terrain
+            .as_ref()
+            .and_then(|tr| tr.water_at(x, y, t))
+            .unwrap_or_else(|| self.ground_height(x, y));
+        self.skid_altitude_m() - surface
     }
 }
 

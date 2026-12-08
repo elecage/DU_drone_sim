@@ -1,0 +1,663 @@
+//! 지형: 높이 격자(m, ENU z), 물(바다·강·밀물), 나무(소나무·참나무)를 지도 설정과 seed로 만든다(결정적).
+//!
+//! 우리나라 수색 지형 4가지를 만든다.
+//! - `forest` 산림: 출발점(계곡 입구)에서 북쪽으로 오르는 산비탈·능선·계곡, 소나무·참나무가 빽빽하다.
+//! - `coast` 해안가: 남쪽 육지(솔숲·모래사장), 북쪽 바다, 동쪽 바위 절벽과 갯바위.
+//! - `tidal` 서해안 갯벌: 남쪽 제방, 넓고 평평한 갯벌과 굽이진 갯골, 시간이 지나면 밀물로 물이 차오른다.
+//! - `river` 강: 가운데로 굽이치는 강, 양쪽 둔치(풀·갈대)와 제방, 모래톱.
+//!
+//! 높이는 출발점 지면이 0이 되도록 맞춘다(기압 고도 = 이륙 지점 기준). 실종자 후보 자리도 지형마다 그럴듯한 곳에서 고른다.
+
+use serde::{Deserialize, Serialize};
+
+/// 지형 설정(`maps/search-*.json`의 `terrain`)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerrainSpec {
+    /// forest | coast | tidal | river
+    pub kind: String,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    /// 격자 범위 [x0, y0, x1, y1](m)와 칸 크기
+    pub bounds: [f64; 4],
+    #[serde(default = "default_cell")]
+    pub cell_m: f64,
+    /// 출발점(여기 지면 높이를 0으로)
+    pub start: [f64; 2],
+    /// 나무 수(대략). 0이면 지형 기본값
+    #[serde(default)]
+    pub trees: usize,
+}
+
+fn default_seed() -> u64 {
+    1
+}
+fn default_cell() -> f64 {
+    2.0
+}
+
+/// 물: 수면 높이(m)가 시간에 따라 바뀔 수 있다(밀물)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Water {
+    /// 처음 수면 높이
+    pub level0: f64,
+    /// 오르는 빠르기(m/s, 밀물), 최고 수면
+    pub rise_mps: f64,
+    pub max_level: f64,
+}
+
+impl Water {
+    pub fn level(&self, t: f64) -> f64 {
+        (self.level0 + self.rise_mps * t.max(0.0)).min(self.max_level)
+    }
+}
+
+/// 나무 한 그루: 줄기 위치·밑동 높이, 줄기 반지름, 전체 높이, 수관(잎) 반지름·수관 아래 높이(밑동 기준), 종류
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Tree {
+    pub x: f64,
+    pub y: f64,
+    pub base: f64,
+    pub trunk_r: f64,
+    pub height: f64,
+    pub crown_r: f64,
+    pub crown_bottom: f64,
+    /// 0 소나무(원뿔 수관), 1 참나무(둥근 수관)
+    pub kind: u8,
+}
+
+impl Tree {
+    /// 선분 p→q가 수관을 지나는지(수관은 원기둥으로 어림, `shrink`배 반지름)
+    pub fn blocks(&self, p: [f64; 3], q: [f64; 3], shrink: f64) -> bool {
+        let r = self.crown_r * shrink;
+        let z0 = self.base + self.crown_bottom;
+        let z1 = self.base + self.height;
+        let (dx, dy, dz) = (q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+        let l2 = dx * dx + dy * dy;
+        // 수평으로 가장 가까운 점
+        let t = if l2 < 1e-9 {
+            0.0
+        } else {
+            (((self.x - p[0]) * dx + (self.y - p[1]) * dy) / l2).clamp(0.0, 1.0)
+        };
+        let (cx, cy) = (p[0] + dx * t, p[1] + dy * t);
+        if (cx - self.x).hypot(cy - self.y) > r {
+            return false;
+        }
+        // 원 안에 든 구간 [t0, t1]의 높이가 수관 높이와 겹치는지
+        let half = if l2 < 1e-9 {
+            1.0
+        } else {
+            let d = (cx - self.x).hypot(cy - self.y);
+            ((r * r - d * d).max(0.0)).sqrt() / l2.sqrt()
+        };
+        let (t0, t1) = ((t - half).max(0.0), (t + half).min(1.0));
+        let (za, zb) = (p[2] + dz * t0, p[2] + dz * t1);
+        za.min(zb) <= z1 && za.max(zb) >= z0
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Terrain {
+    pub kind: String,
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub ny: usize,
+    /// 격자점 높이(행 우선, (nx+1) × (ny+1))
+    pub h: Vec<f32>,
+    pub water: Option<Water>,
+    pub trees: Vec<Tree>,
+    /// 실종자가 있을 만한 자리(지형마다): [x, y]
+    pub candidates: Vec<[f64; 2]>,
+    /// 나무 찾기용 칸(8m)
+    #[serde(skip)]
+    tree_grid: TreeGrid,
+    /// 충돌 장애물: 나무마다 줄기(밑동~수관 아래)와 수관(가운데 60% 굵기)
+    #[serde(skip)]
+    pub obstacles: Vec<crate::damage::Obstacle>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct TreeGrid {
+    x0: f64,
+    y0: f64,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    cells: Vec<Vec<u32>>,
+}
+
+/// 작은 결정적 난수(xorshift)
+struct Rng(u64);
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+    }
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+    /// [0, 1)
+    fn f(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn range(&mut self, a: f64, b: f64) -> f64 {
+        a + (b - a) * self.f()
+    }
+}
+
+/// 부드러운 값 잡음(격자 `scale` m), 대략 [-1, 1]
+fn noise(seed: u64, x: f64, y: f64, scale: f64) -> f64 {
+    let (gx, gy) = (x / scale, y / scale);
+    let (ix, iy) = (gx.floor(), gy.floor());
+    let (fx, fy) = (gx - ix, gy - iy);
+    let v = |i: f64, j: f64| {
+        let k = (i as i64 as u64)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add((j as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+            .wrapping_add(seed.wrapping_mul(0x1656_67B1_9E37_79F9));
+        let mut r = Rng(k | 1);
+        r.next();
+        r.f() * 2.0 - 1.0
+    };
+    let s = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (s(fx), s(fy));
+    let a = v(ix, iy) + (v(ix + 1.0, iy) - v(ix, iy)) * sx;
+    let b = v(ix, iy + 1.0) + (v(ix + 1.0, iy + 1.0) - v(ix, iy + 1.0)) * sx;
+    a + (b - a) * sy
+}
+
+fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Terrain {
+    /// 평평한 지형(높이 0, 물·나무 없음)
+    pub fn flat() -> Self {
+        Terrain {
+            kind: "flat".into(),
+            x0: -1.0,
+            y0: -1.0,
+            cell: 2.0,
+            nx: 1,
+            ny: 1,
+            h: vec![0.0; 4],
+            water: None,
+            trees: vec![],
+            candidates: vec![],
+            tree_grid: TreeGrid::default(),
+            obstacles: vec![],
+        }
+    }
+
+    pub fn generate(spec: &TerrainSpec) -> Self {
+        let [x0, y0, x1, y1] = spec.bounds;
+        let c = spec.cell_m.max(0.5);
+        let nx = ((x1 - x0) / c).ceil().max(1.0) as usize;
+        let ny = ((y1 - y0) / c).ceil().max(1.0) as usize;
+        let seed = spec.seed;
+        let kind = spec.kind.as_str();
+        let (sx, sy) = (spec.start[0], spec.start[1]);
+        // 강 물길 가운데 x(y에 따라 굽이침)
+        let river_x = |y: f64| 18.0 * ((y - sy) / 70.0).sin() + 6.0 * noise(seed + 7, 0.0, y, 40.0);
+        let raw = |x: f64, y: f64| -> f64 {
+            match kind {
+                "forest" => {
+                    // 북쪽으로 오르는 산(최고 약 45m), 동서로 능선·계곡, 출발점 부근은 평평한 계곡 입구
+                    let up = 45.0 * smoothstep(sy + 10.0, sy + 220.0, y);
+                    let ridge = 9.0 * (x / 38.0).cos() * smoothstep(sy + 30.0, sy + 120.0, y);
+                    let hills = 6.0 * noise(seed, x, y, 45.0) + 2.0 * noise(seed + 1, x, y, 14.0);
+                    let flat = smoothstep(18.0, 40.0, (x - sx).hypot(y - sy));
+                    (up + ridge + hills) * flat
+                }
+                "coast" => {
+                    // 해안선 y ≈ sy+95(조금 굽음): 남쪽 육지 2~4m, 모래사장, 북쪽 바다(최대 -6m), 동쪽 절벽 언덕
+                    let shore = sy + 95.0 + 10.0 * noise(seed, x, 0.0, 60.0);
+                    let d = shore - y;
+                    let land = if d > 0.0 {
+                        (0.6 + d * 0.06).min(3.5) + 0.6 * noise(seed + 1, x, y, 20.0)
+                    } else {
+                        (d * 0.12).max(-6.0) + 0.3 * noise(seed + 2, x, y, 10.0)
+                    };
+                    let cliff =
+                        16.0 * smoothstep(sx + 55.0, sx + 75.0, x) * smoothstep(-30.0, 10.0, d);
+                    land + cliff
+                }
+                "tidal" => {
+                    // 남쪽 제방(+3m) 뒤로 넓은 갯벌(-0.2m 안팎), 굽이진 갯골(-1.5m)
+                    let dike = 3.0 * (1.0 - smoothstep(sy + 6.0, sy + 14.0, y));
+                    let flat = -0.25 + 0.15 * noise(seed, x, y, 25.0) - 0.004 * (y - sy).max(0.0);
+                    let ch_x =
+                        25.0 * ((y - sy) / 55.0).sin() + 15.0 * noise(seed + 3, 0.0, y, 50.0);
+                    let ch = 1.4
+                        * (1.0 - smoothstep(2.0, 7.0, (x - ch_x).abs()))
+                        * smoothstep(sy + 20.0, sy + 40.0, y);
+                    let ch2_x = sx - 60.0 + 20.0 * ((y - sy) / 40.0).cos();
+                    let ch2 = 1.0
+                        * (1.0 - smoothstep(1.5, 5.0, (x - ch2_x).abs()))
+                        * smoothstep(sy + 50.0, sy + 70.0, y);
+                    dike + (1.0 - smoothstep(sy + 6.0, sy + 14.0, y)) * 0.0 + flat - ch - ch2
+                }
+                "river" => {
+                    // 굽이치는 강(폭 약 24m, 깊이 -2m), 둔치 +0.6m, 제방 +4m(물길에서 60m 밖)
+                    let d = (x - river_x(y)).abs();
+                    let bank = 0.6 + 0.3 * noise(seed, x, y, 18.0);
+                    let channel = -2.0 * (1.0 - smoothstep(8.0, 14.0, d));
+                    let dike = 3.5 * smoothstep(55.0, 65.0, d);
+                    if d < 14.0 {
+                        channel + bank * smoothstep(8.0, 14.0, d)
+                    } else {
+                        bank + dike
+                    }
+                }
+                _ => 0.0,
+            }
+        };
+        let h0 = raw(sx, sy);
+        let mut h = Vec::with_capacity((nx + 1) * (ny + 1));
+        for j in 0..=ny {
+            for i in 0..=nx {
+                h.push((raw(x0 + i as f64 * c, y0 + j as f64 * c) - h0) as f32);
+            }
+        }
+        let water = match kind {
+            "coast" | "river" => Some(Water {
+                level0: -h0 + 0.0,
+                rise_mps: 0.0,
+                max_level: -h0,
+            }),
+            // 밀물: 갯골부터 차서 20분쯤이면 갯벌 대부분이 잠긴다
+            "tidal" => Some(Water {
+                level0: -h0 - 1.2,
+                rise_mps: 1.2 / 1200.0,
+                max_level: -h0 + 0.05,
+            }),
+            _ => None,
+        };
+        let mut t = Terrain {
+            kind: spec.kind.clone(),
+            x0,
+            y0,
+            cell: c,
+            nx,
+            ny,
+            h,
+            water,
+            trees: vec![],
+            candidates: vec![],
+            tree_grid: TreeGrid::default(),
+            obstacles: vec![],
+        };
+        t.plant(spec, &river_x);
+        t.place_candidates(spec, &river_x);
+        t.index_trees();
+        t
+    }
+
+    /// 지면 높이(이중 선형 보간, 격자 밖은 가장자리)
+    pub fn height(&self, x: f64, y: f64) -> f64 {
+        let gx = ((x - self.x0) / self.cell).clamp(0.0, self.nx as f64);
+        let gy = ((y - self.y0) / self.cell).clamp(0.0, self.ny as f64);
+        let (i, j) = (
+            (gx.floor() as usize).min(self.nx - 1),
+            (gy.floor() as usize).min(self.ny - 1),
+        );
+        let (fx, fy) = (gx - i as f64, gy - j as f64);
+        let w = self.nx + 1;
+        let at = |i: usize, j: usize| self.h[j * w + i] as f64;
+        let a = at(i, j) + (at(i + 1, j) - at(i, j)) * fx;
+        let b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
+        a + (b - a) * fy
+    }
+
+    /// 그 자리의 수면 높이(물이 땅보다 높을 때만)
+    pub fn water_at(&self, x: f64, y: f64, t: f64) -> Option<f64> {
+        let w = self.water?.level(t);
+        (w > self.height(x, y) + 0.02).then_some(w)
+    }
+
+    /// 사람이 보이는 높이(물 위면 수면, 아니면 지면) + 0.3m
+    pub fn target_z(&self, x: f64, y: f64, t: f64) -> f64 {
+        self.water_at(x, y, t).unwrap_or_else(|| self.height(x, y)) + 0.3
+    }
+
+    fn plant(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64) {
+        let mut rng = Rng::new(spec.seed ^ 0x7EE5);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let (sx, sy) = (spec.start[0], spec.start[1]);
+        let want = if spec.trees > 0 {
+            spec.trees
+        } else {
+            match spec.kind.as_str() {
+                "forest" => 1400,
+                "coast" => 260,
+                "river" => 220,
+                _ => 0,
+            }
+        };
+        let mut tries = 0;
+        while self.trees.len() < want && tries < want * 20 {
+            tries += 1;
+            let (x, y) = (rng.range(x0 + 2.0, x1 - 2.0), rng.range(y0 + 2.0, y1 - 2.0));
+            // 출발점 둘레는 비워 둔다
+            if (x - sx).hypot(y - sy) < 16.0 {
+                continue;
+            }
+            let g = self.height(x, y);
+            if self.water.is_some_and(|w| g < w.max_level + 0.3) {
+                continue;
+            }
+            // 지형마다 나무가 있는 곳·종류
+            let (ok, pine_share) = match spec.kind.as_str() {
+                // 산 아래는 참나무가 많고 위로 갈수록 소나무(능선)
+                "forest" => (true, 0.35 + 0.5 * smoothstep(0.0, 40.0, g)),
+                // 해안 솔숲: 바닷가에서 20m 넘게 떨어진 육지
+                "coast" => (g > 1.8 && x < sx + 50.0, 0.9),
+                // 강: 제방 비탈과 둔치 가장자리(물길에서 18~60m)
+                "river" => {
+                    let d = (x - river_x(y)).abs();
+                    ((18.0..62.0).contains(&d) && rng.f() < 0.6, 0.3)
+                }
+                _ => (false, 0.5),
+            };
+            if !ok {
+                continue;
+            }
+            // 너무 붙은 나무는 건너뛴다(줄기 간격 2.5m)
+            if self
+                .trees
+                .iter()
+                .rev()
+                .take(400)
+                .any(|t| (t.x - x).hypot(t.y - y) < 2.5)
+            {
+                continue;
+            }
+            let pine = rng.f() < pine_share;
+            let height = if pine {
+                rng.range(9.0, 16.0)
+            } else {
+                rng.range(8.0, 14.0)
+            };
+            self.trees.push(Tree {
+                x,
+                y,
+                base: g,
+                trunk_r: rng.range(0.12, 0.25),
+                height,
+                crown_r: if pine {
+                    rng.range(1.6, 2.6)
+                } else {
+                    rng.range(2.4, 3.8)
+                },
+                crown_bottom: if pine {
+                    height * rng.range(0.35, 0.5)
+                } else {
+                    height * rng.range(0.3, 0.45)
+                },
+                kind: if pine { 0 } else { 1 },
+            });
+        }
+    }
+
+    fn place_candidates(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64) {
+        let mut rng = Rng::new(spec.seed ^ 0xCA5E);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let (sx, sy) = (spec.start[0], spec.start[1]);
+        let mut out: Vec<[f64; 2]> = vec![];
+        let mut tries = 0;
+        while out.len() < 18 && tries < 20000 {
+            tries += 1;
+            let (x, y) = (
+                rng.range(x0 + 10.0, x1 - 10.0),
+                rng.range(y0 + 10.0, y1 - 10.0),
+            );
+            if (x - sx).hypot(y - sy) < 40.0
+                || out.iter().any(|p| (p[0] - x).hypot(p[1] - y) < 25.0)
+            {
+                continue;
+            }
+            let g = self.height(x, y);
+            let wet = self.water.is_some_and(|w| g < w.max_level - 0.05);
+            let ok = match spec.kind.as_str() {
+                // 산: 비탈·계곡 아무 데나(나무 밑일 수 있음)
+                "forest" => true,
+                // 해안: 모래사장·갯바위(물가 15m 안 육지) 또는 얕은 물
+                "coast" => {
+                    let w = self.water.map_or(0.0, |w| w.max_level);
+                    (g > w - 1.0 && g < w + 1.5) || (x > sx + 50.0 && g > w)
+                }
+                // 갯벌: 제방에서 30m 넘게 나간 갯벌 위(밀물에 고립)
+                "tidal" => y > sy + 30.0 && self.water.is_some_and(|w| g > w.level0 + 0.4),
+                // 강: 둔치·모래톱·물가
+                "river" => (x - river_x(y)).abs() < 30.0,
+                _ => !wet,
+            };
+            if ok {
+                out.push([x, y]);
+            }
+        }
+        self.candidates = out;
+    }
+
+    fn index_trees(&mut self) {
+        use crate::damage::{Obstacle, ObstacleKind};
+        self.obstacles = self
+            .trees
+            .iter()
+            .flat_map(|t| {
+                [
+                    Obstacle {
+                        kind: ObstacleKind::Tree,
+                        base: t.base - 0.5,
+                        x: t.x,
+                        y: t.y,
+                        radius: t.trunk_r,
+                        height: t.base + t.crown_bottom,
+                    },
+                    Obstacle {
+                        kind: ObstacleKind::Tree,
+                        base: t.base + t.crown_bottom,
+                        x: t.x,
+                        y: t.y,
+                        radius: t.crown_r * 0.6,
+                        height: t.base + t.height,
+                    },
+                ]
+            })
+            .collect();
+        let cell = 8.0;
+        let nx = ((self.nx as f64 * self.cell) / cell).ceil().max(1.0) as usize;
+        let ny = ((self.ny as f64 * self.cell) / cell).ceil().max(1.0) as usize;
+        let mut cells = vec![vec![]; nx * ny];
+        for (k, t) in self.trees.iter().enumerate() {
+            let i = (((t.x - self.x0) / cell).floor().max(0.0) as usize).min(nx - 1);
+            let j = (((t.y - self.y0) / cell).floor().max(0.0) as usize).min(ny - 1);
+            cells[j * nx + i].push(k as u32);
+        }
+        self.tree_grid = TreeGrid {
+            x0: self.x0,
+            y0: self.y0,
+            cell,
+            nx,
+            ny,
+            cells,
+        };
+    }
+
+    /// 선분 p→q를 나무 수관이 가리는지(열화상이면 잎 사이로 일부 보이게 수관을 60%로)
+    pub fn occluded(&self, p: [f64; 3], q: [f64; 3], thermal: bool) -> bool {
+        let g = &self.tree_grid;
+        if g.cells.is_empty() {
+            return false;
+        }
+        let shrink = if thermal { 0.6 } else { 1.0 };
+        let pad = 4.0;
+        let (ax, bx) = (p[0].min(q[0]) - pad, p[0].max(q[0]) + pad);
+        let (ay, by) = (p[1].min(q[1]) - pad, p[1].max(q[1]) + pad);
+        let ci = |x: f64| (((x - g.x0) / g.cell).floor().max(0.0) as usize).min(g.nx - 1);
+        let cj = |y: f64| (((y - g.y0) / g.cell).floor().max(0.0) as usize).min(g.ny - 1);
+        for j in cj(ay)..=cj(by) {
+            for i in ci(ax)..=ci(bx) {
+                for &k in &g.cells[j * g.nx + i] {
+                    if self.trees[k as usize].blocks(p, q, shrink) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// 지면(물 포함)을 처음 만나는 점: 카메라 조준선(`dir` 단위 벡터)을 따라 0.5m씩(최대 `max_m`)
+    pub fn ray_hit(
+        &self,
+        from: [f64; 3],
+        dir: [f64; 3],
+        t_now: f64,
+        max_m: f64,
+    ) -> Option<[f64; 3]> {
+        let mut s = 0.0;
+        while s < max_m {
+            s += 0.5;
+            let p = [
+                from[0] + dir[0] * s,
+                from[1] + dir[1] * s,
+                from[2] + dir[2] * s,
+            ];
+            let g = self
+                .water
+                .map(|w| w.level(t_now))
+                .unwrap_or(f64::MIN)
+                .max(self.height(p[0], p[1]));
+            if p[2] <= g {
+                return Some([p[0], p[1], g]);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(kind: &str) -> TerrainSpec {
+        TerrainSpec {
+            kind: kind.into(),
+            seed: 3,
+            bounds: [-120.0, -20.0, 120.0, 220.0],
+            cell_m: 2.0,
+            start: [0.0, -2.0],
+            trees: 0,
+        }
+    }
+
+    #[test]
+    fn start_is_zero_and_shapes_make_sense() {
+        for k in ["forest", "coast", "tidal", "river"] {
+            let t = Terrain::generate(&spec(k));
+            assert!(
+                t.height(0.0, -2.0).abs() < 0.05,
+                "{k}: 출발점 높이 {}",
+                t.height(0.0, -2.0)
+            );
+            assert!(t.candidates.len() >= 6, "{k}: 후보 {}", t.candidates.len());
+        }
+        let f = Terrain::generate(&spec("forest"));
+        assert!(
+            f.height(0.0, 200.0) > 25.0,
+            "산 위가 높다 {}",
+            f.height(0.0, 200.0)
+        );
+        assert!(f.trees.len() > 800, "숲 나무 {}", f.trees.len());
+        let c = Terrain::generate(&spec("coast"));
+        assert!(c.water_at(0.0, 180.0, 0.0).is_some(), "북쪽은 바다");
+        assert!(c.water_at(0.0, 20.0, 0.0).is_none(), "남쪽은 육지");
+        let r = Terrain::generate(&spec("river"));
+        let wet = (-60..60)
+            .filter(|x| r.water_at(*x as f64 * 2.0, 100.0, 0.0).is_some())
+            .count();
+        assert!(wet > 5 && wet < 30, "강폭(칸) {wet}");
+    }
+
+    #[test]
+    fn tide_rises_over_the_flats() {
+        let t = Terrain::generate(&spec("tidal"));
+        let w = t.water.unwrap();
+        assert!(w.level(1200.0) > w.level(0.0) + 1.0);
+        // 처음에는 갯벌 대부분이 드러나고 20분 뒤에는 대부분 잠긴다
+        let wet = |s: f64| {
+            (0..40)
+                .flat_map(|i| (0..40).map(move |j| (i, j)))
+                .filter(|(i, j)| {
+                    t.water_at(-80.0 + *i as f64 * 4.0, 40.0 + *j as f64 * 4.0, s)
+                        .is_some()
+                })
+                .count()
+        };
+        assert!(wet(0.0) < 600, "처음 잠긴 곳 {}", wet(0.0));
+        assert!(wet(1300.0) > 1200, "밀물 뒤 잠긴 곳 {}", wet(1300.0));
+    }
+
+    /// 기체는 비탈 지면 위에 내려앉고, 바다에 내려가면 물에 빠져 추락한다
+    #[test]
+    fn drone_lands_on_slopes_and_sinks_in_water() {
+        use crate::damage::{DamageKind, ObstacleKind};
+        use crate::input::Sticks;
+        use crate::sim::Sim;
+        use std::sync::Arc;
+        let af = crate::airframe::test_airframe();
+        let descend = Sticks {
+            throttle: -1.0,
+            ..Default::default()
+        };
+        // 산비탈(지면 40m쯤): 지면 3m 위에서 스로틀을 내리면 그 지면에 내려앉는다
+        let f = Arc::new(Terrain::generate(&spec("forest")));
+        let (x, y) = (0.0, 150.0);
+        let g = f.height(x, y);
+        assert!(g > 10.0);
+        let mut sim = Sim::new(af.clone(), [x, y], 0.0);
+        sim.terrain = Some(f.clone());
+        sim.state.position.z = g + af.skid_height_m + 3.0;
+        sim.state.on_ground = false;
+        sim.set_sticks(descend);
+        sim.step_n(6000);
+        assert!(sim.state.on_ground, "지면에 닿음");
+        assert!(sim.agl_m().abs() < 0.1, "지면 위 높이 {}", sim.agl_m());
+        assert!(!sim.state.crashed, "{:?}", sim.damage.events);
+        // 바다: 수면 3m 위에서 내려가면 물에 빠져 추락
+        let c = Arc::new(Terrain::generate(&spec("coast")));
+        let (x, y) = (0.0, 190.0);
+        let w = c.water_at(x, y, 0.0).expect("바다");
+        let mut sim = Sim::new(af, [x, y], 0.0);
+        sim.terrain = Some(c);
+        sim.state.position.z = w + 3.5;
+        sim.state.on_ground = false;
+        sim.set_sticks(descend);
+        sim.step_n(6000);
+        assert!(sim.state.crashed, "물에 빠짐");
+        assert!(sim
+            .damage
+            .events
+            .iter()
+            .any(|e| e.kind == DamageKind::Crash && e.what == ObstacleKind::Water));
+    }
+
+    #[test]
+    fn crowns_hide_what_is_under_them() {
+        let t = Terrain::generate(&spec("forest"));
+        let tr = t.trees[0];
+        let under = [tr.x + 0.5, tr.y, tr.base + 0.3];
+        let above = [tr.x, tr.y - 3.0, tr.base + tr.height + 20.0];
+        assert!(t.occluded(above, under, false), "수관 밑은 가려진다");
+        // 수관 밖 먼 곳은 안 가린다(나무 없는 출발점 쪽)
+        assert!(!t.occluded([0.0, -2.0, 15.0], [0.0, 4.0, 0.3], false));
+    }
+}

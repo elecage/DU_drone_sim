@@ -44,8 +44,13 @@ import { FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
 import { BUILTIN_COURSES, findCourse, loadSelectedCourse, saveSelectedCourse } from "./fpv/courses";
 import { FpvCourses } from "./ui/FpvCourses";
 import { FpvEditor } from "./ui/FpvEditor";
-import searchMapJson from "../../maps/search-field.json";
+import searchForest from "../../maps/search-forest.json";
+import searchCoast from "../../maps/search-coast.json";
+import searchTidal from "../../maps/search-tidal.json";
+import searchRiver from "../../maps/search-river.json";
 import type { SearchMap } from "./scene/searchfield";
+import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
+import { SearchMaps } from "./ui/SearchMaps";
 import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
 import reconMapJson from "../../maps/recon-site.json";
 import type { ReconMap } from "./scene/reconfield";
@@ -242,9 +247,10 @@ const RECON_MAP_JSON = JSON.stringify(reconMapJson);
 const weekKey = (id: ScenarioId) =>
   id === "exam1" ? "du-drone-sim.curriculum.week" : `du-drone-sim.curriculum.${id}.week`;
 
-// 수색 구역
-const SEARCH_MAP = searchMapJson as unknown as SearchMap;
-const SEARCH_MAP_JSON = JSON.stringify(searchMapJson);
+// 수색 지형 4가지(우리나라 수색 현장): 강·해안가·갯벌·산림
+const SEARCH_MAPS = [searchRiver, searchCoast, searchTidal, searchForest] as unknown as SearchMap[];
+const SEARCH_MAP_KEY = "du-drone-sim.search.map";
+const searchMapById = (id: string | null | undefined) => SEARCH_MAPS.find((m) => m.id === id);
 const ZOOMS = [1, 2, 4];
 
 // FPV 기체(코스는 난이도별 기본 코스·내 코스 중에서 고른다: fpv/courses.ts)
@@ -477,13 +483,29 @@ export default function App() {
   const searchModeRef = useRef(false);
   /** search_state()(0.1초마다), 수색이 아니면 null */
   const [searchHud, setSearchHud] = useState<number[] | null>(null);
+  /** 지금 수색 지형(지도)과 sim-core가 만든 지형 자료(높이·물·나무) */
+  const [searchMap, setSearchMapState] = useState<SearchMap>(
+    () => searchMapById(localStorage.getItem(SEARCH_MAP_KEY)) ?? SEARCH_MAPS[0],
+  );
+  const searchMapRef = useRef(searchMap);
+  searchMapRef.current = searchMap;
+  const searchTerrainRef = useRef<{ info: TerrainInfo; heights: Float32Array } | null>(null);
+  const [searchMapsOpen, setSearchMapsOpen] = useState(false);
   const [searchStats, setSearchStats] = useState<SearchStats | null>(null);
   const searchStatsRef = useRef(searchStats);
   searchStatsRef.current = searchStats;
   const [searchResult, setSearchResult] = useState(false);
   const [gimbal, setGimbalState] = useState({ pitch: 45, zoom: 1 });
   const gimbalRef = useRef(gimbal);
-  const [thermal, setThermal] = useState(false);
+  const [thermal, setThermalState] = useState(false);
+  const thermalRef = useRef(false);
+  /** 열화상: 보조 화면(흑백)과 sim-core 판정(숲에서 잎 사이로 일부 보임)을 함께 */
+  const setThermal = (on: boolean) => {
+    thermalRef.current = on;
+    setThermalState(on);
+    sceneRef.current?.setThermal(on);
+    if (searchModeRef.current) simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, on);
+  };
   const [searchCover, setSearchCover] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const searchSeedRef = useRef(1);
@@ -592,6 +614,10 @@ export default function App() {
         f.setTargets(g.stats.targets.map((t) => t.pos));
       }
       setSearchStats(g.stats);
+    };
+    sim.onSearchTerrain = (g) => {
+      searchTerrainRef.current = g.info ? { info: g.info, heights: g.heights } : null;
+      if (g.info) scene.search?.setTerrain(g.info, g.heights);
     };
     sim.onReconStats = setReconStats;
     sim.onReconAnswer = (_poi, result) => {
@@ -767,7 +793,12 @@ export default function App() {
         // 수색: 조준점(화면 가운데가 닿는 땅)
         const ssr = live.session ? null : sim.latestSearch;
         if (scene.search)
-          scene.search.setAim(ssr && ssr[SEARCH.aimOk] > 0.5 ? [ssr[SEARCH.aimX], ssr[SEARCH.aimY]] : null);
+          scene.search.setAim(
+            ssr && ssr[SEARCH.aimOk] > 0.5 ? [ssr[SEARCH.aimX], ssr[SEARCH.aimY]] : null,
+            ssr ? ssr[SEARCH.aimZ] : 0,
+          );
+        // 밀물: 수면 높이와 물에 뜬 사람
+        scene.search?.setTime(s[STATE.t]);
         const rsr = live.session ? null : sim.latestRecon;
         if (scene.recon && rsr) {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
@@ -1619,13 +1650,20 @@ export default function App() {
       setGimbal({ pitch: 45, zoom: 1 });
       setThermal(false);
       sceneRef.current?.setThermal(false);
-      if (searchModeRef.current && opts.fresh) {
+      // 수색 과정: 회차 지형으로 바꾼다(바꾸면 실종자 자리도 새로)
+      const tm = searchModeRef.current ? searchMapById(w.setup.terrain) : undefined;
+      if (tm && tm.id !== searchMapRef.current.id) chooseSearchMap(tm);
+      else if (searchModeRef.current && opts.fresh) {
         searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
         searchTargetsKey.current = "";
         // 지난 자리의 수색 기록은 버린다(데모가 옛 자리로 가지 않게)
         setSearchStats(null);
         searchStatsRef.current = null;
-        simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
+        simRef.current?.searchOn(
+          JSON.stringify(searchMapRef.current),
+          searchSeedRef.current,
+          searchMapRef.current.start,
+        );
         simRef.current?.searchCamera(45, 1);
         sceneRef.current?.search?.reveal(null);
         setRevealed(false);
@@ -1661,7 +1699,7 @@ export default function App() {
       : w.setup.start === "fpv"
         ? fpvCourseRef.current.start
         : w.setup.start === "search"
-          ? SEARCH_MAP.start
+          ? searchMapRef.current.start
           : w.setup.start === "recon"
             ? RECON_MAP.start
             : coursePoint(w.setup.start);
@@ -1708,7 +1746,18 @@ export default function App() {
           );
         const ops = expandDemo(w.demo, {
           search: searchModeRef.current
-            ? { map: SEARCH_MAP, targets: (searchStatsRef.current?.targets ?? []).map((t) => t.pos) }
+            ? {
+                map: searchMapRef.current,
+                targets: (searchStatsRef.current?.targets ?? []).map((t) => t.pos),
+                // 지형이 있으면 지면·나무 위로 날고, 실종자 높이에 맞춰 짐벌을 숙인다
+                ...(searchTerrainRef.current
+                  ? {
+                      top: topSampler(searchTerrainRef.current.info, searchTerrainRef.current.heights),
+                      ground: (x: number, y: number) =>
+                        heightAt(searchTerrainRef.current!.info, searchTerrainRef.current!.heights, x, y),
+                    }
+                  : {}),
+              }
             : undefined,
           recon: reconModeRef.current ? RECON_MAP : undefined,
         });
@@ -1940,7 +1989,7 @@ export default function App() {
         : fpvModeRef.current
           ? fpvCourseRef.current.start
           : searchModeRef.current
-            ? SEARCH_MAP.start
+            ? searchMapRef.current.start
             : reconModeRef.current
               ? RECON_MAP.start
               : coursePoint("H"),
@@ -2145,9 +2194,11 @@ export default function App() {
     searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
     searchTargetsKey.current = "";
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
-    simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
-    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
-    sceneRef.current?.enterSearch(SEARCH_MAP);
+    simRef.current?.searchOn(JSON.stringify(searchMapRef.current), searchSeedRef.current, searchMapRef.current.start);
+    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
+    sceneRef.current?.enterSearch(searchMapRef.current);
+    searchTerrainRef.current = null;
+    simRef.current?.searchTerrain();
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     sceneRef.current?.setThermal(false);
     searchModeRef.current = true;
@@ -2160,11 +2211,11 @@ export default function App() {
     setView("chase");
     setTimeout(() => simRef.current?.searchGrid(), 300);
     toastRef.current(
-      `수색 구역 — 실종자 ${SEARCH_MAP.target_count}명. 오른쪽 아래 카메라 화면 가운데에 두고 F 키로 보고`,
+      `수색 구역 — 실종자 ${searchMapRef.current.target_count}명. 오른쪽 아래 카메라 화면 가운데에 두고 F 키로 보고`,
       "ok",
     );
     speak(
-      `수색 구역입니다. 실종자 ${SEARCH_MAP.target_count}명을 찾으세요. 짐벌 카메라 화면 가운데에 실종자를 두고 발견을 보고합니다.`,
+      `수색 구역입니다. 실종자 ${searchMapRef.current.target_count}명을 찾으세요. 짐벌 카메라 화면 가운데에 실종자를 두고 발견을 보고합니다.`,
       { mode: "interrupt" },
     );
     return true;
@@ -2186,14 +2237,44 @@ export default function App() {
     gimbalRef.current = g;
     setGimbalState(g);
     if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom);
-    else simRef.current?.searchCamera(g.pitch, g.zoom);
+    else simRef.current?.searchCamera(g.pitch, g.zoom, thermalRef.current);
     sceneRef.current?.setGimbal(g.pitch, g.zoom);
+  };
+  /** 수색 지형을 바꾼다(수색 중이면 그 지형 출발점으로 옮기고 새 수색) */
+  const chooseSearchMap = (m: SearchMap) => {
+    setSearchMapState(m);
+    searchMapRef.current = m;
+    localStorage.setItem(SEARCH_MAP_KEY, m.id);
+    setSearchMapsOpen(false);
+    if (!searchModeRef.current) return;
+    if (demo || briefing) {
+      cancelBriefing();
+      simRef.current?.demo(false);
+    }
+    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    searchTargetsKey.current = "";
+    setSearchStats(null);
+    searchStatsRef.current = null;
+    searchSeenRef.current = null;
+    simRef.current?.searchOn(JSON.stringify(m), searchSeedRef.current, m.start);
+    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
+    sceneRef.current?.enterSearch(m);
+    sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.setThermal(thermalRef.current);
+    searchTerrainRef.current = null;
+    simRef.current?.searchTerrain();
+    trailRef.current.length = 0;
+    sceneRef.current?.overlay?.clearTrails();
+    setRevealed(false);
+    setSearchResult(false);
+    setTimeout(() => simRef.current?.searchGrid(), 400);
+    toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
   };
   const newSearch = () => {
     searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
     searchTargetsKey.current = "";
-    simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
-    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    simRef.current?.searchOn(JSON.stringify(searchMapRef.current), searchSeedRef.current, searchMapRef.current.start);
+    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.search?.reveal(null);
     setRevealed(false);
     setSearchResult(false);
@@ -2331,6 +2412,7 @@ export default function App() {
     else if (sprayAnalysis) setSprayAnalysis(false);
     else if (fpvEditing) setFpvEditing(null);
     else if (fpvCoursesOpen) setFpvCoursesOpen(false);
+    else if (searchMapsOpen) setSearchMapsOpen(false);
     else if (searchResult) setSearchResult(false);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
@@ -2585,9 +2667,18 @@ export default function App() {
       />
     ) : scenario === "search" ? (
       <Minimap
-        bounds={searchBounds(SEARCH_MAP)}
+        bounds={searchBounds(searchMapRef.current)}
         getFrame={minimapFrame}
-        draw={(ctx, v) => drawSearch(ctx, v, SEARCH_MAP, searchCover ? searchSeenRef.current : null)}
+        draw={(ctx, v) =>
+          drawSearch(
+            ctx,
+            v,
+            searchMapRef.current,
+            searchCover ? searchSeenRef.current : null,
+            searchTerrainRef.current,
+            simRef.current?.latest?.[STATE.t] ?? 0,
+          )
+        }
         legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
       />
     ) : scenario === "recon" ? (
@@ -2877,6 +2968,13 @@ export default function App() {
                   📋 수색 결과
                 </button>
                 <button onClick={newSearch}>🔄 새 수색</button>
+                <button
+                  className={searchMapsOpen ? "on" : "attn"}
+                  onClick={() => setSearchMapsOpen((v) => !v)}
+                  title="강·해안가·갯벌·산림 중에서 고릅니다"
+                >
+                  🗺 지형: {searchMap.terrain_name ?? "기본"} ▾
+                </button>
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -3249,6 +3347,14 @@ export default function App() {
         <ReconResult map={RECON_MAP} s={reconStats} onRetry={() => resetToPad()} onClose={() => setReconPanel(null)} />
       )}
       {searchMode && searchHud && !rp && <SearchBar ss={searchHud} />}
+      {searchMapsOpen && searchMode && !rp && (
+        <SearchMaps
+          maps={SEARCH_MAPS}
+          current={searchMap}
+          onChoose={chooseSearchMap}
+          onClose={() => setSearchMapsOpen(false)}
+        />
+      )}
       {searchResult && searchMode && searchStats && !rp && (
         <SearchResult
           s={searchStats}

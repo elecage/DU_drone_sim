@@ -25,6 +25,7 @@ export function SearchBar({ ss }: { ss: number[] }) {
       </span>
       <span className={ss[SEARCH.falseReports] > 0 ? "warn" : ""}>오보 {ss[SEARCH.falseReports]}</span>
       <span className="muted">알아볼 수 있는 거리 {Math.round(ss[SEARCH.detectRange])}m</span>
+      <span className={ss[SEARCH.agl] < 3 ? "warn" : "muted"}>지면 위 {ss[SEARCH.agl].toFixed(1)}m</span>
     </div>
   );
 }

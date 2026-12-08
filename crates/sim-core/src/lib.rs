@@ -24,6 +24,7 @@ pub mod scoring;
 pub mod search;
 pub mod sim;
 pub mod spray;
+pub mod terrain;
 pub mod wind;
 
 pub use airframe::AirframeConfig;

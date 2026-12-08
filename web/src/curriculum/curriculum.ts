@@ -154,6 +154,8 @@ export interface Week {
     /** FPV: 코스 id(fpv/courses.ts), 아크로로 시작 */
     course?: string;
     acro?: boolean;
+    /** 수색: 지형(maps/search-*.json id) */
+    terrain?: string;
   };
   /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
   tool?: "calc" | "judge";

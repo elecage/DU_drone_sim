@@ -7,6 +7,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
@@ -15,6 +16,10 @@ import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
 import type { SearchGridInfo } from "../sim/protocol";
+import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import { TerrainView, heightAt, waterLevel, type TerrainInfo } from "./terrainview";
 
 export interface SearchMap {
   id: string;
@@ -23,10 +28,14 @@ export interface SearchMap {
   start: [number, number];
   area: [number, number][];
   cell_m: number;
-  candidates: [number, number][];
+  candidates?: [number, number][];
   target_count: number;
-  trees: [number, number, number, number][];
+  trees?: [number, number, number, number][];
   detect_range_m: number;
+  /** 지형(산림·해안·갯벌·강): 있으면 sim-core가 만든 높이·물·나무로 그린다(setTerrain) */
+  terrain?: { kind: string; bounds: [number, number, number, number] };
+  terrain_name?: string;
+  description?: string;
 }
 
 /** 열화상 카메라에만 보이는 메시 */
@@ -42,6 +51,9 @@ export class SearchField {
   private cover: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SearchGridInfo } | null = null;
   private coverVisible = true;
   private mats: Record<string, StandardMaterial> = {};
+  private terrain: TerrainView | null = null;
+  private targets: [number, number][] = [];
+  private time = 0;
 
   constructor(
     private scene: Scene,
@@ -61,8 +73,8 @@ export class SearchField {
     const crown = mat("crown", new Color3(0.18, 0.38, 0.16));
     const tape = mat("tape", new Color3(0.95, 0.55, 0.1), 0.3);
 
-    // 구역 경계: 바닥 테이프
-    const a = map.area;
+    // 구역 경계: 바닥 테이프(지형이 있으면 setTerrain에서 지형을 따라 긋는다)
+    const a = map.terrain ? [] : map.area;
     for (let i = 0; i < a.length; i++) {
       const [x0, y0] = a[i];
       const [x1, y1] = a[(i + 1) % a.length];
@@ -74,7 +86,7 @@ export class SearchField {
       t.parent = this.root;
     }
     // 나무: 줄기 + 둥근 잎
-    for (const [x, y, , h] of map.trees) {
+    for (const [x, y, , h] of map.trees ?? []) {
       const tr = CreateCylinder("treeTrunk", { diameter: 0.35, height: h * 0.45 }, scene);
       tr.position = enu(x, y, h * 0.225);
       tr.material = trunk;
@@ -89,7 +101,7 @@ export class SearchField {
     // 헷갈리는 물체(바위·통나무·옷가지 색 천): 실종자가 아닌 후보 자리 근처
     const rock = mat("rock", new Color3(0.45, 0.44, 0.42));
     const log = mat("log", new Color3(0.42, 0.3, 0.18));
-    map.candidates.forEach(([x, y], i) => {
+    (map.candidates ?? []).forEach(([x, y], i) => {
       const k = i % 3;
       const m = CreateBox(
         `decoy${i}`,
@@ -111,15 +123,88 @@ export class SearchField {
     this.aim.setEnabled(false);
   }
 
+  /** 지형(높이·물·나무)을 받아 그린다. 구역 경계 줄과 헷갈리는 물체(바위·통나무)도 지형 위에 */
+  setTerrain(info: TerrainInfo, heights: Float32Array) {
+    this.terrain?.dispose();
+    this.terrain = new TerrainView(this.scene, info, heights);
+    this.terrain.root.parent = this.root;
+    const z = (x: number, y: number) => this.groundZ(x, y);
+    // 구역 경계: 지형을 따라 주황 줄
+    const a = this.map.area;
+    const pts: Vector3[] = [];
+    for (let i = 0; i <= a.length; i++) {
+      const [x0, y0] = a[i % a.length];
+      const [x1, y1] = a[(i + 1) % a.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2));
+      if (i === a.length) break;
+      for (let k = 0; k < n; k++) {
+        const x = x0 + ((x1 - x0) * k) / n;
+        const y = y0 + ((y1 - y0) * k) / n;
+        pts.push(new Vector3(x, z(x, y) + 0.3, y));
+      }
+    }
+    pts.push(pts[0].clone());
+    const line = CreateLines("searchBorder", { points: pts }, this.scene);
+    line.color = new Color3(1, 0.55, 0.1);
+    line.parent = this.root;
+    line.isPickable = false;
+    // 헷갈리는 물체: 바위·통나무·버려진 옷가지(구역 안에 흩어짐, 결정적)
+    const rock = this.mats["rock"];
+    const log = this.mats["log"];
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const xs = a.map((p) => p[0]);
+    const ys = a.map((p) => p[1]);
+    for (let i = 0; i < 40; i++) {
+      const x = Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs));
+      const y = Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys));
+      if (waterLevel(info, 0) > heightAt(info, heights, x, y)) continue;
+      const k = i % 3;
+      const m = CreateBox(
+        `decoy${i}`,
+        { width: k === 1 ? 1.8 : 0.9, height: 0.4, depth: k === 1 ? 0.4 : 0.8 },
+        this.scene,
+      );
+      m.position.set(x, z(x, y) + 0.15, y);
+      m.rotation.y = i;
+      m.material = k === 1 ? log : rock;
+      m.parent = this.root;
+    }
+    this.setTargets(this.targets);
+  }
+
+  /** 지면 높이(지형이 없으면 0) */
+  groundZ(x: number, y: number) {
+    return this.terrain ? this.terrain.height(x, y) : 0;
+  }
+
+  /** 사람이 놓이는 높이: 물이 차면 수면(떠 있음), 아니면 지면 */
+  private personZ(x: number, y: number) {
+    const g = this.groundZ(x, y);
+    return this.terrain ? Math.max(g, waterLevel(this.terrain.info, this.time)) : g;
+  }
+
+  /** 시각(밀물 수면, 물에 뜬 사람) */
+  setTime(time: number) {
+    if (!this.terrain?.info.water) return;
+    this.time = time;
+    this.terrain.setTime(time);
+    this.people.forEach((p, i) => {
+      const t = this.targets[i];
+      if (t) p.position.y = this.personZ(t[0], t[1]);
+    });
+  }
+
   /** 실종자를 둔다(옷 색은 여러 가지). 열화상 카메라용 열 덩어리를 함께 둔다 */
   setTargets(pos: [number, number][]) {
     for (const p of this.people) p.dispose(false, true);
     this.people = [];
+    this.targets = pos;
     const colors = [new Color3(0.85, 0.15, 0.12), new Color3(0.15, 0.35, 0.85), new Color3(0.9, 0.75, 0.1)];
     pos.forEach(([x, y], i) => {
       const node = new TransformNode(`person${i}`, this.scene);
       node.parent = this.root;
-      node.position = enu(x, y, 0);
+      node.position = enu(x, y, this.personZ(x, y));
       node.rotation.y = i * 1.3;
       const cloth = new StandardMaterial(`cloth${i}`, this.scene);
       cloth.diffuseColor = colors[i % colors.length];
@@ -153,10 +238,10 @@ export class SearchField {
     });
   }
 
-  /** 조준점 위치(없으면 숨김) */
-  setAim(p: [number, number] | null) {
+  /** 조준점 위치(없으면 숨김). z: 조준점 높이(지형) */
+  setAim(p: [number, number] | null, z = 0) {
     this.aim.setEnabled(!!p);
-    if (p) this.aim.position = enu(p[0], p[1], 0.06);
+    if (p) this.aim.position = enu(p[0], p[1], z + 0.06);
   }
 
   /** 정답 보기: 실종자 위에 깃발 */
@@ -169,7 +254,7 @@ export class SearchField {
     m.emissiveColor = new Color3(0.6, 0.1, 0.3);
     for (const [x, y] of pos) {
       const f = CreateCylinder("revealPole", { diameterTop: 0.6, diameterBottom: 0.05, height: 4 }, this.scene);
-      f.position = enu(x, y, 2.2);
+      f.position = enu(x, y, this.personZ(x, y) + 2.2);
       f.material = m;
       f.parent = this.root;
       this.flags.push(f);
@@ -199,8 +284,11 @@ export class SearchField {
       tex.wrapU = Texture.CLAMP_ADDRESSMODE;
       tex.wrapV = Texture.CLAMP_ADDRESSMODE;
       tex.hasAlpha = true;
-      const mesh = CreateGround("searchCover", { width: info.nx * info.cell, height: info.ny * info.cell }, this.scene);
-      mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, 0.03);
+      const mesh = this.terrain
+        ? this.drapedGrid(info, 0.25)
+        : CreateGround("searchCover", { width: info.nx * info.cell, height: info.ny * info.cell }, this.scene);
+      if (!this.terrain)
+        mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, 0.03);
       const m = new StandardMaterial("searchCoverMat", this.scene);
       m.diffuseTexture = tex;
       m.useAlphaFromDiffuseTexture = true;
@@ -225,7 +313,37 @@ export class SearchField {
     tex.update(px);
   }
 
+  /** 지형을 따라 덮는 격자 메시(본 곳 지도): 칸 모서리마다 지면 + lift, UV는 격자 텍스처 그대로 */
+  private drapedGrid(info: SearchGridInfo, lift: number): BMesh {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const w = info.nx + 1;
+    for (let j = 0; j <= info.ny; j++) {
+      for (let i = 0; i <= info.nx; i++) {
+        const x = info.x0 + i * info.cell;
+        const y = info.y0 + j * info.cell;
+        positions.push(x, this.personZ(x, y) + lift, y);
+        uvs.push(i / info.nx, j / info.ny);
+      }
+    }
+    for (let j = 0; j < info.ny; j++) {
+      for (let i = 0; i < info.nx; i++) {
+        const a = j * w + i;
+        indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+    }
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.uvs = uvs;
+    const mesh = new BMesh("searchCover", this.scene);
+    vd.applyToMesh(mesh);
+    return mesh;
+  }
+
   dispose() {
+    this.terrain = null;
     this.root.dispose(false, true);
     this.people = [];
     this.flags = [];

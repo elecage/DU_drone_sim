@@ -74,6 +74,7 @@ impl ReconMap {
             .iter()
             .map(|b| Obstacle {
                 kind: ObstacleKind::Building,
+                base: 0.0,
                 x: b[0],
                 y: b[1],
                 radius: b[2].max(b[3]) / 2.0,
@@ -338,6 +339,7 @@ mod tests {
         run.camera = Camera {
             pitch_deg: 90.0,
             zoom: 1.0,
+            thermal: false,
         };
         let p = map.pois[0].pos;
         for _ in 0..4000 {

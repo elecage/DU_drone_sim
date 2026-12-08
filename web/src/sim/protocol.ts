@@ -112,7 +112,9 @@ export type ToWorker =
   /** 수색·구조 켜기(나무 = 장애물, seed로 대상 자리)·끄기 */
   | { type: "search"; on: boolean; mapJson?: string; seed?: number; start: [number, number] }
   /** 짐벌 카메라: 아래로 든 각(도), 줌 */
-  | { type: "searchCamera"; pitch: number; zoom: number }
+  | { type: "searchCamera"; pitch: number; zoom: number; thermal: boolean }
+  /** 수색 지형(높이·물·나무)을 "searchTerrain"으로 */
+  | { type: "searchTerrain" }
   | { type: "searchReport" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
@@ -180,6 +182,11 @@ export type FromWorker =
   /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
   | { type: "searchReport"; result: number }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
+  | {
+      type: "searchTerrain";
+      info: import("../scene/terrainview").TerrainInfo | null;
+      heights: Float32Array;
+    }
   | {
       type: "airframe";
       airframeName: string;
@@ -410,6 +417,9 @@ export const SEARCH = {
   aimY: 6,
   aimOk: 7,
   detectRange: 8,
+  /** 조준점 높이(지형), 지면(물 위면 수면) 위 높이 */
+  aimZ: 9,
+  agl: 10,
 } as const;
 
 export interface SearchGridInfo {

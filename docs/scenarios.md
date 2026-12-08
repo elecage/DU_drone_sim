@@ -8,7 +8,7 @@
 | 🎓 1종 실기시험 (`exam1`) | 사용 중 | 실기시험장(`rules/ts-1jong.json` 코스) | 코스 기준 경로·정지비행·기수·모드 채점(`course.rs`, `scoring.rs`) | `rules/curriculum-1jong.json` 15회차 |
 | 🌾 방제 실무 (`spray`) | 사용 중 | 방제 연습장(`maps/practice-paddy.json`) | 살포 장치·살포량 격자·비산(`spray.rs`), 운용 기준(`rules/spray-basic.json`) | `rules/curriculum-spray.json` 8회차(`docs/spraying-curriculum.md`) |
 | 🥽 FPV 비행 (`fpv`) | 사용 중 | 난이도별 코스 4개(`maps/fpv-1-intro` ~ `fpv-4-adv.json`) + 편집기로 만든 내 코스 | 220mm급 FPV 쿼드(`fpv-220mm.json`, 앵글·아크로), 카메라 기울기·시야각, 게이트 통과·랩 시간·깃발 기둥·코스 데모(`fpv.rs`) | `rules/curriculum-fpv.json` 8회차 |
-| 🔍 수색·구조 (`search`) | 사용 중 | 수색 연습 구역(`maps/search-field.json`, 나무 20그루) | 400mm급 쿼드(`quad-400mm.json`), 짐벌 카메라 시야·본 곳 격자·숨은 대상·발견 보고(`search.rs`), 보조 화면·열화상 | `rules/curriculum-search.json` 8회차 |
+| 🔍 수색·구조 (`search`) | 사용 중 | 수색 지형 4가지(`maps/search-river`·`coast`·`tidal`·`forest.json`, 높이·물·밀물·나무는 `terrain.rs`가 생성) | 400mm급 쿼드(`quad-400mm.json`), 짐벌 카메라 시야·본 곳 격자·숨은 대상·발견 보고(`search.rs`), 보조 화면·열화상 | `rules/curriculum-search.json` 8회차 |
 | 🛰 정찰·감시 (`recon`) | 사용 중 | 시설 구역(`maps/recon-site.json`, 건물·도로·주차장) | 경로점 통과, 관심 지점 관찰 시간·식별 문제, 추력 기반 배터리 소모·예비량·귀환 착륙(`recon.rs`), 짐벌 보조 화면 | `rules/curriculum-recon.json` 8회차 |
 
 ## 화면
@@ -40,7 +40,7 @@
 ## 시나리오별 메모(준비 중)
 
 - **FPV 비행(2차 완료)**: 난이도별 코스·코스 데모·편집기·8회차 과정까지. 다음은 매끄러운 레이싱 선 데모(멈추지 않고), 실내·숲 코스, 배터리 소모, 고스트(최고 랩 따라 날기), 아크로 기동 데모.
-- **수색·구조(1차 완료)**: 다음은 나무·지형 가림(지금은 가림 없이 시야만), 실제 지형 맵, 수색 패턴 안내선(평행·확장 사각), 구조 물품 투하, 회차별 과정.
+- **수색·구조(2차 완료)**: 우리나라 지형 4가지(강·해안가·갯벌·산림), 높이·물·밀물, 나무 가림·열화상. 다음은 실제 지형 자료(DEM·정밀도로지도), 수색 패턴 안내선(확장 사각), 구조 물품 투하, 야간.
 - **정찰·감시(1차 완료)**: 다음은 지점 선회(오빗) 자동 비행·연습, 움직이는 대상 추적, 야간(열화상) 정찰, 문제 무작위 배치, 회차별 과정.
 
 공통으로 필요한 것: 카메라 짐벌 모델과 보조 화면(PIP), 배터리 소모 모델, 실제 지형 지도(공공 데이터, `docs/spraying-sim-plan.md`의 지도 파이프라인).

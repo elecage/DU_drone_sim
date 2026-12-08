@@ -45,6 +45,8 @@ pub struct Impact {
     /// 닿기 직전 자세·속도(추락하면 이 자세로 넘어진다)
     pub attitude: DQuat,
     pub velocity: DVec3,
+    /// 물에 닿았다(바다·강·밀물)
+    pub water: bool,
 }
 
 impl BodyState {
@@ -89,6 +91,8 @@ pub fn ground_effect(rotor_alt_m: f64, prop_radius_m: f64) -> f64 {
 
 /// 1스텝 적분(반암시적 오일러).
 /// `w_cmd`: 모터별 목표 회전 각속도(rad/s). 모터는 1차 지연으로 따라간다.
+/// `ground`: 기체 밑 지면 높이(m), `water`: 그 자리 수면 높이(땅보다 높을 때)
+#[allow(clippy::too_many_arguments)]
 pub fn step(
     s: &mut BodyState,
     w_cmd: &[f64],
@@ -96,6 +100,8 @@ pub fn step(
     a: &AirframeConfig,
     wind: DVec3,
     dt: f64,
+    ground: f64,
+    water: Option<f64>,
 ) {
     let n = layout.len();
     let kt = a.k_thrust();
@@ -103,7 +109,9 @@ pub fn step(
     s.wind = wind;
 
     // 모터 회전수 1차 지연(가속·감속 시정수 다름)
-    let rotor_alt = s.position.z + a.rotor_height_m;
+    // 지면 효과는 물 위에서도 생긴다
+    let surface = water.map_or(ground, |w| w.max(ground));
+    let rotor_alt = s.position.z + a.rotor_height_m - surface;
     let ge = if a.aero.ground_effect {
         ground_effect(rotor_alt, a.rotors.prop_diameter_m * 0.5)
     } else {
@@ -165,12 +173,14 @@ pub fn step(
         s.attitude = (s.attitude + s.attitude * dq * (0.5 * dt)).normalize();
     }
 
-    // 지면 접촉: 스키드가 지면(z=0)에 닿으면 멈춘다. 추락한 기체는 넘어진 채로 멈춘다
-    let rest_z = if s.crashed {
-        a.skid_height_m * 0.6
-    } else {
-        a.skid_height_m
-    };
+    // 지면 접촉: 스키드가 지면(물 위면 수면)에 닿으면 멈춘다. 추락한 기체는 넘어진 채로 멈춘다
+    let in_water = water.is_some_and(|w| w > ground);
+    let rest_z = surface
+        + if s.crashed {
+            a.skid_height_m * 0.6
+        } else {
+            a.skid_height_m
+        };
     if s.position.z <= rest_z {
         s.position.z = rest_z;
         if s.velocity.z < 0.0 {
@@ -180,6 +190,7 @@ pub fn step(
                 tilt: s.tilt_rad(),
                 attitude: s.attitude,
                 velocity: s.velocity,
+                water: in_water,
             });
             if s.crashed {
                 s.attitude = lying_attitude(s.attitude, s.velocity);

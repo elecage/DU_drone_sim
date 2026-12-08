@@ -18,6 +18,7 @@ export class SimClient {
   onReconAnswer?: (poi: number, result: number) => void;
   onReconStats?: (stats: import("./protocol").ReconStats | null) => void;
   onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
+  onSearchTerrain?: (g: Extract<FromWorker, { type: "searchTerrain" }>) => void;
   onAirframe?: (m: Extract<FromWorker, { type: "airframe" }>) => void;
   onFpvLaps?: (laps: import("./protocol").FpvLaps | null) => void;
   onSprayGrid?: (g: Extract<FromWorker, { type: "sprayGrid" }>) => void;
@@ -57,6 +58,7 @@ export class SimClient {
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
+      else if (m.type === "searchTerrain") this.onSearchTerrain?.(m);
       else if (m.type === "ready") this.onReady?.(m);
       else if (m.type === "error") {
         // 분석 중 오류면 기다리던 요청을 끝낸다
@@ -154,8 +156,12 @@ export class SimClient {
     this.latestSearch = null;
     this.send({ type: "search", on: false, start });
   }
-  searchCamera(pitch: number, zoom: number) {
-    this.send({ type: "searchCamera", pitch, zoom });
+  searchCamera(pitch: number, zoom: number, thermal = false) {
+    this.send({ type: "searchCamera", pitch, zoom, thermal });
+  }
+  /** 수색 지형(onSearchTerrain으로 온다) */
+  searchTerrain() {
+    this.send({ type: "searchTerrain" });
   }
   /** 발견 보고(onSearchReport로 결과) */
   searchReport() {
