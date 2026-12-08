@@ -1,33 +1,30 @@
-// 방제 심화(자동 비행) 과정: 7회차 목록, 자동 경로 데모가 살포, 3회차 사람 접근 → 3초 안에 멈추면 통과,
-// 4회차 약액 소진 → 중단점 저장·귀환, 6회차 GPS 끊김 → 자동 비행 중지
+// 방제 실무 심화(자동 비행) 9~15회차: 회차 목록, 자동 경로 데모가 살포, 11회차 사람 접근 → 3초 안에 멈추면 통과,
+// 12회차 약액 소진 → 중단점 저장·귀환, 14회차 GPS 끊김 → 자동 비행 중지
 import { test, expect, open, takeOff } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 async function toCourse(page: Page) {
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
-  await page
-    .getByRole("dialog", { name: "교육 과정 고르기" })
-    .getByRole("button", { name: "방제 심화(자동 비행) 시작" })
-    .click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "방제 실무 시작" }).click();
   await expect(page.locator(".panel.hud")).toContainText("약액", { timeout: 20_000 });
   await page.getByRole("dialog", { name: "방제 설정" }).getByRole("button", { name: "닫기" }).click();
 }
 
-test("방제 심화: 7회차 과정, 자동 경로 데모가 살포하며 난다", async ({ page, errors }) => {
+test("방제 심화(9~15회차): 자동 경로 데모가 살포하며 난다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
   await toCourse(page);
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   const cur = page.getByRole("dialog", { name: "회차별 과정" });
-  await expect(cur).toContainText("드론 방제 심화(자동 비행) 과정");
-  await expect(cur.locator(".cur-weeks li")).toHaveCount(7);
+  await expect(cur).toContainText("드론 방제 실무 과정");
+  await expect(cur.locator(".cur-weeks li")).toHaveCount(15);
   await cur.locator(".cur-weeks button", { hasText: "작업 계획과 필지 자동 경로" }).click();
   await cur.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(page.locator(".panel.hud")).toContainText("💧 살포 중", { timeout: 120_000 });
 });
 
-test("방제 심화 3회차: 자동 비행 중 사람이 들어오면 3초 안에 멈춰야 다음 단계", async ({ page, errors }) => {
+test("방제 11회차(심화): 자동 비행 중 사람이 들어오면 3초 안에 멈춰야 다음 단계", async ({ page, errors }) => {
   void errors;
   test.setTimeout(400_000);
   await open(page);
@@ -72,7 +69,7 @@ async function startAutoLesson(page: Page, title: string) {
   return coach;
 }
 
-test("방제 심화 4회차: 약액이 떨어지면 중단점을 저장하고 돌아온다", async ({ page, errors }) => {
+test("방제 12회차(심화): 약액이 떨어지면 중단점을 저장하고 돌아온다", async ({ page, errors }) => {
   void errors;
   test.setTimeout(400_000);
   await open(page);
@@ -97,7 +94,7 @@ test("방제 심화 4회차: 약액이 떨어지면 중단점을 저장하고 �
   await expect(bar).toHaveCount(0);
 });
 
-test("방제 심화 6회차: 자동 비행 중 GPS가 끊기면 자동 비행이 멈춘다", async ({ page, errors }) => {
+test("방제 14회차(심화): 자동 비행 중 GPS가 끊기면 자동 비행이 멈춘다", async ({ page, errors }) => {
   void errors;
   test.setTimeout(300_000);
   await open(page);

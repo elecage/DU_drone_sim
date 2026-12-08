@@ -67,6 +67,7 @@ import {
   isSprayScenario,
   loadScenario,
   saveScenario,
+  normScenario,
   scenarioOf,
   spraySiteOf,
   type ScenarioId,
@@ -2441,12 +2442,7 @@ export default function App() {
     // 방제는 보통 GPS 모드로 위치를 잡고 줄을 맞춰 난다
     setGps(true);
     setOpenPanel("spray");
-    if (course === "sprayauto") {
-      toastRef.current("방제 심화 — 🧭 작업 계획으로 줄을 정하고, 이륙한 뒤 자동 비행을 시작하세요", "ok");
-      speak("방제 심화 과정입니다. 작업 계획으로 줄을 정하고, 이륙한 뒤 자동 비행을 시작하세요.", {
-        mode: "interrupt",
-      });
-    } else if (id === "forest") {
+    if (id === "forest") {
       toastRef.current(
         "산림 방제 연습장 — 나무보다 높이 올라 임분으로 가서, 등고선을 따라 수관 위 3~5m로 날며 F 키로 살포하세요",
         "ok",
@@ -2988,7 +2984,9 @@ export default function App() {
   };
 
   /** 교육 과정을 바꾼다: 현재 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
-  const switchScenario = (id: ScenarioId) => {
+  const switchScenario = (raw: ScenarioId) => {
+    // 예전 방제 심화(sprayauto)는 방제 실무로
+    const id = normScenario(raw);
     if (scenarioOf(id).status !== "ready") return;
     setPicker(null);
     if (id === scenario) {
@@ -3177,7 +3175,7 @@ export default function App() {
    */
   const restoreMission = async (m: MissionLog) => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    if (scenarioRef.current !== m.scenario) {
+    if (scenarioRef.current !== normScenario(m.scenario)) {
       switchScenarioRef.current(m.scenario);
       // 기체 제원·지형을 받을 때까지
       await wait(1500);

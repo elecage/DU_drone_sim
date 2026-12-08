@@ -1,7 +1,10 @@
 // 교육 시나리오(과정) 목록. 시뮬레이터는 비행 물리·조종기·기체를 함께 쓰고, 시나리오마다 연습장(지도)·장치·채점·과정이 다르다.
 // 새 시나리오를 더하는 방법은 docs/scenarios.md.
 
+/** "sprayauto"(예전 방제 심화)는 방제 실무에 합쳐졌다: 예전 기록·저장된 선택을 읽을 때만 쓰고 고르기 목록에는 없다 */
 export type ScenarioId = "exam1" | "spray" | "sprayauto" | "forest" | "fpv" | "search" | "recon";
+/** 예전 과정 id를 지금 과정으로 */
+export const normScenario = (id: ScenarioId): ScenarioId => (id === "sprayauto" ? "spray" : id);
 
 /** 살포 장치를 쓰는 과정(방제 실무·방제 심화·산림 방제) */
 export const isSprayScenario = (id: ScenarioId) => id === "spray" || id === "sprayauto" || id === "forest";
@@ -37,31 +40,18 @@ export const SCENARIOS: Scenario[] = [
     id: "spray",
     icon: "🌾",
     name: "방제 실무",
-    summary: "논 위에서 약제를 고르게 뿌리는 방제 비행을 연습합니다.",
-    features: [
-      "약액·무게·유량 계산",
-      "살포량 지도(적정·미살포·과다)",
-      "바람과 비산·민감 구역",
-      "운용 기준 경고·결과 채점",
-    ],
-    field: "방제 연습장(논 0.3ha·시설하우스)",
-    status: "ready",
-  },
-  {
-    id: "sprayauto",
-    icon: "🤖",
-    name: "방제 심화(자동 비행)",
     summary:
-      "작업 계획을 세우고 필지 자동 경로·A-B 반자동으로 방제하며, 자동 비행을 감시하다 위험하면 바로 개입합니다.",
+      "논 위에서 약제를 고르게 뿌리는 방제 비행을 연습하고(1~8회차), 이어서 작업 계획·자동 비행·비상 대처를 배웁니다(9~15회차).",
     features: [
-      "작업 계획(줄 방향·간격·겹침·속도·높이)",
-      "필지 자동 경로·A-B 반자동",
-      "자동 비행 감시·수동 개입(사람 접근)",
-      "계획 대비 결과(살포량 지도·분석)",
+      "약액·무게·유량 계산, 살포량 지도",
+      "바람과 비산·민감 구역, 운용 기준 경고",
+      "작업 계획·필지 자동 경로·A-B 반자동",
+      "자동 비행 감시·개입, 약액·배터리 소진 귀환, GPS 끊김",
     ],
     field: "방제 연습장(논 0.3ha·시설하우스)",
     status: "ready",
   },
+
   {
     id: "forest",
     icon: "🌲",
@@ -125,7 +115,8 @@ export const scenarioOf = (id: ScenarioId) => SCENARIOS.find((s) => s.id === id)
 /** 마지막으로 고른 시나리오(처음이면 null → 고르기 화면을 띄운다) */
 export const SCENARIO_KEY = "du-drone-sim.scenario";
 export function loadScenario(): ScenarioId | null {
-  const v = localStorage.getItem(SCENARIO_KEY);
+  const raw = localStorage.getItem(SCENARIO_KEY);
+  const v = raw === "sprayauto" ? "spray" : raw;
   return SCENARIOS.some((s) => s.id === v && s.status === "ready") ? (v as ScenarioId) : null;
 }
 export function saveScenario(id: ScenarioId) {
