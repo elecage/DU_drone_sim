@@ -82,7 +82,10 @@ export function ReplayBar({
   onView,
   onToggleExam,
   onClose,
+  examTools = true,
 }: {
+  /** 실기시험 비행이면 채점표·기준 경로 버튼을 보인다(과정 비행은 숨김) */
+  examTools?: boolean;
   replay: Replay;
   t: number;
   playing: boolean;
@@ -189,13 +192,15 @@ export function ReplayBar({
         <strong>리플레이</strong>
         <span className="muted">{title}</span>
         <span className="spacer" />
-        {pathToggles}
+        {examTools && pathToggles}
         <button className={showDisplay ? "on" : ""} onClick={onToggleDisplay} title="기준 경로·허용 범위·궤적 표시">
           ⚙ 표시
         </button>
-        <button className={showExam ? "on" : ""} onClick={onToggleExam}>
-          채점표
-        </button>
+        {examTools && (
+          <button className={showExam ? "on" : ""} onClick={onToggleExam}>
+            채점표
+          </button>
+        )}
         <button onClick={onClose} title="리플레이를 닫고 비행 화면으로 돌아갑니다 (Esc)">
           닫기 ✕
         </button>
