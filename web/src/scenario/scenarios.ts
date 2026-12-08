@@ -1,7 +1,12 @@
 // 교육 시나리오(과정) 목록. 시뮬레이터는 비행 물리·조종기·기체를 함께 쓰고, 시나리오마다 연습장(지도)·장치·채점·과정이 다르다.
 // 새 시나리오를 더하는 방법은 docs/scenarios.md.
 
-export type ScenarioId = "exam1" | "spray" | "forest" | "fpv" | "search" | "recon";
+export type ScenarioId = "exam1" | "spray" | "sprayauto" | "forest" | "fpv" | "search" | "recon";
+
+/** 살포 장치를 쓰는 과정(방제 실무·방제 심화·산림 방제) */
+export const isSprayScenario = (id: ScenarioId) => id === "spray" || id === "sprayauto" || id === "forest";
+/** 과정이 쓰는 방제 연습장(방제 심화는 방제 실무와 같은 논) */
+export const spraySiteOf = (id: ScenarioId): "spray" | "forest" => (id === "forest" ? "forest" : "spray");
 
 export interface Scenario {
   id: ScenarioId;
@@ -38,6 +43,21 @@ export const SCENARIOS: Scenario[] = [
       "살포량 지도(적정·미살포·과다)",
       "바람과 비산·민감 구역",
       "운용 기준 경고·결과 채점",
+    ],
+    field: "방제 연습장(논 0.3ha·시설하우스)",
+    status: "ready",
+  },
+  {
+    id: "sprayauto",
+    icon: "🤖",
+    name: "방제 심화(자동 비행)",
+    summary:
+      "작업 계획을 세우고 필지 자동 경로·A-B 반자동으로 방제하며, 자동 비행을 감시하다 위험하면 바로 개입합니다.",
+    features: [
+      "작업 계획(줄 방향·간격·겹침·속도·높이)",
+      "필지 자동 경로·A-B 반자동",
+      "자동 비행 감시·수동 개입(사람 접근)",
+      "계획 대비 결과(살포량 지도·분석)",
     ],
     field: "방제 연습장(논 0.3ha·시설하우스)",
     status: "ready",

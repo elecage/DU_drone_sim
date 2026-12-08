@@ -2,7 +2,8 @@
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
 import forestData from "../../../rules/curriculum-forest.json";
-import { site } from "../spray/site";
+import sprayAutoData from "../../../rules/curriculum-sprayauto.json";
+import { euro, site, type SprayGoal } from "../spray/site";
 import fpvData from "../../../rules/curriculum-fpv.json";
 import searchData from "../../../rules/curriculum-search.json";
 import reconData from "../../../rules/curriculum-recon.json";
@@ -60,6 +61,13 @@ export interface StepCheck {
   /** 약량 계산 문제·작업 판단 시나리오를 모두 맞혔다 */
   calc?: boolean;
   judge?: boolean;
+  // ── 방제 심화(자동 비행) ──
+  /** 이 종류의 자동 비행(필지 자동 경로·A-B)을 시작했다 */
+  auto_started?: "auto" | "ab";
+  /** 자동 비행이 끝까지 마쳤다(그만두지 않고) */
+  auto_done?: boolean;
+  /** 사람 접근 알림에 정해진 시간(3초) 안에 자동 비행을 멈췄다 */
+  intrusion_ok?: boolean;
   // ── FPV 과정 ──
   /** 시점(FPV 고글 화면) */
   view?: "fpv";
@@ -97,6 +105,12 @@ export interface LessonStep {
   variant?: VariantKind;
 }
 
+/** 회차의 살포 기준: 적정 면적을 따지는 첫 단계의 기준(없으면 null) */
+export function sprayGoalOf(w: Week | null | undefined): SprayGoal | null {
+  const c = w?.steps.find((st) => st.check.ok_area_min !== undefined)?.check;
+  return c ? { ok: c.ok_area_min, under: c.under_max, zoneMl: c.zone_max_ml } : null;
+}
+
 /** 방제 과정 단계 확인에 쓰는 살포 상태 */
 export interface SprayLive {
   liquid: number;
@@ -109,6 +123,15 @@ export interface SprayLive {
   zoneMl: number;
   calcPassed: boolean;
   judgePassed: boolean;
+  /** 방제 심화: 이번 연습의 자동 비행(시작한 종류·끝까지 마침·사람 접근 대응) */
+  auto?: AutoLive;
+}
+
+export interface AutoLive {
+  started: "auto" | "ab" | null;
+  done: boolean;
+  /** none 아직, pending 알림 중, ok 3초 안에 멈춤, late 늦음 */
+  intrusion: "none" | "pending" | "ok" | "late";
 }
 
 /** 수색·정찰 단계 확인에 쓰는 상태(짐벌·수색 기록·정찰 기록) */
@@ -158,6 +181,8 @@ export interface Week {
     acro?: boolean;
     /** 수색: 지형(maps/search-*.json id) */
     terrain?: string;
+    /** 방제 심화: 자동 비행 중 사람이 논으로 들어온다(알림 → 3초 안에 멈춰야) */
+    intrusion?: boolean;
     /** 수색: 밤, 날씨 */
     night?: boolean;
     weather?: "clear" | "fog" | "rain";
@@ -260,6 +285,8 @@ export interface Course {
 export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Course, "course">) } as Course;
 /** 방제 실무 과정(rules/curriculum-spray.json) */
 export const sprayCurriculum = sprayData as unknown as Course;
+/** 방제 심화(자동 비행) 과정(rules/curriculum-sprayauto.json) */
+export const sprayAutoCurriculum = sprayAutoData as unknown as Course;
 /** 산림 방제 과정(rules/curriculum-forest.json) */
 export const forestCurriculum = forestData as unknown as Course;
 /** FPV 비행 과정(rules/curriculum-fpv.json) */
@@ -271,6 +298,7 @@ export const reconCurriculum = reconData as unknown as Course;
 export const CURRICULA: Record<ScenarioId, Course> = {
   exam1: curriculum,
   spray: sprayCurriculum,
+  sprayauto: sprayAutoCurriculum,
   forest: forestCurriculum,
   fpv: fpvCurriculum,
   search: searchCurriculum,
@@ -321,6 +349,21 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   const sp = s.spray;
   if (c.calc) out.push({ label: "약량 계산 문제 모두 정답", ok: !!sp?.calcPassed });
   if (c.judge) out.push({ label: "작업 판단 시나리오 모두 정답", ok: !!sp?.judgePassed });
+  const au = sp?.auto;
+  if (c.auto_started)
+    out.push({
+      label: c.auto_started === "ab" ? "A-B 반자동 비행 시작" : "필지 자동 경로 비행 시작",
+      ok: au?.started === c.auto_started,
+    });
+  if (c.auto_done) out.push({ label: "자동 비행을 끝까지 마침", ok: !!au?.done });
+  if (c.intrusion_ok)
+    out.push({
+      label:
+        au?.intrusion === "late"
+          ? "사람 접근에 3초 안에 멈추기 — 늦었습니다(다시 연습)"
+          : "사람 접근 알림에 3초 안에 멈추기",
+      ok: au?.intrusion === "ok",
+    });
   if (c.liquid_min !== undefined)
     out.push({
       label: `약액 ${c.liquid_min}L 이상 (지금 ${(sp?.liquid ?? 0).toFixed(1)}L)`,
@@ -399,7 +442,7 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     });
   if (c.zone_max_ml !== undefined)
     out.push({
-      label: `시설하우스로 날아간 양 ${c.zone_max_ml}mL 이하 (지금 ${Math.round(sp?.zoneMl ?? 0)}mL)`,
+      label: `${euro(site().zone)} 날아간 양 ${c.zone_max_ml}mL 이하 (지금 ${Math.round(sp?.zoneMl ?? 0)}mL)`,
       ok: (sp?.zoneMl ?? 0) <= c.zone_max_ml,
     });
   const fp = s.fpv;

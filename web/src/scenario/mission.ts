@@ -57,6 +57,7 @@ export function missionEnd(s: MissionState): MissionEnd | null {
     };
   switch (s.scenario) {
     case "spray":
+    case "sprayauto":
     case "forest": {
       const sp = s.spray;
       if (!sp || !s.justShutDown || !s.flew || sp.sprayed < 0.05) return null;

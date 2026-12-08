@@ -28,6 +28,13 @@ export interface SprayQuality {
   pass_under_area: number;
 }
 
+/** 회차가 정한 살포 기준(적정 면적 이상·미살포 이하·민감 구역 비산 이하) */
+export interface SprayGoal {
+  ok?: number;
+  under?: number;
+  zoneMl?: number;
+}
+
 export interface SpraySite {
   id: SpraySiteId;
   map: SprayMap;
@@ -39,6 +46,8 @@ export interface SpraySite {
   crop: string;
   /** 필지 이름: "필지"(논) / "방제구역"(임분) */
   field: string;
+  /** 비산을 따지는 민감 구역을 부르는 말 */
+  zone: string;
   /** 지형(산비탈)이 있다 */
   terrain: boolean;
   /** 유량을 정한 계획 속도(m/s): sim-core Spray::new와 같게 */
@@ -51,6 +60,7 @@ const make = (
   rules: { operation: SprayOps; quality: SprayQuality },
   crop: string,
   field: string,
+  zone: string,
 ): SpraySite => {
   const m = map as SprayMap & { terrain?: unknown };
   return {
@@ -62,14 +72,15 @@ const make = (
     q: rules.quality,
     crop,
     field,
+    zone,
     terrain: !!m.terrain,
     planSpeed: rules.operation.plan_speed_mps ?? rules.operation.speed_max_mps * 0.95,
   };
 };
 
 export const SPRAY_SITES: Record<SpraySiteId, SpraySite> = {
-  spray: make("spray", paddyMapJson, paddyRulesJson as never, "작물", "필지"),
-  forest: make("forest", forestMapJson, forestRulesJson as never, "수관", "방제구역"),
+  spray: make("spray", paddyMapJson, paddyRulesJson as never, "작물", "필지", "시설하우스"),
+  forest: make("forest", forestMapJson, forestRulesJson as never, "수관", "방제구역", "민감 구역"),
 };
 
 let current: SpraySite = SPRAY_SITES.spray;
@@ -100,4 +111,12 @@ export function insidePoly(poly: [number, number][], x: number, y: number) {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
+}
+
+/** 받침에 맞는 조사 '(으)로': 시설하우스로, 민감 구역으로 */
+export function euro(word: string) {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  if (c < 0 || c > 11171) return `${word}(으)로`;
+  const jong = c % 28;
+  return word + (jong === 0 || jong === 8 ? "로" : "으로");
 }

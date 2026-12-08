@@ -36,6 +36,8 @@ test("방제: 기록하고 리플레이하면 살포 상태(약액·살포 중)�
   await expect(bar).toBeVisible();
   // 과정 비행은 시험 채점표가 없다
   await expect(bar.getByRole("button", { name: "채점표" })).toHaveCount(0);
+  // 과정 비행에는 실기시험 채점표가 없다: 숨길 버튼이 없으니 패널도 나오지 않아야 한다
+  await expect(page.locator(".exam-panel")).toHaveCount(0);
   // 다시 보는 동안 상태 정보에 그때의 약액·살포가 나온다
   await expect(hud).toContainText("약액", { timeout: 10_000 });
   await expect(hud).toContainText("💧 살포 중", { timeout: 30_000 });
