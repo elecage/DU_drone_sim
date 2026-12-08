@@ -22,6 +22,8 @@ export interface MissionContext {
   searchSeed?: number;
   /** 수색: 무작위 지형 seed(없거나 0이면 지도에 정해진 지형) */
   searchTerrainSeed?: number;
+  /** 정찰: 무작위 임무 seed(없거나 0이면 기본 지도) */
+  reconSeed?: number;
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */
   sprayGrid?: { info: SprayGridInfo; grid: number[]; targetLpha: number };

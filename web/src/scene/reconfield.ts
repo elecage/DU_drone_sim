@@ -229,17 +229,55 @@ export class ReconField {
       box("parapet", w, 0.8, 0.2, x, y + d / 2 - 0.1, h + 0.5, rail);
       box("parapet", 0.2, 0.8, d, x - w / 2 + 0.1, y, h + 0.5, rail);
       box("parapet", 0.2, 0.8, d, x + w / 2 - 0.1, y, h + 0.5, rail);
-      const hasSolar = map.rooftop.some((r) => Math.hypot(r.x - x, r.y - y) < 1);
-      if (!hasSolar)
+      const hasRoofItem = map.rooftop.some((r) => Math.hypot(r.x - x, r.y - y) < 1);
+      if (!hasRoofItem)
         for (let k = 0; k < 2; k++)
           box("acUnit", 1.4, 1.0, 1.0, x - w / 4 + k * 2, y + d / 4, h + 0.7, mat("acM", new Color3(0.85, 0.85, 0.85)));
     });
-    // 옥상 태양광(식별 문제 정답)
+    // 옥상 시설(식별 문제 정답): 태양광 패널·안테나·물탱크·헬기 착륙장
     const solar = mat("solar", new Color3(0.08, 0.12, 0.35), 0.1);
     solar.specularColor = new Color3(0.5, 0.5, 0.6);
     for (const r of map.rooftop) {
       const b = map.buildings.find((q) => Math.hypot(q[0] - r.x, q[1] - r.y) < 1);
       const h = (b?.[4] ?? 8) + 0.3;
+      if (r.kind === "antenna") {
+        const steel = mat("antennaM", new Color3(0.75, 0.75, 0.78));
+        const mast = CreateCylinder("antenna", { diameter: 0.25, height: 6, tessellation: 8 }, scene);
+        mast.position = enu(r.x, r.y, h + 3);
+        mast.material = steel;
+        mast.parent = this.root;
+        for (const [z, len] of [
+          [h + 4.5, 2.4],
+          [h + 5.5, 1.6],
+        ] as const) {
+          const arm = CreateBox("antennaArm", { width: len, height: 0.12, depth: 0.12 }, scene);
+          arm.position = enu(r.x, r.y, z);
+          arm.material = steel;
+          arm.parent = this.root;
+        }
+        continue;
+      }
+      if (r.kind === "tank") {
+        const tank = CreateCylinder("waterTank", { diameter: 3.2, height: 2.6, tessellation: 20 }, scene);
+        tank.position = enu(r.x, r.y, h + 1.3);
+        tank.material = mat("tankM", new Color3(0.2, 0.45, 0.75));
+        tank.parent = this.root;
+        continue;
+      }
+      if (r.kind === "helipad") {
+        const pad = CreateCylinder("helipad", { diameter: 7, height: 0.08, tessellation: 32 }, scene);
+        pad.position = enu(r.x, r.y, h + 0.05);
+        pad.material = mat("helipadM", new Color3(0.25, 0.27, 0.3));
+        pad.parent = this.root;
+        const white = mat("helipadH", new Color3(0.95, 0.95, 0.95), 0.2);
+        for (const [dx, w, d] of [
+          [-1.2, 0.5, 3.4],
+          [1.2, 0.5, 3.4],
+          [0, 2.4, 0.5],
+        ] as const)
+          box("helipadH", w, 0.05, d, r.x + dx, r.y, h + 0.12, white);
+        continue;
+      }
       for (let row = -1; row <= 1; row += 2)
         for (let k = -2; k <= 2; k++) {
           const p = CreateBox("solarPanel", { width: 1.8, height: 0.06, depth: 1.0 }, scene);

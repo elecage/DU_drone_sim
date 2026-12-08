@@ -45,3 +45,22 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 식별 잠
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
 });
+
+test("정찰 무작위 임무: 새 임무마다 배치·문제 정답이 바뀌고 문제 4개는 그대로", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await page.addInitScript(() => localStorage.setItem("du-drone-sim.recon.random", "1"));
+  await open(page);
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "정찰·감시 시작" }).click();
+  await expect(page.getByRole("button", { name: "🎲 무작위 켬" })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "🔄 새 임무" }).click();
+  await expect(page.locator(".toasts")).toContainText("건물·차량·경로점과 문제 정답이 바뀌었습니다");
+  await page.getByRole("button", { name: "📋 임무 결과" }).click();
+  const res = page.getByRole("dialog", { name: "임무 결과" });
+  await expect(res).toContainText("경로점");
+  await expect(res).toContainText("0/4");
+  // 끄면 기본 지도
+  await page.getByRole("button", { name: "🎲 무작위 켬" }).click();
+  await expect(page.locator(".toasts")).toContainText("새 정찰 임무(기본 지도)");
+});

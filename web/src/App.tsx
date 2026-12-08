@@ -72,6 +72,7 @@ import {
   type ScenarioId,
 } from "./scenario/scenarios";
 import { expandDemo } from "./scenario/demos";
+import { generateRecon } from "./scenario/reconGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -265,8 +266,10 @@ const sprayCropTop = () => Math.max(...site().map.fields.map((f) => f.crop_heigh
 /** 조종자와 기체의 수평 거리(m) */
 const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], y - site().map.pilot[1]);
 // 정찰 구역
-const RECON_MAP = reconMapJson as unknown as ReconMap;
-const RECON_MAP_JSON = JSON.stringify(reconMapJson);
+/** 정찰 기본 지도(무작위 임무를 끄면 이 지도, 켜면 이 지도의 운용 값으로 새 배치를 만든다) */
+const RECON_BASE = reconMapJson as unknown as ReconMap;
+/** 정찰 무작위 임무 켬/끔("0"이면 끔) */
+const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 
 /** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
 const weekKey = (id: ScenarioId) =>
@@ -501,6 +504,13 @@ export default function App() {
   /** recon_state()(0.1초마다), 정찰이 아니면 null */
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
+  /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
+  const [reconMap, setReconMap] = useState<ReconMap>(RECON_BASE);
+  const reconMapRef = useRef<ReconMap>(RECON_BASE);
+  reconMapRef.current = reconMap;
+  const reconSeedRef = useRef(0);
+  const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
+  const reconRandomRef = useRef(reconRandom);
   const [reconPanel, setReconPanel] = useState<"identify" | "result" | null>(null);
   const batteryWarned = useRef(0);
   // ── 수색·구조 ──
@@ -1207,7 +1217,7 @@ export default function App() {
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
   useEffect(() => {
     if (!reconMode || rp) return;
-    const reserve = RECON_MAP.reserve_pct;
+    const reserve = reconMapRef.current.reserve_pct;
     if (reconBattery < reserve && batteryWarned.current < 2) {
       batteryWarned.current = 2;
       toastRef.current(`배터리 ${reserve}% 아래 — 지금 바로 귀환해 착륙하세요`, "bad");
@@ -1285,7 +1295,7 @@ export default function App() {
         ? fpvCourseRef.current.start
         : searchMode
           ? searchMapRef.current.start
-          : RECON_MAP.start;
+          : reconMapRef.current.start;
     const padDist = Math.hypot(hud.x - pad[0], hud.y - pad[1]);
     const rs = reconStats;
     const end = missionEnd({
@@ -2056,7 +2066,8 @@ export default function App() {
         setSearchResult(false);
         setTimeout(() => simRef.current?.searchGrid(), 300);
       }
-      if (reconModeRef.current) {
+      if (reconModeRef.current && opts.fresh) newReconMission({ quiet: true });
+      else if (reconModeRef.current) {
         batteryWarned.current = 0;
         setReconStats(null);
         setReconPanel(null);
@@ -2087,7 +2098,7 @@ export default function App() {
         : w.setup.start === "search"
           ? searchMapRef.current.start
           : w.setup.start === "recon"
-            ? RECON_MAP.start
+            ? reconMapRef.current.start
             : coursePoint(w.setup.start);
   const lessonDemo = (base: Week) => {
     const w = scenarioRef.current === "exam1" ? weekForVariant(base, variant) : base;
@@ -2151,7 +2162,7 @@ export default function App() {
                   : {}),
               }
             : undefined,
-          recon: reconModeRef.current ? RECON_MAP : undefined,
+          recon: reconModeRef.current ? reconMapRef.current : undefined,
           auto: sprayModeRef.current ? autoDemoCtx() : undefined,
         });
         simRef.current?.lessonDemo(JSON.stringify(ops));
@@ -2384,7 +2395,7 @@ export default function App() {
           : searchModeRef.current
             ? searchMapRef.current.start
             : reconModeRef.current
-              ? RECON_MAP.start
+              ? reconMapRef.current.start
               : coursePoint("H"),
       fpvModeRef.current ? (fpvCourseRef.current.start_heading_deg ?? 0) : 0,
     );
@@ -2911,9 +2922,7 @@ export default function App() {
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
-    simRef.current?.reconOn(RECON_MAP_JSON, RECON_MAP.start);
-    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
-    sceneRef.current?.enterRecon(RECON_MAP);
+    loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     reconModeRef.current = true;
     setScenario("recon");
@@ -2924,14 +2933,42 @@ export default function App() {
     batteryWarned.current = 0;
     setView("chase");
     toastRef.current(
-      `정찰 임무 — 경로점 ${RECON_MAP.waypoints.length}개를 순서대로, 관심 지점 ${RECON_MAP.pois.length}곳을 식별하고 귀환`,
+      `정찰 임무 — 경로점 ${reconMapRef.current.waypoints.length}개를 순서대로, 관심 지점 ${reconMapRef.current.pois.length}곳을 식별하고 귀환`,
       "ok",
     );
     speak(
-      `정찰 임무입니다. 경로점을 순서대로 지나며 관심 지점 ${RECON_MAP.pois.length}곳을 카메라로 식별하고, 배터리 ${RECON_MAP.reserve_pct}퍼센트 전에 돌아와 착륙하세요.`,
+      `정찰 임무입니다. 경로점을 순서대로 지나며 관심 지점 ${reconMapRef.current.pois.length}곳을 카메라로 식별하고, 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하세요.`,
       { mode: "interrupt" },
     );
     return true;
+  };
+  /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
+  const loadReconMission = (seed: number) => {
+    const map = seed ? generateRecon(RECON_BASE, seed) : RECON_BASE;
+    reconSeedRef.current = seed;
+    reconMapRef.current = map;
+    setReconMap(map);
+    simRef.current?.reconOn(JSON.stringify(map), map.start);
+    simRef.current?.reconCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.enterRecon(map);
+    sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    batteryWarned.current = 0;
+    setReconStats(null);
+    setReconPanel(null);
+  };
+  /** 새 정찰 임무: 무작위면 건물·차량·옥상 시설·경로점·문제 정답이 바뀐다 */
+  const newReconMission = (opts: { quiet?: boolean } = {}) => {
+    loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
+    resetMission();
+    trailRef.current.length = 0;
+    sceneRef.current?.overlay?.clearTrails();
+    if (!opts.quiet)
+      toastRef.current(
+        reconRandomRef.current
+          ? "새 정찰 임무 — 건물·차량·경로점과 문제 정답이 바뀌었습니다"
+          : "새 정찰 임무(기본 지도)",
+        "info",
+      );
   };
   const exitRecon = () => {
     stopSpeaking();
@@ -3004,6 +3041,7 @@ export default function App() {
               searchMap: sc === "search" ? searchMapRef.current.id : undefined,
               searchSeed: sc === "search" ? searchSeedRef.current : undefined,
               searchTerrainSeed: sc === "search" ? searchTerrainSeedRef.current : undefined,
+              reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
             });
       setRecorded(null);
@@ -3143,6 +3181,8 @@ export default function App() {
     }
     if (m.scenario === "fpv" && m.fpvCourse && JSON.stringify(m.fpvCourse) !== JSON.stringify(fpvCourseRef.current))
       chooseFpvCourse(m.fpvCourse);
+    // 정찰: 그때의 임무 배치(이 기능 전 기록은 기본 지도)
+    if (m.scenario === "recon" && (m.reconSeed ?? 0) !== reconSeedRef.current) loadReconMission(m.reconSeed ?? 0);
     if (m.scenario === "search") {
       const map = searchMapById(m.searchMap);
       if (map && map.id !== searchMapRef.current.id) chooseSearchMap(map);
@@ -3324,7 +3364,7 @@ export default function App() {
     const f = m.final;
     const close = () => setShowExam(false);
     if (!f) return null;
-    if (f.recon) return <ReconResult map={RECON_MAP} s={f.recon} onClose={close} />;
+    if (f.recon) return <ReconResult map={reconMapRef.current} s={f.recon} onClose={close} />;
     if (f.search) return <SearchResult s={f.search} revealed={false} onClose={close} />;
     if (f.fpv) {
       const last = missionAt(m, Infinity);
@@ -3515,18 +3555,21 @@ export default function App() {
       <CourseAnalysis
         title="정찰 분석"
         subtitle="경로점·관심 지점과 비행 선, 배터리 변화를 함께 봅니다"
-        bounds={reconBounds(RECON_MAP)}
+        bounds={reconBounds(reconMapRef.current)}
         drawBase={(ctx, v) =>
           drawRecon(
             ctx,
             v,
-            RECON_MAP,
+            reconMapRef.current,
             -1,
             rs?.pois.map((p) => p.observed),
           )
         }
         trail={tr}
-        series={seriesOf("배터리", "%", { v: RECON_MAP.reserve_pct, label: `귀환 기준 ${RECON_MAP.reserve_pct}%` })}
+        series={seriesOf("배터리", "%", {
+          v: reconMapRef.current.reserve_pct,
+          label: `귀환 기준 ${reconMapRef.current.reserve_pct}%`,
+        })}
         onClose={close}
       >
         <section>
@@ -3626,13 +3669,13 @@ export default function App() {
     />
   ) : scenario === "recon" ? (
     <Minimap
-      bounds={reconBounds(RECON_MAP)}
+      bounds={reconBounds(reconMapRef.current)}
       getFrame={minimapFrame}
       draw={(ctx, v) =>
         drawRecon(
           ctx,
           v,
-          RECON_MAP,
+          reconMapRef.current,
           Math.round(simRef.current?.latestRecon?.[RECON.nextWp] ?? 0),
           reconStats?.pois.map((p) => p.observed),
         )
@@ -3854,6 +3897,25 @@ export default function App() {
                   }}
                 >
                   📋 임무 결과
+                </button>
+                <button
+                  onClick={() => newReconMission()}
+                  title="새 임무: 무작위면 건물·차량·경로점·문제 정답이 바뀝니다"
+                >
+                  🔄 새 임무
+                </button>
+                <button
+                  className={reconRandom ? "on" : ""}
+                  onClick={() => {
+                    const on = !reconRandom;
+                    localStorage.setItem(RECON_RANDOM_KEY, on ? "1" : "0");
+                    reconRandomRef.current = on;
+                    setReconRandomState(on);
+                    newReconMission();
+                  }}
+                  title="켜면 새 임무마다 정찰 구역의 배치와 문제가 바뀝니다. 끄면 기본 지도(같은 조건으로 비교할 때)"
+                >
+                  🎲 무작위 {reconRandom ? "켬" : "끔"}
                 </button>
                 <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
                   🔬 비행 분석
@@ -4338,17 +4400,24 @@ export default function App() {
         <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />
       )}
       {(searchMode || reconMode) && !rp && <GimbalFrame pitch={gimbal.pitch} zoom={gimbal.zoom} thermal={thermal} />}
-      {reconMode && reconHud && (!rp || rp.mission) && <ReconBar rs={reconHud} reserve={RECON_MAP.reserve_pct} />}
+      {reconMode && reconHud && (!rp || rp.mission) && (
+        <ReconBar rs={reconHud} reserve={reconMapRef.current.reserve_pct} />
+      )}
       {reconMode && reconPanel === "identify" && !rp && (
         <ReconIdentify
-          map={RECON_MAP}
+          map={reconMapRef.current}
           stats={reconStats}
           onAnswer={(poi, choice) => simRef.current?.reconAnswer(poi, choice)}
           onClose={() => setReconPanel(null)}
         />
       )}
       {reconMode && reconPanel === "result" && reconStats && !rp && (
-        <ReconResult map={RECON_MAP} s={reconStats} onRetry={() => resetToPad()} onClose={() => setReconPanel(null)} />
+        <ReconResult
+          map={reconMapRef.current}
+          s={reconStats}
+          onRetry={() => resetToPad()}
+          onClose={() => setReconPanel(null)}
+        />
       )}
       {searchMode && searchHud && (!rp || rp.mission) && <SearchBar ss={searchHud} />}
       {searchEnvOpen && searchMode && !rp && (
