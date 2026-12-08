@@ -26,7 +26,8 @@ test("FPV 비행: 출발 게이트를 지나면 랩이 시작되고, 앵글↔�
   await page.keyboard.up("KeyW");
   await page.waitForTimeout(800);
   await page.keyboard.down("ArrowUp");
-  await expect(osd).toContainText("랩 1/3", { timeout: 15_000 });
+  // 기본 코스는 입문(큰 문 4개, 2랩)
+  await expect(osd).toContainText("랩 1/2", { timeout: 15_000 });
   await page.keyboard.up("ArrowUp");
   await expect(osd).toContainText("다음 게이트 1");
 

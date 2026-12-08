@@ -1,0 +1,555 @@
+{
+  "title": "FPV 비행 과정",
+  "version": "draft.1",
+  "status": "초안(교수 검수 필요)",
+  "course": "fpv-basic",
+  "weeks": [
+    {
+      "week": 1,
+      "id": "f01",
+      "title": "FPV 시점과 앵글 모드",
+      "summary": "고글(FPV) 화면만 보고 뜨고, 머무르고, 앞으로 갔다 돌아옵니다.",
+      "goals": [
+        "FPV 시점으로 이륙·호버링",
+        "앞으로 10m 갔다가 멈추기",
+        "출발 패드에 착륙"
+      ],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-1-intro",
+        "acro": false
+      },
+      "guide": [
+        "FPV는 기체 카메라 화면만 보고 납니다. 앞이 늘 기체의 앞입니다.",
+        "앵글 모드는 스틱을 놓으면 수평으로 돌아옵니다. 처음에는 앵글 모드로 익힙니다.",
+        "카메라가 위로 들려 있어 제자리에서는 하늘이 많이 보입니다(빨리 날면 수평)."
+      ],
+      "sticks": [],
+      "tips": [
+        "스틱을 조금씩, 짧게 움직이세요.",
+        "땅이 화면 아래 1/3쯤 보이게 높이를 맞추면 편합니다."
+      ],
+      "mistakes": ["화면이 흔들린다고 스틱을 크게 반대로 치기"],
+      "demo": [
+        {
+          "op": "start",
+          "xy": [0.0, -4.0],
+          "heading": 0
+        },
+        {
+          "op": "takeoff",
+          "alt": 2.0,
+          "label": "2m로 이륙"
+        },
+        {
+          "op": "hover",
+          "s": 4,
+          "label": "FPV 화면에서 수평선 보기"
+        },
+        {
+          "op": "move",
+          "dx": 0,
+          "dy": 10,
+          "speed": 2.0,
+          "label": "앞으로 10m"
+        },
+        {
+          "op": "hover",
+          "s": 2
+        },
+        {
+          "op": "move",
+          "dx": 0,
+          "dy": -10,
+          "speed": 2.0,
+          "label": "뒤로 10m"
+        },
+        {
+          "op": "land"
+        }
+      ],
+      "steps": [
+        {
+          "say": "툴바에서 FPV 시점을 고르세요. 고글을 쓴 것처럼 기체 카메라 화면만 보입니다.",
+          "check": {
+            "view": "fpv"
+          }
+        },
+        {
+          "say": "시동을 걸고 1.5~3m로 떠서 5초 머무르세요. 스로틀 가운데 = 고도 유지입니다.",
+          "check": {
+            "airborne": true,
+            "alt_min": 1.5,
+            "alt_max": 3.0
+          },
+          "hold_s": 5
+        },
+        {
+          "say": "앞으로 10m 날아가 멈추세요.",
+          "check": {
+            "offset": [0, 10],
+            "r": 2.5,
+            "speed_max": 1.0,
+            "airborne": true
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 2,
+      "id": "f02",
+      "title": "기수 돌리기와 선회",
+      "summary": "제자리에서 기수를 돌려 화면이 도는 느낌을 익히고, 앞으로 가며 돌아 선회합니다.",
+      "goals": ["제자리 기수 90°·180° 돌리기", "출발 패드에 착륙"],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-1-intro",
+        "acro": false
+      },
+      "guide": [
+        "FPV에서 기수를 돌리면 화면 전체가 돕니다. 천천히 돌리세요.",
+        "선회는 앞으로 가면서 러더(기수)와 에일러론(옆)을 같은 쪽으로 함께 줍니다."
+      ],
+      "sticks": [],
+      "tips": ["돌리는 동안 스로틀을 그대로 두면 고도가 유지됩니다."],
+      "mistakes": ["너무 빨리 돌려 방향을 잃기"],
+      "demo": [
+        {
+          "op": "start",
+          "xy": [0.0, -4.0],
+          "heading": 0
+        },
+        {
+          "op": "takeoff",
+          "alt": 2.5
+        },
+        {
+          "op": "yaw",
+          "deg": 90,
+          "label": "오른쪽 90°"
+        },
+        {
+          "op": "yaw",
+          "deg": 180,
+          "label": "뒤로"
+        },
+        {
+          "op": "yaw",
+          "deg": 0,
+          "label": "앞으로"
+        },
+        {
+          "op": "land"
+        }
+      ],
+      "steps": [
+        {
+          "say": "떠서 2~3m에 머무르세요.",
+          "check": {
+            "airborne": true,
+            "alt_min": 2.0,
+            "alt_max": 3.5
+          },
+          "hold_s": 3
+        },
+        {
+          "say": "기수를 오른쪽 90°로 돌리세요(러더).",
+          "check": {
+            "heading": 90,
+            "heading_tol": 20,
+            "airborne": true
+          },
+          "hold_s": 2
+        },
+        {
+          "say": "기수를 뒤(180°)로 돌리세요.",
+          "check": {
+            "heading": 180,
+            "heading_tol": 20,
+            "airborne": true
+          },
+          "hold_s": 2
+        },
+        {
+          "say": "기수를 다시 앞(0°)으로 돌리세요.",
+          "check": {
+            "heading": 0,
+            "heading_tol": 20,
+            "airborne": true
+          },
+          "hold_s": 2
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 3,
+      "id": "f03",
+      "title": "첫 게이트 통과",
+      "summary": "출발 게이트(S)와 다음 게이트를 문 가운데로 지납니다.",
+      "goals": [
+        "S 게이트 통과",
+        "2번 게이트까지 순서대로 통과",
+        "출발 패드에 착륙"
+      ],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-1-intro",
+        "acro": false
+      },
+      "guide": [
+        "문 앞 3m쯤에서 기수를 문에 맞추고, 문 가운데를 화면 가운데에 두고 지나갑니다.",
+        "다음 게이트는 초록, 위에 화살표가 있습니다. 미니맵에도 보입니다."
+      ],
+      "sticks": [],
+      "tips": [
+        "문 높이는 화면 가운데보다 조금 위에 두면 맞습니다(카메라가 위로 들려 있음)."
+      ],
+      "mistakes": ["문 기둥에 스치기 — 문 앞에서 충분히 느리게"],
+      "demo": [
+        {
+          "op": "fpv_course",
+          "laps": 1
+        }
+      ],
+      "steps": [
+        {
+          "say": "S 게이트(초록 화살표)를 지나세요. 문 앞에서 속도를 줄이고 가운데를 보세요.",
+          "check": {
+            "fpv_gates_min": 1
+          }
+        },
+        {
+          "say": "1번, 2번 게이트를 순서대로 지나세요.",
+          "check": {
+            "fpv_gates_min": 3
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 4,
+      "id": "f04",
+      "title": "입문 코스 한 바퀴",
+      "summary": "입문 코스(큰 문 4개)를 쉬지 않고 한 바퀴 돕니다.",
+      "goals": ["입문 코스 1랩 완주", "출발 패드에 착륙"],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-1-intro",
+        "acro": false
+      },
+      "guide": [
+        "다음 문을 미리 보며 선을 그리듯 납니다(문을 지나자마자 다음 문 쪽으로 기수).",
+        "랩 시간은 ⏱ 랩 기록에서 봅니다."
+      ],
+      "sticks": [],
+      "tips": ["처음에는 시간보다 부딪히지 않는 것을 목표로 하세요."],
+      "mistakes": ["문을 지나고 멈춰 버리기"],
+      "demo": [
+        {
+          "op": "fpv_course",
+          "laps": 1
+        }
+      ],
+      "steps": [
+        {
+          "say": "S 게이트부터 번호 순서대로 지나 S로 돌아오세요(1랩).",
+          "check": {
+            "fpv_laps_min": 1
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 5,
+      "id": "f05",
+      "title": "초급 코스 3랩",
+      "summary": "높이가 조금씩 다른 문 6개를 3랩 돕니다.",
+      "goals": ["초급 코스 3랩 완주", "출발 패드에 착륙"],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-2-basic",
+        "acro": false
+      },
+      "guide": [
+        "높은 문 앞에서는 미리 스로틀을 조금 올리고, 지나면 내립니다.",
+        "랩마다 같은 선으로 날면 시간이 줄어듭니다."
+      ],
+      "sticks": [],
+      "tips": ["빨리 날수록 📷 카메라 각을 조금 올리면 앞이 잘 보입니다."],
+      "mistakes": ["비스듬한 문을 정면으로만 들어가려다 크게 돌기"],
+      "demo": [
+        {
+          "op": "fpv_course",
+          "laps": 1
+        }
+      ],
+      "steps": [
+        {
+          "say": "초급 코스를 3랩 도세요.",
+          "check": {
+            "fpv_laps_min": 3
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 6,
+      "id": "f06",
+      "title": "아크로 모드 입문",
+      "summary": "아크로(레이트) 모드: 스틱은 회전 속도, 놓아도 그 자세가 유지됩니다.",
+      "goals": [
+        "3m 이상에서 아크로로 바꾸기",
+        "아크로로 10초 버티기",
+        "앵글로 돌아와 착륙"
+      ],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 0,
+          "fromDeg": 0,
+          "gust": 0
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-1-intro",
+        "acro": false
+      },
+      "guide": [
+        "아크로에서는 스틱을 놓아도 수평으로 돌아오지 않습니다. 기울어진 만큼 반대로 쳐서 세웁니다.",
+        "높이를 넉넉히(3m 이상) 두고 연습하세요. 위험하면 바로 G 키로 앵글."
+      ],
+      "sticks": [],
+      "tips": ["작고 짧은 입력이 핵심입니다."],
+      "mistakes": ["스틱을 길게 밀어 뒤집히기"],
+      "demo": [],
+      "steps": [
+        {
+          "say": "앵글 모드로 3m 이상 뜨세요.",
+          "check": {
+            "airborne": true,
+            "alt_min": 3.0,
+            "acro": false
+          }
+        },
+        {
+          "say": "G 키(또는 툴바 아크로)로 아크로로 바꾸세요.",
+          "check": {
+            "acro": true,
+            "airborne": true
+          }
+        },
+        {
+          "say": "아크로로 10초 버티세요. 기울면 반대로 짧게 쳐서 세웁니다. 스로틀 가운데 ≈ 제자리 추력.",
+          "check": {
+            "acro": true,
+            "airborne": true,
+            "alt_min": 1.0
+          },
+          "hold_s": 10
+        },
+        {
+          "say": "앵글로 돌아와(G 키) 출발 패드에 착륙하세요.",
+          "check": {
+            "acro": false,
+            "xy": [0.0, -4.0],
+            "r": 3.0,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "앵글로 돌아와 착륙"
+    },
+    {
+      "week": 7,
+      "id": "f07",
+      "title": "중급 코스: 높낮이·깃발",
+      "summary": "높은 문·낮은 문과 깃발 기둥을 돌아가는 구간이 있는 중급 코스.",
+      "goals": ["중급 코스 1랩", "중급 코스 3랩 완주", "출발 패드에 착륙"],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 1.0,
+          "fromDeg": 270,
+          "gust": 0.3
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-3-mid",
+        "acro": false
+      },
+      "guide": [
+        "깃발 기둥은 넉넉히 돌아갑니다. 미니맵(주변)으로 위치를 확인하세요.",
+        "높은 문(3.5m)을 지나면 다음 문 높이로 미리 내려갑니다."
+      ],
+      "sticks": [],
+      "tips": ["앵글·아크로 중 편한 모드로 하세요."],
+      "mistakes": ["깃발에 부딪혀 추락 — 선회는 일찍 시작"],
+      "demo": [
+        {
+          "op": "fpv_course",
+          "laps": 1
+        }
+      ],
+      "steps": [
+        {
+          "say": "중급 코스를 1랩 도세요.",
+          "check": {
+            "fpv_laps_min": 1
+          }
+        },
+        {
+          "say": "이어서 3랩까지 도세요.",
+          "check": {
+            "fpv_laps_min": 3
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    },
+    {
+      "week": 8,
+      "id": "f08",
+      "title": "평가: 고급 코스 완주",
+      "summary": "작은 문·높은 문에서 바로 내려오기·낮은 문이 있는 고급 코스를 3랩 완주합니다.",
+      "goals": ["고급 코스 3랩 완주", "출발 패드에 착륙"],
+      "setup": {
+        "gps": false,
+        "wind": {
+          "speed": 1.5,
+          "fromDeg": 200,
+          "gust": 0.5
+        },
+        "display": "all",
+        "start": "fpv",
+        "course": "fpv-4-adv",
+        "acro": false
+      },
+      "guide": [
+        "높은 문(4.5m)을 지나면 스로틀을 줄이며 다음 낮은 문 높이로 내려갑니다.",
+        "작은 문은 문 앞에서 속도를 줄이고 정확히."
+      ],
+      "sticks": [],
+      "tips": ["아크로 모드를 권장합니다."],
+      "mistakes": ["다이브에서 너무 늦게 일어나 땅에 닿기"],
+      "demo": [
+        {
+          "op": "fpv_course",
+          "laps": 1
+        }
+      ],
+      "steps": [
+        {
+          "say": "고급 코스를 3랩 도세요.",
+          "check": {
+            "fpv_laps_min": 3
+          }
+        },
+        {
+          "say": "출발 패드로 돌아와 착륙하고 시동을 끄세요.",
+          "check": {
+            "xy": [0.0, -4.0],
+            "r": 2.5,
+            "airborne": false,
+            "armed": false
+          }
+        }
+      ],
+      "pass": "출발 패드에 착륙"
+    }
+  ]
+}

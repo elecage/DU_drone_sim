@@ -689,6 +689,16 @@ pub enum DemoOp {
         #[serde(default)]
         label: Option<String>,
     },
+    /// 지정한 좌표 [x, y, 스키드 고도]로 곧장 날기(FPV 코스 데모). `face`면 먼저 그쪽으로 기수를 돌린다
+    Fly {
+        to: [f64; 3],
+        #[serde(default)]
+        speed: Option<f64>,
+        #[serde(default = "yes")]
+        face: bool,
+        #[serde(default)]
+        label: Option<String>,
+    },
     /// 기수 방위(도, 0 = 전방, 오른쪽 +)
     Yaw {
         deg: f64,
@@ -702,6 +712,10 @@ pub enum DemoOp {
     },
     /// 시험 기동 전체(takeoff, hover, straight, triangle, circle, emergency, normal_landing, crosswind_landing)
     Maneuver { id: String },
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// 수업 데모 경로. 첫 동작이 `start`가 아니면 H지점 지상에서 시작한다.
@@ -764,6 +778,7 @@ pub fn lesson_course(
             | DemoOp::Goto { label, .. }
             | DemoOp::Move { label, .. }
             | DemoOp::Yaw { label, .. }
+            | DemoOp::Fly { label, .. }
             | DemoOp::Land { label } => label.clone(),
             _ => None,
         };
@@ -839,6 +854,28 @@ pub fn lesson_course(
                 bd.note = note;
                 bd.say(call)
                     .xy(p, z, speed.unwrap_or(c.v), &txt(label, "이동"));
+            }
+            DemoOp::Fly {
+                to,
+                speed,
+                face,
+                label,
+            } => {
+                bd.maneuver = "lesson".into();
+                let (dx, dy) = (to[0] - bd.pos[0], to[1] - bd.pos[1]);
+                if *face && dx.hypot(dy) > 0.5 {
+                    // 가는 쪽으로 기수(짧은 쪽으로 돈다)
+                    let bearing = dx.atan2(dy).to_degrees();
+                    let turn = wrap_deg(bearing - bd.heading);
+                    if turn.abs() > 5.0 {
+                        let to_deg = bd.heading + turn;
+                        bd.call = Some(String::new());
+                        bd.yaw(to_deg, "가는 쪽으로 기수 돌리기");
+                    }
+                }
+                bd.note = note;
+                bd.call = Some(String::new());
+                bd.line(*to, speed.unwrap_or(c.v), &txt(label, "이동"));
             }
             DemoOp::Yaw { deg, label } => {
                 bd.maneuver = "lesson".into();

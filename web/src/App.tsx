@@ -39,9 +39,11 @@ import {
 import { SprayCalc } from "./ui/SprayCalc";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
-import fpvCourseJson from "../../maps/fpv-gates.json";
 import type { FpvCourse } from "./scene/fpvfield";
 import { FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
+import { BUILTIN_COURSES, findCourse, loadSelectedCourse, saveSelectedCourse } from "./fpv/courses";
+import { FpvCourses } from "./ui/FpvCourses";
+import { FpvEditor } from "./ui/FpvEditor";
 import searchMapJson from "../../maps/search-field.json";
 import type { SearchMap } from "./scene/searchfield";
 import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
@@ -114,6 +116,7 @@ import {
   KO_COUNT,
   evaluate,
   sprayCurriculum,
+  fpvCurriculum,
   weekForVariant,
   loadVoiceOn,
   setVoice,
@@ -239,9 +242,7 @@ const SEARCH_MAP = searchMapJson as unknown as SearchMap;
 const SEARCH_MAP_JSON = JSON.stringify(searchMapJson);
 const ZOOMS = [1, 2, 4];
 
-// FPV 연습 코스와 기체
-const FPV_COURSE = fpvCourseJson as unknown as FpvCourse;
-const FPV_COURSE_JSON = JSON.stringify(fpvCourseJson);
+// FPV 기체(코스는 난이도별 기본 코스·내 코스 중에서 고른다: fpv/courses.ts)
 const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-220mm.json`;
 const MAIN_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/generic-1jong.json`;
 /** 수색·정찰: 짐벌 카메라를 단 400mm급 쿼드 */
@@ -336,6 +337,9 @@ export default function App() {
   );
   const [sprayWeekId, setSprayWeekId] = useState(
     () => localStorage.getItem("du-drone-sim.curriculum.spray.week") ?? sprayCurriculum.weeks[0].id,
+  );
+  const [fpvWeekId, setFpvWeekId] = useState(
+    () => localStorage.getItem("du-drone-sim.curriculum.fpv.week") ?? fpvCurriculum.weeks[0].id,
   );
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
   const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
@@ -484,6 +488,14 @@ export default function App() {
   const acroRef = useRef(false);
   const [fpvLaps, setFpvLaps] = useState<FpvLaps | null>(null);
   const [fpvResult, setFpvResult] = useState(false);
+  /** FPV 코스(난이도별 기본·내 코스), 코스 고르기 창, 편집기(편집할 코스) */
+  const [fpvCourse, setFpvCourseState] = useState<FpvCourse>(
+    () => findCourse(loadSelectedCourse()) ?? BUILTIN_COURSES[0],
+  );
+  const fpvCourseRef = useRef(fpvCourse);
+  fpvCourseRef.current = fpvCourse;
+  const [fpvCoursesOpen, setFpvCoursesOpen] = useState(false);
+  const [fpvEditing, setFpvEditing] = useState<FpvCourse | null>(null);
   const [fpvCam, setFpvCam] = useState({ tilt: 25, fov: 100 });
   // ── 방제 실무 ──
   const sprayMode = scenario === "spray";
@@ -1055,6 +1067,17 @@ export default function App() {
               judgePassed: sprayQuiz.judge,
             }
           : undefined,
+        fpv: fpvHud
+          ? {
+              view,
+              acro,
+              laps: fpvHud[FPV.laps],
+              // 마지막 게이트를 지나면 next가 0(결승 S)으로 돌아가므로, 랩이 시작된 뒤 next 0은 이번 랩 게이트를 모두 지난 것
+              gatesPassed:
+                fpvHud[FPV.laps] * fpvHud[FPV.gates] +
+                (fpvHud[FPV.next] === 0 && fpvHud[FPV.lapTime] >= 0 ? fpvHud[FPV.gates] : fpvHud[FPV.next]),
+            }
+          : undefined,
       },
       rt.origin,
     );
@@ -1546,11 +1569,22 @@ export default function App() {
       sim?.sprayClear();
       setSprayResult(false);
     }
+    // FPV 과정: 회차 코스로 바꾸고 앵글/아크로를 맞춘다
+    if (fpvModeRef.current) {
+      const c = w.setup.course ? findCourse(w.setup.course) : undefined;
+      if (c && c.id !== fpvCourseRef.current.id) chooseFpvCourse(c);
+      setAcroRef.current(!!w.setup.acro);
+    }
     if (w.setup.display === "all") setDisplay((d) => ({ ...d, hud: true, refLine: true, zones: true, help: true }));
     setOpenPanel(null);
     setRecorded(null);
   };
   const selectWeek = (id: string) => {
+    if (fpvModeRef.current) {
+      setFpvWeekId(id);
+      localStorage.setItem("du-drone-sim.curriculum.fpv.week", id);
+      return;
+    }
     if (sprayModeRef.current) {
       setSprayWeekId(id);
       localStorage.setItem("du-drone-sim.curriculum.spray.week", id);
@@ -1559,10 +1593,15 @@ export default function App() {
     setWeekId(id);
     localStorage.setItem("du-drone-sim.curriculum.week", id);
   };
-  /** 회차의 시작 지점("pad" = 방제 연습장 이착륙장) */
-  const startOf = (w: Week): [number, number] => (w.setup.start === "pad" ? SPRAY_MAP.pad : coursePoint(w.setup.start));
+  /** 회차의 시작 지점("pad" = 방제 연습장 이착륙장, "fpv" = 지금 FPV 코스 출발 패드) */
+  const startOf = (w: Week): [number, number] =>
+    w.setup.start === "pad"
+      ? SPRAY_MAP.pad
+      : w.setup.start === "fpv"
+        ? fpvCourseRef.current.start
+        : coursePoint(w.setup.start);
   const lessonDemo = (base: Week) => {
-    const w = sprayModeRef.current ? base : weekForVariant(base, variant);
+    const w = sprayModeRef.current || fpvModeRef.current ? base : weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing(); // 앞 데모의 안내·자동 점검(심어 둔 이상 포함)을 멈춘다
     setShowCurriculum(false);
@@ -1575,6 +1614,12 @@ export default function App() {
       simRef.current?.sprayFill(1000);
     sceneRef.current?.overlay?.clearTrails();
     trailRef.current.length = 0;
+    // FPV 과정의 코스 데모: 회차 코스를 자동 조종으로 돈다
+    const fpvOp = (w.demo as { op?: string; laps?: number }[]).find((op) => op.op === "fpv_course");
+    if (fpvModeRef.current && fpvOp) {
+      fpvCourseDemo(fpvOp.laps ?? 1, true);
+      return;
+    }
     const title = `${w.week}회차 데모 · ${w.title}`;
     setDemoTitle(title);
     const start = () => {
@@ -1732,7 +1777,7 @@ export default function App() {
 
   const startLesson = (base: Week) => {
     // 방향이 있는 회차(삼각·원주·비상·측풍)는 🧭 코스 방향에 맞춘다
-    const w = sprayModeRef.current ? base : weekForVariant(base, variant);
+    const w = sprayModeRef.current || fpvModeRef.current ? base : weekForVariant(base, variant);
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     setShowCurriculum(false);
@@ -1810,13 +1855,13 @@ export default function App() {
       sprayModeRef.current
         ? SPRAY_MAP.pad
         : fpvModeRef.current
-          ? FPV_COURSE.start
+          ? fpvCourseRef.current.start
           : searchModeRef.current
             ? SEARCH_MAP.start
             : reconModeRef.current
               ? RECON_MAP.start
               : coursePoint("H"),
-      fpvModeRef.current ? (FPV_COURSE.start_heading_deg ?? 0) : 0,
+      fpvModeRef.current ? (fpvCourseRef.current.start_heading_deg ?? 0) : 0,
     );
     sceneRef.current?.overlay?.clearTrails();
     // 방제는 살포 지도가 남으므로 길도 남긴다(순간이동 구간은 끊어 그림), 다른 과정은 처음부터
@@ -1904,8 +1949,9 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     const sim = simRef.current;
     sim?.setAirframe(FPV_AIRFRAME_URL);
-    sim?.fpvOn(FPV_COURSE_JSON, FPV_COURSE.start, FPV_COURSE.start_heading_deg ?? 0);
-    sceneRef.current?.enterFpv(FPV_COURSE);
+    const course = fpvCourseRef.current;
+    sim?.fpvOn(JSON.stringify(course), course.start, course.start_heading_deg ?? 0);
+    sceneRef.current?.enterFpv(course);
     sceneRef.current?.setFpvCamera(fpvCam.tilt, (fpvCam.fov * Math.PI) / 180);
     fpvModeRef.current = true;
     setScenario("fpv");
@@ -1917,6 +1963,54 @@ export default function App() {
     toastRef.current("FPV 코스 — 시동 후 S 게이트부터 번호 순서로 지나가세요. G 키로 앵글 ↔ 아크로", "ok");
     speak("FPV 연습 코스입니다. 시동을 걸고 출발 게이트부터 번호 순서대로 지나가세요.", { mode: "interrupt" });
     return true;
+  };
+  /** FPV 코스를 바꾼다(FPV 중이면 그 코스 출발점으로 옮기고 기록을 처음부터) */
+  const chooseFpvCourse = (c: FpvCourse) => {
+    setFpvCourseState(c);
+    fpvCourseRef.current = c;
+    saveSelectedCourse(c.id);
+    if (!fpvModeRef.current) return;
+    if (demo || briefing) {
+      cancelBriefing();
+      simRef.current?.demo(false);
+    }
+    simRef.current?.fpvOn(JSON.stringify(c), c.start, c.start_heading_deg ?? 0);
+    sceneRef.current?.enterFpv(c);
+    sceneRef.current?.setFpvCamera(fpvCam.tilt, (fpvCam.fov * Math.PI) / 180);
+    sceneRef.current?.overlay?.clearTrails();
+    trailRef.current.length = 0;
+    setFpvLaps(null);
+    setFpvResult(false);
+    toastRef.current(`코스: ${c.level ? `${c.level} · ` : ""}${c.title}`, "ok");
+  };
+  /** FPV 코스 전체 데모: 자동 조종(앵글 모드)이 게이트마다 앞에서 기수를 맞추고 순서대로 지난다 */
+  const fpvCourseDemo = (laps = 1, restart = false) => {
+    const c = fpvCourseRef.current;
+    if (!restart && (demo || briefing)) {
+      cancelBriefing();
+      simRef.current?.demo(false);
+      stopSpeaking();
+      return;
+    }
+    if (guideRef.current) stopGuide({ discard: true });
+    setLesson(null);
+    setRecorded(null);
+    setFpvCoursesOpen(false);
+    setAcroRef.current(false);
+    // 출발 패드로 옮기고 기록을 처음부터
+    simRef.current?.fpvOn(JSON.stringify(c), c.start, c.start_heading_deg ?? 0);
+    sceneRef.current?.overlay?.clearTrails();
+    trailRef.current.length = 0;
+    setFpvLaps(null);
+    const title = `FPV 코스 데모 · ${c.title}`;
+    setDemoTitle(title);
+    speak(`${c.title} 코스 데모입니다. 게이트마다 앞에서 기수를 맞추고, 문 가운데를 번호 순서대로 지나갑니다.`, {
+      mode: "interrupt",
+    });
+    startAfterBriefing(() => {
+      setDemoTitle(title);
+      simRef.current?.fpvDemo(JSON.stringify(c), laps, 4);
+    });
   };
   /** FPV에서 나간다: 원래 기체로 */
   const exitFpv = () => {
@@ -2152,6 +2246,8 @@ export default function App() {
     else if (sprayTool) setSprayTool(null);
     else if (fpvResult) setFpvResult(false);
     else if (sprayAnalysis) setSprayAnalysis(false);
+    else if (fpvEditing) setFpvEditing(null);
+    else if (fpvCoursesOpen) setFpvCoursesOpen(false);
     else if (searchResult) setSearchResult(false);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
@@ -2398,10 +2494,10 @@ export default function App() {
       />
     ) : scenario === "fpv" ? (
       <Minimap
-        bounds={fpvBounds(FPV_COURSE)}
+        bounds={fpvBounds(fpvCourse)}
         getFrame={minimapFrame}
         radius={30}
-        draw={(ctx, v) => drawFpv(ctx, v, FPV_COURSE, Math.round(simRef.current?.latestFpv?.[FPV.next] ?? 0))}
+        draw={(ctx, v) => drawFpv(ctx, v, fpvCourse, Math.round(simRef.current?.latestFpv?.[FPV.next] ?? 0))}
         legend={<span className="muted">초록 = 다음 게이트 · 노랑 화살표 = 기체</span>}
       />
     ) : scenario === "search" ? (
@@ -2702,8 +2798,29 @@ export default function App() {
                 <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터">
                   출발점으로 리셋
                 </button>
+                <button
+                  className={fpvCoursesOpen ? "on" : "attn"}
+                  onClick={() => setFpvCoursesOpen((v) => !v)}
+                  title="난이도별 코스·내 코스 고르기, 코스 편집기"
+                >
+                  🏁 코스: {fpvCourse.level || "내 코스"} ▾
+                </button>
+                <button
+                  className={demo || briefing ? "on" : ""}
+                  onClick={() => fpvCourseDemo(1)}
+                  title="자동 조종으로 이 코스를 한 바퀴 날아 보여 줍니다"
+                >
+                  {demo || briefing ? "■ 데모 멈추기" : "▶ 코스 데모"}
+                </button>
                 <button className={fpvResult ? "on" : ""} onClick={() => showFpvResult(!fpvResult)}>
                   ⏱ 랩 기록
+                </button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="FPV 비행 과정: 회차별 설명·데모·단계별 연습"
+                >
+                  📚 회차별 과정
                 </button>
                 <button className={openPanel === "fpvcam" ? "on" : ""} onClick={() => togglePanel("fpvcam")}>
                   📷 카메라
@@ -2978,6 +3095,35 @@ export default function App() {
           />
         </div>
       )}
+      {fpvCoursesOpen && fpvMode && !rp && (
+        <FpvCourses
+          current={fpvCourse}
+          onChoose={(c) => {
+            chooseFpvCourse(c);
+            setFpvCoursesOpen(false);
+          }}
+          onEdit={(c) => {
+            setFpvCoursesOpen(false);
+            setFpvEditing(c);
+          }}
+          onDeleted={(id) => {
+            if (fpvCourseRef.current.id === id) chooseFpvCourse(BUILTIN_COURSES[0]);
+          }}
+          onClose={() => setFpvCoursesOpen(false)}
+        />
+      )}
+      {fpvEditing && fpvMode && !rp && (
+        <FpvEditor
+          course={fpvEditing}
+          onSaved={(c, fly) => {
+            setFpvEditing(null);
+            // 지금 날고 있는 코스를 고쳤으면 그냥 저장해도 바로 바꾼다
+            if (fly || c.id === fpvCourseRef.current.id) chooseFpvCourse(c);
+            else toastRef.current(`"${c.title}" 코스를 저장했습니다(🏁 코스에서 고름)`, "ok");
+          }}
+          onClose={() => setFpvEditing(null)}
+        />
+      )}
       {openPanel === "fpvcam" && fpvMode && !rp && (
         <div className="panel wind-panel">
           <FpvCameraPanel
@@ -3158,7 +3304,9 @@ export default function App() {
           onSkip={() => lessonGoto(lesson.step + 1)}
           onRestart={() =>
             startLesson(
-              [...curriculum.weeks, ...sprayCurriculum.weeks].find((x) => x.id === lesson.week.id) ?? lesson.week,
+              [...curriculum.weeks, ...sprayCurriculum.weeks, ...fpvCurriculum.weeks].find(
+                (x) => x.id === lesson.week.id,
+              ) ?? lesson.week,
             )
           }
           onStop={() => {
@@ -3173,8 +3321,8 @@ export default function App() {
       )}
       {showCurriculum && (
         <CurriculumPanel
-          course={sprayMode ? sprayCurriculum : curriculum}
-          selected={sprayMode ? sprayWeekId : weekId}
+          course={sprayMode ? sprayCurriculum : fpvMode ? fpvCurriculum : curriculum}
+          selected={sprayMode ? sprayWeekId : fpvMode ? fpvWeekId : weekId}
           onSelect={selectWeek}
           onTool={(t) => {
             setShowCurriculum(false);

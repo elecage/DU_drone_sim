@@ -279,6 +279,17 @@ impl WasmSim {
         }
     }
 
+    /// FPV 코스 전체 데모 동작(JSON, 수업 데모 형식): `laps`바퀴, 순항 `speed` m/s
+    pub fn fpv_demo_ops(
+        &self,
+        course_json: &str,
+        laps: u32,
+        speed: f64,
+    ) -> Result<String, JsError> {
+        let course = sim_core::fpv::FpvCourse::from_json(course_json)?;
+        Ok(serde_json::to_string(&course.demo_ops(laps, speed))?)
+    }
+
     /// FPV 랩 기록(JSON): {laps: [s], splits: [s], finished}
     pub fn fpv_laps(&self) -> Result<String, JsError> {
         match &self.sim.fpv {

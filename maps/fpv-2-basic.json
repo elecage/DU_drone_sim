@@ -1,0 +1,84 @@
+{
+  "id": "fpv-2-basic",
+  "title": "초급: 게이트 6개",
+  "notes": [
+    "좌표는 ENU(m), 원점 = 실기시험장 A지점 지면. 게이트 center = [x, y, 지면에서 문 가운데 높이].",
+    "heading_deg = 지나가는 방향(0 = +y 전방, 오른쪽 +). 0번 게이트가 출발·결승선.",
+    "초보용 큰 문(2.4m × 2.0m). 시계 방향으로 돈다."
+  ],
+  "pilot": [
+    -8.0,
+    -10.0
+  ],
+  "start": [
+    0.0,
+    -4.0
+  ],
+  "start_heading_deg": 0.0,
+  "laps": 3,
+  "gates": [
+    {
+      "center": [
+        0.0,
+        6.0,
+        1.6
+      ],
+      "heading_deg": 0.0,
+      "width": 2.4,
+      "height": 2.0
+    },
+    {
+      "center": [
+        10.0,
+        22.0,
+        1.6
+      ],
+      "heading_deg": 30.0,
+      "width": 2.4,
+      "height": 2.0
+    },
+    {
+      "center": [
+        12.0,
+        40.0,
+        2.2
+      ],
+      "heading_deg": 0.0,
+      "width": 2.4,
+      "height": 2.0
+    },
+    {
+      "center": [
+        0.0,
+        54.0,
+        1.6
+      ],
+      "heading_deg": -90.0,
+      "width": 2.4,
+      "height": 2.0
+    },
+    {
+      "center": [
+        -12.0,
+        40.0,
+        2.2
+      ],
+      "heading_deg": 180.0,
+      "width": 2.4,
+      "height": 2.0
+    },
+    {
+      "center": [
+        -12.0,
+        18.0,
+        1.6
+      ],
+      "heading_deg": 180.0,
+      "width": 2.4,
+      "height": 2.0
+    }
+  ],
+  "level": "초급",
+  "description": "문 6개(2.4m × 2m), 높이가 조금씩 다르고 비스듬한 문이 있습니다. 3랩 완주와 랩 시간 줄이기.",
+  "poles": []
+}

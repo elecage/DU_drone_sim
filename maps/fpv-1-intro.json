@@ -1,0 +1,63 @@
+{
+  "id": "fpv-1-intro",
+  "title": "입문: 큰 문 4개",
+  "level": "입문",
+  "description": "큰 문(3m × 2.4m) 4개를 같은 높이로 크게 돕니다. 앵글 모드로 천천히 문 가운데를 지나는 연습.",
+  "notes": [
+    "좌표는 ENU(m), 원점 = 실기시험장 A지점 지면. 게이트 center = [x, y, 지면에서 문 가운데 높이].",
+    "heading_deg = 지나가는 방향(0 = +y 전방, 오른쪽 +). 0번 게이트가 출발·결승선. poles = 깃발 기둥 [x, y, 반지름, 높이]."
+  ],
+  "pilot": [
+    -8.0,
+    -10.0
+  ],
+  "start": [
+    0.0,
+    -4.0
+  ],
+  "start_heading_deg": 0.0,
+  "laps": 2,
+  "gates": [
+    {
+      "center": [
+        0.0,
+        8.0,
+        1.8
+      ],
+      "heading_deg": 0.0,
+      "width": 3.0,
+      "height": 2.4
+    },
+    {
+      "center": [
+        12.0,
+        30.0,
+        1.8
+      ],
+      "heading_deg": 0.0,
+      "width": 3.0,
+      "height": 2.4
+    },
+    {
+      "center": [
+        0.0,
+        46.0,
+        1.8
+      ],
+      "heading_deg": -90.0,
+      "width": 3.0,
+      "height": 2.4
+    },
+    {
+      "center": [
+        -12.0,
+        20.0,
+        1.8
+      ],
+      "heading_deg": 180.0,
+      "width": 3.0,
+      "height": 2.4
+    }
+  ],
+  "poles": []
+}

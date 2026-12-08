@@ -2080,3 +2080,84 @@ tr.comment-row td {
 .hist-v {
   font-variant-numeric: tabular-nums;
 }
+
+/* ── FPV 코스 고르기·편집기 ── */
+.fpv-courses {
+  width: 520px;
+}
+.fpv-course-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fpv-course {
+  border: 1px solid #3a434b;
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fpv-course.on {
+  border-color: #3ddc84;
+  background: rgba(61, 220, 132, 0.08);
+}
+.fpv-course .row {
+  margin-top: 2px;
+}
+.lv {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: #111;
+}
+.lv.lv0 {
+  background: #b39ddb;
+}
+.lv.lv1 {
+  background: #a5d6a7;
+}
+.lv.lv2 {
+  background: #90caf9;
+}
+.lv.lv3 {
+  background: #ffcc80;
+}
+.lv.lv4 {
+  background: #ef9a9a;
+}
+.fpv-editor .analysis-side {
+  width: 330px;
+}
+.ed-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.ed-num,
+.ed-row {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.ed-num input,
+.ed-row input,
+.ed-row textarea {
+  background: #1b2024;
+  color: #f2f4f5;
+  border: 1px solid #4a535b;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+}
+.ed-num input {
+  width: 100%;
+  box-sizing: border-box;
+}

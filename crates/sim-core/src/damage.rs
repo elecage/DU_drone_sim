@@ -46,6 +46,8 @@ pub enum ObstacleKind {
     Tree = 6,
     /// 정찰 구역의 건물
     Building = 7,
+    /// FPV 코스의 깃발 기둥(슬라럼)
+    Flag = 8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
