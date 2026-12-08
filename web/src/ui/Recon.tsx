@@ -157,7 +157,9 @@ export function ReconResult({
               <tr key={p.id}>
                 <td>
                   · {p.name}
-                  {mp.questions?.length ? <span className="muted small"> ({qs[0].options[qs[0].answer]})</span> : null}
+                  {mp.questions?.length && answers[0] != null ? (
+                    <span className="muted small"> ({qs[0].options[qs[0].answer]})</span>
+                  ) : null}
                   {nAns > 0 && (
                     <ul className="recon-answers small">
                       {qs.map((q, qi) => {
