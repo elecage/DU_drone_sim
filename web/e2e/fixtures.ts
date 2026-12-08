@@ -19,6 +19,7 @@ export const test = base.extend<{ errors: string[] }>({
       if (!localStorage.getItem("du-drone-sim.scenario")) localStorage.setItem("du-drone-sim.scenario", "exam1");
       // 수색 무작위 지형은 끈다(나무·강 자리가 매번 달라 비행 경로가 흔들린다. 무작위를 보는 테스트만 켠다)
       if (!localStorage.getItem("du-drone-sim.search.random")) localStorage.setItem("du-drone-sim.search.random", "0");
+      if (!localStorage.getItem("du-drone-sim.recon.random")) localStorage.setItem("du-drone-sim.recon.random", "0");
       window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
         window.__said.push(u.text);
         setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);
