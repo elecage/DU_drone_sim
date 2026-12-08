@@ -30,6 +30,7 @@ import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
+import { ReconField, type ReconMap } from "./reconfield";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
 
 export { coursePoint };
@@ -407,13 +408,56 @@ export class SimScene {
     return this.searchField;
   }
   enterSearch(map: SearchMap) {
-    this.exitSearch();
-    this.exitFpv();
-    this.exitSpray();
+    this.leaveFields();
     this.course.setExamVisible(false);
     this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
     this.searchField = new SearchField(this.scene, map, this.shadows);
     this.placeObservers(map.pilot[0], map.pilot[1]);
+    this.openGimbal();
+  }
+  exitSearch() {
+    if (!this.searchField) return;
+    this.searchField.dispose();
+    this.searchField = null;
+    this.closeGimbal();
+    this.backToExam();
+  }
+
+  // ── 정찰·감시(짐벌 보조 화면을 함께 쓴다) ──
+  private reconField: ReconField | null = null;
+  get recon() {
+    return this.reconField;
+  }
+  enterRecon(map: ReconMap) {
+    this.leaveFields();
+    this.course.setExamVisible(false);
+    this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
+    this.reconField = new ReconField(this.scene, map, this.shadows);
+    this.placeObservers(map.pilot[0], map.pilot[1]);
+    this.openGimbal();
+  }
+  exitRecon() {
+    if (!this.reconField) return;
+    this.reconField.dispose();
+    this.reconField = null;
+    this.closeGimbal();
+    this.backToExam();
+  }
+
+  /** 다른 연습장을 모두 정리한다(시험장으로 돌리지는 않음) */
+  private leaveFields() {
+    this.exitSearch();
+    this.exitRecon();
+    this.exitFpv();
+    this.exitSpray();
+  }
+  private backToExam() {
+    this.course.setExamVisible(true);
+    this.course.placeWindsock(6, 18);
+    const [px, py] = coursePoint("P");
+    this.placeObservers(px, py);
+  }
+  private openGimbal() {
     const cam = new UniversalCamera("gimbal", new Vector3(0, 0, 0), this.scene);
     cam.minZ = 0.1;
     cam.inputs.clear();
@@ -423,19 +467,12 @@ export class SimScene {
     this.setGimbal(45, 1);
     this.applyCameras();
   }
-  exitSearch() {
-    if (!this.searchField) return;
-    this.searchField.dispose();
-    this.searchField = null;
+  private closeGimbal() {
     this.thermal?.dispose();
     this.thermal = null;
     this.gimbal?.dispose();
     this.gimbal = null;
     this.applyCameras();
-    this.course.setExamVisible(true);
-    this.course.placeWindsock(6, 18);
-    const [px, py] = coursePoint("P");
-    this.placeObservers(px, py);
   }
   /** 짐벌: 아래로 든 각(도), 줌(세로 화각 60° ÷ 줌) */
   setGimbal(pitchDeg: number, zoom: number) {
@@ -466,9 +503,7 @@ export class SimScene {
     return this.fpvField;
   }
   enterFpv(course: FpvCourse) {
-    this.exitFpv();
-    this.exitSearch();
-    this.exitSpray();
+    this.leaveFields();
     this.course.setExamVisible(false);
     this.course.placeWindsock(course.pilot[0] - 4, course.pilot[1] + 2);
     this.fpvField = new FpvField(this.scene, course, this.shadows);
@@ -491,9 +526,7 @@ export class SimScene {
   }
   /** 방제 연습장으로: 시험장을 숨기고 지도의 논·하우스를 만들고, 조종자·감독관 시점을 지도 위치로 옮긴다 */
   enterSpray(map: SprayMap) {
-    this.exitSpray();
-    this.exitSearch();
-    this.exitFpv();
+    this.leaveFields();
     this.course.setExamVisible(false);
     if (map.windsock) this.course.placeWindsock(...map.windsock);
     this.sprayField = new SprayField(this.scene, map, this.shadows);

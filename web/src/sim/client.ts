@@ -12,6 +12,11 @@ export class SimClient {
   /** 수색 상태(SEARCH 칸 순서), 수색이 아니면 null */
   latestSearch: Float64Array | null = null;
   onSearchReport?: (result: number) => void;
+  /** 정찰 상태(RECON 칸 순서), 정찰이 아니면 null */
+  latestRecon: Float64Array | null = null;
+  /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
+  onReconAnswer?: (poi: number, result: number) => void;
+  onReconStats?: (stats: import("./protocol").ReconStats | null) => void;
   onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
   onAirframe?: (m: Extract<FromWorker, { type: "airframe" }>) => void;
   onFpvLaps?: (laps: import("./protocol").FpvLaps | null) => void;
@@ -44,10 +49,13 @@ export class SimClient {
         this.latestSpray = m.spray ?? null;
         this.latestFpv = m.fpv ?? null;
         this.latestSearch = m.search ?? null;
+        this.latestRecon = m.recon ?? null;
       } else if (m.type === "sprayGrid") this.onSprayGrid?.(m);
       else if (m.type === "airframe") this.onAirframe?.(m);
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "searchReport") this.onSearchReport?.(m.result);
+      else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
+      else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
       else if (m.type === "ready") this.onReady?.(m);
       else if (m.type === "error") {
@@ -121,6 +129,22 @@ export class SimClient {
   fpvOff(start: [number, number]) {
     this.latestFpv = null;
     this.send({ type: "fpv", on: false, start });
+  }
+  reconOn(mapJson: string, start: [number, number]) {
+    this.send({ type: "recon", on: true, mapJson, start });
+  }
+  reconOff(start: [number, number]) {
+    this.latestRecon = null;
+    this.send({ type: "recon", on: false, start });
+  }
+  reconCamera(pitch: number, zoom: number) {
+    this.send({ type: "reconCamera", pitch, zoom });
+  }
+  reconAnswer(poi: number, choice: number) {
+    this.send({ type: "reconAnswer", poi, choice });
+  }
+  reconStats() {
+    this.send({ type: "reconStats" });
   }
   /** 수색·구조 켜기(seed로 대상 자리를 고른다) */
   searchOn(mapJson: string, seed: number, start: [number, number]) {

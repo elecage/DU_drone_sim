@@ -44,6 +44,8 @@ pub enum ObstacleKind {
     Gate = 5,
     /// 수색 구역의 나무
     Tree = 6,
+    /// 정찰 구역의 건물
+    Building = 7,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

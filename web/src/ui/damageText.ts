@@ -9,6 +9,7 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   person: "사람",
   gate: "게이트 기둥",
   tree: "나무",
+  building: "건물",
 };
 
 /** 받침(을/를, 과/와)을 고른다 */

@@ -31,6 +31,7 @@ let paused = false;
 let sprayOn = false;
 let fpvOn = false;
 let searchOn = false;
+let reconOn = false;
 let last = 0;
 let carry = 0;
 
@@ -60,6 +61,7 @@ function tick() {
     if (sprayOn) post({ type: "state", state, spray: Float64Array.from(sim.spray_state()) });
     else if (fpvOn) post({ type: "state", state, fpv: Float64Array.from(sim.fpv_state()) });
     else if (searchOn) post({ type: "state", state, search: Float64Array.from(sim.search_state()) });
+    else if (reconOn) post({ type: "state", state, recon: Float64Array.from(sim.recon_state()) });
     else post({ type: "state", state });
     const dc = state[STATE.damageCount];
     if (dc !== damageCount) {
@@ -186,6 +188,29 @@ async function handle(msg: ToWorker) {
         sim.reset(msg.start[0], msg.start[1], 0);
         break;
       }
+      case "recon": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        if (msg.on) {
+          sim.recon_setup(msg.mapJson ?? "");
+          reconOn = true;
+        } else {
+          sim.recon_off();
+          sim.set_field(rulesJson);
+          reconOn = false;
+        }
+        sim.reset(msg.start[0], msg.start[1], 0);
+        break;
+      }
+      case "reconCamera":
+        sim?.recon_camera(msg.pitch, msg.zoom);
+        break;
+      case "reconAnswer":
+        if (sim) post({ type: "reconAnswer", poi: msg.poi, result: sim.recon_answer(msg.poi, msg.choice) });
+        break;
+      case "reconStats":
+        if (sim) post({ type: "reconStats", stats: JSON.parse(sim.recon_stats()) });
+        break;
       case "searchCamera":
         sim?.search_camera(msg.pitch, msg.zoom);
         break;
