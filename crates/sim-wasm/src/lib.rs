@@ -101,6 +101,22 @@ impl WasmSim {
         Ok(())
     }
 
+    /// 지형을 만든다(같은 설정이면 전에 만든 것을 다시 쓴다)
+    fn terrain_for(
+        &mut self,
+        spec: &sim_core::terrain::TerrainSpec,
+    ) -> std::sync::Arc<sim_core::terrain::Terrain> {
+        let key = serde_json::to_string(spec).unwrap_or_default();
+        match &self.terrain_cache {
+            Some((k, t)) if *k == key => t.clone(),
+            _ => {
+                let t = std::sync::Arc::new(sim_core::terrain::Terrain::generate(spec));
+                self.terrain_cache = Some((key, t.clone()));
+                t
+            }
+        }
+    }
+
     /// 수색·구조: 나무를 장애물로 두고 `seed`로 대상 자리를 골라 새 수색을 시작한다
     pub fn search_setup(&mut self, map_json: &str, seed: u32) -> Result<(), JsError> {
         let map = sim_core::search::SearchMap::from_json(map_json)?;
@@ -110,15 +126,7 @@ impl WasmSim {
         let terrain = map.terrain.as_ref().map(|spec| {
             let mut spec = spec.clone();
             spec.start = map.start;
-            let key = serde_json::to_string(&spec).unwrap_or_default();
-            match &self.terrain_cache {
-                Some((k, t)) if *k == key => t.clone(),
-                _ => {
-                    let t = std::sync::Arc::new(sim_core::terrain::Terrain::generate(&spec));
-                    self.terrain_cache = Some((key, t.clone()));
-                    t
-                }
-            }
+            self.terrain_for(&spec)
         });
         self.sim.terrain = terrain.clone();
         // 새 수색: 지형 시간(밀물)을 처음부터
@@ -139,8 +147,8 @@ impl WasmSim {
         self.sim.terrain = None;
     }
 
-    /// 수색 지형(JSON): {kind, x0, y0, cell, nx, ny, water: {level0, rise_mps, max_level} | null,
-    /// trees: [[x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무)]]}. 지형이 없으면 null
+    /// 지형(JSON, 수색·산림 방제): {kind, x0, y0, cell, nx, ny, water: {level0, rise_mps, max_level} | null,
+    /// trees: [[x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무·2 피해목)]]}. 지형이 없으면 null
     pub fn search_terrain(&self) -> Result<String, JsError> {
         match self.sim.terrain.as_deref() {
             Some(t) => Ok(serde_json::to_string(&serde_json::json!({
@@ -697,7 +705,12 @@ impl WasmSim {
             Some(sp) => sp.dry_mass_kg + sp.cfg.tank_l,
             None => self.sim.airframe.mass_kg,
         };
-        let sp = Spray::new(cfg, map, rules, full);
+        // 산림 방제: 산비탈·임분 지형(나무가 장애물이 된다)
+        let terrain = map.terrain.clone().map(|spec| self.terrain_for(&spec));
+        let mut sp = Spray::new(cfg, map, rules, full);
+        sp.terrain = terrain.clone();
+        self.sim.terrain = terrain;
+        self.sim.terrain_t0 = -(self.sim.tick as f64 * DT);
         self.sim.airframe.mass_kg = sp.mass_kg();
         self.sim.spray = Some(sp);
         self.obstacles.clear();
@@ -709,6 +722,9 @@ impl WasmSim {
     pub fn spray_off(&mut self) {
         if let Some(sp) = self.sim.spray.take() {
             self.sim.airframe.mass_kg = sp.dry_mass_kg + sp.cfg.tank_l;
+            if sp.terrain.is_some() {
+                self.sim.terrain = None;
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 // 교육 시나리오(과정) 목록. 시뮬레이터는 비행 물리·조종기·기체를 함께 쓰고, 시나리오마다 연습장(지도)·장치·채점·과정이 다르다.
 // 새 시나리오를 더하는 방법은 docs/scenarios.md.
 
-export type ScenarioId = "exam1" | "spray" | "fpv" | "search" | "recon";
+export type ScenarioId = "exam1" | "spray" | "forest" | "fpv" | "search" | "recon";
 
 export interface Scenario {
   id: ScenarioId;
@@ -40,6 +40,20 @@ export const SCENARIOS: Scenario[] = [
       "운용 기준 경고·결과 채점",
     ],
     field: "방제 연습장(논 0.3ha·시설하우스)",
+    status: "ready",
+  },
+  {
+    id: "forest",
+    icon: "🌲",
+    name: "산림 방제",
+    summary: "산비탈 소나무림(재선충병 피해지)에 등고선을 따라 수관 위 3~5m로 약제를 뿌립니다.",
+    features: [
+      "산비탈 지형·임분(수관 높이)",
+      "등고선 비행(아래쪽부터)·지형 따라 고도",
+      "민감지역 30m 완충구역·비산",
+      "조종자 거리 20~150m·운용 기준 채점",
+    ],
+    field: "산림 방제 연습장(산비탈 소나무림 0.7ha)",
     status: "ready",
   },
   {

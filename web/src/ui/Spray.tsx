@@ -1,26 +1,15 @@
 // 방제 교육 화면 조각: 방제 상태(약액·유량·살포·작물 위 고도·속도·풍속), 방제 설정(목표 살포량·계획 속도 → 유량,
 // 약액 채우기, 새 작업), 살포 결과(적정·미살포·과다·균일도·비산·운용 기준 위반).
 import { useState } from "react";
-import sprayRules from "../../../rules/spray-basic.json";
 import { SPRAY, type SprayStats } from "../sim/protocol";
 import { rateColor } from "../scene/sprayfield";
-
-const OPS = sprayRules.operation;
-const Q = sprayRules.quality;
+import { insidePoly, site } from "../spray/site";
 
 /** 목표 살포량(L/ha)·속도(m/s)·살포폭(m) → 유량(L/min) */
 export const flowFor = (rateLpha: number, speed: number, swath: number) => (rateLpha * speed * swath * 60) / 10_000;
 
 /** 점이 다각형 안에 있는지(짝홀 규칙) */
-export function inside(poly: [number, number][], x: number, y: number) {
-  let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
+export const inside = insidePoly;
 
 export interface SprayWarn {
   key: string;
@@ -31,7 +20,14 @@ export interface SprayWarn {
 }
 
 /** 살포 중 운용 기준을 벗어난 것(급한 것부터). sp = spray_state() */
-export function sprayWarnings(sp: number[], speed: number, wind: number, inField: boolean): SprayWarn[] {
+export function sprayWarnings(
+  sp: number[],
+  speed: number,
+  wind: number,
+  inField: boolean,
+  pilotDist?: number,
+): SprayWarn[] {
+  const { ops: OPS, crop, field } = site();
   const out: SprayWarn[] = [];
   const on = sp[SPRAY.switchOn] > 0.5;
   if (on && sp[SPRAY.liquidL] <= 0.01)
@@ -50,7 +46,11 @@ export function sprayWarnings(sp: number[], speed: number, wind: number, inField
       say: "바람이 너무 셉니다. 살포를 멈추세요.",
     });
   if (!inField)
-    out.push({ key: "out", text: "필지 밖에서 뿌리고 있습니다 — 살포를 끄세요", say: "필지 밖입니다. 살포를 끄세요." });
+    out.push({
+      key: "out",
+      text: `${field} 밖에서 뿌리고 있습니다 — 살포를 끄세요`,
+      say: `${field} 밖입니다. 살포를 끄세요.`,
+    });
   if (speed < OPS.stop_speed_mps)
     out.push({
       key: "stop",
@@ -58,15 +58,34 @@ export function sprayWarnings(sp: number[], speed: number, wind: number, inField
       say: "멈춘 채 뿌리고 있습니다. 살포를 끄거나 움직이세요.",
     });
   if (h < lo)
-    out.push({ key: "low", text: `작물 위 ${h.toFixed(1)} m — 더 올라가세요`, say: "너무 낮습니다. 조금 올라가세요." });
+    out.push({
+      key: "low",
+      text: `${crop} 위 ${h.toFixed(1)} m — 더 올라가세요`,
+      say: "너무 낮습니다. 조금 올라가세요.",
+    });
   else if (h > hi)
     out.push({
       key: "high",
-      text: `작물 위 ${h.toFixed(1)} m — 내려가세요(바람에 날림)`,
+      text: `${crop} 위 ${h.toFixed(1)} m — 내려가세요(바람에 날림)`,
       say: "너무 높습니다. 조금 내려가세요.",
     });
   if (speed > OPS.speed_max_mps)
     out.push({ key: "fast", text: `속도 ${speed.toFixed(1)} m/s — 천천히`, say: "너무 빠릅니다. 속도를 줄이세요." });
+  const pr = OPS.pilot_range_m;
+  if (pr && pilotDist !== undefined) {
+    if (pilotDist < pr[0])
+      out.push({
+        key: "near",
+        text: `조종자와 ${pilotDist.toFixed(0)} m — ${pr[0]} m 넘게 떨어져 뿌립니다`,
+        say: "조종자에게 너무 가깝습니다.",
+      });
+    else if (pilotDist > pr[1])
+      out.push({
+        key: "far",
+        text: `조종자와 ${pilotDist.toFixed(0)} m — ${pr[1]} m 안에서 날립니다`,
+        say: "너무 멀리 갔습니다. 가까이 오세요.",
+      });
+  }
   return out;
 }
 
@@ -80,6 +99,7 @@ export function SprayHud({ sp, speed, wind, warn }: { sp: number[]; speed: numbe
   const h = sp[SPRAY.heightAboveCrop];
   const flowing = sp[SPRAY.flowing] > 0.5;
   const on = sp[SPRAY.switchOn] > 0.5;
+  const { ops: OPS, crop } = site();
   const [lo, hi] = OPS.alt_above_crop_m;
   return (
     <div className="spray-hud">
@@ -100,7 +120,7 @@ export function SprayHud({ sp, speed, wind, warn }: { sp: number[]; speed: numbe
       </div>
       <div className="small">
         <span className={h < lo || h > hi ? "bad" : "ok"}>
-          작물 위 {h.toFixed(1)} m ({lo}~{hi})
+          {crop} 위 {h.toFixed(1)} m ({lo}~{hi})
         </span>{" "}
         · <span className={speed > OPS.speed_max_mps ? "bad" : ""}>속도 {speed.toFixed(1)} m/s</span> ·{" "}
         <span className={wind > OPS.wind_max_mps ? "bad" : ""}>풍속 {wind.toFixed(1)} m/s</span>
@@ -144,6 +164,7 @@ export function SprayPanel({
   onClear: () => void;
   onClose: () => void;
 }) {
+  const { ops: OPS, q: Q } = site();
   const [rate, setRate] = useState(Q.target_rate_lpha);
   const [speed, setSpeed] = useState(4);
   const flow = flowFor(rate, speed, swath);
@@ -181,6 +202,7 @@ export function SprayPanel({
       )}
       <div className="muted small">
         같은 유량이면 계획보다 빨리 날면 적게, 느리게 날면 많이 뿌려집니다. 줄 간격은 살포폭({swath} m)에 맞춥니다.
+        {OPS.plan_height_m !== undefined && ` 살포폭은 ${site().crop} 위 ${OPS.plan_height_m} m에서의 값입니다.`}
       </div>
       <div className="row">
         <button className="on" onClick={() => onFlow(Math.min(flow, maxFlow), speed)}>
@@ -211,16 +233,22 @@ export function SprayPanel({
 /** 살포 결과 */
 export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose: () => void; onAnalyze?: () => void }) {
   const lg = s.log;
+  const { ops: OPS, q: Q, crop, field } = site();
   const sec = (v: number) => `${v.toFixed(1)}초`;
   const viol: [string, number][] = [
-    [`작물 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s],
-    [`작물 위 ${OPS.alt_above_crop_m[1]}m보다 높게`, lg.alt_high_s],
+    [`${crop} 위 ${OPS.alt_above_crop_m[0]}m보다 낮게`, lg.alt_low_s],
+    [`${crop} 위 ${OPS.alt_above_crop_m[1]}m보다 높게`, lg.alt_high_s],
     [`속도 ${OPS.speed_max_mps}m/s 초과`, lg.fast_s],
     [`풍속 ${OPS.wind_max_mps}m/s 초과 중 살포`, lg.wind_s],
     ["정지 중 살포", lg.stop_s],
     ["선회 중 살포", lg.turn_s],
-    ["필지 밖 살포", lg.outside_s],
+    [`${field} 밖 살포`, lg.outside_s],
   ];
+  if (OPS.pilot_range_m) {
+    viol.push([`조종자와 ${OPS.pilot_range_m[0]}m 안에서 살포`, lg.near_s ?? 0]);
+    viol.push([`조종자와 ${OPS.pilot_range_m[1]}m 넘게 떨어져 살포`, lg.far_s ?? 0]);
+  }
+  if (OPS.contour_tol_deg !== undefined) viol.push(["등고선을 가로질러(비탈 위아래로) 살포", lg.across_s ?? 0]);
   return (
     <div className="panel result spray-result" role="dialog" aria-label="살포 결과">
       <div className="row">
@@ -265,7 +293,9 @@ export function SprayResult({ s, onClose, onAnalyze }: { s: SprayStats; onClose:
             </td>
           </tr>
           <tr>
-            <td>뿌린 양 · 필지 안 · 필지 밖(비산)</td>
+            <td>
+              뿌린 양 · {field} 안 · {field} 밖(비산)
+            </td>
             <td className="num">
               {s.sprayed_l.toFixed(2)} · {s.in_field_l.toFixed(2)} ·{" "}
               <span className={s.outside_l > 0.05 * Math.max(0.01, s.sprayed_l) ? "warn" : ""}>

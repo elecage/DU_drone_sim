@@ -1,6 +1,8 @@
 // 회차별 커리큘럼(rules/curriculum-1jong.json): 형식, 연습 단계 확인, 음성 안내.
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
+import forestData from "../../../rules/curriculum-forest.json";
+import { site } from "../spray/site";
 import fpvData from "../../../rules/curriculum-fpv.json";
 import searchData from "../../../rules/curriculum-search.json";
 import reconData from "../../../rules/curriculum-recon.json";
@@ -258,6 +260,8 @@ export interface Course {
 export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Course, "course">) } as Course;
 /** 방제 실무 과정(rules/curriculum-spray.json) */
 export const sprayCurriculum = sprayData as unknown as Course;
+/** 산림 방제 과정(rules/curriculum-forest.json) */
+export const forestCurriculum = forestData as unknown as Course;
 /** FPV 비행 과정(rules/curriculum-fpv.json) */
 export const fpvCurriculum = fpvData as unknown as Course;
 /** 수색·구조 과정, 정찰·감시 과정 */
@@ -267,6 +271,7 @@ export const reconCurriculum = reconData as unknown as Course;
 export const CURRICULA: Record<ScenarioId, Course> = {
   exam1: curriculum,
   spray: sprayCurriculum,
+  forest: forestCurriculum,
   fpv: fpvCurriculum,
   search: searchCurriculum,
   recon: reconCurriculum,
@@ -367,11 +372,11 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     const name = c.xy_label ?? "목표 지점";
     out.push({ label: `${name} ${r}m 안 (지금 ${d.toFixed(1)}m)`, ok: d <= r });
   }
-  if (c.in_field) out.push({ label: "논(필지) 위", ok: !!sp?.inField });
+  if (c.in_field) out.push({ label: site().id === "forest" ? "방제구역(임분) 위" : "논(필지) 위", ok: !!sp?.inField });
   if (c.crop_h) {
     const h = sp?.heightAboveCrop ?? 0;
     out.push({
-      label: `작물 위 ${c.crop_h[0]}~${c.crop_h[1]}m (지금 ${h.toFixed(1)}m)`,
+      label: `${site().crop} 위 ${c.crop_h[0]}~${c.crop_h[1]}m (지금 ${h.toFixed(1)}m)`,
       ok: h >= c.crop_h[0] && h <= c.crop_h[1] && s.airborne,
     });
   }

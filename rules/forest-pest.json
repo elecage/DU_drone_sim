@@ -1,0 +1,38 @@
+{
+  "id": "forest-pest",
+  "version": "draft.1",
+  "title": "드론 산림병해충 방제 운용·채점 기준(초안)",
+  "status": "draft",
+  "notes": [
+    "운용 기준은 「드론을 이용한 산림병해충 방제사업 매뉴얼(산림청)」을 따른다: 지상 1.5m 풍속 3m/s 이하, 비행고도 나무 초두부(수관) 위 3~5m(별표 1, 본문은 2~5m), 비행속도 10~20km/h, 호버링·선회 중 살포 금지, 경사지는 등고선을 따라 아래쪽부터, 조종자와 기체 거리 20m 이상·150m 이내(자동비행 500m), 일출~일몰, 민감지역 최소 30m 완충구역.",
+    "고도는 수관 위 높이(스키드 바닥 - 지면 - 임분 수관 높이), 풍속은 순간 풍속(평균 + 돌풍)이다.",
+    "목표 살포량은 매뉴얼 제종별 분출량 기준표의 '액제 소량 10L/ha, 폭 7.5m, 15km/h → 1.5L/min'에 맞춘 예시다. 실제 약량·희석배수는 약제 라벨과 시방서를 따른다.",
+    "계획 높이(수관 위 4m)에서 이 기체의 살포폭은 약 8m다. 유량은 그 살포폭·계획 속도로 맞춘다.",
+    "docs/forest-pest.md 참고."
+  ],
+  "operation": {
+    "wind_max_mps": 3.0,
+    "alt_above_crop_m": [
+      3.0,
+      5.0
+    ],
+    "speed_max_mps": 5.56,
+    "stop_speed_mps": 0.5,
+    "turn_rate_dps": 20.0,
+    "plan_speed_mps": 4.0,
+    "plan_height_m": 4.0,
+    "pilot_range_m": [
+      20.0,
+      150.0
+    ],
+    "contour_tol_deg": 30.0
+  },
+  "quality": {
+    "target_rate_lpha": 10.0,
+    "ok_band": 0.25,
+    "under_ratio": 0.5,
+    "over_ratio": 1.5,
+    "pass_ok_area": 0.75,
+    "pass_under_area": 0.08
+  }
+}

@@ -633,6 +633,8 @@ export class SimScene {
     this.course.setExamVisible(false);
     if (map.windsock) this.course.placeWindsock(...map.windsock);
     this.sprayField = new SprayField(this.scene, map, this.shadows);
+    // 산림 방제: 평평한 바닥을 숨기고 지형을 그린다(SprayField.setTerrain)
+    this.course.setBaseGroundVisible(!map.terrain);
     this.placeObservers(map.pilot[0], map.pilot[1]);
   }
   /** 실기시험장으로 되돌린다 */
@@ -641,6 +643,7 @@ export class SimScene {
     this.sprayField.dispose();
     this.sprayField = null;
     this.course.setExamVisible(true);
+    this.course.setBaseGroundVisible(true);
     this.course.placeWindsock(6, 18);
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);

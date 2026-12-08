@@ -17,10 +17,8 @@ import {
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
-import sprayMapJson from "../../maps/practice-paddy.json";
-import sprayRulesJson from "../../rules/spray-basic.json";
-import type { SprayMap } from "./scene/sprayfield";
-import { SprayHud, SprayPanel, SprayResult, inside, sprayWarnings } from "./ui/Spray";
+import { inSiteField, planSwath, setSpraySite, site, type SpraySiteId } from "./spray/site";
+import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
 import type { GridInfo, TrailPt } from "./map2d/map2d";
@@ -31,6 +29,7 @@ import {
   drawSprayBase,
   drawSprayHeat,
   drawSprayOutlines,
+  drawTerrain,
   fpvBounds,
   reconBounds,
   searchBounds,
@@ -235,11 +234,11 @@ function hudFrom(s: Float64Array): Hud {
   };
 }
 
-// 방제 연습장(지도·운용 기준). 지도는 maps/, 기준은 rules/
-const SPRAY_MAP = sprayMapJson as unknown as SprayMap;
-const SPRAY_MAP_JSON = JSON.stringify(sprayMapJson);
-const SPRAY_RULES_JSON = JSON.stringify(sprayRulesJson);
-const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m));
+// 방제 연습장(논·산림)은 spray/site.ts: 지도는 maps/, 기준은 rules/
+/** 평지 연습장의 작물 윗면 높이(살포량 지도를 그 높이에 깐다. 산림은 지형을 따라 깐다) */
+const sprayCropTop = () => Math.max(...site().map.fields.map((f) => f.crop_height_m));
+/** 조종자와 기체의 수평 거리(m) */
+const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], y - site().map.pilot[1]);
 // 정찰 구역
 const RECON_MAP = reconMapJson as unknown as ReconMap;
 const RECON_MAP_JSON = JSON.stringify(reconMapJson);
@@ -259,10 +258,6 @@ const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-220mm.json`;
 const MAIN_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/generic-1jong.json`;
 /** 수색·정찰: 짐벌 카메라를 단 400mm급 쿼드 */
 const QUAD_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/quad-400mm.json`;
-
-/** 처음 유량의 계획 속도(m/s): sim-core Spray::new 와 같게 운용 기준 속도의 95% */
-const SPRAY_PLAN_SPEED = sprayRulesJson.operation.speed_max_mps * 0.95;
-const inSprayField = (x: number, y: number) => SPRAY_MAP.fields.some((f) => inside(f.polygon, x, y));
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
 const RULES_JSON = JSON.stringify(rules);
@@ -537,7 +532,7 @@ export default function App() {
   const [fpvEditing, setFpvEditing] = useState<FpvCourse | null>(null);
   const [fpvCam, setFpvCam] = useState({ tilt: 25, fov: 100 });
   // ── 방제 실무 ──
-  const sprayMode = scenario === "spray";
+  const sprayMode = scenario === "spray" || scenario === "forest";
   const sprayModeRef = useRef(false);
   /** spray_state()(0.1초마다), 방제 모드가 아니면 null */
   const [sprayHud, setSprayHud] = useState<number[] | null>(null);
@@ -624,7 +619,10 @@ export default function App() {
     };
     sim.onSearchTerrain = (g) => {
       searchTerrainRef.current = g.info ? { info: g.info, heights: g.heights } : null;
-      if (g.info) scene.search?.setTerrain(g.info, g.heights);
+      if (g.info) {
+        scene.search?.setTerrain(g.info, g.heights);
+        scene.spray?.setTerrain(g.info, g.heights);
+      }
     };
     sim.onReconStats = setReconStats;
     sim.onReconAnswer = (_poi, result) => {
@@ -643,7 +641,7 @@ export default function App() {
       } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSprayGrid = (g) => {
-      scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, SPRAY_CROP_TOP);
+      scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, sprayCropTop());
       setSprayStats(g.stats);
       setSprayGridData({ grid: g.grid, info: g.info, stats: g.stats });
       // 살포 분석의 비행 경로도 살포량 지도와 함께(0.5초마다) 새로 읽는다
@@ -878,7 +876,8 @@ export default function App() {
                   Array.from(sp),
                   Math.hypot(s[STATE.vx], s[STATE.vy]),
                   Math.hypot(s[STATE.windX], s[STATE.windY]),
-                  inSprayField(x, y),
+                  inSiteField(x, y),
+                  pilotDist(x, y),
                 ).find((k) => k.key !== "empty");
                 warn = w?.key;
               }
@@ -1000,7 +999,13 @@ export default function App() {
   useEffect(() => sceneRef.current?.spray?.setHeatVisible(sprayHeat), [sprayHeat, sprayMode]);
   const sprayWarn =
     sprayHud && hud && !hud.crashed
-      ? sprayWarnings(sprayHud, hud.speed, Math.hypot(hud.windX, hud.windY), inSprayField(hud.x, hud.y))[0]
+      ? sprayWarnings(
+          sprayHud,
+          hud.speed,
+          Math.hypot(hud.windX, hud.windY),
+          inSiteField(hud.x, hud.y),
+          pilotDist(hud.x, hud.y),
+        )[0]
       : undefined;
   const sprayWarnRt = useRef({ last: -1e9, said: {} as Record<string, number> });
   useEffect(() => {
@@ -1107,7 +1112,7 @@ export default function App() {
               liquid: sprayHud[SPRAY.liquidL],
               on: sprayHud[SPRAY.switchOn] > 0.5,
               heightAboveCrop: sprayHud[SPRAY.heightAboveCrop],
-              inField: inSprayField(hud.x, hud.y),
+              inField: inSiteField(hud.x, hud.y),
               sprayed: sprayHud[SPRAY.sprayedL],
               okRatio: sprayStats?.ok_ratio ?? 0,
               underRatio: sprayStats?.under_ratio ?? 1,
@@ -1649,7 +1654,7 @@ export default function App() {
       if (w.setup.liquid !== undefined) sim?.sprayLiquid(w.setup.liquid);
       const link = !!w.setup.speed_link;
       setSprayLink(link);
-      sim?.sprayLink(link, SPRAY_PLAN_SPEED);
+      sim?.sprayLink(link, site().planSpeed);
       sim?.sprayClear();
       setSprayResult(false);
     }
@@ -1709,7 +1714,7 @@ export default function App() {
   /** 회차의 시작 지점("pad" = 방제 연습장 이착륙장, "fpv" = 지금 FPV 코스 출발 패드) */
   const startOf = (w: Week): [number, number] =>
     w.setup.start === "pad"
-      ? SPRAY_MAP.pad
+      ? site().map.pad
       : w.setup.start === "fpv"
         ? fpvCourseRef.current.start
         : w.setup.start === "search"
@@ -2002,7 +2007,7 @@ export default function App() {
     cancelBriefing();
     simRef.current?.reset(
       sprayModeRef.current
-        ? SPRAY_MAP.pad
+        ? site().map.pad
         : fpvModeRef.current
           ? fpvCourseRef.current.start
           : searchModeRef.current
@@ -2023,8 +2028,8 @@ export default function App() {
     }
   };
 
-  /** 방제 실무로: 하던 연습·데모·가이드를 멈추고 방제 연습장(논)으로 옮긴다. 기록 중에 취소하면 false */
-  const enterSpray = (): boolean => {
+  /** 방제 실무(논)·산림 방제로: 하던 연습·데모·가이드를 멈추고 그 연습장으로 옮긴다. 기록 중에 취소하면 false */
+  const enterSpray = (id: SpraySiteId = "spray"): boolean => {
     if (!finishRecordingFirst(true)) return false;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
@@ -2036,20 +2041,35 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
-    simRef.current?.sprayOn(SPRAY_MAP_JSON, SPRAY_RULES_JSON, SPRAY_MAP.pad);
-    sceneRef.current?.enterSpray(SPRAY_MAP);
+    setSpraySite(id);
+    simRef.current?.sprayOn(site().mapJson, site().rulesJson, site().map.pad);
+    sceneRef.current?.enterSpray(site().map);
     sceneRef.current?.spray?.setHeatVisible(sprayHeat);
+    // 산림: 산비탈·임분 지형을 받아 그린다(onSearchTerrain)
+    searchTerrainRef.current = null;
+    if (site().terrain) simRef.current?.searchTerrain();
     sprayModeRef.current = true;
-    setScenario("spray");
+    setScenario(id);
     setSprayStats(null);
     setSprayResult(false);
     // 방제는 보통 GPS 모드로 위치를 잡고 줄을 맞춰 난다
     setGps(true);
     setOpenPanel("spray");
-    toastRef.current("방제 연습장 — 약액을 채우고, 시동 후 논 위 2~3m로 날며 F 키로 살포를 켜세요", "ok");
-    speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
-      mode: "interrupt",
-    });
+    if (id === "forest") {
+      toastRef.current(
+        "산림 방제 연습장 — 나무보다 높이 올라 임분으로 가서, 등고선을 따라 수관 위 3~5m로 날며 F 키로 살포하세요",
+        "ok",
+      );
+      speak(
+        "산림 방제 연습장입니다. 이륙하면 먼저 나무보다 높이 올라가세요. 임분 위에서는 등고선을 따라 수관 위 3에서 5미터로 날며 살포합니다.",
+        { mode: "interrupt" },
+      );
+    } else {
+      toastRef.current("방제 연습장 — 약액을 채우고, 시동 후 논 위 2~3m로 날며 F 키로 살포를 켜세요", "ok");
+      speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
+        mode: "interrupt",
+      });
+    }
     return true;
   };
   /** 실기시험장으로 돌아간다 */
@@ -2061,6 +2081,7 @@ export default function App() {
     setSprayTool(null);
     simRef.current?.sprayOff(coursePoint("H"));
     sceneRef.current?.exitSpray();
+    searchTerrainRef.current = null;
     sceneRef.current?.overlay?.clearTrails();
     sprayModeRef.current = false;
     setScenario("exam1");
@@ -2401,7 +2422,7 @@ export default function App() {
       return;
     }
     if (!finishRecordingFirst(true)) return;
-    if (scenario === "spray") exitSpray();
+    if (scenario === "spray" || scenario === "forest") exitSpray();
     if (scenario === "fpv") exitFpv();
     if (scenario === "search") exitSearch();
     if (scenario === "recon") exitRecon();
@@ -2409,8 +2430,8 @@ export default function App() {
     searchSeenRef.current = null;
     setSprayAnalysis(false);
     const ok =
-      id === "spray"
-        ? enterSpray()
+      id === "spray" || id === "forest"
+        ? enterSpray(id)
         : id === "fpv"
           ? enterFpv()
           : id === "search"
@@ -2622,7 +2643,11 @@ export default function App() {
   };
 
   const sprayOn = !!sprayHud && sprayHud[SPRAY.switchOn] > 0.5;
-  const sprayCfg = (airframeInfoRef.current as { spray?: { swath_m: number; max_flow_lpm: number } } | null)?.spray;
+  const sprayCfg = (
+    airframeInfoRef.current as { spray?: { swath_m: number; max_flow_lpm: number; ref_height_m: number } } | null
+  )?.spray;
+  /** 유량·줄 간격을 정할 살포폭(산림은 수관 위 계획 높이의 살포폭) */
+  const sprayPlanSwath = sprayCfg ? Number(planSwath(site(), sprayCfg.swath_m, sprayCfg.ref_height_m).toFixed(1)) : 5;
   const keySensGroup = (
     <div className="group" title="키보드로 조종할 때 스틱을 얼마나 크게 움직일지">
       {(Object.keys(KEY_SENSITIVITY) as KeySensitivity[]).map((k) => (
@@ -2675,71 +2700,72 @@ export default function App() {
     if (!st) return null;
     return { x: st[STATE.x], y: st[STATE.y], heading: st[STATE.headingDeg], trail: trailRef.current };
   };
-  const minimap =
-    scenario === "spray" ? (
-      <Minimap
-        bounds={sprayBounds(SPRAY_MAP)}
-        getFrame={minimapFrame}
-        draw={(ctx, v) => {
-          drawSprayBase(ctx, v, SPRAY_MAP);
-          const g = sprayGridData;
-          if (g && sprayHeat) drawSprayHeat(ctx, v, g.grid, g.info, g.stats.target_rate_lpha);
-          drawSprayOutlines(ctx, v, SPRAY_MAP);
-        }}
-        trailStyle={(p) =>
-          p.warn
-            ? { stroke: "#ff3df2", width: 2.5 }
-            : p.on
-              ? { stroke: "rgba(255,255,255,0.95)", width: 1.8 }
-              : { stroke: "rgba(255,255,255,0.45)", width: 1, dash: [2, 3] }
-        }
-        legend={
-          <>
-            <span className="muted">흰 실선 살포 · 점선 이동 · </span>
-            <span style={{ color: "#ff8cf7" }}>분홍 기준 위반</span>
-          </>
-        }
-      />
-    ) : scenario === "fpv" ? (
-      <Minimap
-        bounds={fpvBounds(fpvCourse)}
-        getFrame={minimapFrame}
-        radius={30}
-        draw={(ctx, v) => drawFpv(ctx, v, fpvCourse, Math.round(simRef.current?.latestFpv?.[FPV.next] ?? 0))}
-        legend={<span className="muted">초록 = 다음 게이트 · 노랑 화살표 = 기체</span>}
-      />
-    ) : scenario === "search" ? (
-      <Minimap
-        bounds={searchBounds(searchMapRef.current)}
-        getFrame={minimapFrame}
-        draw={(ctx, v) =>
-          drawSearch(
-            ctx,
-            v,
-            searchMapRef.current,
-            searchCover ? searchSeenRef.current : null,
-            searchTerrainRef.current,
-            simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
-          )
-        }
-        legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
-      />
-    ) : scenario === "recon" ? (
-      <Minimap
-        bounds={reconBounds(RECON_MAP)}
-        getFrame={minimapFrame}
-        draw={(ctx, v) =>
-          drawRecon(
-            ctx,
-            v,
-            RECON_MAP,
-            Math.round(simRef.current?.latestRecon?.[RECON.nextWp] ?? 0),
-            reconStats?.pois.map((p) => p.observed),
-          )
-        }
-        legend={<span className="muted">초록 = 다음 경로점 · ◆ 관심 지점</span>}
-      />
-    ) : null;
+  const minimap = sprayMode ? (
+    <Minimap
+      bounds={sprayBounds(site().map)}
+      getFrame={minimapFrame}
+      draw={(ctx, v) => {
+        const tr = searchTerrainRef.current;
+        if (tr) drawTerrain(ctx, v, tr.info, tr.heights, 0);
+        drawSprayBase(ctx, v, site().map);
+        const g = sprayGridData;
+        if (g && sprayHeat) drawSprayHeat(ctx, v, g.grid, g.info, g.stats.target_rate_lpha);
+        drawSprayOutlines(ctx, v, site().map);
+      }}
+      trailStyle={(p) =>
+        p.warn
+          ? { stroke: "#ff3df2", width: 2.5 }
+          : p.on
+            ? { stroke: "rgba(255,255,255,0.95)", width: 1.8 }
+            : { stroke: "rgba(255,255,255,0.45)", width: 1, dash: [2, 3] }
+      }
+      legend={
+        <>
+          <span className="muted">흰 실선 살포 · 점선 이동 · </span>
+          <span style={{ color: "#ff8cf7" }}>분홍 기준 위반</span>
+        </>
+      }
+    />
+  ) : scenario === "fpv" ? (
+    <Minimap
+      bounds={fpvBounds(fpvCourse)}
+      getFrame={minimapFrame}
+      radius={30}
+      draw={(ctx, v) => drawFpv(ctx, v, fpvCourse, Math.round(simRef.current?.latestFpv?.[FPV.next] ?? 0))}
+      legend={<span className="muted">초록 = 다음 게이트 · 노랑 화살표 = 기체</span>}
+    />
+  ) : scenario === "search" ? (
+    <Minimap
+      bounds={searchBounds(searchMapRef.current)}
+      getFrame={minimapFrame}
+      draw={(ctx, v) =>
+        drawSearch(
+          ctx,
+          v,
+          searchMapRef.current,
+          searchCover ? searchSeenRef.current : null,
+          searchTerrainRef.current,
+          simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
+        )
+      }
+      legend={<span className="muted">파랑 = 카메라로 본 곳</span>}
+    />
+  ) : scenario === "recon" ? (
+    <Minimap
+      bounds={reconBounds(RECON_MAP)}
+      getFrame={minimapFrame}
+      draw={(ctx, v) =>
+        drawRecon(
+          ctx,
+          v,
+          RECON_MAP,
+          Math.round(simRef.current?.latestRecon?.[RECON.nextWp] ?? 0),
+          reconStats?.pois.map((p) => p.observed),
+        )
+      }
+      legend={<span className="muted">초록 = 다음 경로점 · ◆ 관심 지점</span>}
+    />
+  ) : null;
 
   return (
     <div className="app">
@@ -3306,7 +3332,7 @@ export default function App() {
       {openPanel === "spray" && sprayMode && !rp && (
         <div className="panel wind-panel">
           <SprayPanel
-            swath={sprayCfg?.swath_m ?? 5}
+            swath={sprayPlanSwath}
             maxFlow={sprayCfg?.max_flow_lpm ?? 2}
             flowNow={sprayHud?.[SPRAY.flowLpm] ?? 0}
             tank={sprayHud?.[SPRAY.tankL] ?? 10}
@@ -3435,7 +3461,8 @@ export default function App() {
       {sprayTool === "calc" && sprayMode && (
         <SprayCalc
           tankL={sprayHud?.[SPRAY.tankL] ?? 10}
-          swath={sprayCfg?.swath_m ?? 5}
+          swath={sprayPlanSwath}
+          site={scenario === "forest" ? "forest" : "spray"}
           passed={sprayQuiz.calc}
           onPassed={() => setSprayQuiz((q) => ({ ...q, calc: true }))}
           onClose={() => setSprayTool(null)}
@@ -3443,6 +3470,7 @@ export default function App() {
       )}
       {sprayTool === "judge" && sprayMode && (
         <SprayJudge
+          site={scenario === "forest" ? "forest" : "spray"}
           passed={sprayQuiz.judge}
           onPassed={() => setSprayQuiz((q) => ({ ...q, judge: true }))}
           onClose={() => setSprayTool(null)}
@@ -3460,7 +3488,8 @@ export default function App() {
       )}
       {sprayAnalysis && sprayMode && !rp && (
         <SprayAnalysis
-          map={SPRAY_MAP}
+          map={site().map}
+          terrain={site().terrain ? searchTerrainRef.current : null}
           data={sprayGridData}
           trail={analysisTrail}
           onClose={() => setSprayAnalysis(false)}

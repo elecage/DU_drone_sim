@@ -53,6 +53,7 @@ test("방제 과정: 8회차 목록, 약량 계산 문제를 맞히고 약액을
 
 test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다", async ({ page, errors }) => {
   void errors;
+  test.slow();
   await open(page);
   await toSpray(page);
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();

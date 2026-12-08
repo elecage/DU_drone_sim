@@ -1,4 +1,6 @@
 // 방제 연습장 장면: 논(벼)·논둑·농로·이착륙장·시설하우스, 살포량 지도(히트맵), 분무 모양.
+// 산림 방제(지도에 terrain)면 지형(산비탈·소나무림)을 그리고, 임도·밭·마을·양봉장·소계곡·등산로·경계 깃발을
+// 지형 위에 얹고, 살포량 지도는 임분 수관 높이를 따라 깐다(setTerrain).
 // 지도 데이터는 maps/*.json(SprayMap). 좌표는 ENU(m)이고 enu()로 Babylon 좌표로 바꾼다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -12,7 +14,12 @@ import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { enu } from "./course";
+import { insidePoly } from "../spray/site";
+import { TerrainView, heightAt, type TerrainInfo } from "./terrainview";
 
 export interface SprayMapField {
   id: string;
@@ -37,6 +44,8 @@ export interface SprayMap {
   margin_m: number;
   fields: SprayMapField[];
   zones: SprayMapZone[];
+  /** 산림 방제: 지형 설정(sim-core TerrainSpec). 있으면 지형을 그린다 */
+  terrain?: unknown;
 }
 /** 살포량 격자 정보(sim-core spray::Grid) */
 export interface SprayGridInfo {
@@ -58,6 +67,8 @@ export class SprayField {
   private heat: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SprayGridInfo } | null = null;
   private mist: Mesh;
   private heatVisible = true;
+  private terrain: TerrainView | null = null;
+  private lastHeat: { grid: Float32Array; info: SprayGridInfo; target: number; cropTop: number } | null = null;
 
   constructor(
     private scene: Scene,
@@ -73,10 +84,12 @@ export class SprayField {
       return m;
     };
 
+    // 산림 방제는 지형을 받은 뒤(setTerrain) 그린다. 여기서는 분무 모양만
+    const flat = !map.terrain;
     // 논: 작물(벼) 높이만큼 올라온 상자, 윗면은 포기 줄무늬
     const rice = this.riceMaterial();
     const levee = mat("levee", new Color3(0.42, 0.5, 0.28));
-    for (const f of map.fields) {
+    for (const f of flat ? map.fields : []) {
       const b = bbox(f.polygon);
       const w = b.x1 - b.x0;
       const l = b.y1 - b.y0;
@@ -111,17 +124,47 @@ export class SprayField {
       road.parent = this.root;
     }
 
+    if (flat) this.buildMarks(shadows);
+
+    // 분무: 기체 아래로 퍼지는 반투명 원뿔(살포 중에만)
+    this.mist = CreateCylinder(
+      "sprayMist",
+      { diameterTop: 0.6, diameterBottom: 1, height: 1, tessellation: 24 },
+      scene,
+    );
+    const mm = mat("mistMat", new Color3(0.9, 0.95, 1), 0.22);
+    mm.emissiveColor = new Color3(0.5, 0.55, 0.6);
+    mm.backFaceCulling = false;
+    this.mist.material = mm;
+    this.mist.isPickable = false;
+    this.mist.setEnabled(false);
+    this.mist.parent = this.root;
+  }
+
+  private mat(name: string, c: Color3, alpha = 1) {
+    const m = new StandardMaterial(name, this.scene);
+    m.diffuseColor = c;
+    m.specularColor = Color3.Black();
+    m.alpha = alpha;
+    return m;
+  }
+
+  /** 이착륙장·조종자 자리·민감 구역(평지) */
+  private buildMarks(shadows?: ShadowGenerator, z = (_x: number, _y: number) => 0) {
+    const { scene, map } = this;
+    const mat = (name: string, c: Color3, alpha = 1) => this.mat(name, c, alpha);
     // 이착륙장(H) 2m, 조종자 자리 표시
     const pad = CreateGround("sprayPad", { width: 2, height: 2 }, scene);
-    pad.position = enu(map.pad[0], map.pad[1], 0.03);
+    pad.position = enu(map.pad[0], map.pad[1], z(map.pad[0], map.pad[1]) + 0.03);
     pad.material = this.padMaterial();
     pad.receiveShadows = true;
     pad.parent = this.root;
     const pm = CreateGround("sprayPilot", { width: 1, height: 1 }, scene);
-    pm.position = enu(map.pilot[0], map.pilot[1], 0.03);
+    pm.position = enu(map.pilot[0], map.pilot[1], z(map.pilot[0], map.pilot[1]) + 0.03);
     pm.material = mat("sprayPilotMat", new Color3(0.2, 0.4, 0.85));
     pm.parent = this.root;
 
+    if (map.terrain) return;
     // 민감 구역: 시설하우스는 반투명 비닐 터널(길이 방향 = 긴 쪽)
     for (const z of map.zones) {
       const b = bbox(z.polygon);
@@ -152,20 +195,6 @@ export class SprayField {
         g.parent = this.root;
       }
     }
-
-    // 분무: 기체 아래로 퍼지는 반투명 원뿔(살포 중에만)
-    this.mist = CreateCylinder(
-      "sprayMist",
-      { diameterTop: 0.6, diameterBottom: 1, height: 1, tessellation: 24 },
-      scene,
-    );
-    const mm = mat("mistMat", new Color3(0.9, 0.95, 1), 0.22);
-    mm.emissiveColor = new Color3(0.5, 0.55, 0.6);
-    mm.backFaceCulling = false;
-    this.mist.material = mm;
-    this.mist.isPickable = false;
-    this.mist.setEnabled(false);
-    this.mist.parent = this.root;
   }
 
   private riceMaterial() {
@@ -202,6 +231,165 @@ export class SprayField {
     return m;
   }
 
+  /** 지면 높이(지형이 없으면 0) */
+  ground(x: number, y: number) {
+    return this.terrain ? this.terrain.height(x, y) : 0;
+  }
+
+  /** 산림 방제: 지형(산비탈·나무)을 받아 그리고, 그 위에 임도·민감 구역·이착륙장·경계 깃발을 얹는다 */
+  setTerrain(info: TerrainInfo, heights: Float32Array) {
+    if (!this.map.terrain || this.terrain) return;
+    this.terrain = new TerrainView(this.scene, info, heights);
+    this.terrain.root.parent = this.root;
+    const g = (x: number, y: number) => heightAt(info, heights, x, y);
+    // 임도: 동서로 지나는 8m 폭 흙길(이착륙장·조종자 자리)
+    const x0 = info.x0;
+    const x1 = info.x0 + info.nx * info.cell;
+    this.drape(
+      "forestRoad",
+      [
+        [x0, -4],
+        [x1, -4],
+        [x1, 4],
+        [x0, 4],
+      ],
+      new Color3(0.6, 0.55, 0.45),
+      0.05,
+    );
+    const look: Record<string, Color3> = {
+      crop: new Color3(0.45, 0.55, 0.25),
+      apiary: new Color3(0.62, 0.6, 0.42),
+      house: new Color3(0.55, 0.53, 0.5),
+      water: new Color3(0.25, 0.42, 0.55),
+      trail: new Color3(0.66, 0.58, 0.42),
+    };
+    for (const z of this.map.zones)
+      this.drape(`zone-${z.id}`, z.polygon, look[z.kind] ?? new Color3(0.7, 0.6, 0.35), 0.08);
+    this.buildVillage(g);
+    this.buildMarks(undefined, g);
+    this.buildFlags(g);
+    if (this.lastHeat) {
+      const h = this.lastHeat;
+      this.heat?.mesh.dispose(false, true);
+      this.heat = null;
+      this.updateHeat(h.grid, h.info, h.target, h.cropTop);
+    }
+  }
+
+  /** 다각형을 지형 위에 얇게 깐다(2m 격자로 잘라 칸 가운데가 안에 있는 칸만) */
+  private drape(name: string, poly: [number, number][], color: Color3, lift: number) {
+    const b = bbox(poly);
+    const step = 2;
+    const nx = Math.max(1, Math.ceil((b.x1 - b.x0) / step));
+    const ny = Math.max(1, Math.ceil((b.y1 - b.y0) / step));
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const w = nx + 1;
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const x = Math.min(b.x1, b.x0 + i * step);
+        const y = Math.min(b.y1, b.y0 + j * step);
+        positions.push(x, this.ground(x, y) + lift, y);
+      }
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const cx = b.x0 + (i + 0.5) * step;
+        const cy = b.y0 + (j + 0.5) * step;
+        if (!insidePoly(poly, cx, cy)) continue;
+        const a = j * w + i;
+        indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+    if (!indices.length) return;
+    const normals: number[] = [];
+    VertexData.ComputeNormals(positions, indices, normals);
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.normals = normals;
+    const mesh = new BMesh(name, this.scene);
+    vd.applyToMesh(mesh);
+    mesh.material = this.mat(`${name}-m`, color);
+    mesh.isPickable = false;
+    mesh.receiveShadows = true;
+    mesh.parent = this.root;
+  }
+
+  /** 마을(집 몇 채)과 양봉장(벌통 줄) */
+  private buildVillage(g: (x: number, y: number) => number) {
+    const wall = this.mat("houseWall", new Color3(0.9, 0.88, 0.82));
+    const roof = this.mat("houseRoof", new Color3(0.35, 0.45, 0.6));
+    const hive = this.mat("hiveBox", new Color3(0.85, 0.75, 0.4));
+    for (const z of this.map.zones) {
+      const b = bbox(z.polygon);
+      if (z.kind === "house") {
+        for (let x = b.x0 + 5; x < b.x1 - 3; x += 10)
+          for (let y = b.y0 + 5; y < b.y1 - 3; y += 11) {
+            const h = CreateBox("house", { width: 7, depth: 6, height: 3 }, this.scene);
+            h.position = enu(x, y, g(x, y) + 1.5);
+            h.material = wall;
+            h.parent = this.root;
+            const r = CreateCylinder("roof", { diameter: 8, height: 7.6, tessellation: 3 }, this.scene);
+            r.rotation.z = Math.PI / 2;
+            r.scaling.set(1, 1, 0.45);
+            r.position = enu(x, y, g(x, y) + 3.9);
+            r.material = roof;
+            r.parent = this.root;
+          }
+      } else if (z.kind === "apiary") {
+        for (let x = b.x0 + 1.5; x < b.x1 - 1; x += 2.2)
+          for (let y = b.y0 + 2; y < b.y1 - 1; y += 4) {
+            const h = CreateBox("hive", { width: 0.6, depth: 0.5, height: 0.6 }, this.scene);
+            h.position = enu(x, y, g(x, y) + 0.3);
+            h.material = hive;
+            h.parent = this.root;
+          }
+      }
+    }
+  }
+
+  /**
+   * 방제구역 경계 깃발(흰색): 꺾이는 곳마다, 직선은 50m마다. 나무 꼭대기보다 1m 넘게 높게(매뉴얼 별표 2).
+   * 위험지역(민감 구역 쪽 가장자리) 깃발(빨간색)
+   */
+  private buildFlags(g: (x: number, y: number) => number) {
+    const pole = this.mat("flagPole", new Color3(0.75, 0.7, 0.55));
+    const white = this.mat("flagWhite", new Color3(0.97, 0.97, 0.97));
+    const red = this.mat("flagRed", new Color3(0.85, 0.12, 0.1));
+    white.backFaceCulling = false;
+    red.backFaceCulling = false;
+    white.emissiveColor = new Color3(0.4, 0.4, 0.4);
+    red.emissiveColor = new Color3(0.35, 0.05, 0.05);
+    const flag = (x: number, y: number, top: number, m: StandardMaterial) => {
+      const base = g(x, y);
+      const p = CreateCylinder("flagPole", { diameter: 0.12, height: top }, this.scene);
+      p.position = enu(x, y, base + top / 2);
+      p.material = pole;
+      p.parent = this.root;
+      const f = CreatePlane("flag", { width: 1.4, height: 1.0 }, this.scene);
+      f.position = enu(x + 0.75, y, base + top - 0.55);
+      f.material = m;
+      f.parent = this.root;
+    };
+    for (const fd of this.map.fields) {
+      const top = fd.crop_height_m + 2;
+      const poly = fd.polygon;
+      for (let i = 0; i < poly.length; i++) {
+        const [ax, ay] = poly[i];
+        const [bx, by] = poly[(i + 1) % poly.length];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 50));
+        for (let k = 0; k < n; k++) flag(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, top, white);
+      }
+    }
+    // 위험지역: 민감 구역(물길·등산로) 가장자리, 임분 높이에 맞춰
+    const top = (this.map.fields[0]?.crop_height_m ?? 10) + 2;
+    for (const z of this.map.zones) {
+      if (z.kind !== "water" && z.kind !== "trail") continue;
+      const b = bbox(z.polygon);
+      const x = z.kind === "water" ? b.x0 - 2 : b.x1 + 2;
+      for (const y of [40, 70, 100]) if (y > b.y0 && y < b.y1) flag(x, y, top, red);
+    }
+  }
+
   /** 분무 모양: pos = 기체 위치(ENU, 스키드 바닥 고도), 살포폭(m), 그 자리 작물 높이 */
   updateMist(x: number, y: number, skidAlt: number, flowing: boolean, swath: number, cropH: number) {
     const h = skidAlt - cropH + 0.3;
@@ -223,6 +411,9 @@ export class SprayField {
    */
   updateHeat(grid: Float32Array, info: SprayGridInfo, targetLpha: number, cropTop: number) {
     if (grid.length !== info.nx * info.ny) return;
+    this.lastHeat = { grid, info, target: targetLpha, cropTop };
+    // 산림: 지형을 받기 전에는 그리지 않는다(받으면 다시 그린다)
+    if (this.map.terrain && !this.terrain) return;
     if (!this.heat || this.heat.info.nx !== info.nx || this.heat.info.ny !== info.ny) {
       this.heat?.mesh.dispose(false, true);
       // 칸 하나 = 텍스처 한 점(1행 = 남쪽 끝, v=0). 크기가 2의 거듭제곱이 아니어도 되게 가장자리는 잘라 쓴다
@@ -239,12 +430,11 @@ export class SprayField {
       tex.wrapU = Texture.CLAMP_ADDRESSMODE;
       tex.wrapV = Texture.CLAMP_ADDRESSMODE;
       tex.hasAlpha = true;
-      const mesh = CreateGround(
-        "sprayHeatMesh",
-        { width: info.nx * info.cell, height: info.ny * info.cell },
-        this.scene,
-      );
-      mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, cropTop + 0.04);
+      const mesh = this.terrain
+        ? this.drapedHeatMesh(info)
+        : CreateGround("sprayHeatMesh", { width: info.nx * info.cell, height: info.ny * info.cell }, this.scene);
+      if (!this.terrain)
+        mesh.position = enu(info.x0 + (info.nx * info.cell) / 2, info.y0 + (info.ny * info.cell) / 2, cropTop + 0.04);
       const m = new StandardMaterial("sprayHeatMat", this.scene);
       m.diffuseTexture = tex;
       m.useAlphaFromDiffuseTexture = true;
@@ -276,9 +466,48 @@ export class SprayField {
     tex.update(px);
   }
 
+  /** 산림: 살포량 지도를 지면(임분 안은 수관 꼭대기 바로 위)을 따라 까는 메시(2m 간격) */
+  private drapedHeatMesh(info: SprayGridInfo): Mesh {
+    const W = info.nx * info.cell;
+    const H = info.ny * info.cell;
+    const step = 2;
+    const nx = Math.ceil(W / step);
+    const ny = Math.ceil(H / step);
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const w = nx + 1;
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const x = info.x0 + Math.min(W, i * step);
+        const y = info.y0 + Math.min(H, j * step);
+        const f = this.map.fields.find((fd) => insidePoly(fd.polygon, x, y));
+        // 임분 안은 수관(평균 키) 위 0.8m, 밖은 지면 위 0.15m
+        const z = this.ground(x, y) + (f ? f.crop_height_m + 0.8 : 0.15);
+        positions.push(x, z, y);
+        uvs.push((x - info.x0) / W, (y - info.y0) / H);
+      }
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const a = j * w + i;
+        indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+    const normals: number[] = [];
+    VertexData.ComputeNormals(positions, indices, normals);
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.normals = normals;
+    vd.uvs = uvs;
+    const mesh = new BMesh("sprayHeatMesh", this.scene);
+    vd.applyToMesh(mesh);
+    return mesh;
+  }
+
   dispose() {
     this.root.dispose(false, true);
     this.heat = null;
+    this.terrain = null;
   }
 }
 

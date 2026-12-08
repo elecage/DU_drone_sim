@@ -21,7 +21,7 @@ export interface TerrainInfo {
   nx: number;
   ny: number;
   water: { level0: number; rise_mps: number; max_level: number } | null;
-  /** [x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무)] */
+  /** [x, y, 밑동, 높이, 수관 반지름, 수관 아래, 종류(0 소나무·1 참나무·2 피해 소나무)] */
   trees: [number, number, number, number, number, number, number][];
 }
 
@@ -49,7 +49,8 @@ function groundColor(kind: string, z: number, slope: number, wl: number, n: numb
   const vary = (c: number[]) =>
     c.map((v) => Math.min(1, Math.max(0, v * (0.92 + 0.16 * n)))) as [number, number, number];
   switch (kind) {
-    case "forest": {
+    case "forest":
+    case "pest": {
       // 숲 바닥(낙엽·풀), 가파르면 바위
       const floor = [0.27, 0.33, 0.17];
       const rock = [0.45, 0.43, 0.4];
@@ -194,11 +195,19 @@ export class TerrainView {
       this.scene,
     );
     pine.material = mat("pineMat", new Color3(0.12, 0.27, 0.14));
+    // 피해 소나무(재선충병 등): 잎이 붉게 마른 원뿔
+    const dead = CreateCylinder(
+      "deadPineCrownBase",
+      { diameterTop: 0, diameterBottom: 2, height: 1, tessellation: 8 },
+      this.scene,
+    );
+    dead.material = mat("deadPineMat", new Color3(0.58, 0.32, 0.16));
     const oak = CreateSphere("oakCrownBase", { diameter: 2, segments: 6 }, this.scene);
     oak.material = mat("oakMat", new Color3(0.24, 0.4, 0.16));
     const tm: number[] = [];
     const pm: number[] = [];
     const om: number[] = [];
+    const dm: number[] = [];
     const push = (arr: number[], s: Vector3, p: Vector3, rotY: number) => {
       Matrix.Compose(s, Quaternion.RotationYawPitchRoll(rotY, 0, 0), p).copyToArray(arr, arr.length);
     };
@@ -207,11 +216,12 @@ export class TerrainView {
       // 줄기: 밑동부터 수관 안쪽까지
       const th = cb + (height - cb) * 0.3;
       push(tm, new Vector3(0.36, th, 0.36), new Vector3(x, base + th / 2, y), rot);
-      if (kind === 0) {
-        // 소나무: 수관 아래부터 꼭대기까지 원뿔(층이 지게 두 겹)
+      if (kind === 0 || kind === 2) {
+        // 소나무(2 = 피해목): 수관 아래부터 꼭대기까지 원뿔(층이 지게 두 겹)
         const ch = height - cb;
-        push(pm, new Vector3(cr, ch * 0.65, cr), new Vector3(x, base + cb + ch * 0.32, y), rot);
-        push(pm, new Vector3(cr * 0.7, ch * 0.55, cr * 0.7), new Vector3(x, base + cb + ch * 0.72, y), rot + 0.5);
+        const arr = kind === 2 ? dm : pm;
+        push(arr, new Vector3(cr, ch * 0.65, cr), new Vector3(x, base + cb + ch * 0.32, y), rot);
+        push(arr, new Vector3(cr * 0.7, ch * 0.55, cr * 0.7), new Vector3(x, base + cb + ch * 0.72, y), rot + 0.5);
       } else {
         const ch = height - cb;
         push(om, new Vector3(cr, ch * 0.55, cr), new Vector3(x, base + cb + ch * 0.5, y), rot);
@@ -230,6 +240,7 @@ export class TerrainView {
     apply(trunk, tm);
     apply(pine, pm);
     apply(oak, om);
+    apply(dead, dm);
   }
 
   dispose() {
