@@ -957,6 +957,8 @@ export default function App() {
             sp[SPRAY.flowing] > 0.5,
             sp[SPRAY.swathM],
             s[STATE.skidAlt] - sp[SPRAY.heightAboveCrop],
+            s[STATE.windX],
+            s[STATE.windY],
           );
         else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
         // 수색: 조준점(화면 가운데가 닿는 땅)

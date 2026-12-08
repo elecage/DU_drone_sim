@@ -3,7 +3,7 @@
 // 지형 위에 얹고, 살포량 지도는 임분 수관 높이를 따라 깐다(setTerrain).
 // 지도 데이터는 maps/*.json(SprayMap). 좌표는 ENU(m)이고 enu()로 Babylon 좌표로 바꾼다.
 import type { Scene } from "@babylonjs/core/scene";
-import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -17,6 +17,8 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { enu } from "./course";
 import { makePad } from "./pad";
 import { Person, lookOf } from "./person";
@@ -70,6 +72,9 @@ export class SprayField {
   readonly root: TransformNode;
   private heat: { mesh: Mesh; tex: RawTexture; px: Uint8Array; info: SprayGridInfo } | null = null;
   private mist: Mesh;
+  /** 바람에 날리는 작은 물방울(비산): 기체 아래에서 나와 바람 따라 흘러간다 */
+  private drift: ParticleSystem;
+  private driftAt = new Vector3();
   private heatVisible = true;
   private terrain: TerrainView | null = null;
   private intruder: Person | null = null;
@@ -144,6 +149,31 @@ export class SprayField {
     this.mist.isPickable = false;
     this.mist.setEnabled(false);
     this.mist.parent = this.root;
+
+    // 비산 입자: 둥글고 가장자리가 흐린 점
+    const dot = new DynamicTexture("driftDot", { width: 32, height: 32 }, scene, false);
+    const c = dot.getContext() as unknown as CanvasRenderingContext2D;
+    const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, "rgba(240,248,255,0.9)");
+    g.addColorStop(1, "rgba(240,248,255,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 32, 32);
+    dot.update();
+    dot.hasAlpha = true;
+    const ps = new ParticleSystem("sprayDrift", 1500, scene);
+    ps.particleTexture = dot;
+    ps.emitter = this.driftAt;
+    ps.minLifeTime = 1.5;
+    ps.maxLifeTime = 3.5;
+    ps.minSize = 0.12;
+    ps.maxSize = 0.35;
+    ps.color1 = new Color4(0.92, 0.96, 1, 0.35);
+    ps.color2 = new Color4(0.92, 0.96, 1, 0.2);
+    ps.colorDead = new Color4(0.92, 0.96, 1, 0);
+    ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
+    ps.emitRate = 0;
+    ps.start();
+    this.drift = ps;
   }
 
   private mat(name: string, c: Color3, alpha = 1) {
@@ -387,14 +417,46 @@ export class SprayField {
     }
   }
 
-  /** 분무 모양: pos = 기체 위치(ENU, 스키드 바닥 고도), 살포폭(m), 그 자리 작물 높이 */
-  updateMist(x: number, y: number, skidAlt: number, flowing: boolean, swath: number, cropH: number) {
+  /**
+   * 분무 모양: pos = 기체 위치(ENU, 스키드 바닥 고도), 살포폭(m), 그 자리 작물 높이, 바람(m/s, ENU).
+   * 굵은 물방울은 하강풍(약 3m/s)에 실려 떨어지며 바람만큼 밀려 원뿔이 바람 부는 쪽으로 기울고,
+   * 작은 물방울(비산)은 천천히 떨어져 바람을 따라 멀리 흘러간다(sim-core 살포량 지도의 비산과 같은 뜻).
+   */
+  updateMist(
+    x: number,
+    y: number,
+    skidAlt: number,
+    flowing: boolean,
+    swath: number,
+    cropH: number,
+    windX = 0,
+    windY = 0,
+  ) {
     const h = skidAlt - cropH + 0.3;
     const on = flowing && h > 0.2;
     this.mist.setEnabled(on);
+    this.drift.emitRate = 0;
     if (!on) return;
+    // 굵은 물방울: 떨어지는 동안(h ÷ 3m/s) 바람만큼 밀린다 → 아래쪽이 바람 부는 쪽으로
+    const t = h / 3;
+    const dx = windX * t;
+    const dy = windY * t;
     this.mist.scaling.set(swath, h, swath);
-    this.mist.position = enu(x, y, cropH + h / 2);
+    this.mist.position = enu(x + dx / 2, y + dy / 2, cropH + h / 2);
+    this.mist.rotation.z = Math.atan2(dx, h);
+    this.mist.rotation.x = -Math.atan2(dy, h);
+    // 작은 물방울: 노즐 줄(살포폭)에서 나와 0.4~1m/s로 떨어지며 바람을 따라 흐른다. 바람이 셀수록 많이 보인다
+    const w = Math.hypot(windX, windY);
+    this.driftAt.copyFrom(enu(x, y, skidAlt - 0.2));
+    this.drift.minEmitBox = new Vector3(-swath / 2, 0, -0.4);
+    this.drift.maxEmitBox = new Vector3(swath / 2, 0, 0.4);
+    this.drift.direction1 = enu(windX * 0.8, windY * 0.8, -1.0);
+    this.drift.direction2 = enu(windX * 1.1, windY * 1.1, -0.4);
+    this.drift.gravity = new Vector3(0, -0.05, 0);
+    // 땅(작물)에 닿을 무렵 사라지게: 바람이 약하면 짧게
+    this.drift.maxLifeTime = Math.max(1.2, Math.min(5, h / 0.5));
+    this.drift.minLifeTime = this.drift.maxLifeTime * 0.5;
+    this.drift.emitRate = 40 + 120 * Math.min(1, w / 3);
   }
 
   setHeatVisible(on: boolean) {
@@ -516,6 +578,7 @@ export class SprayField {
   }
 
   dispose() {
+    this.drift.dispose();
     this.root.dispose(false, true);
     this.heat = null;
     this.terrain = null;
