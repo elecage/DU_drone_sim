@@ -289,13 +289,14 @@ impl WasmSim {
         }
     }
 
-    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 관찰 마친 지점 수, 관심 지점 수, 조준점 x, y, 조준점 있음, 식별 거리]
+    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 관찰 마친 지점 수, 관심 지점 수, 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이]
     pub fn recon_state(&self) -> Vec<f64> {
         match &self.sim.recon {
-            None => vec![0.0; 10],
+            None => vec![0.0; 14],
             Some(r) => {
                 let st = r.stats();
                 let aim = r.aim(self.sim.state.position, self.sim.state.heading_rad());
+                let gap = r.next_gap(self.sim.state.position, self.sim.skid_altitude_m());
                 vec![
                     1.0,
                     r.next_wp as f64,
@@ -307,6 +308,11 @@ impl WasmSim {
                     aim.map_or(0.0, |a| a[1]),
                     if aim.is_some() { 1.0 } else { 0.0 },
                     r.detect_range(),
+                    // 다음 경로점까지 수평 거리, 높이 차(지금 - 목표), 허용 반지름·높이
+                    gap.map_or(-1.0, |g| g.0),
+                    gap.map_or(0.0, |g| g.1),
+                    r.map.waypoint_radius_m,
+                    r.map.waypoint_alt_tol_m,
                 ]
             }
         }
@@ -748,7 +754,7 @@ impl WasmSim {
     ///  작물 위 높이(m), 지금 살포폭(m), 뿌린 양(L), 기체 무게(kg)]
     pub fn spray_state(&self) -> Vec<f64> {
         match &self.sim.spray {
-            None => vec![0.0; 10],
+            None => vec![0.0; 14],
             Some(sp) => vec![
                 1.0,
                 sp.liquid_l,

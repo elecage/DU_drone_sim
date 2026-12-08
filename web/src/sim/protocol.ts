@@ -386,6 +386,11 @@ export const RECON = {
   aimY: 7,
   aimOk: 8,
   detectRange: 9,
+  /** 다음 경로점까지 수평 거리(-1 = 모두 지남), 높이 차(지금 - 목표), 허용 반지름, 허용 높이(±) */
+  wpDist: 10,
+  wpDz: 11,
+  wpRadius: 12,
+  wpAltTol: 13,
 } as const;
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */

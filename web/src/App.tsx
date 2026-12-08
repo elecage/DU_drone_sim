@@ -808,6 +808,7 @@ export default function App() {
         if (scene.recon && rsr) {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
           scene.recon.setNext(rsr[RECON.nextWp]);
+          scene.recon.setTime(s[STATE.t]);
         }
         // FPV: 다음 게이트를 초록으로
         const fp = live.session ? null : sim.latestFpv;
