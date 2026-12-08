@@ -72,11 +72,12 @@ impl Orbit {
         let to_c = -rel;
         let bearing = to_c.x.atan2(to_c.y).to_degrees();
         let herr = wrap_deg(bearing - h.to_degrees());
-        // 원을 도는 각속도만큼 미리 돌린다(기수가 뒤처지지 않게). 부호는 시험(orbit_circles_the_point_facing_it)으로 맞춤
-        let ff = (self.speed / r).to_degrees();
+        // 원을 도는 각속도만큼 미리 돌린다(기수가 뒤처지지 않게). 방위는 시계 방향 +라 반시계로 돌면(speed > 0)
+        // 중심 쪽 방위가 줄어든다 → 음수. 오차 이득은 1(크면 기수·속도 명령이 서로 엇갈려 흔들린다)
+        let ff = -(self.speed / r).to_degrees();
         let k = Sticks {
             throttle: user.throttle,
-            yaw: ((herr * 2.0 + ff) / lim.max_yaw_rate_dps).clamp(-1.0, 1.0),
+            yaw: ((herr * 1.0 + ff) / lim.max_yaw_rate_dps).clamp(-1.0, 1.0),
             pitch: v.dot(fwd) / vmax,
             roll: v.dot(right) / vmax,
         };

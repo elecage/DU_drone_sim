@@ -651,46 +651,51 @@ mod tests {
     /// 선회: 정한 점 둘레를 같은 반지름으로 돌며 기수를 중심으로 향한다. 러더를 크게 움직이면 끝난다
     #[test]
     fn orbit_circles_the_point_facing_it() {
-        let mut s = sim();
-        s.mode = FlightMode::Gps;
-        takeoff(&mut s, 3.0);
-        s.set_sticks(Sticks::default());
-        s.step_n(2000);
-        let p0 = s.state.position.truncate();
-        let center = [p0.x + 20.0, p0.y];
-        assert!(s.start_orbit(center));
-        let c = DVec2::from(center);
-        let a0 = (p0 - c).y.atan2((p0 - c).x);
-        let mut max_err: f64 = 0.0;
-        let mut max_yaw_err: f64 = 0.0;
-        for i in 0..40_000 {
-            s.step();
-            if i > 8000 {
-                let p = s.state.position.truncate();
-                max_err = max_err.max(((p - c).length() - 20.0).abs());
-                let to_c = c - p;
-                let bearing = to_c.x.atan2(to_c.y).to_degrees();
-                max_yaw_err = max_yaw_err.max(
-                    crate::course::wrap_deg(bearing - s.state.heading_rad().to_degrees()).abs(),
-                );
+        // 반지름 8m·20m, 반시계·시계 모두: 반지름 유지, 기수는 중심을 향함
+        for (r, sp) in [(8.0, 3.0), (8.0, -3.0), (20.0, 3.0), (20.0, -3.0)] {
+            let mut s = sim();
+            s.mode = FlightMode::Gps;
+            takeoff(&mut s, 3.0);
+            s.set_sticks(Sticks::default());
+            s.step_n(2000);
+            let p0 = s.state.position.truncate();
+            let center = [p0.x + r, p0.y];
+            assert!(s.start_orbit(center));
+            s.orbit.as_mut().unwrap().speed = sp;
+            let c = DVec2::from(center);
+            let a0 = (p0 - c).y.atan2((p0 - c).x);
+            let (mut max_err, mut max_yaw_err): (f64, f64) = (0.0, 0.0);
+            for i in 0..30_000 {
+                s.step();
+                if i > 8000 {
+                    let p = s.state.position.truncate();
+                    max_err = max_err.max(((p - c).length() - r).abs());
+                    let to_c = c - p;
+                    let bearing = to_c.x.atan2(to_c.y).to_degrees();
+                    max_yaw_err = max_yaw_err.max(
+                        crate::course::wrap_deg(bearing - s.state.heading_rad().to_degrees()).abs(),
+                    );
+                }
             }
+            let p = s.state.position.truncate();
+            let a1 = (p - c).y.atan2((p - c).x);
+            assert!(s.orbit.is_some());
+            assert!((a1 - a0).abs() > 0.3, "r{r} v{sp}: 돌았다 {a0} → {a1}");
+            assert!(
+                max_err < 2.5,
+                "r{r} v{sp}: 반지름 유지 최대 {max_err}m 어긋남"
+            );
+            assert!(
+                max_yaw_err < 10.0,
+                "r{r} v{sp}: 기수가 중심을 향함 최대 {max_yaw_err}°"
+            );
+            s.set_sticks(Sticks {
+                yaw: 1.0,
+                ..Default::default()
+            });
+            s.step();
+            assert!(s.orbit.is_none(), "러더를 크게 움직이면 선회 끝");
         }
-        let p = s.state.position.truncate();
-        let a1 = (p - c).y.atan2((p - c).x);
-        // 40초에 3m/s면 반지름 20m 원의 약 1바퀴 = 120m → 각도가 바뀌었어야
-        assert!(s.orbit.is_some());
-        assert!((a1 - a0).abs() > 0.3, "돌았다: {a0} → {a1}");
-        assert!(max_err < 3.0, "반지름 유지: 최대 {max_err}m 어긋남");
-        assert!(
-            max_yaw_err < 20.0,
-            "기수가 중심을 향함: 최대 {max_yaw_err}°"
-        );
-        s.set_sticks(Sticks {
-            yaw: 1.0,
-            ..Default::default()
-        });
-        s.step();
-        assert!(s.orbit.is_none(), "러더를 크게 움직이면 선회 끝");
     }
 
     #[test]

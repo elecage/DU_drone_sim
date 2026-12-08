@@ -390,6 +390,8 @@ export default function App() {
       ) as Record<ScenarioId, string>,
   );
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
+  const lessonRef = useRef(lesson);
+  lessonRef.current = lesson;
   const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
   const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
   /** 수업 데모 구간(없으면 시험 코스)과 제목 */
@@ -1161,7 +1163,7 @@ export default function App() {
           scene.fpv.animate(now / 1000);
           // 고스트: 이번 랩을 기록하고(랩을 마치면 최고 기록이면 저장), 저장된 최고 랩을 같은 랩 시간에 맞춰 보인다
           if (!live.session && !demoRef.current) ghostStep(fp, s);
-          else scene.fpv.setGhost(null);
+          else ghostPause(fp);
         }
         if (!live.session && !demoRef.current) {
           const armed = s[STATE.armed] > 0.5;
@@ -1715,7 +1717,13 @@ export default function App() {
               observed: reconHud[RECON.observed],
               correct: reconStats?.correct_n ?? reconStats?.pois.filter((p) => p.correct).length ?? 0,
               orbit: reconStats?.orbit_s ?? 0,
-              track: Math.max(0, ...(reconStats?.pois.map((p) => p.track_s ?? 0) ?? [0])),
+              // 추적 시간은 움직이는 대상(도주 차량)만 센다
+              track: Math.max(
+                0,
+                ...(reconStats?.pois
+                  .filter((_, i) => !!reconMapRef.current.pois[i]?.path)
+                  .map((p) => p.track_s ?? 0) ?? [0]),
+              ),
               thermal,
               battery: reconHud[RECON.battery],
               pass: !!reconStats?.pass,
@@ -2346,7 +2354,13 @@ export default function App() {
     setLesson(null);
     // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
     if (demo) simRef.current?.demo(false);
+    simRef.current?.orbit(false);
     applySetup(w);
+    // 정찰: 회차가 꼭 필요로 하는 상황(도주 차량 등)이 지금 시가지에 없으면 새로 만든다
+    if (reconModeRef.current && w.setup.must?.length) {
+      const has = reconMapRef.current.pois.map((p) => p.id);
+      if (!w.setup.must.every((id) => has.includes(id))) newReconMission({ quiet: true });
+    }
     // 방제 데모는 살포를 보여 주므로 약액을 가득 채우고 시작한다(회차 설정이 0L여도 — 채우기는 학생 연습 몫)
     if (
       sprayModeRef.current &&
@@ -2953,34 +2967,41 @@ export default function App() {
   };
   /** FPV 코스 전체 데모: 자동 조종(앵글 모드)이 게이트마다 앞에서 기수를 맞추고 순서대로 지난다 */
   /** 고스트(내 최고 랩): 코스마다 [랩 시간, x, y, z, 기수]를 0.05초마다. localStorage에 둔다 */
-  const ghostRec = useRef<{ laps: number; pts: number[][] }>({ laps: 0, pts: [] });
+  const ghostRec = useRef<{ laps: number; pts: number[][]; paused?: boolean }>({ laps: 0, pts: [] });
   const ghostKey = (id: string) => `du-drone-sim.fpv.ghost.${id}`;
-  const ghostRef = useRef<{ id: string; best: number; pts: number[][] } | null>(null);
-  const loadGhost = (id: string) => {
-    try {
-      const g = JSON.parse(localStorage.getItem(ghostKey(id)) ?? "null") as { best: number; pts: number[][] } | null;
-      ghostRef.current = g ? { id, ...g } : null;
-    } catch {
-      ghostRef.current = null;
+  /** 코스별 고스트(없으면 null) — 코스마다 한 번만 읽고, 바뀌면 여기와 localStorage를 함께 고친다 */
+  const ghostCache = useRef(new Map<string, { best: number; pts: number[][] } | null>());
+  const ghostFor = (id: string) => {
+    const c = ghostCache.current;
+    if (!c.has(id)) {
+      try {
+        c.set(id, JSON.parse(localStorage.getItem(ghostKey(id)) ?? "null"));
+      } catch {
+        c.set(id, null);
+      }
     }
+    return c.get(id) ?? null;
+  };
+  /** 데모·리플레이 중에는 기록하지 않고, 끝난 뒤 지금 랩 수부터 새로 센다(데모가 돈 랩을 내 기록으로 저장하지 않게) */
+  const ghostPause = (fp: ArrayLike<number>) => {
+    ghostRec.current = { laps: fp[FPV.laps], pts: [], paused: true };
+    sceneRef.current?.fpv?.setGhost(null);
   };
   const ghostStep = (fp: ArrayLike<number>, s: ArrayLike<number>) => {
     const course = fpvCourseRef.current;
-    if (ghostRef.current?.id !== course.id && ghostRef.current !== null) loadGhost(course.id);
-    if (ghostRef.current === null && !ghostLoaded.current.has(course.id)) {
-      ghostLoaded.current.add(course.id);
-      loadGhost(course.id);
-    }
     const rec = ghostRec.current;
     const lapT = fp[FPV.lapTime];
     const laps = fp[FPV.laps];
-    if (laps !== rec.laps) {
+    // 데모가 끝난 뒤 첫 프레임: 그때의 랩은 내 랩이 아니다 — 다음 랩 시작부터 기록
+    if (rec.paused) {
+      if (laps !== rec.laps || lapT < 0.2) ghostRec.current = { laps, pts: [] };
+    } else if (laps !== rec.laps) {
       // 랩을 마침: 기록 끝 시각이 그 랩 시간
       const last = rec.pts[rec.pts.length - 1];
       if (laps > rec.laps && last && last[0] > 3) {
-        const best = ghostRef.current?.best ?? Infinity;
+        const best = ghostFor(course.id)?.best ?? Infinity;
         if (last[0] < best) {
-          ghostRef.current = { id: course.id, best: last[0], pts: rec.pts };
+          ghostCache.current.set(course.id, { best: last[0], pts: rec.pts });
           try {
             localStorage.setItem(ghostKey(course.id), JSON.stringify({ best: last[0], pts: rec.pts }));
           } catch {
@@ -2992,11 +3013,12 @@ export default function App() {
       rec.laps = laps;
       rec.pts = [];
     }
-    if (lapT >= 0) {
-      const lastT = rec.pts.length ? rec.pts[rec.pts.length - 1][0] : -1;
-      if (lapT < lastT) rec.pts = [];
+    if (lapT >= 0 && !ghostRec.current.paused) {
+      const recNow = ghostRec.current;
+      const lastT = recNow.pts.length ? recNow.pts[recNow.pts.length - 1][0] : -1;
+      if (lapT < lastT) recNow.pts = [];
       if (lapT - lastT >= 0.05)
-        rec.pts.push([
+        recNow.pts.push([
           Math.round(lapT * 100) / 100,
           Math.round(s[STATE.x] * 100) / 100,
           Math.round(s[STATE.y] * 100) / 100,
@@ -3005,8 +3027,8 @@ export default function App() {
         ]);
     }
     // 고스트 보이기: 같은 랩 시간의 자리(둘 사이를 이어서)
-    const g = ghostRef.current;
-    if (!g || g.id !== course.id || lapT < 0 || !ghostOnRef.current) {
+    const g = ghostFor(course.id);
+    if (!g || lapT < 0 || !ghostOnRef.current) {
       sceneRef.current?.fpv?.setGhost(null);
       return;
     }
@@ -3027,7 +3049,6 @@ export default function App() {
       heading: a[4],
     });
   };
-  const ghostLoaded = useRef(new Set<string>());
   const [ghostOn, setGhostOnState] = useState(true);
   const ghostOnRef = useRef(true);
   const setGhostOn = (on: boolean) => {
@@ -3037,7 +3058,7 @@ export default function App() {
   const clearGhost = () => {
     const id = fpvCourseRef.current.id;
     localStorage.removeItem(ghostKey(id));
-    ghostRef.current = null;
+    ghostCache.current.set(id, null);
     sceneRef.current?.fpv?.setGhost(null);
     toastRef.current("이 코스의 고스트(최고 랩)를 지웠습니다", "info");
   };
@@ -3283,6 +3304,10 @@ export default function App() {
 
   /** 선회(오빗, O 키): 짐벌 조준점을 중심으로 돈다. 다시 누르면 끝 */
   const toggleOrbit = () => {
+    if (demoRef.current) {
+      toastRef.current("데모 중에는 선회를 켤 수 없습니다", "warn");
+      return;
+    }
     const rs = simRef.current?.latestRecon;
     if ((rs?.[RECON.orbitOn] ?? 0) > 0.5) {
       simRef.current?.orbit(false);
@@ -3405,6 +3430,8 @@ export default function App() {
   };
   /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
   const newReconMission = (opts: { quiet?: boolean } = {}) => {
+    // 회차 연습이 아니면(자유 연습에서 새 임무) 꼭 나올 상황을 정하지 않는다
+    if (!lessonRef.current && !demoRef.current) reconMustRef.current = [];
     loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     resetMission();
     trailRef.current.length = 0;

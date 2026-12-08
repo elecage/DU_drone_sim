@@ -507,7 +507,11 @@ impl WasmSim {
             r
         });
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
-        let search = self.sim.search.take();
+        // 출발점으로 리셋하면 구조 물품을 다시 싣는다(떨어뜨린 기록은 지움)
+        let search = self.sim.search.take().map(|mut r| {
+            r.drops.clear();
+            r
+        });
         let terrain = self.sim.terrain.take();
         let terrain_t = self.sim.terrain_time();
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)

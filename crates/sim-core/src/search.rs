@@ -576,7 +576,11 @@ impl SearchRun {
             v += a * dt;
             p += v * dt;
             fall += dt;
-            let g = self.terrain().map_or(0.0, |tr| tr.height(p.x, p.y));
+            // 땅 또는 수면(물에 떨어지면 물 위에 뜬다)
+            let g = self.terrain().map_or(0.0, |tr| {
+                tr.water_at(p.x, p.y, self.t)
+                    .unwrap_or_else(|| tr.height(p.x, p.y))
+            });
             if p.z <= g || fall > 30.0 {
                 p.z = g;
                 break;
