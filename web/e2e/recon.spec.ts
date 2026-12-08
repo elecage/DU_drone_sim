@@ -1,29 +1,25 @@
-// 정찰·감시(시가지·112 신고): 과정 고르기 → 임무 상태 줄 → 상황 보고(관찰 전에는 답 못 함) → 날면 배터리 감소 → 임무 결과 → 실기시험으로
+// 정찰·감시(시가지 순찰): 과정 고르기 → 순찰 상태 줄(상황 수 비밀) → 조준점 보고·오보 → 날면 배터리 감소 → 임무 결과 → 실기시험으로
 import { test, expect, open } from "./fixtures";
 
-test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 상황 보고 잠김, 임무 결과", async ({ page, errors }) => {
+test("정찰·감시: 순찰 상태(상황 수는 비밀), 조준점 보고와 오보, 창 숨기기, 임무 결과", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "정찰·감시 시작" }).click();
   const bar = page.getByLabel("정찰 상태");
-  await expect(bar).toContainText("다음 경로점 1/3", { timeout: 20_000 });
-  await expect(bar).toContainText("관찰 0/3");
+  await expect(bar).toContainText("순찰 경로점 1/6", { timeout: 20_000 });
+  await expect(bar).toContainText("발견 0건");
   await expect(bar).toContainText("🔋 100%");
+  // 상황이 몇 건인지는 알려 주지 않는다
+  await expect(bar).not.toContainText("/3");
   await expect(page.getByLabel("짐벌 카메라 화면")).toBeVisible();
 
-  // 상황 보고: 112 신고 내용과 여러 문항, 관찰 전에는 답할 수 없다
+  // 발견 보고(F): 조준점(이착륙장 바로 앞)에 상황이 없으면 오보로 센다. 메뉴 없이 키 하나로
   await page.keyboard.press("KeyF");
-  const id = page.getByRole("dialog", { name: "식별 보고" });
-  await expect(id).toContainText("상황 보고");
-  const g1 = id.getByRole("group", { name: "관심 지점 신고 1" });
-  await expect(g1).toContainText("📞");
-  await expect(g1).toContainText("현장 상황은 무엇인가요?");
-  expect(await g1.getByRole("radiogroup").count()).toBeGreaterThanOrEqual(3);
-  await expect(g1.getByRole("radio").first()).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await expect(id).toHaveCount(0);
+  await expect(page.locator(".toasts")).toContainText("오보");
+  await expect(bar).toContainText("오보 1");
+  await expect(page.getByRole("dialog", { name: "상황 보고" })).toHaveCount(0);
 
   // 창 숨기기: 짐벌 보조 화면·상태 줄을 숨겼다가 같은 자리 버튼으로 다시 보인다
   await page.getByRole("button", { name: "짐벌 카메라 숨기기" }).click();
@@ -33,7 +29,7 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 상황 보
   await page.getByRole("button", { name: "상태 줄 숨기기" }).click();
   await expect(page.locator(".recon-bar.folded")).toBeVisible();
   await page.getByRole("button", { name: "정찰 상태 보이기" }).click();
-  await expect(bar).toContainText("관찰 0/3");
+  await expect(bar).toContainText("발견 0건");
 
   // 날면 배터리가 준다(추력으로 계산)
   await page.keyboard.press("KeyE");
@@ -48,9 +44,10 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 상황 보
   await page.getByRole("button", { name: "📋 임무 결과" }).click();
   const result = page.getByRole("dialog", { name: "임무 결과" });
   await expect(result).toContainText("✗ 미완");
-  await expect(result).toContainText("0/3");
-  await expect(result).toContainText("상황 보고");
-  await expect(result).toContainText("관찰 못 함");
+  await expect(result).toContainText("0/6");
+  // 임무 중에는 못 찾은 상황이 몇 건인지 알려 주지 않는다
+  await expect(result).toContainText("모두 몇 건인지는 임무를 마치면 알려 줍니다");
+  await expect(result).toContainText("오보");
 
   await page.getByRole("button", { name: /교육 과정: 정찰·감시/ }).click();
   await page
@@ -61,7 +58,7 @@ test("정찰·감시: 경로점·관찰·배터리 상태, 관찰 전 상황 보
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
 });
 
-test("정찰 무작위 임무: 새 임무마다 시가지·신고 상황·경로점이 바뀐다", async ({ page, errors }) => {
+test("정찰 무작위 임무: 새 임무마다 시가지·상황·순찰 경로가 바뀐다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await page.addInitScript(() => localStorage.setItem("du-drone-sim.recon.random", "1"));
@@ -70,11 +67,11 @@ test("정찰 무작위 임무: 새 임무마다 시가지·신고 상황·경로
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "정찰·감시 시작" }).click();
   await expect(page.getByRole("button", { name: "🎲 무작위 켬" })).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "🔄 새 임무" }).click();
-  await expect(page.locator(".toasts")).toContainText("시가지·신고 상황·경로점이 바뀌었습니다");
+  await expect(page.locator(".toasts")).toContainText("시가지·상황·순찰 경로가 바뀌었습니다");
   await page.getByRole("button", { name: "📋 임무 결과" }).click();
   const res = page.getByRole("dialog", { name: "임무 결과" });
   await expect(res).toContainText("경로점");
-  await expect(res).toContainText(/0\/[34]/);
+  await expect(res).toContainText(/0\/[46]/);
   // 끄면 기본 지도
   await page.getByRole("button", { name: "🎲 무작위 켬" }).click();
   await expect(page.locator(".toasts")).toContainText("새 정찰 임무(기본 시가지)");

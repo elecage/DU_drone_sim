@@ -1,6 +1,7 @@
 // 정찰 시가지 무작위 생성: 서울 같은 빽빽한 도심(블록마다 붙어 선 상가·빌라·오피스텔, 골목, 큰길·이면도로·교차로·횡단보도,
-// 주차·통행 차량, 보행자)과 경찰이 출동해야 할 사건 3~4개를 seed로 만든다(같은 seed면 같은 도시·같은 사건).
-// 사건마다 상황 보고 문항(무엇·몇·색·방향·필요한 지원)과 정답을 그 배치에서 계산한다.
+// 주차·통행 차량, 보행자)과 경찰이 출동해야 할 상황 3~5개를 seed로 만든다(같은 seed면 같은 도시·같은 상황).
+// 경로점은 시가지를 도는 순찰 경로일 뿐 상황과 상관없다. 상황은 어디서든 일어나고(몇 개인지 알려 주지 않음),
+// 일부는 순찰 중에 늦게 일어난다(t_start). 상황마다 보고 문항(무엇·몇·색·방향·필요한 지원)과 정답을 그 배치에서 계산한다.
 // 배터리·식별 거리·관찰 시간 같은 운용 값은 기본 지도(maps/recon-site.json)를 따른다.
 import type { ReconMap, ReconPoi } from "../scene/reconfield";
 
@@ -11,6 +12,11 @@ export type Vehicle = ReconMap["vehicles"][number] & {
   hazard?: boolean;
   /** 멀리 있는 주차·통행 차량은 간단히 그린다 */
   simple?: boolean;
+  /** 다니는 차: 차로(axis 방향으로 달림, 옆 좌표 lat, 방향 dir), 차로가 이어진 범위 lo~hi, 바라는 속도(m/s),
+   * until = 늦게 일어나는 상황 때문에 그 시각(임무 시간 s)부터 차로가 통제되어 사라짐 */
+  drive?: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; hi: number; v: number; until?: number };
+  /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
+  inc?: number;
 };
 /** 사람: 자세 0 누움 · 1 앉음(웅크림) · 2 서서 손짓 · 3 서 있음(걷기 자세) */
 export interface CityPerson {
@@ -24,6 +30,8 @@ export interface CityPerson {
   z?: number;
   /** 보도를 오가는 사람: 끝점 */
   walkTo?: XY;
+  /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
+  inc?: number;
 }
 /** 바닥·물건: 잔해·경고 삼각대·가방·담·역 입구·버스 정류장·소화전 */
 export interface CityProp {
@@ -35,6 +43,8 @@ export interface CityProp {
   /** 담: 길이·높이 */
   len?: number;
   h?: number;
+  /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
+  inc?: number;
 }
 export interface CityStreet {
   /** 축에 맞춘 차도 사각형 [가운데 x, y, 가로, 세로], 방향(ns 남북·ew 동서), 차로 수(한 방향) */
@@ -119,15 +129,6 @@ const SITUATION: Record<string, string> = {
   terror: "주인 없는 물건(폭발물 의심)",
   congestion: "도로 정체",
   parking: "불법 주정차",
-};
-/** 112 신고 내용(흐릿하게: 무슨 일인지는 가서 보고 판단) */
-const REPORTS: Record<string, string[]> = {
-  accident: ["교차로에서 '쾅' 소리가 났다는 신고", "교차로 쪽이 이상하다는 지나가던 사람의 신고"],
-  suspicious: ["누가 이상하게 행동한다는 주민 신고", "골목 쪽에 수상한 낌새가 있다는 신고"],
-  fight: ["길에서 고함이 들린다는 신고", "사람들이 몰려 있고 시끄럽다는 신고"],
-  terror: ["역 앞에서 뭔가 이상하다는 신고", "역 앞 광장이 걱정된다는 시민 신고"],
-  congestion: ["큰길로 가는 차가 늦어진다는 신고", "길이 이상하게 막힌다는 운전자 신고"],
-  parking: ["차 때문에 불편하다는 주민 신고", "길가 차 때문에 위험하다는 신고"],
 };
 
 export function generateCity(base: ReconMap, seed: number): CityMap {
@@ -280,6 +281,11 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     const off = (k + 0.5) * laneW;
     return s.dir === "ns" ? ([cx + side * off, cy] as XY) : ([cx, cy - side * off] as XY);
   };
+  const laneAt1 = (s: CityStreet, side: 1 | -1) => {
+    const [cx, cy, w, d] = s.rect;
+    const off = ((s.dir === "ns" ? w : d) / 2) * 0.35;
+    return s.dir === "ns" ? ([cx + side * off, cy] as XY) : ([cx, cy - side * off] as XY);
+  };
   for (const s of streets) {
     const [cx, cy, w, d] = s.rect;
     const len = s.dir === "ns" ? d : w;
@@ -287,25 +293,42 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     // 통행 차량: 차로마다 드문드문
     for (const side of [1, -1] as const)
       for (let k = 0; k < s.lanes; k++) {
-        const n = Math.floor(len / 30);
+        const n = Math.floor(len / 18);
         for (let i = 0; i < n; i++) {
-          if (r.f() > 0.45) continue;
+          if (r.f() > 0.6) continue;
           const t = r.range(-len / 2 + 6, len / 2 - 6);
-          const [lx, ly] = laneAt(s, k, side);
+          // 1차로 도로는 가장자리 주차와 겹치지 않게 가운데선 쪽으로
+          const [lx, ly] = s.lanes === 1 ? laneAt1(s, side) : laneAt(s, k, side);
           const x = s.dir === "ns" ? lx : cx + t;
           const y = s.dir === "ns" ? cy + t : ly;
           if (!free(x, y, 7)) continue;
           occupied.push([x, y]);
           const heading = s.dir === "ns" ? (side === 1 ? 0 : 180) : side === 1 ? 90 : 270;
           const kind = r.f() < 0.08 ? "bus" : r.f() < 0.12 ? "truck" : "car";
-          vehicles.push({ x, y, heading, color: kind === "bus" ? "green" : r.pick(CAR_COLORS), kind, simple: true });
+          vehicles.push({
+            x,
+            y,
+            heading,
+            color: kind === "bus" ? "green" : r.pick(CAR_COLORS),
+            kind,
+            simple: true,
+            // 도심 30~50km/h(버스·트럭은 조금 느리게)
+            drive: {
+              axis: s.dir === "ns" ? "y" : "x",
+              lat: s.dir === "ns" ? lx : ly,
+              dir: side,
+              lo: 0,
+              hi: 0,
+              v: (kind === "car" ? r.range(9, 13.5) : r.range(7.5, 10)) * (s.lanes === 1 ? 0.8 : 1),
+            },
+          });
         }
       }
     // 이면도로 가장자리 주차(1차로 도로만)
     if (s.lanes === 1)
       for (let t = -len / 2 + 6; t < len / 2 - 6; t += 5.5) {
         if (r.f() > 0.35) continue;
-        const edge = (s.dir === "ns" ? w : d) / 2 - 1.2;
+        const edge = (s.dir === "ns" ? w : d) / 2 - 1.0;
         const x = s.dir === "ns" ? cx + edge : cx + t;
         const y = s.dir === "ns" ? cy + t : cy + edge;
         if (!free(x, y, 5)) continue;
@@ -320,14 +343,20 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
       const along = sw > sd;
       const x = along ? sx + r.range(-sw / 2 + 2, sw / 2 - 2) : sx;
       const y = along ? sy : sy + r.range(-sd / 2 + 2, sd / 2 - 2);
-      const walk = r.f() < 0.5;
+      // 대부분 걷는다(보도 안에서 오간다), 몇몇은 서 있다
+      const walk = r.f() < 0.8;
+      const span = (c: number, half: number, v: number) => Math.max(c - half + 1, Math.min(c + half - 1, v));
       persons.push({
         x,
         y,
         heading: along ? r.pick([90, 270]) : r.pick([0, 180]),
         pose: 3,
         shirt: r.pick(SHIRTS),
-        walkTo: walk ? (along ? [x + r.range(-15, 15), y] : [x, y + r.range(-15, 15)]) : undefined,
+        walkTo: walk
+          ? along
+            ? [span(sx, sw / 2, x + r.pick([-1, 1]) * r.range(12, 35)), y]
+            : [x, span(sy, sd / 2, y + r.pick([-1, 1]) * r.range(12, 35))]
+          : undefined,
       });
     }
   }
@@ -606,7 +635,18 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     if (!spot) return null;
     const [x, y] = spot;
     clearAround(x, y, 16);
-    props.push({ kind: "station", x: x - 6, y: y + 4, heading: 0 });
+    // 역 입구: 건물과 겹치지 않는 쪽에
+    const [ox, oy] = (
+      [
+        [-6, 4],
+        [6, 4],
+        [-6, -4],
+        [6, -4],
+        [0, 6],
+        [0, -6],
+      ] as XY[]
+    ).find(([dx, dy]) => !inBuilding(x + dx, y + dy)) ?? [-6, 4];
+    props.push({ kind: "station", x: x + ox, y: y + oy, heading: 0 });
     const item = r.int(0, 2);
     const itemKind = (["suitcase", "backpack", "box"] as const)[item];
     props.push({ kind: itemKind, x, y });
@@ -744,21 +784,23 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     const [jx, jy, jw, jd] = j;
     const where = r.int(0, 2);
     const n = r.int(1, 3);
-    // 횡단보도 위(남쪽 횡단보도), 교차로 모퉁이, 버스 정류장 앞
+    // 횡단보도 위(남쪽 횡단보도: 차로마다 나란히), 교차로 모퉁이(소화전 앞 차도 가장자리), 버스 정류장 앞(차도 가장자리)
     const baseXY: XY =
       where === 0
         ? [jx - jw / 2 + 2, jy - jd / 2 - 2]
         : where === 1
-          ? [jx + jw / 2 + 1, jy + jd / 2 + 5]
-          : [jx - jw / 2 - 1, jy - jd / 2 - 16];
+          ? [jx + jw / 2 - 1.3, jy + jd / 2 + 6]
+          : [jx - jw / 2 + 1.3, jy - jd / 2 - 16];
     clearAround(baseXY[0], baseXY[1], 9);
-    if (where === 2) props.push({ kind: "busstop", x: baseXY[0] - 2.8, y: baseXY[1], heading: 90 });
-    if (where === 1) props.push({ kind: "hydrant", x: baseXY[0] + 1.6, y: baseXY[1] - 1, heading: 0 });
+    // 정류장·소화전은 보도 가운데(3m 보도)
+    if (where === 2) props.push({ kind: "busstop", x: jx - jw / 2 - 1.5, y: baseXY[1], heading: 90 });
+    if (where === 1) props.push({ kind: "hydrant", x: jx + jw / 2 + 0.8, y: baseXY[1] - 1, heading: 0 });
     for (let k = 0; k < n; k++)
       vehicles.push({
-        x: baseXY[0] + (where === 0 ? k * 2.4 : 0),
-        y: baseXY[1] + (where === 0 ? 0 : k * 5.2),
-        heading: where === 0 ? 90 : 0,
+        // 횡단보도 위 차들은 차로마다 옆으로 나란히(2.6m), 길가 차들은 앞뒤로(5.4m) — 겹치지 않게
+        x: baseXY[0] + (where === 0 ? k * 2.6 : 0),
+        y: baseXY[1] + (where === 0 ? 0 : k * 5.4),
+        heading: 0,
         color: r.pick(CAR_COLORS),
         kind: "car",
       });
@@ -790,8 +832,8 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
   };
 
   const makers: Make[] = r.shuffle([accident, suspicious, fight, terror, congestion, illegalParking]);
-  const want = r.int(3, 4);
-  const incidents: { poi: ReconPoi; at: XY }[] = [];
+  const want = r.int(3, 5);
+  const incidents: { poi: ReconPoi; at: XY; objs: { inc?: number }[] }[] = [];
   // 같은 종류는 한 번만, 사건끼리 30m 넘게 떨어지게(자리가 안 맞으면 다른 자리로 몇 번 더)
   const done = new Set<Make>();
   for (let pass = 0; pass < 6 && incidents.length < want; pass++)
@@ -802,10 +844,11 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
       const snap = [vehicles.slice(), persons.slice(), props.slice()] as const;
       const it = m();
       if (it && incidents.every((o) => Math.hypot(o.at[0] - it.at[0], o.at[1] - it.at[1]) > 30)) {
-        incidents.push(it);
-        done.add(m);
         const before = new Set<object>([...snap[0], ...snap[1], ...snap[2]]);
-        for (const o of [...vehicles, ...persons, ...props]) if (!before.has(o)) keep.add(o);
+        const objs = [...vehicles, ...persons, ...props].filter((o) => !before.has(o));
+        for (const o of objs) keep.add(o);
+        incidents.push({ ...it, objs });
+        done.add(m);
       } else {
         vehicles.splice(0, vehicles.length, ...snap[0]);
         persons.splice(0, persons.length, ...snap[1]);
@@ -813,28 +856,90 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
       }
     }
 
-  // ── 경로점: 사건마다 그 위(길 위)에서 살짝 출발점 쪽, 높이는 둘레 30m 안 가장 높은 건물 + 12m(최소 30m)
-  const tallestNear = (x: number, y: number, d: number) =>
-    buildings.reduce(
-      (m, b) => (Math.hypot(b[0] - x, b[1] - y) < d + Math.max(b[2], b[3]) / 2 ? Math.max(m, b[4]) : m),
-      0,
-    );
-  const order = [...incidents].sort((a, b) => Math.atan2(a.at[1] - 100, a.at[0]) - Math.atan2(b.at[1] - 100, b.at[0]));
-  const first = order.reduce(
-    (bi, it, i) => (Math.hypot(it.at[0], it.at[1]) < Math.hypot(order[bi].at[0], order[bi].at[1]) ? i : bi),
-    0,
-  );
-  const loop = [...order.slice(first), ...order.slice(0, first)];
-  const waypoints = loop.map(({ at }): [number, number, number] => {
-    const d = Math.hypot(at[0] - start[0], at[1] - start[1]) || 1;
-    const k = Math.max(0, d - 6) / d;
-    const x = start[0] + (at[0] - start[0]) * k;
-    const y = start[1] + (at[1] - start[1]) * k;
-    return [Math.round(x), Math.round(y), Math.max(30, Math.ceil(tallestNear(x, y, 30) + 12))];
-  });
-  // 길 사이 이동도 안전하게: 경로점 높이는 모두 지나갈 길 위 가장 높은 건물 + 10m 이상(어림: 전체 최고 + 8)
+  // ── 경로점: 상황과 상관없는 순찰 경로(시가지를 도는 고리 또는 지그재그). 높이는 가장 높은 건물 + 8m(최소 30m)
   const tallest = Math.max(...buildings.map((b) => b[4]));
-  for (const w of waypoints) w[2] = Math.max(w[2], Math.ceil(tallest + 8));
+  const alt = Math.max(30, Math.ceil(tallest + 8));
+  const [W, , E] = xs;
+  const [, S, M, N] = ys;
+  const routes: XY[][] = [
+    [
+      [W, S],
+      [W, N],
+      [E, N],
+      [E, S],
+    ],
+    [
+      [E, S],
+      [E, N],
+      [W, N],
+      [W, S],
+    ],
+    [
+      [W, S],
+      [E, S],
+      [E, M],
+      [W, M],
+      [W, N],
+      [E, N],
+    ],
+    [
+      [E, S],
+      [W, S],
+      [W, M],
+      [E, M],
+      [E, N],
+      [W, N],
+    ],
+  ];
+  const waypoints = r.pick(routes).map(([x, y]): [number, number, number] => [Math.round(x), Math.round(y), alt]);
+
+  // ── 다니는 차: 차로가 이어진 범위(같은 방향 도로들이 그 옆 좌표를 덮는 구간), 사고·정체·불법 주정차 둘레 차로는 통제(차를 뺌)
+  // 상황 차량(사고 대기 줄·불법 주정차 등)과 겹치는 배경 차는 뺀다
+  const incCars = vehicles.filter((v) => keep.has(v));
+  for (let i = vehicles.length - 1; i >= 0; i--) {
+    const v = vehicles[i];
+    if (keep.has(v)) continue;
+    if (incCars.some((c) => Math.hypot(c.x - v.x, c.y - v.y) < 3.5)) vehicles.splice(i, 1);
+  }
+  // 상황 순서는 섞고(경로와 상관없이), 일부(0~2개)는 순찰 중에 늦게 일어난다(45~120초 뒤)
+  const mixed = r.shuffle(incidents);
+  const lateN = r.int(0, Math.min(2, mixed.length - 1));
+  const tStart = mixed.map((_, i) => (i < lateN ? r.int(45, 120) : 0));
+  const tOf = new Map(mixed.map((it, i) => [it, tStart[i]]));
+  // 사고 교차로는 지나는 차로를 모두 막고(경찰 통제), 정체·불법 주정차는 그 차들이 선 차로만 막는다.
+  // 늦게 일어나는 상황이면 그때부터 막는다(처음부터 비어 있으면 어디서 일어날지 티가 난다)
+  const accidentAt = incidents
+    .filter((it) => it.poi.id === "accident")
+    .map((it) => ({ at: it.at, t: tOf.get(it) ?? 0 }));
+  const blockers = incidents
+    .filter((it) => it.poi.id === "congestion" || it.poi.id === "parking" || it.poi.id === "accident")
+    .flatMap((it) =>
+      it.objs.filter((o): o is Vehicle => "kind" in o && "color" in o).map((v) => ({ v, t: tOf.get(it) ?? 0 })),
+    );
+  for (let i = vehicles.length - 1; i >= 0; i--) {
+    const dv = vehicles[i].drive;
+    if (!dv) continue;
+    const ns = dv.axis === "y";
+    const covering = streets.filter(
+      (st) =>
+        (st.dir === "ns") === ns &&
+        Math.abs((ns ? st.rect[0] : st.rect[1]) - dv.lat) < (ns ? st.rect[2] : st.rect[3]) / 2,
+    );
+    dv.lo = Math.min(...covering.map((st) => (ns ? st.rect[1] - st.rect[3] / 2 : st.rect[0] - st.rect[2] / 2)));
+    dv.hi = Math.max(...covering.map((st) => (ns ? st.rect[1] + st.rect[3] / 2 : st.rect[0] + st.rect[2] / 2)));
+    const onLane = (x: number, y: number, lat: number) => {
+      const l = ns ? x : y;
+      const a = ns ? y : x;
+      return Math.abs(l - dv.lat) < lat && a > dv.lo - 10 && a < dv.hi + 10;
+    };
+    const closeT = Math.min(
+      ...accidentAt.filter(({ at: [x, y] }) => onLane(x, y, 15)).map((a) => a.t),
+      ...blockers.filter(({ v }) => onLane(v.x, v.y, 2)).map((b) => b.t),
+    );
+    const closed = closeT <= 0;
+    if (closeT > 0 && closeT < Infinity) dv.until = closeT;
+    if (!covering.length || closed) vehicles.splice(i, 1);
+  }
 
   // 배경 보행자가 건물 안에 서거나 건물 안으로 걸어가지 않게
   for (let i = persons.length - 1; i >= 0; i--) {
@@ -842,15 +947,28 @@ export function generateCity(base: ReconMap, seed: number): CityMap {
     if (keep.has(q)) continue;
     if (inBuilding(q.x, q.y)) persons.splice(i, 1);
     else if (q.walkTo && inBuilding(q.walkTo[0], q.walkTo[1])) q.walkTo = undefined;
+    // 걷는 길이 상황 둘레 16m 안으로 들어가면 서 있게(사람 수 문항의 정답이 흔들리지 않게)
+    else if (q.walkTo) {
+      const [ax, ay] = [q.x, q.y];
+      const [bx, by] = q.walkTo;
+      const near = incidents.some(({ at: [px, py] }) => {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(ax + dx * t - px, ay + dy * t - py) < 16;
+      });
+      if (near) q.walkTo = undefined;
+    }
   }
 
-  // ── 112 신고처럼: 지점 이름은 '신고 n', 신고 내용은 흐릿하게, 첫 문항은 '현장 상황은?'
-  const pois = loop.map(({ poi }, i): ReconPoi => {
+  // ── 상황: 순서는 섞고(경로와 상관없이), 일부(0~2개)는 순찰 중에 늦게 일어난다(45~120초 뒤). 첫 문항은 '현장 상황은?'
+  const pois = mixed.map(({ poi, objs }, i): ReconPoi => {
+    for (const o of objs) o.inc = i;
     const sit = choices(r, SITUATION[poi.id], Object.values(SITUATION));
     return {
       ...poi,
-      name: `신고 ${i + 1}`,
-      report: r.pick(REPORTS[poi.id]),
+      name: `상황 ${i + 1}`,
+      t_start: tStart[i],
       questions: [{ text: "현장 상황은 무엇인가요?", ...sit }, ...(poi.questions ?? [])],
     };
   });

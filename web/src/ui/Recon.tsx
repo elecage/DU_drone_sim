@@ -1,10 +1,35 @@
-// 정찰·감시 화면 조각: 임무 상태 줄(경로점·관찰·배터리), 식별 문제(관찰을 마친 지점만 답할 수 있음), 임무 결과.
+// 정찰·감시 화면 조각: 순찰 상태 줄(경로점·발견·오보·배터리), 상황 보고 카드(조준해 발견한 상황의 문항, 숫자키로 답),
+// 임무 결과(임무가 끝나야 못 찾은 상황을 알려 줌).
 import { useState } from "react";
 import { RECON, type ReconStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
 import { poiQuestions, type ReconMap } from "../scene/reconfield";
 
-/** 임무 상태(화면 위). rs = recon_state() */
+type PoiStat = ReconStats["pois"][number];
+/** 찾은 상황인지(예전 기록은 '관찰 마침'으로) */
+export const isFound = (p: PoiStat) => p.found ?? p.observed;
+
+/** 임무 완수 조건 중 상황 부분(recon.rs stats의 all_ok와 같음): 3/4 이상 발견, 찾은 상황 문항 80% 이상, 오보 3번까지.
+ * 예전 기록(발견 필드 없음)은 모두 맞혀야 */
+export function reconCoreOk(s: ReconStats): boolean {
+  if (s.found_n === undefined) return s.pois.every((q) => q.correct);
+  const n = s.pois.length;
+  const qn = s.questions_n ?? 0;
+  const cn = s.correct_n ?? 0;
+  return s.found_n > 0 && s.found_n * 4 >= n * 3 && cn * 5 >= qn * 4 && (s.false_reports ?? 0) <= 3;
+}
+
+/** 발견한 순서(1, 2, …). 못 찾았으면 0 */
+export function foundOrder(s: ReconStats | null): number[] {
+  if (!s) return [];
+  const idx = s.pois.map((p, i) => ({ i, t: isFound(p) ? (p.found_t ?? i) : null }));
+  const order = idx.filter((x) => x.t !== null).sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+  const out = s.pois.map(() => 0);
+  order.forEach((x, n) => (out[x.i] = n + 1));
+  return out;
+}
+
+/** 순찰 상태(화면 왼쪽 위). rs = recon_state(). 상황이 몇 개인지는 보여 주지 않는다 */
 export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
   const b = rs[RECON.battery];
   const done = rs[RECON.nextWp] >= rs[RECON.wps];
@@ -15,17 +40,17 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
         <ShowBtn label="정찰 상태" onClick={() => setHidden(false)} />
       </div>
     );
+  const falseN = rs[RECON.falseReports] ?? 0;
   return (
     <div className="search-bar recon-bar" aria-label="정찰 상태">
-      <span>{done ? "경로점 모두 지남 → 귀환" : `다음 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
+      <span>{done ? "순찰 끝 → 귀환" : `순찰 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
       {!done && rs[RECON.wpDist] >= 0 && <WpGap rs={rs} />}
-      <span>
-        관찰 {rs[RECON.observed]}/{rs[RECON.pois]}
-      </span>
+      <span>발견 {rs[RECON.observed]}건</span>
+      {falseN > 0 && <span className="warn">오보 {falseN}</span>}
       <span className={b < reserve ? "bad" : b < reserve + 10 ? "warn" : ""}>
-        🔋 {b.toFixed(0)}% <span className="muted">(귀환 기준 {reserve}%)</span>
+        🔋 {b.toFixed(0)}% <span className="muted">(귀환 {reserve}%)</span>
       </span>
-      <span className="muted">식별 거리 {Math.round(rs[RECON.detectRange])}m</span>
+      <span className="muted">식별 {Math.round(rs[RECON.detectRange])}m · F 조준점 보고</span>
       <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
@@ -54,90 +79,107 @@ function WpGap({ rs }: { rs: number[] }) {
   );
 }
 
-/** 상황 보고: 신고 지점을 3초 이상 식별 거리 안에서 화면에 담아야 답할 수 있다. 지점마다 여러 문항 */
-export function ReconIdentify({
+/** 지금 답할 문항(처음으로 답하지 않은 문항). 모두 답했으면 -1 */
+export function nextQuestion(s: ReconStats | null, poi: number) {
+  const a = s?.pois[poi]?.answers;
+  if (!a) return 0;
+  return a.findIndex((x) => x == null);
+}
+
+/** 상황 보고 카드: 조준해 발견한 상황 하나의 문항. 숫자키 1~4로 지금 문항에 답한다(메뉴를 열 필요 없음) */
+export function ReconCard({
   map,
   stats,
+  poi,
   onAnswer,
+  onGo,
   onClose,
 }: {
   map: ReconMap;
   stats: ReconStats | null;
-  onAnswer: (poi: number, q: number, choice: number) => void;
+  poi: number;
+  onAnswer: (q: number, choice: number) => void;
+  /** 다른 발견 상황으로(-1 앞, +1 뒤) */
+  onGo: (dir: -1 | 1) => void;
   onClose: () => void;
 }) {
+  const p = map.pois[poi];
+  if (!p) return null;
+  const qs = poiQuestions(p);
+  const answers = stats?.pois[poi]?.answers ?? qs.map(() => null);
+  const cur = answers.findIndex((a) => a == null);
+  const order = foundOrder(stats);
+  const foundN = order.filter((n) => n > 0).length;
   return (
-    <div className="panel result recon-identify" role="dialog" aria-label="식별 보고">
+    <div className="panel recon-card" role="dialog" aria-label="상황 보고">
       <div className="row sticky-head">
-        <strong>🎯 상황 보고</strong>
-        <span className="muted small">F 키·Esc로도 닫힘</span>
-        <button onClick={onClose}>닫기</button>
+        <strong>🚨 발견 {order[poi] || "?"} · 상황 보고</strong>
+        {foundN > 1 && (
+          <span className="group">
+            <button onClick={() => onGo(-1)} title="앞 발견 상황">
+              ◀
+            </button>
+            <button onClick={() => onGo(1)} title="다음 발견 상황">
+              ▶
+            </button>
+          </span>
+        )}
+        <button onClick={onClose} title="Esc">
+          닫기
+        </button>
       </div>
       <div className="muted small">
-        신고 지점을 짐벌 카메라로 식별 거리 안에서 {map.observe_s}초 넘게 담으면 답할 수 있습니다. 줌을 쓰면 더 멀리서
-        식별합니다. 한 번 고른 답은 바꿀 수 없습니다.
+        짐벌 화면을 보며 답하세요. <kbd>1</kbd>~<kbd>4</kbd> 숫자키로 지금 문항에 답합니다. 한 번 고른 답은 바꿀 수
+        없습니다.
       </div>
-      <ol className="judge-cases">
-        {map.pois.map((p, i) => {
-          const r = stats?.pois[i];
-          const observed = !!r?.observed;
-          const qs = poiQuestions(p);
-          const answers = r?.answers ?? [r?.answered ?? null];
-          const nAns = answers.filter((a) => a != null).length;
-          return (
-            <li key={p.id} role="group" aria-label={`관심 지점 ${p.name}`}>
-              <strong>{p.name}</strong>{" "}
-              <span className={observed ? "ok small" : "muted small"}>
-                {nAns >= qs.length
-                  ? "✓ 보고함"
-                  : observed
-                    ? `✓ 관찰함 · 답 ${nAns}/${qs.length}`
-                    : `관찰 ${(r?.observed_s ?? 0).toFixed(1)} / ${map.observe_s}초`}
-              </span>
-              {p.report && <div className="small muted">📞 {p.report}</div>}
-              {qs.map((q, qi) => (
-                <div key={qi} className="recon-q" role="radiogroup" aria-label={q.text}>
-                  <div className="small">
-                    {qs.length > 1 ? `${qi + 1}. ` : ""}
-                    {q.text}
-                  </div>
-                  {q.options.map((o, k) => (
-                    <label key={o} className="choice">
-                      <input
-                        type="radio"
-                        name={`poi-${i}-${qi}`}
-                        disabled={!observed || answers[qi] != null}
-                        checked={answers[qi] === k}
-                        onChange={() => onAnswer(i, qi, k)}
-                      />{" "}
-                      {o}
-                    </label>
-                  ))}
-                </div>
-              ))}
-            </li>
-          );
-        })}
+      <ol className="recon-qs">
+        {qs.map((q, qi) => (
+          <li key={qi} className={qi === cur ? "cur" : ""} role="radiogroup" aria-label={q.text}>
+            <div className="small">{q.text}</div>
+            {q.options.map((o, k) => (
+              <label key={o} className="choice">
+                <input
+                  type="radio"
+                  name={`poi-${poi}-${qi}`}
+                  disabled={answers[qi] != null}
+                  checked={answers[qi] === k}
+                  onChange={() => onAnswer(qi, k)}
+                />{" "}
+                {qi === cur ? <kbd>{k + 1}</kbd> : null} {o}
+              </label>
+            ))}
+          </li>
+        ))}
       </ol>
+      {cur < 0 && <div className="ok small">✓ 이 상황은 보고를 마쳤습니다</div>}
     </div>
   );
 }
 
-/** 임무 결과 */
+/** 임무 결과. reveal = 임무가 끝났거나 리플레이(못 찾은 상황을 알려 줌) */
 export function ReconResult({
   map,
   s,
+  reveal,
   onRetry,
   onClose,
 }: {
   map: ReconMap;
   s: ReconStats;
+  reveal: boolean;
   /** 없으면(리플레이) 다시 하기 버튼을 숨긴다 */
   onRetry?: () => void;
   onClose: () => void;
 }) {
   const qn = s.questions_n ?? s.pois.length;
   const cn = s.correct_n ?? s.pois.filter((p) => p.correct).length;
+  const order = foundOrder(s);
+  const foundN = s.found_n ?? order.filter((n) => n > 0).length;
+  const total = s.pois.length;
+  const rows = s.pois
+    .map((p, i) => ({ p, i, n: order[i] }))
+    .filter((r) => r.n > 0 || reveal)
+    .sort((a, b) => (a.n || 99) - (b.n || 99));
   return (
     <div className="panel result recon-result" role="dialog" aria-label="임무 결과">
       <div className="row">
@@ -148,29 +190,40 @@ export function ReconResult({
       <table className="list">
         <tbody>
           <tr>
-            <td>경로점</td>
+            <td>순찰 경로점</td>
             <td className={s.waypoints_done === s.waypoints_total ? "num ok" : "num"}>
               {s.waypoints_done}/{s.waypoints_total}
             </td>
           </tr>
           <tr>
-            <td>상황 보고(맞힌 문항 / 전체)</td>
-            <td className={cn * 5 >= qn * 4 ? "num ok" : "num"}>
+            <td>발견한 상황</td>
+            <td className={reveal ? (foundN * 4 >= total * 3 ? "num ok" : "num bad") : "num"}>
+              {reveal ? `${foundN} / ${total}건` : `${foundN}건 (모두 몇 건인지는 임무를 마치면 알려 줍니다)`}
+            </td>
+          </tr>
+          {(s.false_reports ?? 0) > 0 && (
+            <tr>
+              <td>오보(상황이 없는 곳을 보고)</td>
+              <td className={(s.false_reports ?? 0) > 3 ? "num bad" : "num warn"}>{s.false_reports}번</td>
+            </tr>
+          )}
+          <tr>
+            <td>상황 보고(맞힌 문항 / 발견한 상황의 문항)</td>
+            <td className={qn > 0 && cn * 5 >= qn * 4 ? "num ok" : "num"}>
               {cn} / {qn}
             </td>
           </tr>
-          {s.pois.map((p, i) => {
+          {rows.map(({ p, i, n }) => {
             const mp = map.pois[i];
             const qs = poiQuestions(mp);
             const answers = p.answers ?? [p.answered];
             const nAns = answers.filter((a) => a != null).length;
+            const kind = mp.questions?.length ? qs[0].options[qs[0].answer] : mp.name;
             return (
               <tr key={p.id}>
                 <td>
-                  · {p.name}
-                  {mp.questions?.length && answers[0] != null ? (
-                    <span className="muted small"> ({qs[0].options[qs[0].answer]})</span>
-                  ) : null}
+                  · {n > 0 ? `발견 ${n}` : "못 찾음"}
+                  {(answers[0] != null || reveal) && <span className="muted small"> ({kind})</span>}
                   {nAns > 0 && (
                     <ul className="recon-answers small">
                       {qs.map((q, qi) => {
@@ -191,12 +244,14 @@ export function ReconResult({
                     </ul>
                   )}
                 </td>
-                <td className={p.correct ? "num ok" : nAns > 0 ? "num bad" : "num muted"}>
-                  {nAns === 0
-                    ? p.observed
-                      ? "관찰함, 답 안 함"
-                      : "관찰 못 함"
-                    : `${p.correct_n ?? (p.correct ? 1 : 0)}/${p.questions_n ?? qs.length} 맞음`}
+                <td className={n === 0 ? "num bad" : p.correct ? "num ok" : nAns > 0 ? "num bad" : "num muted"}>
+                  {n === 0
+                    ? (p.t_start ?? 0) > 0
+                      ? `${Math.round(p.t_start ?? 0)}초에 일어남`
+                      : "놓침"
+                    : nAns === 0
+                      ? "답 안 함"
+                      : `${p.correct_n ?? (p.correct ? 1 : 0)}/${p.questions_n ?? qs.length} 맞음`}
                 </td>
               </tr>
             );
@@ -221,8 +276,8 @@ export function ReconResult({
         </div>
       )}
       <div className="muted small">
-        완수 조건: 경로점을 순서대로 모두 지나고, 모든 신고 지점을 관찰해 문항의 80% 이상을 맞히고, 배터리가 귀환 기준
-        아래로 내려가기 전에 출발점에 착륙.
+        완수 조건: 순찰 경로점을 순서대로 모두 지나고, 일어난 상황의 3/4 이상을 찾아(짐벌 조준점을 맞추고 F) 그 문항의
+        80% 이상을 맞히고, 오보는 3번까지, 배터리가 귀환 기준 아래로 내려가기 전에 출발점에 착륙.
       </div>
     </div>
   );

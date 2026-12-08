@@ -10,7 +10,7 @@
 | 🌲 산림 방제 (`forest`) | 사용 중 | 산비탈 소나무림(`maps/forest-pest.json`, 지형·임분·피해목은 `terrain.rs`의 `pest`) | 방제와 같은 살포 장치(`spray.rs`)에 수관 높이 = 지면 + 임분 높이, 조종자 거리·등고선 가로지름 판정, 운용 기준(`rules/forest-pest.json`) | `rules/curriculum-forest.json` 8회차(`docs/forest-pest.md`) |
 | 🥽 FPV 비행 (`fpv`) | 사용 중 | 난이도별 코스 4개(`maps/fpv-1-intro` ~ `fpv-4-adv.json`) + 편집기로 만든 내 코스 | 220mm급 FPV 쿼드(`fpv-220mm.json`, 앵글·아크로), 카메라 기울기·시야각, 게이트 통과·랩 시간·깃발 기둥·코스 데모(`fpv.rs`) | `rules/curriculum-fpv.json` 8회차 |
 | 🔍 수색·구조 (`search`) | 사용 중 | 수색 지형 4가지(`maps/search-river`·`coast`·`tidal`·`forest.json`, 높이·물·밀물·나무는 `terrain.rs`가 생성) | 400mm급 쿼드(`quad-400mm.json`), 짐벌 카메라 시야·본 곳 격자·숨은 대상·발견 보고(`search.rs`), 보조 화면·열화상 | `rules/curriculum-search.json` 8회차 |
-| 🛰 정찰·감시 (`recon`) | 사용 중 | 무작위 도심 시가지(`web/src/scenario/cityGen.ts`, 붙은 건물·큰길·골목·차량·보행자) | 경로점 통과, 112 신고 지점 관찰(건물 가림)·상황 보고 문항, 건물 충돌, 추력 기반 배터리 소모·예비량·귀환 착륙(`recon.rs`), 짐벌 보조 화면 | `rules/curriculum-recon.json` 8회차 |
+| 🛰 정찰·감시 (`recon`) | 사용 중 | 무작위 도심 시가지(`web/src/scenario/cityGen.ts`, 붙은 건물·큰길·골목·차량·보행자) | 순찰 경로점 통과, 어디서·언제 일어날지 모르는 상황을 조준점으로 발견 보고(오보·건물 가림)·상황 보고 문항, 건물 충돌, 다니는 차·보행자, 추력 기반 배터리 소모·예비량·귀환 착륙(`recon.rs`), 짐벌 보조 화면 | `rules/curriculum-recon.json` 8회차 |
 
 ## 화면
 

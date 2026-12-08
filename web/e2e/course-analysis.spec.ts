@@ -33,7 +33,7 @@ test("수색 분석: 본 면적·실종자 표와 시간 그래프", async ({ pa
   await expect(ana).toHaveCount(0);
 });
 
-test("정찰 분석: 경로점·신고 지점·배터리 그래프(귀환 기준선)", async ({ page, errors }) => {
+test("정찰 분석: 경로점·발견한 상황·배터리 그래프(귀환 기준선)", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
@@ -44,7 +44,7 @@ test("정찰 분석: 경로점·신고 지점·배터리 그래프(귀환 기준
   await page.getByRole("button", { name: "🔬 비행 분석" }).click();
   const ana = page.getByRole("dialog", { name: "정찰 분석" });
   await expect(ana).toContainText("경로점");
-  await expect(ana).toContainText("신고(관심) 지점");
+  await expect(ana).toContainText("발견한 상황");
   await expect(ana.getByRole("figure", { name: "배터리 시간 그래프" })).toContainText("귀환 기준");
 });
 

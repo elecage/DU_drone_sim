@@ -246,6 +246,9 @@ async function handle(msg: ToWorker) {
         );
         break;
       }
+      case "reconReport":
+        if (sim) post({ type: "reconReport", result: sim.recon_report() });
+        break;
       case "searchReport":
         if (sim) post({ type: "searchReport", result: sim.search_report() });
         break;

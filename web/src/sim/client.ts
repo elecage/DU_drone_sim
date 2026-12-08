@@ -16,6 +16,7 @@ export class SimClient {
   latestRecon: Float64Array | null = null;
   /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
   onReconAnswer?: (poi: number, result: number) => void;
+  onReconReport?: (result: number) => void;
   onReconStats?: (stats: import("./protocol").ReconStats | null) => void;
   onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
   onSearchTerrain?: (g: Extract<FromWorker, { type: "searchTerrain" }>) => void;
@@ -56,6 +57,7 @@ export class SimClient {
       else if (m.type === "fpvLaps") this.onFpvLaps?.(m.laps);
       else if (m.type === "searchReport") this.onSearchReport?.(m.result);
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
+      else if (m.type === "reconReport") this.onReconReport?.(m.result);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
       else if (m.type === "searchTerrain") this.onSearchTerrain?.(m);
@@ -173,6 +175,10 @@ export class SimClient {
     this.send({ type: "searchTerrain" });
   }
   /** 발견 보고(onSearchReport로 결과) */
+  /** 정찰 발견 보고(짐벌 조준점) */
+  reconReport() {
+    this.send({ type: "reconReport" });
+  }
   searchReport() {
     this.send({ type: "searchReport" });
   }

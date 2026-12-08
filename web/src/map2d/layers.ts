@@ -259,7 +259,15 @@ export function reconBounds(m: ReconMap, margin = 8): Bounds {
   );
 }
 
-export function drawRecon(ctx: CanvasRenderingContext2D, v: MapView, m: ReconMap, next: number, observed?: boolean[]) {
+/** 정찰 지도. found = 상황마다 발견했는지(발견한 것만 그림), showAll = 못 찾은 것도 그림(임무를 마친 뒤) */
+export function drawRecon(
+  ctx: CanvasRenderingContext2D,
+  v: MapView,
+  m: ReconMap,
+  next: number,
+  found?: boolean[],
+  showAll = false,
+) {
   const roadW = Math.max(2, 6 * v.scale);
   const city = (m as { city?: CityData }).city;
   if (city) {
@@ -287,7 +295,9 @@ export function drawRecon(ctx: CanvasRenderingContext2D, v: MapView, m: ReconMap
     });
   });
   m.pois.forEach((p, i) => {
-    const ok = observed?.[i];
+    const ok = found?.[i];
+    // 정찰은 상황이 어디서 일어날지 모르므로 찾은 것만(임무를 마치면 못 찾은 것도 주황으로)
+    if (!ok && !showAll) return;
     const [px, py] = v.px(p.pos[0], p.pos[1]);
     ctx.save();
     ctx.translate(px, py);

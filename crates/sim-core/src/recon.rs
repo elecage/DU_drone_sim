@@ -39,6 +39,9 @@ pub struct Poi {
     /// 보아야 할 높이(m, 지면 위): 건물에 가리는지 이 높이로 따진다
     #[serde(default = "default_poi_h")]
     pub h: f64,
+    /// 임무를 시작하고 몇 초 뒤에 일어나는지(0 = 처음부터). 그 전에는 보이지도 보고되지도 않는다
+    #[serde(default)]
+    pub t_start: f64,
 }
 
 fn default_poi_h() -> f64 {
@@ -183,9 +186,18 @@ pub fn power_w(thrusts_n: &[f64], prop_diameter_m: f64, electronics_w: f64) -> f
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnswerResult {
     Accepted = 0,
+    /// 아직 발견 보고를 하지 않은 상황
     NotObserved = 1,
     AlreadyAnswered = 2,
 }
+
+/// 발견 보고 결과(상황 번호가 아닐 때)
+pub const REPORT_FALSE: i32 = -1;
+pub const REPORT_NO_AIM: i32 = -2;
+/// 조준점 근처에 상황은 있지만 너무 멀거나 건물에 가려 알아볼 수 없음(오보로 치지 않음)
+pub const REPORT_TOO_FAR: i32 = -3;
+/// 조준점이 상황에서 이 거리(m) 안이면 그 상황을 보고한 것으로 친다
+pub const REPORT_RADIUS_M: f64 = 9.0;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PoiResult {
@@ -202,6 +214,11 @@ pub struct PoiResult {
     pub answers: Vec<Option<usize>>,
     pub correct_n: usize,
     pub questions_n: usize,
+    /// 조준해 발견 보고를 했는지, 그 시각(s, 임무 시작부터)
+    pub found: bool,
+    pub found_t: Option<f64>,
+    /// 일어난 시각(s, 임무 시작부터)
+    pub t_start: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,9 +228,12 @@ pub struct ReconStats {
     /// 경로점마다 지난 시각(s)
     pub waypoint_times: Vec<f64>,
     pub pois: Vec<PoiResult>,
-    /// 모든 문항 중 맞힌 수·문항 수
+    /// 발견한 상황들의 문항 중 맞힌 수·문항 수
     pub correct_n: usize,
     pub questions_n: usize,
+    /// 발견한 상황 수, 오보(상황이 없는 곳을 보고) 수
+    pub found_n: usize,
+    pub false_reports: u32,
     pub battery_pct: f64,
     pub used_wh: f64,
     /// 출발점 3m 안에 착륙했는지(마지막 기록, 추락은 착륙이 아님)
@@ -232,6 +252,11 @@ pub struct ReconRun {
     pub observed_s: Vec<f64>,
     /// 관심 지점마다 문항별 답
     pub answers: Vec<Vec<Option<usize>>>,
+    /// 발견 보고한 시각(s, 임무 시작부터)
+    pub found: Vec<Option<f64>>,
+    pub false_reports: u32,
+    /// 임무 시작부터 지난 시간(s)
+    pub elapsed: f64,
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
@@ -240,6 +265,8 @@ pub struct ReconRun {
 }
 
 const VIEW_EVERY: u32 = 100;
+/// 임무 완수에 허용하는 오보 수
+pub const MAX_FALSE_REPORTS: u32 = 3;
 
 impl ReconRun {
     pub fn new(map: ReconMap) -> Self {
@@ -252,6 +279,9 @@ impl ReconRun {
             wp_times: vec![],
             observed_s: vec![0.0; n],
             answers,
+            found: vec![None; n],
+            false_reports: 0,
+            elapsed: 0.0,
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
@@ -281,6 +311,7 @@ impl ReconRun {
         power_w: f64,
         dt: f64,
     ) {
+        self.elapsed += dt;
         self.used_wh += power_w * dt / 3600.0;
         if self.battery_pct() < self.map.reserve_pct {
             self.below_reserve = true;
@@ -311,6 +342,9 @@ impl ReconRun {
         }
         let range = self.detect_range();
         for (k, p) in self.map.pois.iter().enumerate() {
+            if self.elapsed < p.t_start {
+                continue;
+            }
             let target = [p.pos[0], p.pos[1], p.h];
             // 화면 안·식별 거리 안이고, 사이에 건물이 없어야 본 것으로 친다
             if camera_sees3(pos, heading_rad, self.camera, target, range)
@@ -321,10 +355,10 @@ impl ReconRun {
         }
     }
 
-    /// 관찰을 마친(식별 시간 이상) 관심 지점이면 답을 받는다. 한 번 고른 답은 바꿀 수 없다
+    /// 발견 보고한 상황이면 답을 받는다. 한 번 고른 답은 바꿀 수 없다
     /// (결과 창의 정답을 보고 고치지 못하게).
     pub fn answer(&mut self, poi: usize, q: usize, choice: usize) -> AnswerResult {
-        let Some(&seen) = self.observed_s.get(poi) else {
+        let Some(found) = self.found.get(poi) else {
             return AnswerResult::NotObserved;
         };
         let Some(slot) = self.answers[poi].get(q) else {
@@ -333,11 +367,44 @@ impl ReconRun {
         if slot.is_some() {
             return AnswerResult::AlreadyAnswered;
         }
-        if seen < self.map.observe_s {
+        if found.is_none() {
             return AnswerResult::NotObserved;
         }
         self.answers[poi][q] = Some(choice);
         AnswerResult::Accepted
+    }
+
+    /// 발견 보고: 짐벌 조준점(화면 가운데)이 일어난 상황 가까이에 있으면 그 상황을 찾은 것.
+    /// 상황 번호(이미 찾은 상황이면 그 번호 다시), 없으면 `REPORT_FALSE`(오보로 셈),
+    /// 조준점이 없으면 `REPORT_NO_AIM`, 상황은 있는데 멀거나 가려 알아볼 수 없으면 `REPORT_TOO_FAR`.
+    pub fn report(&mut self, pos: DVec3, heading_rad: f64) -> i32 {
+        let Some(aim) = self.aim(pos, heading_rad) else {
+            return REPORT_NO_AIM;
+        };
+        let range = self.detect_range();
+        let mut best: Option<(usize, f64)> = None;
+        for (k, p) in self.map.pois.iter().enumerate() {
+            if self.elapsed < p.t_start {
+                continue;
+            }
+            let d = (aim[0] - p.pos[0]).hypot(aim[1] - p.pos[1]);
+            if d <= REPORT_RADIUS_M && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((k, d));
+            }
+        }
+        let Some((k, _)) = best else {
+            self.false_reports += 1;
+            return REPORT_FALSE;
+        };
+        let p = &self.map.pois[k];
+        let target = DVec3::new(p.pos[0], p.pos[1], p.h);
+        if (target - pos).length() > range || self.map.blocked(pos, target) {
+            return REPORT_TOO_FAR;
+        }
+        if self.found[k].is_none() {
+            self.found[k] = Some(self.elapsed);
+        }
+        k as i32
     }
 
     /// 다음 경로점까지 수평 거리(m)와 높이 차(지금 - 목표, m). 모두 지났으면 None
@@ -373,14 +440,23 @@ impl ReconRun {
                     answers: self.answers[k].clone(),
                     correct_n,
                     questions_n: qs.len(),
+                    found: self.found[k].is_some(),
+                    found_t: self.found[k],
+                    t_start: p.t_start,
                 }
             })
             .collect();
         let all_wp = self.next_wp >= self.map.waypoints.len();
-        let correct_n: usize = pois.iter().map(|p| p.correct_n).sum();
-        let questions_n: usize = pois.iter().map(|p| p.questions_n).sum();
-        // 상황 보고: 문항의 80% 이상을 맞히면(문항이 하나씩이면 모두 맞혀야)
-        let all_ok = pois.iter().all(|p| p.observed) && correct_n * 5 >= questions_n * 4;
+        let found_n = pois.iter().filter(|p| p.found).count();
+        // 문항은 발견한 상황의 것만 센다(못 찾은 상황은 발견 비율로 따로 본다)
+        let correct_n: usize = pois.iter().filter(|p| p.found).map(|p| p.correct_n).sum();
+        let questions_n: usize = pois.iter().filter(|p| p.found).map(|p| p.questions_n).sum();
+        // 상황의 3/4 이상을 찾고, 찾은 상황 문항의 80% 이상을 맞히고, 오보는 3번까지
+        let n = pois.len();
+        let all_ok = found_n * 4 >= n * 3
+            && found_n > 0
+            && correct_n * 5 >= questions_n * 4
+            && self.false_reports <= MAX_FALSE_REPORTS;
         ReconStats {
             waypoints_done: self.next_wp,
             waypoints_total: self.map.waypoints.len(),
@@ -393,6 +469,8 @@ impl ReconRun {
             pois,
             correct_n,
             questions_n,
+            found_n,
+            false_reports: self.false_reports,
         }
     }
 }
@@ -515,6 +593,12 @@ mod tests {
             );
         }
         assert!(run.observed_s[0] >= map.observe_s);
+        // 보고 전에는 답을 받지 않고, 바로 아래(조준점)를 보고하면 그 지점을 찾은 것
+        assert_eq!(
+            run.answer(0, 0, map.pois[0].answer),
+            AnswerResult::NotObserved
+        );
+        assert_eq!(run.report(DVec3::new(p[0] + 1.0, p[1], 15.0), 0.0), 0);
         assert_eq!(run.answer(0, 0, map.pois[0].answer), AnswerResult::Accepted);
         // 한 번 고른 답은 바꿀 수 없다
         assert_eq!(run.answer(0, 0, 0), AnswerResult::AlreadyAnswered);
@@ -566,6 +650,7 @@ mod tests {
             ],
             kind: "traffic_accident".into(),
             h: 1.0,
+            t_start: 0.0,
         }];
         let watch = |map: &ReconMap| {
             let mut run = ReconRun::new(map.clone());
@@ -595,6 +680,8 @@ mod tests {
             "가림이 없으면 보인다: {}",
             run.observed_s[0]
         );
+        // 남쪽 20m·21m 높이에서 45° 아래 = 조준점이 지점(북쪽 20m)에 닿는다
+        assert_eq!(run.report(DVec3::new(0.0, 10.0, 21.0), 0.0), 0);
         assert_eq!(run.answer(0, 0, 1), AnswerResult::Accepted);
         assert_eq!(run.answer(0, 1, 0), AnswerResult::Accepted);
         let st = run.stats();
@@ -630,5 +717,37 @@ mod tests {
             DVec3::new(20.0, 0.0, 25.0),
             &b
         ));
+    }
+
+    /// 발견 보고: 상황이 없는 곳은 오보, 아직 일어나지 않은 상황은 보고되지 않고, 멀면 알아볼 수 없음
+    #[test]
+    fn report_needs_an_incident_at_the_crosshair() {
+        let mut map = test_map();
+        map.buildings = vec![];
+        map.pois.truncate(1);
+        map.pois[0].pos = [0.0, 30.0];
+        map.pois[0].t_start = 5.0;
+        let mut run = ReconRun::new(map);
+        run.camera = Camera {
+            pitch_deg: 45.0,
+            zoom: 2.0,
+            thermal: false,
+        };
+        let at = DVec3::new(0.0, 10.0, 21.0);
+        // 아직 일어나지 않음 → 오보
+        assert_eq!(run.report(at, 0.0), REPORT_FALSE);
+        for _ in 0..6000 {
+            run.step(0.0, at, 20.5, 0.0, true, false, 100.0, 0.001);
+        }
+        // 엉뚱한 곳(기수를 동쪽으로) → 오보
+        assert_eq!(run.report(at, std::f64::consts::FRAC_PI_2), REPORT_FALSE);
+        // 줌 1×면 식별 거리 25m < 거리 28m → 알아볼 수 없음(오보 아님)
+        run.camera.zoom = 1.0;
+        assert_eq!(run.report(at, 0.0), REPORT_TOO_FAR);
+        run.camera.zoom = 2.0;
+        assert_eq!(run.report(at, 0.0), 0);
+        let st = run.stats();
+        assert_eq!((st.found_n, st.false_reports), (1, 2));
+        assert!(st.pois[0].found_t.unwrap() >= 5.0);
     }
 }
