@@ -45,6 +45,8 @@ pub struct Sim {
     pub recon: Option<crate::recon::ReconRun>,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
+    /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
+    pub terrain_t0: f64,
 }
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
@@ -77,6 +79,7 @@ impl Sim {
             search: None,
             recon: None,
             terrain: None,
+            terrain_t0: 0.0,
         }
     }
 
@@ -171,7 +174,7 @@ impl Sim {
             out.w_cmd = [0.0; crate::physics::MAX_MOTORS];
         }
         let (gx, gy) = (self.state.position.x, self.state.position.y);
-        let t_now = self.tick as f64 * DT;
+        let t_now = self.terrain_time();
         let ground = self.ground_height(gx, gy);
         let water = self
             .terrain
@@ -197,8 +200,14 @@ impl Sim {
             &self.layout,
             obstacles,
             t_now,
-            ground,
+            water.map_or(ground, |w| w.max(ground)),
         );
+        // 내려앉은 자리에 물이 차오르면(밀물) 기체가 잠겨 추락
+        if let Some(w) = water {
+            if self.state.on_ground && !self.state.crashed && w > ground + 0.05 {
+                self.damage.submerge(&mut self.state, t_now);
+            }
+        }
         // 살포: 약액을 뿌리고 그만큼 기체가 가벼워진다
         if let Some(sp) = self.spray.as_mut() {
             let skid = self.state.position.z - self.airframe.skid_height_m;
@@ -221,7 +230,7 @@ impl Sim {
         // 수색: 카메라 시야로 본 칸·대상
         if let Some(run) = self.search.as_mut() {
             run.step_at(
-                self.tick as f64 * DT,
+                self.terrain_t0 + self.tick as f64 * DT,
                 self.state.position,
                 self.state.heading_rad(),
                 !self.state.on_ground,
@@ -279,6 +288,11 @@ impl Sim {
         self.state.position.z - self.airframe.skid_height_m
     }
 
+    /// 지형 시각(s): 밀물 수면·걷는 사람 위치에 쓰고, 리셋해도 이어진다
+    pub fn terrain_time(&self) -> f64 {
+        self.terrain_t0 + self.tick as f64 * DT
+    }
+
     /// 지면 높이(지형이 없으면 0)
     pub fn ground_height(&self, x: f64, y: f64) -> f64 {
         self.terrain.as_ref().map_or(0.0, |t| t.height(x, y))
@@ -287,7 +301,7 @@ impl Sim {
     /// 지면(물 위면 수면) 위 스키드 높이
     pub fn agl_m(&self) -> f64 {
         let (x, y) = (self.state.position.x, self.state.position.y);
-        let t = self.tick as f64 * DT;
+        let t = self.terrain_time();
         let surface = self
             .terrain
             .as_ref()

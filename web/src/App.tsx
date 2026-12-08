@@ -496,6 +496,8 @@ export default function App() {
   const [searchEnv, setSearchEnvState] = useState<SearchEnvState>({ night: false, weather: "clear", spotlight: false });
   const searchEnvRef = useRef(searchEnv);
   const [searchEnvOpen, setSearchEnvOpen] = useState(false);
+  /** 비가 오기 전 바람(비가 그치면 되돌린다) */
+  const preRainWindRef = useRef<WindSetting | null>(null);
   const [searchStats, setSearchStats] = useState<SearchStats | null>(null);
   const searchStatsRef = useRef(searchStats);
   searchStatsRef.current = searchStats;
@@ -802,8 +804,8 @@ export default function App() {
             ssr && ssr[SEARCH.aimOk] > 0.5 ? [ssr[SEARCH.aimX], ssr[SEARCH.aimY]] : null,
             ssr ? ssr[SEARCH.aimZ] : 0,
           );
-        // 밀물: 수면 높이와 물에 뜬 사람
-        scene.search?.setTime(s[STATE.t]);
+        // 밀물: 수면 높이와 물에 뜬 사람, 걷는 사람(sim-core 지형 시각)
+        if (ssr) scene.search?.setTime(ssr[SEARCH.time]);
         const rsr = live.session ? null : sim.latestRecon;
         if (scene.recon && rsr) {
           scene.recon.setAim(rsr[RECON.aimOk] > 0.5 ? [rsr[RECON.aimX], rsr[RECON.aimY]] : null);
@@ -2268,8 +2270,15 @@ export default function App() {
     };
     simRef.current?.searchEnv(v);
     sceneRef.current?.setEnvironment(v);
-    if (e.weather === "rain" && windRef.current.speed < 3)
-      setWind({ ...windRef.current, speed: 3, gust: Math.max(windRef.current.gust ?? 0, 2) });
+    // 비: 바람·돌풍을 더하고, 비가 그치면 원래 바람으로
+    if (e.weather === "rain") {
+      if (!preRainWindRef.current) preRainWindRef.current = windRef.current;
+      if (windRef.current.speed < 3)
+        setWind({ ...windRef.current, speed: 3, gust: Math.max(windRef.current.gust ?? 0, 2) });
+    } else if (preRainWindRef.current) {
+      setWind(preRainWindRef.current);
+      preRainWindRef.current = null;
+    }
     if (!opts.quiet) toastRef.current(`수색 환경: ${envLabel(e)}`, "info");
   };
   /** 수색 지형을 바꾼다(수색 중이면 그 지형 출발점으로 옮기고 새 수색) */
@@ -2710,7 +2719,7 @@ export default function App() {
             searchMapRef.current,
             searchCover ? searchSeenRef.current : null,
             searchTerrainRef.current,
-            simRef.current?.latest?.[STATE.t] ?? 0,
+            simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
           )
         }
         legend={<span className="muted">파랑 = 카메라로 본 곳</span>}

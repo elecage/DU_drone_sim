@@ -650,6 +650,32 @@ mod tests {
             .any(|e| e.kind == DamageKind::Crash && e.what == ObstacleKind::Water));
     }
 
+    /// 갯벌에 내려앉아 있으면 밀물이 차올라 잠겨 추락한다
+    #[test]
+    fn landed_drone_is_submerged_by_the_tide() {
+        use crate::damage::ObstacleKind;
+        use crate::sim::Sim;
+        let t = std::sync::Arc::new(Terrain::generate(&spec("tidal")));
+        // 처음에는 드러나 있고 나중에 잠기는 자리
+        let (x, y) = (-30..30)
+            .flat_map(|i| (20..60).map(move |j| (i as f64 * 2.0, j as f64 * 2.0)))
+            .find(|&(x, y)| t.water_at(x, y, 0.0).is_none() && t.water_at(x, y, 1300.0).is_some())
+            .expect("밀물에 잠기는 갯벌");
+        let mut sim = Sim::new(crate::airframe::test_airframe(), [x, y], 0.0);
+        sim.terrain = Some(t.clone());
+        sim.state.position.z = t.height(x, y) + sim.airframe.skid_height_m;
+        sim.step_n(100);
+        assert!(!sim.state.crashed, "아직 물이 없음");
+        sim.terrain_t0 = 1300.0;
+        sim.step_n(100);
+        assert!(sim.state.crashed);
+        assert!(sim
+            .damage
+            .events
+            .iter()
+            .any(|e| e.what == ObstacleKind::Water));
+    }
+
     #[test]
     fn crowns_hide_what_is_under_them() {
         let t = Terrain::generate(&spec("forest"));

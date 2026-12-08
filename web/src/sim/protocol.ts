@@ -427,6 +427,8 @@ export const SEARCH = {
   /** 조준점 높이(지형), 지면(물 위면 수면) 위 높이 */
   aimZ: 9,
   agl: 10,
+  /** 지형 시각(s): 밀물·걷는 사람(리셋해도 이어짐) */
+  time: 11,
 } as const;
 
 export interface SearchGridInfo {

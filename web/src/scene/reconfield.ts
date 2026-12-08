@@ -13,7 +13,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
-import { OVERLAY_LAYER } from "./searchfield";
+import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { Person, lookOf } from "./person";
@@ -330,8 +330,8 @@ export class ReconField {
     }
     // 보행자(정찰 대상 아님): 걷는 사람·서 있는 사람
     this.walkers = [
-      new Person(scene, "ped0", 3, lookOf(1), 0x10000000),
-      new Person(scene, "ped1", 2, lookOf(3), 0x10000000),
+      new Person(scene, "ped0", 3, lookOf(1), HEAT_LAYER),
+      new Person(scene, "ped1", 2, lookOf(3), HEAT_LAYER),
     ];
     this.walkers[0].root.parent = this.root;
     this.walkers[1].root.parent = this.root;

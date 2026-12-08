@@ -121,6 +121,8 @@ impl WasmSim {
             }
         });
         self.sim.terrain = terrain.clone();
+        // 새 수색: 지형 시간(밀물)을 처음부터
+        self.sim.terrain_t0 = -(self.sim.tick as f64 * DT);
         let cam = self.sim.search.as_ref().map(|r| r.camera);
         let env = self.sim.search.as_ref().map(|r| r.env).unwrap_or_default();
         let mut run = sim_core::search::SearchRun::with_terrain(map, seed as u64, terrain);
@@ -183,13 +185,13 @@ impl WasmSim {
         }
     }
 
-    /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m), 조준점 높이, 지면 위 높이]
+    /// 수색 상태: [켜짐, 커버리지(0~1), 찾은 수, 대상 수, 오보 수, 조준점 x, y, 조준점 있음, 알아볼 수 있는 거리(m), 조준점 높이, 지면 위 높이, 지형 시각(s)]
     pub fn search_state(&self) -> Vec<f64> {
         match &self.sim.search {
-            None => vec![0.0; 11],
+            None => vec![0.0; 12],
             Some(r) => {
                 let st = r.stats();
-                let t = self.sim.tick as f64 * DT;
+                let t = self.sim.terrain_time();
                 let aim = sim_core::search::aim_point_on(
                     self.sim.state.position,
                     self.sim.state.heading_rad(),
@@ -210,6 +212,8 @@ impl WasmSim {
                     // 조준점 높이, 지면(물 위면 수면) 위 높이
                     aim.map_or(0.0, |a| a[2]),
                     self.sim.agl_m(),
+                    // 지형 시각(밀물·걷는 사람)
+                    t,
                 ]
             }
         }
@@ -217,7 +221,7 @@ impl WasmSim {
 
     /// 발견 보고: 맞힌 대상 번호, 오보면 -1, 조준점이 땅에 없으면(하늘) -2
     pub fn search_report(&mut self) -> i32 {
-        let t = self.sim.tick as f64 * DT;
+        let t = self.sim.terrain_time();
         let pos = self.sim.state.position;
         let h = self.sim.state.heading_rad();
         match self.sim.search.as_mut() {
@@ -402,6 +406,7 @@ impl WasmSim {
         // 수색: 본 면적·찾은 대상은 그대로(출발점으로 옮겨 놓는 것일 뿐)
         let search = self.sim.search.take();
         let terrain = self.sim.terrain.take();
+        let terrain_t = self.sim.terrain_time();
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
@@ -423,6 +428,8 @@ impl WasmSim {
         self.sim.search = search;
         self.sim.recon = recon;
         self.sim.terrain = terrain;
+        // 리셋은 기체를 옮겨 놓는 것: 밀물·걷는 사람의 시간은 이어진다
+        self.sim.terrain_t0 = terrain_t;
         self.sim.set_wind(self.wind);
         // 리셋은 기체를 옮겨 놓는 것: 수신기는 이미 위성을 잡고 있다
         let signal = self.sim.gps.signal;
