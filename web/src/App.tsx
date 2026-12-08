@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SimClient } from "./sim/client";
 import {
   FPV,
@@ -17,7 +17,7 @@ import {
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
-import { inSiteField, planSwath, setSpraySite, site, type SprayGoal, type SpraySiteId } from "./spray/site";
+import { inSiteField, insidePoly, planSwath, setSpraySite, site, type SprayGoal, type SpraySiteId } from "./spray/site";
 import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
@@ -57,6 +57,7 @@ import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
 import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
+import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
 import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
@@ -588,6 +589,44 @@ export default function App() {
   const [sprayResult, setSprayResult] = useState(false);
   // 지금 회차의 살포 기준(회차·데모를 시작하면 정하고, 다른 연습장으로 가거나 회차 밖에서 새 작업을 하면 지운다)
   const [sprayGoal, setSprayGoal] = useState<SprayGoal | null>(null);
+  /** 방제 연습장이 바뀌면 화면을 다시 그리게(site()는 모듈 값이라) */
+  const [, setSiteVersion] = useState(0);
+  /** 다랑이 연습장: 전선 모양(지형을 받으면 계산), 가장 가까운 전선까지 거리 */
+  const wireLinesRef = useRef<{ key: unknown; lines: [number, number, number][][] }>({ key: null, lines: [] });
+  const wireDistAt = (x: number, y: number, z: number) => {
+    const map = site().map;
+    if (!map.wires?.length) return undefined;
+    const tr = searchTerrainRef.current;
+    const key = `${map.id}:${tr ? tr.info.nx : 0}`;
+    if (wireLinesRef.current.key !== key) {
+      const ground = (gx: number, gy: number) => (tr ? heightAt(tr.info, tr.heights, gx, gy) : 0);
+      wireLinesRef.current = { key, lines: wireLines(map, ground) };
+    }
+    let best = Infinity;
+    for (const ln of wireLinesRef.current.lines)
+      for (let i = 1; i < ln.length; i++) {
+        const [ax, ay, az] = ln[i - 1];
+        const [bx, by, bz] = ln[i];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const dz = bz - az;
+        const L2 = dx * dx + dy * dy + dz * dz || 1;
+        const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / L2));
+        best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y, az + dz * t - z));
+      }
+    return best;
+  };
+  const inNoSpray = (x: number, y: number) => (site().map.no_spray ?? []).some((z) => insidePoly(z.polygon, x, y));
+  /** 작업 계획에 넘길 필지·제외 구역(연습장이 바뀔 때만 새로 — 미리 보기 갱신이 되풀이되지 않게) */
+  // site()는 연습장마다 같은 객체라, 연습장이 바뀔 때만 다시 만든다
+  const curSite = site();
+  const planFieldsOfSite = useMemo(
+    () => ({
+      fields: curSite.map.fields.map((f) => f.polygon),
+      exclude: (curSite.map.no_spray ?? []).map((z) => z.polygon),
+    }),
+    [curSite],
+  );
   const sprayGoalRef = useRef<SprayGoal | null>(null);
   sprayGoalRef.current = sprayGoal;
   /** 살포 분석 창과 그 데이터(살포량 격자는 0.5초마다 온다) */
@@ -1066,6 +1105,7 @@ export default function App() {
                   Math.hypot(s[STATE.windX], s[STATE.windY]),
                   inSiteField(x, y),
                   pilotDist(x, y),
+                  { noSpray: inNoSpray(x, y) },
                 ).find((k) => k.key !== "empty");
                 warn = w?.key;
               }
@@ -1195,6 +1235,10 @@ export default function App() {
           Math.hypot(hud.windX, hud.windY),
           inSiteField(hud.x, hud.y),
           pilotDist(hud.x, hud.y),
+          {
+            noSpray: inNoSpray(hud.x, hud.y),
+            wireDist: hud.onGround ? undefined : wireDistAt(hud.x, hud.y, hud.alt + 0.5),
+          },
         )[0]
       : undefined;
   const sprayWarnRt = useRef({ last: -1e9, said: {} as Record<string, number> });
@@ -1487,6 +1531,8 @@ export default function App() {
               okRatio: sprayStats?.ok_ratio ?? 0,
               underRatio: sprayStats?.under_ratio ?? 1,
               zoneMl: (sprayStats?.zones ?? []).reduce((n, z) => n + z.liters, 0) * 1000,
+              nosprayS: sprayStats?.log.nospray_s ?? 0,
+              nearWireS: sprayStats?.log.near_wire_s ?? 0,
               calcPassed: sprayQuiz.calc,
               judgePassed: sprayQuiz.judge,
               auto: { ...autoInfo, swaps: batterySwaps },
@@ -2021,6 +2067,9 @@ export default function App() {
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
     if (sprayModeRef.current) {
+      // 회차가 정한 연습장(다랑이 등)으로, 없으면 과정의 기본 연습장으로
+      const want: SpraySiteId = w.setup.site ?? spraySiteOf(scenarioRef.current);
+      if (want !== site().id) loadSpraySite(want);
       setAutoInfo(NO_AUTO);
       setBreakPt(null);
       setBatterySwaps(0);
@@ -2135,7 +2184,10 @@ export default function App() {
       speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
         mode: "interrupt",
       });
-      startAfterBriefing(() => {
+      startAfterBriefing(async () => {
+        // 지형이 있는 연습장(산림·다랑이)은 지형을 받은 뒤에 경로를 만든다(높이가 지형을 따름)
+        for (let k = 0; k < 30 && sprayModeRef.current && site().terrain && !searchTerrainRef.current; k++)
+          await new Promise((r) => setTimeout(r, 100));
         // 앞 데모가 끝나며 제목이 지워졌을 수 있다
         setDemoTitle(title);
         // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
@@ -2415,7 +2467,23 @@ export default function App() {
   };
 
   /** 방제 실무(논)·산림 방제로: 하던 연습·데모·가이드를 멈추고 그 연습장으로 옮긴다. 기록 중에 취소하면 false */
-  const enterSpray = (id: SpraySiteId = "spray", course: ScenarioId = id): boolean => {
+  /** 방제 연습장(평지 논·산림·다랑이)을 바꿔 올린다: 시뮬레이터 살포 장치·지도, 장면, 지형(있으면) */
+  const loadSpraySite = (id: SpraySiteId) => {
+    setSpraySite(id);
+    setSiteVersion((v) => v + 1);
+    simRef.current?.sprayOn(site().mapJson, site().rulesJson, site().map.pad);
+    sceneRef.current?.enterSpray(site().map);
+    sceneRef.current?.spray?.setHeatVisible(sprayHeat);
+    // 산림·다랑이: 지형을 받아 그린다(onSearchTerrain)
+    searchTerrainRef.current = null;
+    if (site().terrain) simRef.current?.searchTerrain();
+    setSprayStats(null);
+    setSprayResult(false);
+  };
+  const enterSpray = (
+    id: SpraySiteId = "spray",
+    course: ScenarioId = id === "forest" ? "forest" : "spray",
+  ): boolean => {
     if (!finishRecordingFirst(true)) return false;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
@@ -2428,13 +2496,7 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
-    setSpraySite(id);
-    simRef.current?.sprayOn(site().mapJson, site().rulesJson, site().map.pad);
-    sceneRef.current?.enterSpray(site().map);
-    sceneRef.current?.spray?.setHeatVisible(sprayHeat);
-    // 산림: 산비탈·임분 지형을 받아 그린다(onSearchTerrain)
-    searchTerrainRef.current = null;
-    if (site().terrain) simRef.current?.searchTerrain();
+    loadSpraySite(id);
     sprayModeRef.current = true;
     setScenario(course);
     setSprayStats(null);
@@ -2497,7 +2559,20 @@ export default function App() {
     const swath = sprayCfg ? planSwath(site(), sprayCfg.swath_m, sprayCfg.ref_height_m) : 5;
     const height = (site().ops.alt_above_crop_m[0] + site().ops.alt_above_crop_m[1]) / 2;
     const speed = Math.min(site().planSpeed, Math.round(site().ops.speed_max_mps * 0.9 * 10) / 10);
-    return { field: f.polygon, cropH: f.crop_height_m, pad: site().map.pad, swath, height, speed };
+    const tr = searchTerrainRef.current;
+    const ground = (x: number, y: number) => (tr ? heightAt(tr.info, tr.heights, x, y) : 0);
+    return {
+      field: f.polygon,
+      fields: site().map.fields.map((q) => q.polygon),
+      exclude: (site().map.no_spray ?? []).map((z) => z.polygon),
+      cropH: f.crop_height_m,
+      pad: site().map.pad,
+      swath,
+      height,
+      speed,
+      ground,
+      safeAlt: site().map.safe_alt_m,
+    };
   };
 
   /** 방제 자동 비행 시작(작업 계획의 줄): 지금 자리에서 줄마다 살포하며 날고 이착륙장으로 돌아와 착륙 */
@@ -3042,6 +3117,7 @@ export default function App() {
               searchMap: sc === "search" ? searchMapRef.current.id : undefined,
               searchSeed: sc === "search" ? searchSeedRef.current : undefined,
               searchTerrainSeed: sc === "search" ? searchTerrainSeedRef.current : undefined,
+              spraySite: isSprayScenario(sc) ? site().id : undefined,
               reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
             });
@@ -3175,6 +3251,8 @@ export default function App() {
    */
   const restoreMission = async (m: MissionLog) => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // 방제: 그때의 연습장(다랑이 등). 이 기능 전 기록은 과정의 기본 연습장
+    const wantSite = isSprayScenario(m.scenario) ? (m.spraySite ?? spraySiteOf(normScenario(m.scenario))) : null;
     if (scenarioRef.current !== normScenario(m.scenario)) {
       switchScenarioRef.current(m.scenario);
       // 기체 제원·지형을 받을 때까지
@@ -3182,6 +3260,10 @@ export default function App() {
     }
     if (m.scenario === "fpv" && m.fpvCourse && JSON.stringify(m.fpvCourse) !== JSON.stringify(fpvCourseRef.current))
       chooseFpvCourse(m.fpvCourse);
+    if (wantSite && wantSite !== site().id) {
+      loadSpraySite(wantSite);
+      await wait(1200);
+    }
     // 정찰: 그때의 임무 배치(이 기능 전 기록은 기본 지도)
     if (m.scenario === "recon" && (m.reconSeed ?? 0) !== reconSeedRef.current) loadReconMission(m.reconSeed ?? 0);
     if (m.scenario === "search") {
@@ -4294,7 +4376,9 @@ export default function App() {
       {openPanel === "plan" && sprayMode && !rp && (
         <div className="panel wind-panel">
           <SprayPlanPanel
-            field={site().map.fields[0].polygon}
+            fields={planFieldsOfSite.fields}
+            exclude={planFieldsOfSite.exclude}
+            defaultDir={site().id === "terrace" ? "ew" : "ns"}
             swath={sprayPlanSwath}
             defaultSpeed={Math.min(site().planSpeed, Math.round(site().ops.speed_max_mps * 0.9 * 10) / 10)}
             speedMax={site().ops.speed_max_mps}

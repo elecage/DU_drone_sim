@@ -4,10 +4,12 @@ import paddyMapJson from "../../../maps/practice-paddy.json";
 import paddyRulesJson from "../../../rules/spray-basic.json";
 import forestMapJson from "../../../maps/forest-pest.json";
 import forestRulesJson from "../../../rules/forest-pest.json";
+import terraceMapJson from "../../../maps/terrace-paddy.json";
 import type { SprayMap } from "../scene/sprayfield";
 import type { SprayStats } from "../sim/protocol";
 
-export type SpraySiteId = "spray" | "forest";
+/** spray: 평지 논, forest: 산림(산비탈 임분), terrace: 다랑이(계단식 논)·전선 */
+export type SpraySiteId = "spray" | "forest" | "terrace";
 
 export interface SprayOps {
   wind_max_mps: number;
@@ -82,6 +84,7 @@ const make = (
 export const SPRAY_SITES: Record<SpraySiteId, SpraySite> = {
   spray: make("spray", paddyMapJson, paddyRulesJson as never, "작물", "필지", "시설하우스"),
   forest: make("forest", forestMapJson, forestRulesJson as never, "수관", "방제구역", "민감 구역"),
+  terrace: make("terrace", terraceMapJson, paddyRulesJson as never, "작물", "필지", "수로"),
 };
 
 let current: SpraySite = SPRAY_SITES.spray;

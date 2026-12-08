@@ -17,6 +17,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import { Mesh as BMesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { enu } from "./course";
 import { makePad } from "./pad";
 import { Person, lookOf } from "./person";
@@ -51,6 +52,27 @@ export interface SprayMap {
   terrain?: unknown;
   /** 자동 비행 안전 고도(스키드, m): 이착륙장 오가며 나무 위로 날 높이 */
   safe_alt_m?: number;
+  /** 살포 제외 구역(전선 아래 등) */
+  no_spray?: { id: string; name: string; polygon: [number, number][] }[];
+  /** 전선: 전봇대 a·b, 걸린 높이(지면 위 m), 가운데 처짐(m) */
+  wires?: { a: [number, number]; b: [number, number]; height_m: number; sag_m?: number }[];
+}
+
+/** 전선 꺾은선(sim-core Spray::wire_lines와 같게): [x, y, 고도] × 25 */
+export function wireLines(map: SprayMap, ground: (x: number, y: number) => number): [number, number, number][][] {
+  return (map.wires ?? []).map((w) => {
+    const za = ground(w.a[0], w.a[1]) + w.height_m;
+    const zb = ground(w.b[0], w.b[1]) + w.height_m;
+    const sag = w.sag_m ?? 1.2;
+    return Array.from({ length: 25 }, (_, k): [number, number, number] => {
+      const t = k / 24;
+      return [
+        w.a[0] + (w.b[0] - w.a[0]) * t,
+        w.a[1] + (w.b[1] - w.a[1]) * t,
+        za + (zb - za) * t - 4 * sag * t * (1 - t),
+      ];
+    });
+  });
 }
 /** 살포량 격자 정보(sim-core spray::Grid) */
 export interface SprayGridInfo {
@@ -230,6 +252,10 @@ export class SprayField {
     this.terrain = new TerrainView(this.scene, info, heights);
     this.terrain.root.parent = this.root;
     const g = (x: number, y: number) => heightAt(info, heights, x, y);
+    if (info.kind === "terrace") {
+      this.buildTerrace(info, g);
+      return;
+    }
     // 임도: 동서로 지나는 8m 폭 흙길(이착륙장·조종자 자리)
     const x0 = info.x0;
     const x1 = info.x0 + info.nx * info.cell;
@@ -265,6 +291,110 @@ export class SprayField {
   }
 
   /** 다각형을 지형 위에 얇게 깐다(2m 격자로 잘라 칸 가운데가 안에 있는 칸만) */
+  /** 다랑이(계단식 논): 단마다 평평한 논(벼), 농로·수로, 살포 제외 구역 테두리, 전봇대·전선 */
+  private buildTerrace(info: TerrainInfo, g: (x: number, y: number) => number) {
+    const { scene, map } = this;
+    const x0 = info.x0;
+    const x1 = info.x0 + info.nx * info.cell;
+    // 맨 아래 농로(이착륙장·조종자 자리)
+    this.drape(
+      "terraceRoad",
+      [
+        [x0, -6],
+        [x1, -6],
+        [x1, 2],
+        [x0, 2],
+      ],
+      new Color3(0.62, 0.58, 0.5),
+      0.05,
+    );
+    for (const z of map.zones)
+      this.drape(
+        `zone-${z.id}`,
+        z.polygon,
+        z.kind === "water" ? new Color3(0.25, 0.42, 0.55) : new Color3(0.7, 0.6, 0.35),
+        0.08,
+      );
+    // 논: 단 가운데 지면 높이에 작물 상자(단 안은 평평)
+    const rice = this.riceMaterial();
+    for (const f of map.fields) {
+      const b = bbox(f.polygon);
+      const w = b.x1 - b.x0;
+      const l = b.y1 - b.y0;
+      const h = Math.max(0.05, f.crop_height_m);
+      const base = g((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+      const crop = CreateBox(`crop-${f.id}`, { width: w, depth: l, height: h + 0.3 }, scene);
+      crop.position = enu((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, base + (h - 0.3) / 2);
+      const m = rice.clone(`rice-${f.id}`);
+      (m.diffuseTexture as Texture).uScale = w / 4;
+      (m.diffuseTexture as Texture).vScale = l / 4;
+      crop.material = m;
+      crop.receiveShadows = true;
+      crop.parent = this.root;
+    }
+    // 살포 제외 구역(전선 아래): 작물 위에 빨간 테두리
+    const red = new Color3(0.9, 0.15, 0.15);
+    for (const z of map.no_spray ?? []) {
+      const pts = [...z.polygon, z.polygon[0]].flatMap(([ax, ay], i, arr) => {
+        if (i === arr.length - 1) return [];
+        const [bx, by] = arr[i + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 1));
+        return Array.from({ length: n }, (_, k) => {
+          const x = ax + ((bx - ax) * k) / n;
+          const y = ay + ((by - ay) * k) / n;
+          const top = g(x, y) + (map.fields.find((f) => insidePoly(f.polygon, x, y))?.crop_height_m ?? 0);
+          return enu(x, y, top + 0.15);
+        });
+      });
+      pts.push(pts[0].clone());
+      const line = CreateLines(`noSpray-${z.id}`, { points: pts }, scene);
+      line.color = red;
+      line.parent = this.root;
+      line.isPickable = false;
+    }
+    // 전봇대(콘크리트)·완금, 전선 두 가닥(가늘어 잘 안 보인다 — 실제로도 그렇다)
+    const concrete = this.mat("pole", new Color3(0.62, 0.62, 0.6));
+    const steel = this.mat("crossarm", new Color3(0.3, 0.3, 0.32));
+    const poles: [number, number, number][] = [];
+    for (const w of map.wires ?? [])
+      for (const p of [w.a, w.b])
+        if (!poles.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.5)) poles.push([p[0], p[1], w.height_m]);
+    for (const [px, py, h] of poles) {
+      const gz = g(px, py);
+      const pole = CreateCylinder(
+        "powerPole",
+        { diameterTop: 0.25, diameterBottom: 0.38, height: h + 1, tessellation: 12 },
+        scene,
+      );
+      pole.position = enu(px, py, gz + (h + 1) / 2);
+      pole.material = concrete;
+      pole.parent = this.root;
+      const arm = CreateBox("crossarm", { width: 2.0, height: 0.12, depth: 0.12 }, scene);
+      arm.position = enu(px, py, gz + h);
+      arm.material = steel;
+      arm.parent = this.root;
+    }
+    for (const [k, ln] of wireLines(map, g).entries()) {
+      const [ax, ay] = ln[0];
+      const [bx, by] = ln[ln.length - 1];
+      const L = Math.hypot(bx - ax, by - ay) || 1;
+      // 완금 양끝(전선 방향에 직각으로 ±0.8m)
+      const ox = (-(by - ay) / L) * 0.8;
+      const oy = ((bx - ax) / L) * 0.8;
+      for (const s of [-1, 1]) {
+        const wl = CreateLines(
+          `wire${k}${s}`,
+          { points: ln.map(([x, y, z]) => enu(x + ox * s, y + oy * s, z)) },
+          scene,
+        );
+        wl.color = new Color3(0.12, 0.12, 0.14);
+        wl.parent = this.root;
+        wl.isPickable = false;
+      }
+    }
+    this.buildMarks(undefined, g);
+  }
+
   private drape(name: string, poly: [number, number][], color: Color3, lift: number) {
     const b = bbox(poly);
     const step = 2;

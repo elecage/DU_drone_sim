@@ -125,6 +125,30 @@ pub struct MapZone {
     pub polygon: Vec<[f64; 2]>,
 }
 
+/// 드론으로 뿌리지 않는 곳(전선 아래 등): 결과의 필지 면적에서 빼고, 여기 뿌리면 위반으로 센다
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoSpray {
+    pub id: String,
+    pub name: String,
+    pub polygon: Vec<[f64; 2]>,
+}
+
+/// 전선: 두 전봇대(a·b) 사이에 처져 걸린 줄. 전봇대 높이(지면에서 전선이 걸린 높이)와 가운데 처짐(m)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Wire {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub height_m: f64,
+    #[serde(default = "default_sag")]
+    pub sag_m: f64,
+}
+fn default_sag() -> f64 {
+    1.2
+}
+
+/// 전선에 이만큼(m, 기체 가운데 기준) 가까이 날면 '전선 접근'으로 센다
+pub const WIRE_NEAR_M: f64 = 3.0;
+
 /// 방제 실습 지도(`maps/*.json`)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SprayMap {
@@ -147,6 +171,12 @@ pub struct SprayMap {
     /// 산림 방제: 지형(산비탈·임분). 있으면 작물 높이는 지면 위 수관 높이다
     #[serde(default)]
     pub terrain: Option<crate::terrain::TerrainSpec>,
+    /// 살포 제외 구역(전선 아래 등)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_spray: Vec<NoSpray>,
+    /// 전선(전봇대 사이)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wires: Vec<Wire>,
 }
 fn default_cell() -> f64 {
     0.5
@@ -220,7 +250,12 @@ impl Grid {
             for i in 0..nx {
                 let (cx, cy) = (x0 + (i as f64 + 0.5) * cell, y0 + (j as f64 + 0.5) * cell);
                 let k = j * nx + i;
-                if let Some(f) = map.fields.iter().position(|f| inside(&f.polygon, cx, cy)) {
+                let excluded = map.no_spray.iter().any(|z| inside(&z.polygon, cx, cy));
+                if let Some(f) = map
+                    .fields
+                    .iter()
+                    .position(|f| !excluded && inside(&f.polygon, cx, cy))
+                {
                     field_of[k] = f as i16;
                 }
                 if let Some(z) = map.zones.iter().position(|z| inside(&z.polygon, cx, cy)) {
@@ -333,6 +368,12 @@ pub struct SprayLog {
     /// 배터리가 귀환 기준 아래인데 날고 있던 시간(살포와 상관없이)
     #[serde(default)]
     pub low_battery_s: f64,
+    /// 살포 제외 구역(전선 아래 등) 위에서 뿌린 시간
+    #[serde(default)]
+    pub nospray_s: f64,
+    /// 전선에 `WIRE_NEAR_M` 안으로 날았던 시간(살포와 상관없이)
+    #[serde(default)]
+    pub near_wire_s: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -503,6 +544,49 @@ impl Spray {
         self.map.fields.iter().any(|f| inside(&f.polygon, x, y))
     }
 
+    fn in_no_spray(&self, x: f64, y: f64) -> bool {
+        self.map.no_spray.iter().any(|z| inside(&z.polygon, x, y))
+    }
+
+    /// 전선마다 처진 모양을 점 24개 꺾은선으로(고도 m, 전봇대 자리 지면 + 높이, 가운데가 sag만큼 처짐)
+    pub fn wire_lines(&self) -> Vec<Vec<DVec3>> {
+        self.map
+            .wires
+            .iter()
+            .map(|w| {
+                let za = self.ground_at(w.a[0], w.a[1]) + w.height_m;
+                let zb = self.ground_at(w.b[0], w.b[1]) + w.height_m;
+                (0..=24)
+                    .map(|k| {
+                        let t = k as f64 / 24.0;
+                        DVec3::new(
+                            w.a[0] + (w.b[0] - w.a[0]) * t,
+                            w.a[1] + (w.b[1] - w.a[1]) * t,
+                            za + (zb - za) * t - 4.0 * w.sag_m * t * (1.0 - t),
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// 가장 가까운 전선까지 거리(m). 전선이 없으면 무한대
+    pub fn wire_distance(&self, p: DVec3) -> f64 {
+        if self.map.wires.is_empty() {
+            return f64::INFINITY;
+        }
+        let mut best = f64::INFINITY;
+        for line in self.wire_lines() {
+            for w in line.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let ab = b - a;
+                let t = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+                best = best.min((a + ab * t - p).length());
+            }
+        }
+        best
+    }
+
     /// 한 스텝(1ms). `skid_alt`: 스키드 바닥 고도(m), `wind`: 지금 바람(m/s)
     #[allow(clippy::too_many_arguments)]
     pub fn step(
@@ -526,6 +610,11 @@ impl Spray {
         let linked_stop = self.speed_link && speed < ops.stop_speed_mps;
         self.flowing = self.on && armed && !on_ground && self.liquid_l > 0.0 && !linked_stop;
 
+        // 전선 접근(날고 있으면 살포와 상관없이)
+        if !on_ground && !self.map.wires.is_empty() && self.wire_distance(pos) < WIRE_NEAR_M {
+            self.log.near_wire_s += dt;
+        }
+
         // 선회 각속도(도/s)
         let turn = self
             .last_heading
@@ -544,8 +633,12 @@ impl Spray {
             self.sprayed_l += v;
             self.pending_l += v;
             // 운용 기준(살포하는 동안만 센다)
-            let outside = !self.in_field(pos.x, pos.y);
+            let nospray = self.in_no_spray(pos.x, pos.y);
+            let outside = !nospray && !self.in_field(pos.x, pos.y);
             let lg = &mut self.log;
+            if nospray {
+                lg.nospray_s += dt;
+            }
             lg.spraying_s += dt;
             if self.height_above_crop < ops.alt_above_crop_m[0] {
                 lg.alt_low_s += dt;
@@ -755,6 +848,20 @@ pub fn test_forest() -> Spray {
         map.terrain.as_ref().unwrap(),
     ));
     s = Spray::new(s.cfg, map, rules, s.dry_mass_kg + s.cfg.tank_l);
+    s.terrain = Some(t);
+    s
+}
+
+/// 다랑이(계단식 논)·전선 연습장과 같은 10L 기체
+#[cfg(test)]
+pub fn test_terrace() -> Spray {
+    let map = SprayMap::from_json(include_str!("../../../maps/terrace-paddy.json")).unwrap();
+    let rules = SprayRules::from_json(include_str!("../../../rules/spray-basic.json")).unwrap();
+    let s = test_spray();
+    let t = std::sync::Arc::new(crate::terrain::Terrain::generate(
+        map.terrain.as_ref().unwrap(),
+    ));
+    let mut s = Spray::new(s.cfg, map, rules, s.dry_mass_kg + s.cfg.tank_l);
     s.terrain = Some(t);
     s
 }
@@ -1107,5 +1214,64 @@ mod tests {
         assert!(st.ok_ratio >= 0.75, "적정 {}", st.ok_ratio);
         assert!(st.under_ratio <= 0.08, "미살포 {}", st.under_ratio);
         assert!(st.sprayed_l < 10.0, "한 탱크 안: {}", st.sprayed_l);
+    }
+
+    /// 다랑이: 단마다 1.6m씩 높고 단 안은 평평. 전선 아래 제외 구역은 필지 면적에서 빠지고, 뿌리면 위반으로 센다
+    #[test]
+    fn terraces_step_up_and_no_spray_strip_is_excluded() {
+        let mut s = test_terrace();
+        for k in 0..5 {
+            let y = 6.0 + 11.0 * k as f64 + 5.5;
+            let top = s.crop_height_at(0.0, y);
+            let want = 1.6 * (k + 1) as f64 + 0.8;
+            assert!(
+                (top - want).abs() < 0.15,
+                "{}단: {top:.2} (기대 {want:.2})",
+                k + 1
+            );
+            // 단 안은 평평(동서·남북 3m 사이 0.1m 안)
+            assert!((s.crop_height_at(-15.0, y - 3.0) - top).abs() < 0.1);
+        }
+        // 필지 면적: 5단 × 50m × 9.2m에서 전선 아래(11m 폭) 빼고
+        let st = s.stats();
+        let want = 5.0 * 9.2 * (50.0 - 11.0);
+        assert!(
+            (st.field_area_m2 - want).abs() < 80.0,
+            "{} vs {want}",
+            st.field_area_m2
+        );
+        // 1단 논을 동서로 가로질러 뿌리면 전선 아래를 지나는 동안 제외 구역 살포로 센다
+        s.fill(10.0);
+        s.on = true;
+        let y = 11.5;
+        let alt = s.crop_height_at(0.0, y) + 2.5;
+        fly_line(
+            &mut s,
+            DVec2::new(-20.0, y),
+            DVec2::new(24.0, y),
+            alt,
+            4.0,
+            DVec3::ZERO,
+        );
+        let lg = s.stats().log;
+        assert!(lg.nospray_s > 2.0 && lg.nospray_s < 3.0, "{lg:?}");
+        assert!(lg.outside_s < 0.1, "제외 구역은 필지 밖이 아니다: {lg:?}");
+        // 전선(높이 12m)에서 멀리 날았으니 전선 접근은 0
+        assert_eq!(lg.near_wire_s, 0.0);
+        // 전선 높이 가까이로 올라가 날면 전선 접근(전선이 지나는 y=20 근처의 전선 높이)
+        let wire_z = s.wire_lines()[0]
+            .iter()
+            .min_by(|a, b| (a.y - 20.0).abs().total_cmp(&(b.y - 20.0).abs()))
+            .unwrap()
+            .z;
+        fly_line(
+            &mut s,
+            DVec2::new(10.0, 20.0),
+            DVec2::new(24.0, 20.0),
+            wire_z - 2.0,
+            2.0,
+            DVec3::ZERO,
+        );
+        assert!(s.stats().log.near_wire_s > 1.0);
     }
 }

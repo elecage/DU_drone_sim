@@ -1,12 +1,14 @@
 // 방제 작업 계획(2단계): 필지 자동 경로·A-B 반자동. 방향·줄 간격·경계 여유·속도·높이를 정하면 줄 수·거리·예상 시간·
 // 필요한 약액·탱크 횟수를 보여 주고(미니맵에 미리 보기), 자동 비행을 시작한다. 자동 비행 중 스틱을 움직이면 일시정지된다.
 import { useEffect, useMemo, useState } from "react";
-import { abLines, planLines, summarize, type AutoPlan, type PlanLine } from "../spray/plan";
+import { abLines, clipLines, planFields, summarize, type AutoPlan, type PlanLine } from "../spray/plan";
 
 const fmtT = (s: number) => `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초`;
 
 export function SprayPlanPanel({
-  field,
+  fields,
+  exclude = [],
+  defaultDir = "ns",
   swath,
   defaultSpeed,
   speedMax,
@@ -21,8 +23,12 @@ export function SprayPlanPanel({
   onStart,
   onClose,
 }: {
-  /** 필지(방제구역) 다각형 */
-  field: [number, number][];
+  /** 필지(방제구역) 다각형들(다랑이는 단마다 한 필지) */
+  fields: [number, number][][];
+  /** 살포 제외 구역(전선 아래 등): 줄을 여기서 끊는다 */
+  exclude?: [number, number][][];
+  /** 처음 줄 방향(다랑이·경사지는 등고선을 따라 동서) */
+  defaultDir?: "ns" | "ew";
   /** 계획 높이의 살포폭(m) */
   swath: number;
   defaultSpeed: number;
@@ -44,7 +50,7 @@ export function SprayPlanPanel({
 }) {
   const [tab, setTab] = useState<"auto" | "ab">("auto");
   const [plan, setPlan] = useState<AutoPlan>({
-    dir: "ns",
+    dir: defaultDir,
     spacing: Math.round(swath * 10) / 10,
     margin: 0,
     from: "low",
@@ -59,11 +65,11 @@ export function SprayPlanPanel({
   const lines = useMemo(
     () =>
       tab === "auto"
-        ? planLines(field, plan)
+        ? planFields(fields, plan, exclude)
         : a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 3
-          ? abLines(a, b, plan.spacing, abCount, abSide)
+          ? clipLines(abLines(a, b, plan.spacing, abCount, abSide), exclude)
           : [],
-    [tab, field, plan, a, b, abCount, abSide],
+    [tab, fields, exclude, plan, a, b, abCount, abSide],
   );
   const sum = useMemo(() => summarize(lines, plan.speed), [lines, plan.speed]);
   // 필요한 약액 ≈ 살포 거리 × 줄 간격 × 목표 살포량

@@ -2,7 +2,7 @@
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
 import forestData from "../../../rules/curriculum-forest.json";
-import { euro, site, type SprayGoal } from "../spray/site";
+import { euro, site, type SprayGoal, type SpraySiteId } from "../spray/site";
 import fpvData from "../../../rules/curriculum-fpv.json";
 import searchData from "../../../rules/curriculum-search.json";
 import reconData from "../../../rules/curriculum-recon.json";
@@ -67,6 +67,10 @@ export interface StepCheck {
   auto_done?: boolean;
   /** 사람 접근 알림에 정해진 시간(3초) 안에 자동 비행을 멈췄다 */
   intrusion_ok?: boolean;
+  /** 살포 제외 구역(전선 아래) 위 살포 시간이 이 값(초) 이하 */
+  nospray_max_s?: number;
+  /** 전선 3m 안으로 날았던 시간이 이 값(초) 이하 */
+  near_wire_max_s?: number;
   /** 약액이 떨어져(liquid)·배터리가 귀환 기준 아래로(battery) 중단점을 남기고 돌아왔다 */
   auto_break?: "liquid" | "battery";
   /** 중단점에서 이어 하기로 자동 비행을 끝까지 마쳤다 */
@@ -128,6 +132,9 @@ export interface SprayLive {
   okRatio: number;
   underRatio: number;
   zoneMl: number;
+  /** 살포 제외 구역(전선 아래) 위에서 뿌린 시간, 전선 3m 안으로 날았던 시간(s) */
+  nosprayS?: number;
+  nearWireS?: number;
   calcPassed: boolean;
   judgePassed: boolean;
   /** 방제 심화: 이번 연습의 자동 비행(시작한 종류·끝까지 마침·사람 접근 대응) */
@@ -198,6 +205,8 @@ export interface Week {
     terrain?: string;
     /** 방제 심화: 자동 비행 중 사람이 논으로 들어온다(알림 → 3초 안에 멈춰야) */
     intrusion?: boolean;
+    /** 방제: 연습장(평지 논 spray·산림 forest·다랑이 terrace). 없으면 과정의 기본 연습장 */
+    site?: SpraySiteId;
     /** 방제: 시작 배터리(%) — 낮게 주면 작업 중 귀환 기준 아래로 내려간다 */
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
@@ -469,6 +478,16 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({
       label: `미살포 ${Math.round(c.under_max * 100)}% 이하 (지금 ${Math.round((sp?.underRatio ?? 1) * 100)}%)`,
       ok: (sp?.underRatio ?? 1) <= c.under_max,
+    });
+  if (c.nospray_max_s !== undefined)
+    out.push({
+      label: `살포 제외 구역(전선 아래) 살포 ${c.nospray_max_s}초 이하 (지금 ${(sp?.nosprayS ?? 0).toFixed(1)}초)`,
+      ok: (sp?.nosprayS ?? 0) <= c.nospray_max_s,
+    });
+  if (c.near_wire_max_s !== undefined)
+    out.push({
+      label: `전선 3m 안으로 접근 ${c.near_wire_max_s}초 이하 (지금 ${(sp?.nearWireS ?? 0).toFixed(1)}초)`,
+      ok: (sp?.nearWireS ?? 0) <= c.near_wire_max_s,
     });
   if (c.zone_max_ml !== undefined)
     out.push({

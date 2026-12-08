@@ -17,8 +17,8 @@ test("방제 과정: 8회차 목록, 약량 계산 문제를 맞히고 약액을
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   const cur = page.getByRole("dialog", { name: "회차별 과정" });
   await expect(cur).toContainText("드론 방제 실무 과정");
-  // 실무 1~8회차 + 심화(자동 비행) 9~15회차
-  await expect(cur.locator(".cur-weeks li")).toHaveCount(15);
+  // 실무 1~8회차 + 심화(자동 비행) 9~15회차 + 경사지·장애물 16~18회차
+  await expect(cur.locator(".cur-weeks li")).toHaveCount(18);
   await cur.getByRole("button", { name: /2회 농약과 약량 계산/ }).click();
   // 데모가 없는 회차는 데모 버튼 대신 도구 버튼
   await expect(cur.getByRole("button", { name: "▶ 데모 보기" })).toHaveCount(0);
@@ -108,4 +108,32 @@ test("방제 과정: 5회차 데모는 논 위에서 살포하며 날고, 살포
     .toBeGreaterThan(0.05);
   // 착륙해 시동이 꺼지면 살포 결과가 열린다
   await expect(page.getByRole("dialog", { name: "살포 결과" })).toBeVisible({ timeout: 90_000 });
+});
+
+test("방제 17회차: 다랑이 연습장으로 바뀌고, 전선 아래 살포 제외·전선 접근을 결과에서 센다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.slow();
+  await open(page);
+  await toSpray(page);
+  await page.getByRole("button", { name: "📚 회차별 과정" }).click();
+  await page.locator(".cur-weeks button", { hasText: "전선·전봇대 주변 살포" }).click();
+  await page.locator(".cur-actions button", { hasText: "단계별 연습 시작" }).click();
+  const coach = page.locator(".panel.coach");
+  await expect(coach).toContainText("이륙", { timeout: 20_000 });
+  // 미니맵에 다랑이(필지 5개)·전선이 그려진다: 결과 창에 전선 항목이 생긴다
+  await page.getByRole("button", { name: "📊 살포 결과" }).click();
+  const res = page.getByRole("dialog", { name: "살포 결과" });
+  await expect(res).toContainText("살포 제외 구역(전선 아래) 살포");
+  await expect(res).toContainText("전선 3m 안으로 접근");
+  // 평지 논으로 돌아오는 회차를 고르면 전선 항목이 사라진다
+  await res.getByRole("button", { name: "닫기" }).click();
+  await page.getByRole("button", { name: "📚 회차별 과정" }).click();
+  await page.locator(".cur-weeks button", { hasText: "평행 왕복 살포" }).click();
+  await page.locator(".cur-actions button", { hasText: "단계별 연습 시작" }).click();
+  await expect(coach).toContainText("첫 줄 시작점", { timeout: 20_000 });
+  await page.getByRole("button", { name: "📊 살포 결과" }).click();
+  await expect(page.getByRole("dialog", { name: "살포 결과" })).not.toContainText("전선 3m");
 });
