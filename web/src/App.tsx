@@ -1622,6 +1622,9 @@ export default function App() {
       if (searchModeRef.current && opts.fresh) {
         searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
         searchTargetsKey.current = "";
+        // 지난 자리의 수색 기록은 버린다(데모가 옛 자리로 가지 않게)
+        setSearchStats(null);
+        searchStatsRef.current = null;
         simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
         simRef.current?.searchCamera(45, 1);
         sceneRef.current?.search?.reveal(null);
@@ -1684,6 +1687,8 @@ export default function App() {
     }
     const title = `${w.week}회차 데모 · ${w.title}`;
     setDemoTitle(title);
+    // 수색 데모는 지금 실종자 자리로 보고한다: 안내를 듣는 동안 수색 기록을 새로 받아 둔다
+    if (searchModeRef.current) simRef.current?.searchGrid();
     const start = () => {
       speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
         mode: "interrupt",
@@ -1692,6 +1697,15 @@ export default function App() {
         // 앞 데모가 끝나며 제목이 지워졌을 수 있다
         setDemoTitle(title);
         // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
+        const wantReports = (w.demo as { op?: string; reports?: number }[]).reduce(
+          (n, op) => (op.op === "search_demo" ? Math.max(n, op.reports ?? 0) : n),
+          0,
+        );
+        if (searchModeRef.current && wantReports > (searchStatsRef.current?.targets.length ?? 0))
+          toastRef.current(
+            "실종자 자리를 아직 받지 못해 발견 보고 장면을 건너뜁니다 — 잠시 뒤 다시 눌러 보세요",
+            "warn",
+          );
         const ops = expandDemo(w.demo, {
           search: searchModeRef.current
             ? { map: SEARCH_MAP, targets: (searchStatsRef.current?.targets ?? []).map((t) => t.pos) }

@@ -73,7 +73,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -128,7 +129,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -183,7 +185,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -243,7 +246,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -298,7 +302,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -349,7 +354,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],
@@ -404,7 +410,8 @@
             ],
             "r": 3.0,
             "airborne": false,
-            "armed": false
+            "armed": false,
+            "xy_label": "출발점"
           }
         }
       ],

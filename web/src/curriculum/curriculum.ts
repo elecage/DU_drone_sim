@@ -38,6 +38,8 @@ export interface StepCheck {
   // ── 방제 과정(방제 연습장 좌표·살포 상태) ──
   /** 이 좌표(방제 연습장 ENU m)에서 r 안 */
   xy?: [number, number];
+  /** xy 지점 이름(없으면 "목표 지점") */
+  xy_label?: string;
   /** 탱크 약액(L) 이상 */
   liquid_min?: number;
   /** 살포 스위치 켜짐/꺼짐 */
@@ -357,8 +359,7 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({ label: `속도 ${c.speed_max}m/s 이하 (지금 ${s.speed.toFixed(1)})`, ok: s.speed <= c.speed_max });
   if (c.xy) {
     const d = Math.hypot(s.x - c.xy[0], s.y - c.xy[1]);
-    const name =
-      c.xy[0] === 0 && c.xy[1] === -2 ? "이착륙장" : c.xy[0] === 0 && c.xy[1] === -4 ? "출발 패드" : "목표 지점";
+    const name = c.xy_label ?? "목표 지점";
     out.push({ label: `${name} ${r}m 안 (지금 ${d.toFixed(1)}m)`, ok: d <= r });
   }
   if (c.in_field) out.push({ label: "논(필지) 위", ok: !!sp?.inField });
