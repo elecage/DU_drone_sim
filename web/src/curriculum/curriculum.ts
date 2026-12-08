@@ -1,6 +1,7 @@
 // 회차별 커리큘럼(rules/curriculum-1jong.json): 형식, 연습 단계 확인, 음성 안내.
 import data from "../../../rules/curriculum-1jong.json";
 import sprayData from "../../../rules/curriculum-spray.json";
+import fpvData from "../../../rules/curriculum-fpv.json";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
 import type { ExamVariant } from "../sim/variant";
@@ -52,6 +53,15 @@ export interface StepCheck {
   /** 약량 계산 문제·작업 판단 시나리오를 모두 맞혔다 */
   calc?: boolean;
   judge?: boolean;
+  // ── FPV 과정 ──
+  /** 시점(FPV 고글 화면) */
+  view?: "fpv";
+  /** 아크로 모드 켜짐/꺼짐 */
+  acro?: boolean;
+  /** 이번 비행에서 순서대로 지난 게이트 수(출발 게이트 포함) 이상 */
+  fpv_gates_min?: number;
+  /** 마친 랩 수 이상 */
+  fpv_laps_min?: number;
 }
 
 /** 회차·단계가 따르는 코스 방향 종류(🧭) */
@@ -79,6 +89,14 @@ export interface SprayLive {
   judgePassed: boolean;
 }
 
+/** FPV 과정 단계 확인에 쓰는 상태 */
+export interface FpvLive {
+  view: string;
+  acro: boolean;
+  laps: number;
+  gatesPassed: number;
+}
+
 export interface Week {
   week: number;
   id: string;
@@ -94,6 +112,9 @@ export interface Week {
     /** 방제: 시작할 때 탱크 약액(L), 속도 연동 유량 */
     liquid?: number;
     speed_link?: boolean;
+    /** FPV: 코스 id(fpv/courses.ts), 아크로로 시작 */
+    course?: string;
+    acro?: boolean;
   };
   /** 회차 창에 여는 도구: 약량 계산기, 작업 판단 시나리오 */
   tool?: "calc" | "judge";
@@ -193,9 +214,15 @@ export interface Course {
 export const curriculum = { course: "ts-1jong", ...(data as unknown as Omit<Course, "course">) } as Course;
 /** 방제 실무 과정(rules/curriculum-spray.json) */
 export const sprayCurriculum = sprayData as unknown as Course;
+/** FPV 비행 과정(rules/curriculum-fpv.json) */
+export const fpvCurriculum = fpvData as unknown as Course;
 /** 회차 id → 과정 id(진도 저장용) */
 export const courseOfWeek = (weekId: string) =>
-  sprayCurriculum.weeks.some((w) => w.id === weekId) ? sprayCurriculum.course : curriculum.course;
+  sprayCurriculum.weeks.some((w) => w.id === weekId)
+    ? sprayCurriculum.course
+    : fpvCurriculum.weeks.some((w) => w.id === weekId)
+      ? fpvCurriculum.course
+      : curriculum.course;
 
 /** 단계 확인에 쓰는 지금 상태 */
 export interface LiveState {
@@ -212,6 +239,8 @@ export interface LiveState {
   inspected: boolean;
   /** 방제 과정이면 살포 상태 */
   spray?: SprayLive;
+  /** FPV 과정이면 시점·모드·게이트·랩 */
+  fpv?: FpvLive;
 }
 
 export interface CheckItem {
@@ -278,7 +307,8 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({ label: `속도 ${c.speed_max}m/s 이하 (지금 ${s.speed.toFixed(1)})`, ok: s.speed <= c.speed_max });
   if (c.xy) {
     const d = Math.hypot(s.x - c.xy[0], s.y - c.xy[1]);
-    const name = c.xy[0] === 0 && c.xy[1] === -2 ? "이착륙장" : "목표 지점";
+    const name =
+      c.xy[0] === 0 && c.xy[1] === -2 ? "이착륙장" : c.xy[0] === 0 && c.xy[1] === -4 ? "출발 패드" : "목표 지점";
     out.push({ label: `${name} ${r}m 안 (지금 ${d.toFixed(1)}m)`, ok: d <= r });
   }
   if (c.in_field) out.push({ label: "논(필지) 위", ok: !!sp?.inField });
@@ -310,6 +340,19 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({
       label: `시설하우스로 날아간 양 ${c.zone_max_ml}mL 이하 (지금 ${Math.round(sp?.zoneMl ?? 0)}mL)`,
       ok: (sp?.zoneMl ?? 0) <= c.zone_max_ml,
+    });
+  const fp = s.fpv;
+  if (c.view === "fpv") out.push({ label: "FPV(고글) 시점", ok: fp?.view === "fpv" });
+  if (c.acro !== undefined) out.push({ label: c.acro ? "아크로 모드" : "앵글 모드", ok: !!fp && fp.acro === c.acro });
+  if (c.fpv_gates_min !== undefined)
+    out.push({
+      label: `게이트 ${c.fpv_gates_min}개 순서대로 통과 (지금 ${fp?.gatesPassed ?? 0})`,
+      ok: (fp?.gatesPassed ?? 0) >= c.fpv_gates_min,
+    });
+  if (c.fpv_laps_min !== undefined)
+    out.push({
+      label: `${c.fpv_laps_min}랩 완주 (지금 ${fp?.laps ?? 0}랩)`,
+      ok: (fp?.laps ?? 0) >= c.fpv_laps_min,
     });
   return out;
 }

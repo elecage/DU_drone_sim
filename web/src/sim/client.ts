@@ -165,6 +165,10 @@ export class SimClient {
   searchGrid() {
     this.send({ type: "searchGrid" });
   }
+  /** FPV 코스 전체 데모(자동 조종, laps바퀴, speed m/s) */
+  fpvDemo(courseJson: string, laps: number, speed: number) {
+    this.send({ type: "fpvDemo", courseJson, laps, speed });
+  }
   /** 랩 기록을 요청한다(onFpvLaps로 온다) */
   fpvLaps() {
     this.send({ type: "fpvLaps" });

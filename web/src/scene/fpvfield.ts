@@ -5,7 +5,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
@@ -22,6 +22,11 @@ export interface FpvGate {
 export interface FpvCourse {
   id: string;
   title: string;
+  /** 난이도(입문·초급·중급·고급·내 코스)와 설명 */
+  level?: string;
+  description?: string;
+  /** 깃발 기둥(장애물): [x, y, 반지름, 높이] */
+  poles?: [number, number, number, number][];
   pilot: [number, number];
   start: [number, number];
   start_heading_deg?: number;
@@ -105,6 +110,27 @@ export class FpvField {
       lm.specularColor = Color3.Black();
       label.material = lm;
       this.frames.push(parts);
+    });
+
+    // 깃발 기둥(장애물, 충돌 반지름과 같은 굵기): 흰 기둥 + 빨간 띠 + 위 깃발
+    const poleM = mat("flagPole", new Color3(0.92, 0.92, 0.92));
+    const redM = mat("flagRed", new Color3(0.9, 0.12, 0.12), 0.2);
+    (course.poles ?? []).forEach(([x, y, r, h], i) => {
+      const pole = CreateCylinder(`flagPole${i}`, { diameter: Math.max(0.05, 2 * r), height: h }, scene);
+      pole.position = enu(x, y, h / 2);
+      pole.material = poleM;
+      pole.parent = this.root;
+      shadows?.addShadowCaster(pole, false);
+      for (const f of [0.35, 0.65]) {
+        const band = CreateCylinder(`flagBand${i}`, { diameter: Math.max(0.06, 2 * r) + 0.01, height: 0.15 }, scene);
+        band.position = enu(x, y, h * f);
+        band.material = redM;
+        band.parent = this.root;
+      }
+      const flag = CreatePlane(`flag${i}`, { width: 0.6, height: 0.4, sideOrientation: Mesh.DOUBLESIDE }, scene);
+      flag.position = enu(x + 0.3, y, h - 0.25);
+      flag.material = redM;
+      flag.parent = this.root;
     });
 
     // 출발 패드
