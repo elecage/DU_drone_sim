@@ -185,6 +185,11 @@ impl Damage {
         });
     }
 
+    /// 앉아 있는 자리에 물이 차올라 잠김(밀물): 추락
+    pub fn submerge(&mut self, s: &mut BodyState, t: f64) {
+        self.crash(s, t, ObstacleKind::Water, 0.0);
+    }
+
     fn crash(&mut self, s: &mut BodyState, t: f64, what: ObstacleKind, speed: f64) {
         if s.crashed {
             return;

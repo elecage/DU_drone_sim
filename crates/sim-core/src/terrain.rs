@@ -205,7 +205,10 @@ impl Terrain {
         let kind = spec.kind.as_str();
         let (sx, sy) = (spec.start[0], spec.start[1]);
         // 강 물길 가운데 x(y에 따라 굽이침)
-        let river_x = |y: f64| 18.0 * ((y - sy) / 70.0).sin() + 6.0 * noise(seed + 7, 0.0, y, 40.0);
+        // 강은 출발점 동쪽 35m쯤을 굽이쳐 흐른다(출발점은 둔치)
+        let river_x = |y: f64| {
+            sx + 35.0 + 18.0 * ((y - sy) / 70.0).sin() + 6.0 * noise(seed + 7, 0.0, y, 40.0)
+        };
         let raw = |x: f64, y: f64| -> f64 {
             match kind {
                 "forest" => {
@@ -585,6 +588,22 @@ mod tests {
             .filter(|x| r.water_at(*x as f64 * 2.0, 100.0, 0.0).is_some())
             .count();
         assert!(wet > 5 && wet < 30, "강폭(칸) {wet}");
+        // 모든 지형에서 출발점 둘레(10m)는 마른 땅
+        for k in ["forest", "coast", "tidal", "river"] {
+            let t = Terrain::generate(&spec(k));
+            for (dx, dy) in [
+                (0.0, 0.0),
+                (10.0, 0.0),
+                (-10.0, 0.0),
+                (0.0, 10.0),
+                (0.0, -10.0),
+            ] {
+                assert!(
+                    t.water_at(dx, -2.0 + dy, 1300.0).is_none(),
+                    "{k}: 출발점 둘레 물 ({dx},{dy})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -648,6 +667,32 @@ mod tests {
             .events
             .iter()
             .any(|e| e.kind == DamageKind::Crash && e.what == ObstacleKind::Water));
+    }
+
+    /// 갯벌에 내려앉아 있으면 밀물이 차올라 잠겨 추락한다
+    #[test]
+    fn landed_drone_is_submerged_by_the_tide() {
+        use crate::damage::ObstacleKind;
+        use crate::sim::Sim;
+        let t = std::sync::Arc::new(Terrain::generate(&spec("tidal")));
+        // 처음에는 드러나 있고 나중에 잠기는 자리
+        let (x, y) = (-30..30)
+            .flat_map(|i| (20..60).map(move |j| (i as f64 * 2.0, j as f64 * 2.0)))
+            .find(|&(x, y)| t.water_at(x, y, 0.0).is_none() && t.water_at(x, y, 1300.0).is_some())
+            .expect("밀물에 잠기는 갯벌");
+        let mut sim = Sim::new(crate::airframe::test_airframe(), [x, y], 0.0);
+        sim.terrain = Some(t.clone());
+        sim.state.position.z = t.height(x, y) + sim.airframe.skid_height_m;
+        sim.step_n(100);
+        assert!(!sim.state.crashed, "아직 물이 없음");
+        sim.terrain_t0 = 1300.0;
+        sim.step_n(100);
+        assert!(sim.state.crashed);
+        assert!(sim
+            .damage
+            .events
+            .iter()
+            .any(|e| e.what == ObstacleKind::Water));
     }
 
     #[test]

@@ -1881,6 +1881,7 @@ tr.comment-row td {
   transform: translateX(-50%);
   display: flex;
   gap: 16px;
+  white-space: nowrap;
   padding: 4px 12px;
   border-radius: 6px;
   background: rgba(20, 24, 28, 0.72);

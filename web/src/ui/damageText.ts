@@ -11,6 +11,7 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   tree: "나무",
   building: "건물",
   flag: "깃발 기둥",
+  water: "물",
 };
 
 /** 받침(을/를, 과/와)을 고른다 */

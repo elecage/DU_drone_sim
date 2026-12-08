@@ -66,7 +66,8 @@ export const MAX_MOTORS = 8;
 export const STATE_LEN = 60;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
-export type ObstacleKind = "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag";
+export type ObstacleKind =
+  "ground" | "cone" | "pole" | "windsock" | "person" | "gate" | "tree" | "building" | "flag" | "water";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;
@@ -386,6 +387,11 @@ export const RECON = {
   aimY: 7,
   aimOk: 8,
   detectRange: 9,
+  /** 다음 경로점까지 수평 거리(-1 = 모두 지남), 높이 차(지금 - 목표), 허용 반지름, 허용 높이(±) */
+  wpDist: 10,
+  wpDz: 11,
+  wpRadius: 12,
+  wpAltTol: 13,
 } as const;
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */
@@ -422,6 +428,8 @@ export const SEARCH = {
   /** 조준점 높이(지형), 지면(물 위면 수면) 위 높이 */
   aimZ: 9,
   agl: 10,
+  /** 지형 시각(s): 밀물·걷는 사람(리셋해도 이어짐) */
+  time: 11,
 } as const;
 
 export interface SearchGridInfo {

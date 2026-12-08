@@ -31,6 +31,9 @@ pub struct ReconMap {
     pub waypoints: Vec<[f64; 3]>,
     #[serde(default = "default_wp_radius")]
     pub waypoint_radius_m: f64,
+    /// 경로점 높이 허용(±m)
+    #[serde(default = "default_wp_alt_tol")]
+    pub waypoint_alt_tol_m: f64,
     pub pois: Vec<Poi>,
     /// 건물: [x, y, 가로, 세로, 높이] (충돌은 원기둥으로 어림)
     #[serde(default)]
@@ -50,7 +53,10 @@ pub struct ReconMap {
 }
 
 fn default_wp_radius() -> f64 {
-    6.0
+    8.0
+}
+fn default_wp_alt_tol() -> f64 {
+    5.0
 }
 fn default_reserve() -> f64 {
     20.0
@@ -191,7 +197,9 @@ impl ReconRun {
             self.landed_home = false;
             if let Some(w) = self.map.waypoints.get(self.next_wp) {
                 let d = (pos.x - w[0]).hypot(pos.y - w[1]);
-                if d <= self.map.waypoint_radius_m && (skid_alt - w[2]).abs() <= 3.0 {
+                if d <= self.map.waypoint_radius_m
+                    && (skid_alt - w[2]).abs() <= self.map.waypoint_alt_tol_m
+                {
                     self.wp_times.push(t);
                     self.next_wp += 1;
                 }
@@ -231,6 +239,12 @@ impl ReconRun {
         }
         self.answers[poi] = Some(choice);
         AnswerResult::Accepted
+    }
+
+    /// 다음 경로점까지 수평 거리(m)와 높이 차(지금 - 목표, m). 모두 지났으면 None
+    pub fn next_gap(&self, pos: DVec3, skid_alt: f64) -> Option<(f64, f64)> {
+        let w = self.map.waypoints.get(self.next_wp)?;
+        Some(((pos.x - w[0]).hypot(pos.y - w[1]), skid_alt - w[2]))
     }
 
     pub fn aim(&self, pos: DVec3, heading_rad: f64) -> Option<[f64; 2]> {
@@ -300,6 +314,34 @@ mod tests {
         assert!(p > 150.0 && p < 300.0, "{p}W");
         let minutes = map.battery_wh / p * 60.0;
         assert!(minutes > 14.0 && minutes < 30.0, "{minutes}분");
+    }
+
+    /// 경로점: 수평 8m 안·높이 ±5m면 지남. 위로 지나가도 높이가 크게 다르면 안 지남
+    #[test]
+    fn waypoint_pass_needs_radius_and_altitude() {
+        let map = test_map();
+        let w = map.waypoints[0];
+        let mut run = ReconRun::new(map.clone());
+        let step = |run: &mut ReconRun, x: f64, alt: f64| {
+            run.step(
+                0.0,
+                DVec3::new(x, w[1], alt + 0.5),
+                alt,
+                0.0,
+                true,
+                false,
+                300.0,
+                0.001,
+            )
+        };
+        step(&mut run, w[0], w[2] + 9.0);
+        assert_eq!(run.next_wp, 0, "9m 높으면 안 지남");
+        let (d, dz) = run
+            .next_gap(DVec3::new(w[0], w[1], 0.0), w[2] + 9.0)
+            .unwrap();
+        assert!(d < 0.1 && (dz - 9.0).abs() < 1e-9);
+        step(&mut run, w[0] + 7.5, w[2] - 4.5);
+        assert_eq!(run.next_wp, 1, "7.5m 옆·4.5m 낮아도 지남");
     }
 
     #[test]

@@ -9,6 +9,7 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
   return (
     <div className="search-bar recon-bar" aria-label="정찰 상태">
       <span>{done ? "경로점 모두 지남 → 귀환" : `다음 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
+      {!done && rs[RECON.wpDist] >= 0 && <WpGap rs={rs} />}
       <span>
         관찰 {rs[RECON.observed]}/{rs[RECON.pois]}
       </span>
@@ -17,6 +18,29 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
       </span>
       <span className="muted">식별 거리 {Math.round(rs[RECON.detectRange])}m</span>
     </div>
+  );
+}
+
+/** 다음 경로점까지: 수평 거리·높이 차. 위에 왔는데 높이가 안 맞으면 높이를 맞추라고 알린다 */
+function WpGap({ rs }: { rs: number[] }) {
+  const d = rs[RECON.wpDist];
+  const dz = rs[RECON.wpDz];
+  const inR = d <= rs[RECON.wpRadius];
+  const altOk = Math.abs(dz) <= rs[RECON.wpAltTol];
+  const dzTxt = `${dz > 0 ? "+" : ""}${dz.toFixed(0)}m`;
+  if (inR && !altOk)
+    return (
+      <span
+        className="warn"
+        title={`경로점 위에 왔지만 높이가 ${dzTxt} 다릅니다(±${rs[RECON.wpAltTol]}m 안이어야 지남)`}
+      >
+        ⚠ 높이 {dzTxt} 맞추기
+      </span>
+    );
+  return (
+    <span className={altOk ? "muted" : "warn"}>
+      {Math.round(d)}m · 높이 {dzTxt}
+    </span>
   );
 }
 
