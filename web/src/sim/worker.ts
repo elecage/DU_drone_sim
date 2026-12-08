@@ -30,6 +30,7 @@ let damageCount = 0;
 let paused = false;
 let sprayOn = false;
 let fpvOn = false;
+let searchOn = false;
 let last = 0;
 let carry = 0;
 
@@ -58,6 +59,7 @@ function tick() {
     const state = sim.state();
     if (sprayOn) post({ type: "state", state, spray: Float64Array.from(sim.spray_state()) });
     else if (fpvOn) post({ type: "state", state, fpv: Float64Array.from(sim.fpv_state()) });
+    else if (searchOn) post({ type: "state", state, search: Float64Array.from(sim.search_state()) });
     else post({ type: "state", state });
     const dc = state[STATE.damageCount];
     if (dc !== damageCount) {
@@ -168,6 +170,40 @@ async function handle(msg: ToWorker) {
           fpvOn = false;
         }
         sim.reset(msg.start[0], msg.start[1], msg.headingDeg ?? 0);
+        break;
+      }
+      case "search": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        if (msg.on) {
+          sim.search_setup(msg.mapJson ?? "", msg.seed ?? 1);
+          searchOn = true;
+        } else {
+          sim.search_off();
+          sim.set_field(rulesJson);
+          searchOn = false;
+        }
+        sim.reset(msg.start[0], msg.start[1], 0);
+        break;
+      }
+      case "searchCamera":
+        sim?.search_camera(msg.pitch, msg.zoom);
+        break;
+      case "searchReport":
+        if (sim) post({ type: "searchReport", result: sim.search_report() });
+        break;
+      case "searchGrid": {
+        if (!sim || !searchOn) break;
+        const grid = sim.search_grid();
+        ctx.postMessage(
+          {
+            type: "searchGrid",
+            grid,
+            info: JSON.parse(sim.search_grid_info()),
+            stats: JSON.parse(sim.search_stats()),
+          } satisfies FromWorker,
+          [grid.buffer],
+        );
         break;
       }
       case "fpvLaps":

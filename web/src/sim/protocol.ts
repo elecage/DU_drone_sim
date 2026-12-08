@@ -107,6 +107,12 @@ export type ToWorker =
   /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
   | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
   | { type: "fpvLaps" }
+  /** 수색·구조 켜기(나무 = 장애물, seed로 대상 자리)·끄기 */
+  | { type: "search"; on: boolean; mapJson?: string; seed?: number; start: [number, number] }
+  /** 짐벌 카메라: 아래로 든 각(도), 줌 */
+  | { type: "searchCamera"; pitch: number; zoom: number }
+  | { type: "searchReport" }
+  | { type: "searchGrid" }
   | { type: "sprayGrid" }
   /** 가이드 비행 코스(기동 id, 빈 문자열이면 전체)를 만들어 "guide"로 돌려준다 */
   | { type: "guide"; maneuver: string; variant: import("./variant").ExamVariant }
@@ -154,7 +160,10 @@ export type FromWorker =
       /** 수업 데모의 기준 경로(형식은 ready.refPath) */ refPath?: Float32Array;
     }
   /** spray: 방제 교육 중이면 살포 상태(칸 순서는 SPRAY) */
-  | { type: "state"; state: Float64Array; spray?: Float64Array; fpv?: Float64Array }
+  | { type: "state"; state: Float64Array; spray?: Float64Array; fpv?: Float64Array; search?: Float64Array }
+  /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
+  | { type: "searchReport"; result: number }
+  | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
   | {
       type: "airframe";
       airframeName: string;
@@ -334,6 +343,38 @@ export interface FlightSummary {
   max_horizontal_speed_mps: number;
   distance_m: number;
   atti_ratio: number;
+}
+
+/** WasmSim.search_state() 칸 순서 */
+export const SEARCH = {
+  active: 0,
+  coverage: 1,
+  found: 2,
+  total: 3,
+  falseReports: 4,
+  aimX: 5,
+  aimY: 6,
+  aimOk: 7,
+  detectRange: 8,
+} as const;
+
+export interface SearchGridInfo {
+  x0: number;
+  y0: number;
+  cell: number;
+  nx: number;
+  ny: number;
+}
+
+/** crates/sim-core/src/search.rs 의 SearchStats */
+export interface SearchStats {
+  coverage: number;
+  found: number;
+  total: number;
+  false_reports: number;
+  missed_seen: number;
+  targets: { pos: [number, number]; found_at: number | null; error_m: number | null; seen: boolean }[];
+  reports: { t: number; aim: [number, number]; target: number | null }[];
 }
 
 /** WasmSim.fpv_state() 칸 순서 */

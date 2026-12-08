@@ -109,8 +109,8 @@ test("처음 열면 교육 과정을 고른다: 준비 중 과정은 고를 수 
   await expect(picker).toContainText("무엇을 연습할까요?");
   for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "정찰·감시"])
     await expect(picker.getByRole("group", { name: new RegExp(name) })).toBeVisible();
-  await expect(picker.getByRole("button", { name: "수색·구조 시작" })).toBeDisabled();
-  await expect(picker.getByRole("group", { name: /수색·구조/ })).toContainText("준비 중");
+  await expect(picker.getByRole("button", { name: "정찰·감시 시작" })).toBeDisabled();
+  await expect(picker.getByRole("group", { name: /정찰·감시/ })).toContainText("준비 중");
   await picker.getByRole("button", { name: "방제 실무 시작" }).click();
   await expect(picker).toHaveCount(0);
   await expect(page.locator(".panel.hud")).toContainText("약액 0.0 / 10 L", { timeout: 30_000 });

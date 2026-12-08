@@ -3,12 +3,14 @@ import { SimClient } from "./sim/client";
 import {
   FPV,
   MAX_MOTORS,
+  SEARCH,
   SPRAY,
   STATE,
   type CourseSegment,
   type DamageEvent,
   type ExamScore,
   type FpvLaps,
+  type SearchStats,
   type SprayStats,
   type WindSetting,
 } from "./sim/protocol";
@@ -23,6 +25,9 @@ import { ScenarioPicker } from "./ui/ScenarioPicker";
 import fpvCourseJson from "../../maps/fpv-gates.json";
 import type { FpvCourse } from "./scene/fpvfield";
 import { FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
+import searchMapJson from "../../maps/search-field.json";
+import type { SearchMap } from "./scene/searchfield";
+import { GimbalFrame, SearchBar, SearchResult } from "./ui/Search";
 import { loadScenario, saveScenario, scenarioOf, type ScenarioId } from "./scenario/scenarios";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
@@ -205,6 +210,11 @@ const SPRAY_MAP = sprayMapJson as unknown as SprayMap;
 const SPRAY_MAP_JSON = JSON.stringify(sprayMapJson);
 const SPRAY_RULES_JSON = JSON.stringify(sprayRulesJson);
 const SPRAY_CROP_TOP = Math.max(...SPRAY_MAP.fields.map((f) => f.crop_height_m));
+// 수색 구역
+const SEARCH_MAP = searchMapJson as unknown as SearchMap;
+const SEARCH_MAP_JSON = JSON.stringify(searchMapJson);
+const ZOOMS = [1, 2, 4];
+
 // FPV 연습 코스와 기체
 const FPV_COURSE = fpvCourseJson as unknown as FpvCourse;
 const FPV_COURSE_JSON = JSON.stringify(fpvCourseJson);
@@ -416,6 +426,21 @@ export default function App() {
   /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
+  // ── 수색·구조 ──
+  const searchMode = scenario === "search";
+  const searchModeRef = useRef(false);
+  /** search_state()(0.1초마다), 수색이 아니면 null */
+  const [searchHud, setSearchHud] = useState<number[] | null>(null);
+  const [searchStats, setSearchStats] = useState<SearchStats | null>(null);
+  const [searchResult, setSearchResult] = useState(false);
+  const [gimbal, setGimbalState] = useState({ pitch: 45, zoom: 1 });
+  const gimbalRef = useRef(gimbal);
+  const [thermal, setThermal] = useState(false);
+  const [searchCover, setSearchCover] = useState(true);
+  const [revealed, setRevealed] = useState(false);
+  const searchSeedRef = useRef(1);
+  const searchTargetsKey = useRef("");
+  const searchKeyRef = useRef<(code: string) => boolean>(() => false);
   // ── FPV 비행 ──
   const fpvMode = scenario === "fpv";
   const fpvModeRef = useRef(false);
@@ -491,6 +516,28 @@ export default function App() {
       sim.acro(acroRef.current);
     };
     sim.onFpvLaps = setFpvLaps;
+    // 수색: 본 곳 지도와 결과, 실종자 자리(새 수색마다 바뀜)
+    sim.onSearchGrid = (g) => {
+      const f = scene.search;
+      if (!f || !g.stats) return;
+      f.updateCover(g.grid, g.info);
+      const key = JSON.stringify(g.stats.targets.map((t) => t.pos));
+      if (key !== searchTargetsKey.current) {
+        searchTargetsKey.current = key;
+        f.setTargets(g.stats.targets.map((t) => t.pos));
+      }
+      setSearchStats(g.stats);
+    };
+    sim.onSearchReport = (r) => {
+      sim.searchGrid();
+      if (r >= 0) {
+        toastRef.current(`실종자 발견! 위치를 보고했습니다`, "ok");
+        speak("실종자 발견. 위치를 보고했습니다.", { mode: "interrupt" });
+      } else if (r === -1) {
+        toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
+        speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
+      } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
+    };
     sim.onSprayGrid = (g) => {
       scene.spray?.updateHeat(g.grid, g.info, g.stats.target_rate_lpha, SPRAY_CROP_TOP);
       setSprayStats(g.stats);
@@ -642,6 +689,10 @@ export default function App() {
             s[STATE.skidAlt] - sp[SPRAY.heightAboveCrop],
           );
         else scene.spray?.updateMist(0, 0, 0, false, 0, 0);
+        // 수색: 조준점(화면 가운데가 닿는 땅)
+        const ssr = live.session ? null : sim.latestSearch;
+        if (scene.search)
+          scene.search.setAim(ssr && ssr[SEARCH.aimOk] > 0.5 ? [ssr[SEARCH.aimX], ssr[SEARCH.aimY]] : null);
         // FPV: 다음 게이트를 초록으로
         const fp = live.session ? null : sim.latestFpv;
         if (fp && scene.fpv) {
@@ -690,6 +741,8 @@ export default function App() {
           setSprayHud(sp ? Array.from(sp) : null);
           const fp = live.session ? null : sim.latestFpv;
           setFpvHud(fp ? Array.from(fp) : null);
+          const ss = live.session ? null : sim.latestSearch;
+          setSearchHud(ss ? Array.from(ss) : null);
           if (live.session) setRpT(live.t);
         }
       }
@@ -719,6 +772,10 @@ export default function App() {
         else if (e.code === "Period") seekBy(1 / 50);
       }
       const typing = isTyping(e.target);
+      if (!live.session && !typing && !e.repeat && searchModeRef.current && searchKeyRef.current(e.code)) {
+        e.preventDefault();
+        return;
+      }
       if (!live.session && !typing && !e.repeat) {
         if (e.code === "KeyE") toggleArmRef.current();
         else if (e.code === "KeyG") {
@@ -800,6 +857,14 @@ export default function App() {
     speak(sprayWarn.say, { mode: "interrupt" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprayWarn?.key, hud?.t]);
+  // 수색: 본 곳 지도를 1초마다
+  useEffect(() => {
+    if (!searchMode) return;
+    const id = setInterval(() => simRef.current?.searchGrid(), 1000);
+    return () => clearInterval(id);
+  }, [searchMode]);
+  useEffect(() => sceneRef.current?.search?.setCoverVisible(searchCover), [searchCover, searchMode]);
+
   // FPV: 랩을 마칠 때마다 시간을 읽어 주고, 목표 랩을 다 돌면 결과를 연다
   const fpvLapCount = fpvHud?.[FPV.laps] ?? 0;
   const fpvFinished = (fpvHud?.[FPV.finished] ?? 0) > 0.5;
@@ -1018,6 +1083,7 @@ export default function App() {
     const o = sceneRef.current?.overlay;
     // 방제 연습장에는 시험 코스 기준 경로·허용 범위가 없다
     o?.setReferenceVisible(shown.refLine && scenario === "exam1");
+    // (수색·FPV·방제에는 시험 코스 기준 경로가 없다)
     o?.setZonesVisible(shown.zones && scenario === "exam1");
     o?.setTrailVisible(shown.trail);
   }, [shown, course, scenario]);
@@ -1613,7 +1679,13 @@ export default function App() {
     if (!finishRecordingFirst(opts.ask ?? true)) return;
     cancelBriefing();
     simRef.current?.reset(
-      sprayModeRef.current ? SPRAY_MAP.pad : fpvModeRef.current ? FPV_COURSE.start : coursePoint("H"),
+      sprayModeRef.current
+        ? SPRAY_MAP.pad
+        : fpvModeRef.current
+          ? FPV_COURSE.start
+          : searchModeRef.current
+            ? SEARCH_MAP.start
+            : coursePoint("H"),
       fpvModeRef.current ? (FPV_COURSE.start_heading_deg ?? 0) : 0,
     );
     sceneRef.current?.overlay?.clearTrails();
@@ -1742,6 +1814,89 @@ export default function App() {
     setFpvResult(on);
   };
 
+  /** 수색·구조로: 수색 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
+  const enterSearch = (): boolean => {
+    if (!finishRecordingFirst(true)) return false;
+    if (guideRef.current) stopGuide({ discard: true });
+    cancelBriefing();
+    if (demo) simRef.current?.demo(false);
+    stopSpeaking();
+    setLesson(null);
+    setInspect(null);
+    setRecorded(null);
+    setShowCurriculum(false);
+    setOpenPanel(null);
+    sceneRef.current?.overlay?.clearTrails();
+    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    searchTargetsKey.current = "";
+    simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
+    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.enterSearch(SEARCH_MAP);
+    sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.setThermal(false);
+    searchModeRef.current = true;
+    setScenario("search");
+    setGps(true);
+    setThermal(false);
+    setRevealed(false);
+    setSearchStats(null);
+    setSearchResult(false);
+    setView("chase");
+    setTimeout(() => simRef.current?.searchGrid(), 300);
+    toastRef.current(
+      `수색 구역 — 실종자 ${SEARCH_MAP.target_count}명. 오른쪽 아래 카메라 화면 가운데에 두고 F 키로 보고`,
+      "ok",
+    );
+    speak(
+      `수색 구역입니다. 실종자 ${SEARCH_MAP.target_count}명을 찾으세요. 짐벌 카메라 화면 가운데에 실종자를 두고 발견을 보고합니다.`,
+      { mode: "interrupt" },
+    );
+    return true;
+  };
+  const exitSearch = () => {
+    stopSpeaking();
+    simRef.current?.searchOff(coursePoint("H"));
+    sceneRef.current?.exitSearch();
+    sceneRef.current?.overlay?.clearTrails();
+    searchModeRef.current = false;
+    setScenario("exam1");
+    setSearchHud(null);
+    setSearchResult(false);
+    setOpenPanel(null);
+    setView("pilot");
+  };
+  const setGimbal = (g: { pitch: number; zoom: number }) => {
+    gimbalRef.current = g;
+    setGimbalState(g);
+    simRef.current?.searchCamera(g.pitch, g.zoom);
+    sceneRef.current?.setGimbal(g.pitch, g.zoom);
+  };
+  const newSearch = () => {
+    searchSeedRef.current = Math.floor(Math.random() * 1e6) + 1;
+    searchTargetsKey.current = "";
+    simRef.current?.searchOn(SEARCH_MAP_JSON, searchSeedRef.current, SEARCH_MAP.start);
+    simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.search?.reveal(null);
+    setRevealed(false);
+    setSearchResult(false);
+    setTimeout(() => simRef.current?.searchGrid(), 300);
+    toastRef.current("새 수색 — 실종자가 다른 자리에 있습니다", "info");
+  };
+  const showSearchResult = (on: boolean) => {
+    if (on) simRef.current?.searchGrid();
+    setSearchResult(on);
+  };
+  // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
+  searchKeyRef.current = (code) => {
+    const g = gimbalRef.current;
+    if (code === "KeyF") simRef.current?.searchReport();
+    else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
+    else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
+    else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
+    else return false;
+    return true;
+  };
+
   /** 교육 과정을 바꾼다: 지금 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
   const switchScenario = (id: ScenarioId) => {
     if (scenarioOf(id).status !== "ready") return;
@@ -1753,7 +1908,8 @@ export default function App() {
     if (!finishRecordingFirst(true)) return;
     if (scenario === "spray") exitSpray();
     if (scenario === "fpv") exitFpv();
-    const ok = id === "spray" ? enterSpray() : id === "fpv" ? enterFpv() : true;
+    if (scenario === "search") exitSearch();
+    const ok = id === "spray" ? enterSpray() : id === "fpv" ? enterFpv() : id === "search" ? enterSearch() : true;
     if (ok) saveScenario(id);
   };
   switchScenarioRef.current = switchScenario;
@@ -1787,6 +1943,7 @@ export default function App() {
     else if (picker === "open") setPicker(null);
     else if (sprayTool) setSprayTool(null);
     else if (fpvResult) setFpvResult(false);
+    else if (searchResult) setSearchResult(false);
     else if (sprayResult) setSprayResult(false);
     else if (inspect?.auto) toggleDemo();
     else if (inspect) setInspect(null);
@@ -2117,7 +2274,7 @@ export default function App() {
         ) : (
           <>
             <div className="group">
-              {(sprayMode || fpvMode ? SPRAY_VIEWS : VIEWS).map((v) => (
+              {(scenario !== "exam1" ? SPRAY_VIEWS : VIEWS).map((v) => (
                 <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>
                   {v.label}
                 </button>
@@ -2174,7 +2331,56 @@ export default function App() {
               </button>
             </div>
             {scenario === "exam1" && <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />}
-            {fpvMode ? (
+            {searchMode ? (
+              <>
+                {keySensGroup}
+                <button onClick={() => resetToPad()}>출발점으로 리셋</button>
+                <button className="attn" onClick={() => simRef.current?.searchReport()} title="F 키">
+                  📍 발견 보고
+                </button>
+                <div className="group" title="짐벌 카메라를 아래로 숙인 각(I·K 키)">
+                  <button onClick={() => searchKeyRef.current("KeyI")}>짐벌 ▲</button>
+                  <button disabled>{gimbal.pitch}°</button>
+                  <button onClick={() => searchKeyRef.current("KeyK")}>짐벌 ▼</button>
+                </div>
+                <div className="group" title="줌(Z 키)">
+                  {ZOOMS.map((z) => (
+                    <button
+                      key={z}
+                      className={gimbal.zoom === z ? "on" : ""}
+                      onClick={() => setGimbal({ ...gimbal, zoom: z })}
+                    >
+                      줌 {z}×
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className={thermal ? "on" : ""}
+                  onClick={() => {
+                    setThermal(!thermal);
+                    sceneRef.current?.setThermal(!thermal);
+                  }}
+                  title="열화상: 사람의 열만 하얗게 보입니다(보조 화면)"
+                >
+                  🌡 열화상
+                </button>
+                <button
+                  className={searchCover ? "on" : ""}
+                  onClick={() => setSearchCover((v) => !v)}
+                  title="카메라로 알아볼 수 있게 본 곳을 파랗게 표시합니다"
+                >
+                  🗺 본 곳
+                </button>
+                <button className={searchResult ? "on" : ""} onClick={() => showSearchResult(!searchResult)}>
+                  📋 수색 결과
+                </button>
+                <button onClick={newSearch}>🔄 새 수색</button>
+                {windBtn}
+                {voiceBtn}
+                {soundBtn}
+                {displayBtn}
+              </>
+            ) : fpvMode ? (
               <>
                 {keySensGroup}
                 <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터">
@@ -2460,6 +2666,21 @@ export default function App() {
         </div>
       )}
       {fpvMode && fpvHud && hud && !rp && <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />}
+      {searchMode && !rp && <GimbalFrame pitch={gimbal.pitch} zoom={gimbal.zoom} thermal={thermal} />}
+      {searchMode && searchHud && !rp && <SearchBar ss={searchHud} />}
+      {searchResult && searchMode && searchStats && !rp && (
+        <SearchResult
+          s={searchStats}
+          revealed={revealed}
+          onReveal={() => {
+            const on = !revealed;
+            setRevealed(on);
+            sceneRef.current?.search?.reveal(on ? searchStats.targets.map((t) => t.pos) : null);
+          }}
+          onNew={newSearch}
+          onClose={() => setSearchResult(false)}
+        />
+      )}
       {fpvResult && fpvMode && !rp && (
         <FpvResult
           laps={fpvLaps}
@@ -2832,6 +3053,12 @@ export default function App() {
           <>
             {" · "}
             <kbd>F</kbd> 살포 켜기/끄기
+          </>
+        )}
+        {searchMode && (
+          <>
+            {" · "}
+            <kbd>F</kbd> 발견 보고 · <kbd>I</kbd>/<kbd>K</kbd> 짐벌 · <kbd>Z</kbd> 줌
           </>
         )}
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
