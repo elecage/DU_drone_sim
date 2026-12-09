@@ -356,6 +356,8 @@ export interface CourseSegment {
   report?: boolean;
   /** 수색 데모: 이 구간을 시작할 때 구조 물품 투하 */
   drop?: boolean;
+  /** 1종: 이 구간을 시작할 때 GPS(true) ↔ 자세모드(false)로 바꾼다(비상착륙 뒤 정상접근은 자세모드, 측풍접근 전 GPS로) */
+  gps?: boolean | null;
 }
 
 /** crates/sim-core/src/compare.rs 의 Comparison */

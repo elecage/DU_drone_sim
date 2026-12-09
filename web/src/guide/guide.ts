@@ -43,6 +43,8 @@ export interface GuideStep {
   holdS: number;
   /** 이 기동의 첫 단계 */
   first: boolean;
+  /** 지상에서 비행 모드를 바꾸는 단계: GPS(true)·자세모드(false). 없으면 모드를 따지지 않는다 */
+  gps?: boolean;
   seg: GuideSegment;
 }
 
@@ -146,6 +148,8 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
           : /5초/.test(seg.label) || seg.duration >= TOL.hover_min_s
             ? TOL.hover_min_s
             : Math.min(2, Math.max(1, seg.duration));
+    // 같은 시동 단계가 잇달아 나오면(기동 하나만 날 때 앞에 붙는 시동 + 이륙비행의 시동) 하나로 합친다
+    if (kind === "arm" && out.at(-1)?.kind === "arm") return;
     out.push({
       index: i,
       maneuver: seg.maneuver,
@@ -157,6 +161,7 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
       heading,
       holdS,
       first: i === 0 || segments[i - 1].maneuver !== seg.maneuver,
+      ...(kind === "ground" && seg.gps != null ? { gps: seg.gps } : {}),
       seg,
     });
   });
@@ -288,6 +293,20 @@ export function stepText(s: GuideStep, mode: StickMode, keyboard: boolean, last:
           : "두 스틱을 아래 안쪽으로 0.5초 모읍니다(CSC).",
       };
     case "ground":
+      if (s.gps === false)
+        return {
+          what: "비상착륙장에 내린 채로 자세모드(ATTI)로 바꾸세요. 정상접근은 GPS가 고장 난 상황을 가정해 자세모드로 합니다. 자세모드에서는 스틱을 놓아도 제자리에 멈추지 않고, 바람에 밀리면 직접 스틱으로 버텨야 합니다.",
+          how: keyboard
+            ? "G 키를 누릅니다(조종기는 모드 스위치를 ATTI로). 화면 위 모드 표시가 ATTI로 바뀌는지 확인합니다."
+            : "모드 스위치를 ATTI로 내립니다(키보드는 G 키). 모드 표시가 ATTI로 바뀌는지 확인합니다.",
+        };
+      if (s.gps === true)
+        return {
+          what: "이착륙장에 내린 채로 GPS 모드로 되돌리세요. 측풍접근은 GPS 모드로 합니다. GPS 모드에서는 스틱을 놓으면 기체가 제자리에 멈추고 바람도 스스로 버팁니다.",
+          how: keyboard
+            ? "G 키를 누릅니다(조종기는 모드 스위치를 GPS로). 모드 표시가 GPS(초록)로 바뀌는지 확인합니다."
+            : "모드 스위치를 GPS로 올립니다(키보드는 G 키). 모드 표시가 GPS(초록)로 바뀌는지 확인합니다.",
+        };
       return {
         what: last
           ? "착지했습니다. 스로틀을 끝까지 내리고 2초 기다려 시동을 끄세요."
@@ -468,6 +487,7 @@ export function reached(s: GuideStep, L: LiveState, d: Deviation, arcTurned: num
     case "arm":
       return L.armed;
     case "ground":
+      return L.onGround && (s.gps === undefined || L.gpsActive === s.gps);
     case "land":
       return L.onGround;
     case "climb":

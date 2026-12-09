@@ -64,7 +64,7 @@ test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다
   const judge = page.getByRole("dialog", { name: "작업 판단 시나리오" });
   const pick = (n: number, text: RegExp) =>
     judge
-      .getByRole("group", { name: new RegExp(`시나리오 ${n}`) })
+      .getByRole("group", { name: new RegExp(`시나리오 ${n}:`) })
       .getByRole("radio", { name: text })
       .check();
   await pick(1, /그대로 작업한다/);
@@ -81,7 +81,7 @@ test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다
   await pick(10, /모터 정지\)/);
   await pick(11, /사람이 없는 곳 위에서/);
   await judge.getByRole("button", { name: "채점" }).click();
-  await expect(judge.getByRole("group", { name: /시나리오 1/ })).toContainText("✗");
+  await expect(judge.getByRole("group", { name: /시나리오 1:/ })).toContainText("✗");
   await expect(judge).not.toContainText("모두 맞혔습니다");
   await pick(1, /3m\/s 이하로 약해질 때까지/);
   await judge.getByRole("button", { name: "채점" }).click();

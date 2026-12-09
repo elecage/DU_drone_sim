@@ -2980,7 +2980,7 @@ export default function App() {
   };
   // ── 가이드 비행 ──
   const sayAll = (items: Say[]) => {
-    for (const x of items) speak(x.text, { mode: x.mode, keep: x.keep });
+    for (const x of items) speak(x.text, { mode: x.mode, keep: x.keep, group: x.group });
   };
   /** 가이드를 끝낸다. 시험 코스 전체를 날던 중 그만두면 기록은 버린다 */
   const stopGuide = (opts: { discard?: boolean } = {}) => {
@@ -3016,6 +3016,8 @@ export default function App() {
     finishRecordingFirst(false);
     sim.rth(false);
     sim.reset(coursePoint("H"));
+    // 1종 실기는 GPS 모드로 시작한다(비상착륙 뒤 정상접근만 자세모드 — 가이드가 바꾸는 때를 알려 준다)
+    setGps(true);
     sceneRef.current?.overlay?.clearTrails();
     setRecorded(null);
     const { segments, refPath } = await sim.guideCourse(maneuver, variant);
@@ -5925,7 +5927,7 @@ export default function App() {
             <LiveSticks sticks={hud.sticks} mode={stickMode} hold={hud.gps.active ? undefined : hud.windHold} />
             <div className="db-text">
               <div className="muted small">조종기 조작</div>
-              <div className="db-action">{describeSticks(hud.sticks)}</div>
+              <div className="db-action">{describeSticks(hud.sticks, fpvMode ? undefined : hud.gps.active)}</div>
               <div className="db-wind">
                 {hud.gps.active
                   ? Math.hypot(hud.windX, hud.windY) > 0.3 && (
@@ -5972,6 +5974,7 @@ export default function App() {
           listen={listenState}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
+          gpsActive={fpvMode ? undefined : hud?.gps.active}
           onRepeat={() => sayAll(guideRef.current?.run.repeat(performance.now() / 1000) ?? [])}
           onRetry={() => sayAll(guideRef.current?.run.retryManeuver(performance.now() / 1000) ?? [])}
           onSkip={() => sayAll(guideRef.current?.run.skip(performance.now() / 1000) ?? [])}
@@ -5999,6 +6002,7 @@ export default function App() {
           hold={coachView.hold}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
+          gpsActive={fpvMode ? undefined : hud?.gps.active}
           onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
           onRestart={() => startLesson(allWeeks().find((x) => x.id === lesson.week.id) ?? lesson.week)}

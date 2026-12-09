@@ -701,7 +701,8 @@ export type SpeakMode = "interrupt" | "next" | "queue" | "idle" | "count";
 
 /** 브라우저에 한 번에 한 문장씩만 넘긴다. 긴 글을 한 번에 넘기면 크롬은 15초쯤에서 끊는다 */
 /** sticky: 뒤에 온 자동 안내(`next`)가 버리지 못하는 문장(버튼으로 들은 설명, 긴급 안내) */
-const pending: { text: string; sticky: boolean; count?: boolean }[] = [];
+/** group: 같은 묶음의 새 말이 오면 아직 못 한 앞 말을 버린다(가이드 단계 안내: 학생이 이미 다음 단계로 갔으면 지난 단계 설명은 늦은 말) */
+const pending: { text: string; sticky: boolean; count?: boolean; group?: string }[] = [];
 let current: SpeechSynthesisUtterance | null = null;
 let generation = 0;
 let watchdog = 0;
@@ -912,7 +913,7 @@ function pump() {
 
 /** 읽어 준다. 기본(`next`)은 지금 말하는 문장을 끊지 않는다 */
 /** `keep`: 뒤에 오는 `next` 안내가 이 말을 버리지 않는다 */
-export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; keep?: boolean } = {}) {
+export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; keep?: boolean; group?: string } = {}) {
   if (!voiceSupported || (!voiceOn && !opts.force)) return;
   const mode = opts.mode ?? "next";
   if (mode === "idle" && (current || pending.length)) return;
@@ -927,12 +928,12 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
     // 아직 말하지 못한 초 세기(많아야 둘)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
-    const keep = pending.filter((p) => p.sticky || p.count);
+    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || p.count);
     pending.length = 0;
     pending.push(...keep);
   }
   const sticky = mode === "interrupt" || !!opts.keep;
-  pending.push(...splitSentences(text).map((t) => ({ text: t, sticky })));
+  pending.push(...splitSentences(text).map((t) => ({ text: t, sticky, group: opts.group })));
   pump();
 }
 
