@@ -10,6 +10,8 @@ export const DEFECT_NAME: Record<string, string> = {
   leak: "누수 흔적",
   corrosion: "부식(녹·도장 손상)",
   sealant: "실런트 열화",
+  sheath: "케이블 보호관 손상",
+  clamp: "밴드·정착구 볼트 풀림",
 };
 
 /** 결함이 붙은 면: 아래면·윗면이거나 바라보는 방위(북쪽 = +y) */
@@ -27,7 +29,13 @@ export function inspectWhere(d: InspectStats["defects"][number] | undefined): st
 }
 
 /** 구조물 주변 바람 구역(sim-core structwind.rs WindZone 순서) */
-export const WIND_ZONE_NAME = ["", "모서리 가속 바람", "바람 그늘·소용돌이", "바닥판 아래 통로 바람", "옥상 위 떠오르는 바람"];
+export const WIND_ZONE_NAME = [
+  "",
+  "모서리 가속 바람",
+  "바람 그늘·소용돌이",
+  "바닥판 아래 통로 바람",
+  "옥상 위 떠오르는 바람",
+];
 const WIND_ZONE_TIP = [
   "",
   "건물 옆면을 돌아 나가는 바람이 빨라집니다. 모서리 가까이에서는 기체가 옆으로 밀리니 거리를 더 둡니다.",

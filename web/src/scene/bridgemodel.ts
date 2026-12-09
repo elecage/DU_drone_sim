@@ -485,6 +485,30 @@ export function buildBridge(
 
   // 케이블(주케이블·행어·사장 케이블): 두 끝을 잇는 원기둥
   const up = new Vector3(0, 1, 0);
+  const fitMat = mat(scene, "brFitting", null, new Color3(0.42, 0.44, 0.47), 0.5);
+  /** 케이블 위 t(0~1) 자리에 끼운 쇠 슬리브(밴드·소켓): 반지름 rr, 길이 l. bolts면 둘레에 볼트 머리 */
+  const sleeve = (a: Vector3, dir: Vector3, t: number, rr: number, l: number, bolts = 0) => {
+    const u = dir.normalizeToNew();
+    const q = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(up, u, q);
+    const at = a.add(dir.scale(t));
+    const sl = CreateCylinder("cableFit", { diameter: 2 * rr, height: l, tessellation: 12 }, scene);
+    sl.position = at;
+    sl.rotationQuaternion = q;
+    batch.add(fitMat, sl);
+    // 볼트: 밴드 양쪽 귀(플랜지)에 축 방향으로 줄지어
+    const side = Vector3.Cross(u, Math.abs(u.y) > 0.9 ? new Vector3(1, 0, 0) : up).normalize();
+    for (let k = 0; k < bolts; k++)
+      for (const sgn of [-1, 1]) {
+        const bolt = CreateCylinder("cableBolt", { diameter: 0.05, height: 0.12, tessellation: 6 }, scene);
+        bolt.position = at.add(side.scale(sgn * (rr + 0.04))).add(u.scale(((k + 0.5) / bolts - 0.5) * l * 0.8));
+        const qb = new Quaternion();
+        Quaternion.FromUnitVectorsToRef(up, side, qb);
+        bolt.rotationQuaternion = qb;
+        batch.add(fitMat, bolt);
+      }
+  };
+  const mainCables = cables.filter((c) => c[6] >= 0.3);
   for (const [x0, y0, z0, x1, y1, z1, r] of cables) {
     const a = enu(x0, y0, z0);
     const b = enu(x1, y1, z1);
@@ -497,6 +521,24 @@ export function buildBridge(
     Quaternion.FromUnitVectorsToRef(up, dir.scale(1 / len), q);
     c.rotationQuaternion = q;
     batch.add(cableMat, c);
+    if (r < 0.1) {
+      // 행어: 위 끝 행어 밴드(소켓)와 아래 끝 정착 소켓. 주케이블에는 행어 자리마다 케이블 밴드
+      sleeve(a, dir, 0.06, r + 0.08, 0.5, 2);
+      sleeve(a, dir, 0.97, r + 0.06, 0.6);
+      const mc = mainCables.find(
+        (m) => Math.abs(m[1] - y0) < 0.5 && Math.min(m[0], m[3]) <= x0 && x0 <= Math.max(m[0], m[3]),
+      );
+      if (mc) {
+        const ma = enu(mc[0], mc[1], mc[2]);
+        const md = enu(mc[3], mc[4], mc[5]).subtract(ma);
+        sleeve(ma, md, (x0 - mc[0]) / (mc[3] - mc[0]), mc[6] + 0.07, 0.8, 3);
+      }
+    } else if (r < 0.3) {
+      // 사장 케이블: 두 끝 정착구 소켓(거더 쪽은 길고, 진동을 줄이는 댐퍼 통)
+      sleeve(a, dir, 0.015, r + 0.1, 1.0);
+      sleeve(a, dir, 0.965, r + 0.12, 1.4, 2);
+      sleeve(a, dir, 0.93, r + 0.07, 0.8);
+    }
   }
 
   batch.flush(root, shadows, new Set([lampMat as StandardMaterial]));

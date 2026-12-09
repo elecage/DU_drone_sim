@@ -705,6 +705,43 @@ mod tests {
     }
 
     #[test]
+    fn cable_defects_can_be_aimed_and_reported() {
+        // 현수교 주케이블·행어, 사장교 케이블 결함: 조준선이 케이블에 맺혀 보고가 받아들여진다
+        for src in [
+            include_str!("../../../maps/inspect-suspension.json"),
+            include_str!("../../../maps/inspect-cablestayed.json"),
+        ] {
+            let mut m = InspectMap::from_json(src).unwrap();
+            let cable: Vec<Defect> = m
+                .defects
+                .iter()
+                .filter(|d| d.member.contains("케이블") || d.member == "행어")
+                .cloned()
+                .collect();
+            assert!(cable.len() >= 4, "{}: 케이블 결함 후보", m.id);
+            for d in cable {
+                m.defects = vec![d.clone()];
+                m.count = 1;
+                let mut r = InspectRun::new(m.clone(), 0);
+                let p = DVec3::from(d.pos);
+                let cam = p + DVec3::from(d.normal) * 3.5;
+                let to = (p - cam).normalize();
+                r.camera.pitch_deg = (-to.z).asin().to_degrees();
+                assert_eq!(
+                    r.report(cam, to.x.atan2(to.y), 0.0, true),
+                    0,
+                    "{}: {} 보고",
+                    m.id,
+                    d.id
+                );
+                let qs = questions(&m, &d);
+                assert!(qs[0].options[qs[0].answer]
+                    .contains(KIND_NAMES[KINDS.iter().position(|k| *k == d.kind).unwrap()]));
+            }
+        }
+    }
+
+    #[test]
     fn false_reports_count_drift_and_gps_loss() {
         let mut r = InspectRun::new(bridge(), 0);
         // 결함 없는 땅을 보고 보고하면 오보: 밀리는 중·GPS 없이 한 것을 따로 센다
