@@ -6307,7 +6307,7 @@ export default function App() {
           homeDist={Math.hypot(hud.gps.homeX - hud.x, hud.gps.homeY - hud.y)}
         />
       )}
-      {(searchMode || reconMode || inspectMode) && !rp && (
+      {(searchMode || reconMode || inspectMode) && !rp && spotPoi === null && (
         <GimbalFrame
           pitch={gimbal.pitch}
           zoom={gimbal.zoom}
