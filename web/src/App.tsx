@@ -34,6 +34,8 @@ import { drawPoly, type GridInfo, type TrailPt } from "./map2d/map2d";
 import {
   drawFpv,
   drawRecon,
+  drawInspect,
+  inspectBounds,
   drawSearch,
   drawSearchGuide,
   drawSprayBase,
@@ -4598,6 +4600,8 @@ export default function App() {
               spraySite: isSprayScenario(sc) ? site().id : undefined,
               reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
               reconCity: sc === "recon" ? reconCityRef.current : undefined,
+              inspectSite: sc === "inspect" ? inspectSiteRef.current : undefined,
+              inspectSeed: sc === "inspect" ? inspectSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
             });
       setRecorded(null);
@@ -4769,6 +4773,11 @@ export default function App() {
         setTimeout(() => simRef.current?.searchGrid(), 300);
       }
       await wait(800);
+    }
+    // 점검: 그때의 현장·결함
+    if (m.scenario === "inspect" && m.inspectSite && m.inspectSeed !== undefined) {
+      loadInspect(m.inspectSite, m.inspectSeed);
+      await wait(600);
     }
     if (isSprayScenario(m.scenario) && m.sprayGrid) {
       const g = m.sprayGrid;
@@ -5266,6 +5275,14 @@ export default function App() {
         );
       }}
       legend={<span className="muted">파랑 = 카메라로 본 곳 · 노랑 = 탐색 패턴 · 주황 = 떨어뜨린 물품</span>}
+    />
+  ) : scenario === "inspect" ? (
+    <Minimap
+      onRect={setMiniRect}
+      bounds={inspectBounds(INSPECT_SITES[inspectSite])}
+      getFrame={minimapFrame}
+      draw={(ctx, v) => drawInspect(ctx, v, INSPECT_SITES[inspectSite], inspectStats?.defects ?? [], !!mission)}
+      legend={<span className="muted">◆ 찾은 결함 · 옅은 회색 = 교량 바닥판(그 아래 GPS 음영)</span>}
     />
   ) : scenario === "recon" ? (
     <Minimap

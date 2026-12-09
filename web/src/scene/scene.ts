@@ -788,7 +788,9 @@ export class SimScene {
     }
     if (this.gimbal) {
       // 스키드보다 아래(자기 다리가 화면을 가리지 않게)
-      this.gimbal.position.set(p.x, p.y - (this.airframe?.skid_height_m ?? 0.5) - 0.12, p.z);
+      // 위를 보면(시설물 점검: 교량 아래면) 기체 위에 단 짐벌로 — 자기 프로펠러가 화면을 가리지 않게
+      if (this.gimbalPitch < 0) this.gimbal.position.set(p.x, p.y + 0.6, p.z);
+      else this.gimbal.position.set(p.x, p.y - (this.airframe?.skid_height_m ?? 0.5) - 0.12, p.z);
       this.gimbal.rotation.set((this.gimbalPitch * Math.PI) / 180, h, 0);
     }
   }

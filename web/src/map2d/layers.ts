@@ -6,6 +6,7 @@ import type { FpvCourse } from "../scene/fpvfield";
 import type { SearchMap } from "../scene/searchfield";
 import { waterLevel, type TerrainInfo } from "../scene/terrainview";
 import type { ReconMap } from "../scene/reconfield";
+import type { InspectMap } from "../scene/inspectfield";
 import {
   boundsOf,
   drawGrid,
@@ -335,4 +336,29 @@ export function drawSearchGuide(
   }
   for (const d of drops)
     drawMark(ctx, v, d.at[0], d.at[1], { r: 4, fill: d.ok ? "#3ddc84" : "#ff9f1c", stroke: "#1b1f23", label: "" });
+}
+
+/** 점검 현장(교량·건물) 위에서 본 범위 */
+export function inspectBounds(m: InspectMap, margin = 10): Bounds {
+  return boundsOf([...m.structures.flatMap((b) => rect(b[0], b[1], b[2], b[3])), m.start, m.pilot], margin);
+}
+
+/** 점검 현장: 구조물(공중 바닥판은 옅게), 찾은 결함(초록 ◆), 점검을 마쳤으면 못 찾은 결함(주황) */
+export function drawInspect(
+  ctx: CanvasRenderingContext2D,
+  v: MapView,
+  m: InspectMap,
+  defects: { pos: [number, number, number]; found: boolean }[],
+  showAll = false,
+) {
+  if (m.kind === "bridge") drawPoly(ctx, v, rect(0, 40, 64, 400), { fill: "#36596a" });
+  for (const [x, y, w, d, z0] of m.structures)
+    drawPoly(ctx, v, rect(x, y, w, d), {
+      fill: z0 > 0.05 ? "rgba(170,170,165,0.55)" : "#9aa0a6",
+      stroke: "#2b2f33",
+    });
+  for (const d of defects) {
+    if (!d.found && !showAll) continue;
+    drawMark(ctx, v, d.pos[0], d.pos[1], { r: 4.5, fill: d.found ? "#3ddc84" : "#f0a030", stroke: "#fff" });
+  }
 }
