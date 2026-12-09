@@ -155,7 +155,12 @@ test("방제 점검표: 살포 전 항목을 모두 확인해야 완료되고, �
   await expect(dlg).toContainText("살포 전");
   const done = dlg.getByRole("button", { name: "살포 전 점검 완료" });
   await expect(done).toBeDisabled();
-  for (const box of await dlg.getByRole("checkbox").all()) await box.check();
+  // 느린 CI에서는 HUD가 자주 다시 그려져 '움직이지 않음' 확인이 끝나지 않는다: 보이게 옮긴 뒤 바로 누른다
+  for (const box of await dlg.getByRole("checkbox").all()) {
+    await box.scrollIntoViewIfNeeded();
+    await box.check({ force: true });
+  }
+  await expect(dlg.getByRole("checkbox", { checked: false })).toHaveCount(0);
   await done.click();
   await expect(dlg).toContainText("완료 ✓");
   await dlg.getByRole("tab", { name: /살포 후/ }).click();
