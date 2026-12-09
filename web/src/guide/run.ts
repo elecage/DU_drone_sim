@@ -291,14 +291,15 @@ export class GuideRun {
       let k = this.i;
       while (k > 0 && this.steps[k].kind !== "arm" && this.steps[k - 1].maneuver === s.maneuver) k--;
       if (this.steps[k].kind === "arm") this.i = k;
-      const back = this.announce(now, false).map((x) => ({ ...x, mode: "interrupt" as const }));
+      const back = this.announce(now, false);
       this.lastView = this.view(this.step!, deviation(this.step!, L), "ok", 0);
       return [
         {
+          // 하던 안내(바람 등)를 끊지 않고 이어서 말한다
           text: "시동이 꺼졌습니다. 시동을 걸면 바로 이륙하세요. 15초 안에 뜨지 않으면 저절로 꺼집니다.",
-          mode: "interrupt",
+          mode: "queue",
         },
-        ...back.map((x) => ({ ...x, mode: "next" as const })),
+        ...back.map((x) => ({ ...x, mode: "queue" as const })),
       ];
     }
     this.wasArmed = L.armed;

@@ -348,7 +348,8 @@ impl Sim {
                     run.map.electronics_w,
                 )
             } else {
-                run.map.electronics_w
+                // 시동 전: 비행제어기·영상만 켜진 대기 전력(짐벌·열화상은 꺼 둔다)
+                run.map.electronics_w * 0.2
             };
             run.drain(p, !self.state.on_ground, DT);
             if run.battery_pct() <= 0.0 && !self.state.on_ground && !self.state.crashed {

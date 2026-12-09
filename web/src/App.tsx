@@ -300,6 +300,17 @@ const QUAD_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/quad-400mm.json`
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
 const RULES_JSON = JSON.stringify(rules);
+/** 시험 기동 이름 구호(1종 실기시험에서만 외친다) */
+const EXAM_CALL_NAMES = new Set([
+  "이륙비행",
+  "공중 정지비행",
+  "직진 및 후진 수평비행",
+  "삼각비행",
+  "원주비행",
+  "비상조작",
+  "정상접근 및 착륙",
+  "측풍접근 및 착륙",
+]);
 
 const VIEWS: { id: ViewMode; label: string }[] = [
   { id: "pilot", label: "일반 조종" },
@@ -1541,6 +1552,10 @@ export default function App() {
   const searchBattery = Math.floor(searchHud?.[SEARCH.battery] ?? 100);
   const searchReserve = searchHud?.[SEARCH.reservePct] ?? 25;
   const searchBattWarned = useRef(0);
+  /** 이번 수색에서 귀환 기준 아래로 날았는지(새 수색에서 지움) */
+  const searchBelowRef = useRef(false);
+  if (searchMode && searchHud && searchHud.length > SEARCH.battery && hud && !hud.onGround)
+    if (searchHud[SEARCH.battery] < (searchHud[SEARCH.reservePct] ?? 25)) searchBelowRef.current = true;
   useEffect(() => {
     if (!searchMode || rp || !searchHud || searchHud.length <= SEARCH.battery) return;
     if (searchBattery >= searchReserve + 10)
@@ -1703,6 +1718,9 @@ export default function App() {
               total: searchHud[SEARCH.total],
               coverage: searchHud[SEARCH.coverage],
               falseReports: searchHud[SEARCH.falseReports],
+              battery: searchHud.length > SEARCH.battery ? searchHud[SEARCH.battery] : -1,
+              reserve: searchHud[SEARCH.reservePct] ?? 25,
+              belowReserve: searchBelowRef.current,
             }
           : undefined,
       recon:
@@ -1940,7 +1958,15 @@ export default function App() {
     // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
     if (autoRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
-    const text = seg ? segmentSpeech(seg.call, seg.note, countSeconds(seg.label, seg.duration) > 0) : "";
+    // 1종 실기시험이 아닌 과정의 데모는 시험 기동 이름("이륙비행" 등)을 외치지 않는다
+    const call =
+      seg && scenarioRef.current !== "exam1"
+        ? (seg.call ?? "")
+            .split(", ")
+            .filter((w) => !EXAM_CALL_NAMES.has(w))
+            .join(", ")
+        : (seg?.call ?? "");
+    const text = seg ? segmentSpeech(call, seg.note, countSeconds(seg.label, seg.duration) > 0) : "";
     // 기동이 바뀌는 첫 구호(기동 이름 복창)는 앞 안내가 길어도 버리지 않고 이어서 읽는다
     const first = !!seg && demoSegList[demoSegIdx - 1]?.maneuver !== seg.maneuver;
     if (text) speak(text, first ? { mode: "queue", keep: true } : {});
@@ -2516,6 +2542,7 @@ export default function App() {
         // 지난 자리의 수색 기록은 버린다(데모가 옛 자리로 가지 않게)
         setSearchStats(null);
         searchStatsRef.current = null;
+        searchBelowRef.current = false; // 새 수색: 귀환 기준 기록도 처음부터
         simRef.current?.searchOn(
           JSON.stringify(searchMapRef.current),
           searchSeedRef.current,
@@ -2677,6 +2704,11 @@ export default function App() {
                         heightAt(searchTerrainRef.current!.info, searchTerrainRef.current!.heights, x, y),
                     }
                   : {}),
+                // 회차 바람(ENU 속도): 물품을 바람 위쪽에서 떨어뜨린다 — sim-core wind.rs mean_velocity와 같은 방향
+                wind: [
+                  -Math.sin((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+                  -Math.cos((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+                ] as [number, number],
               }
             : undefined,
           recon: reconModeRef.current ? reconMapRef.current : undefined,
@@ -3509,6 +3541,7 @@ export default function App() {
     rollSearch();
     searchTargetsKey.current = "";
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
+    searchBelowRef.current = false; // 새 수색: 귀환 기준 기록도 처음부터
     simRef.current?.searchOn(
       JSON.stringify(searchMapRef.current),
       searchSeedRef.current,
@@ -3602,6 +3635,7 @@ export default function App() {
     setSearchStats(null);
     searchStatsRef.current = null;
     searchSeenRef.current = null;
+    searchBelowRef.current = false; // 새 수색: 귀환 기준 기록도 처음부터
     simRef.current?.searchOn(JSON.stringify(m), searchSeedRef.current, m.start, searchTerrainSeedRef.current);
     simRef.current?.searchCamera(gimbalRef.current.pitch, gimbalRef.current.zoom, thermalRef.current);
     sceneRef.current?.enterSearch(m);
@@ -3619,6 +3653,8 @@ export default function App() {
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
   };
   const newSearch = () => {
+    searchBelowRef.current = false;
+    searchBattWarned.current = 0;
     rollSearch();
     searchTargetsKey.current = "";
     simRef.current?.searchOn(
@@ -4051,6 +4087,7 @@ export default function App() {
         searchTargetsKey.current = "";
         const sm = searchMapRef.current;
         searchTerrainRef.current = null;
+        searchBelowRef.current = false; // 새 수색: 귀환 기준 기록도 처음부터
         simRef.current?.searchOn(JSON.stringify(sm), m.searchSeed, sm.start, searchTerrainSeedRef.current);
         simRef.current?.searchTerrain();
         setTimeout(() => simRef.current?.searchGrid(), 300);
@@ -4581,7 +4618,11 @@ export default function App() {
         {!rp && hud && (
           <>
             <span className={`state-chip ${armed ? "armed" : ""}`}>{armed ? "시동 켜짐" : "시동 꺼짐"}</span>
-            <span className={`state-chip ${hud.gps.active ? "gps" : "atti"}`}>{hud.gps.active ? "GPS" : "ATTI"}</span>
+            {fpvMode ? (
+              <span className="state-chip atti">{acro ? "아크로" : "앵글"}</span>
+            ) : (
+              <span className={`state-chip ${hud.gps.active ? "gps" : "atti"}`}>{hud.gps.active ? "GPS" : "ATTI"}</span>
+            )}
             <WindChip wx={hud.windX} wy={hud.windY} />
             {exam && (
               <span className="state-chip variant" title={`시험관 지시: ${variantText(exam.variant)}`}>
@@ -5842,7 +5883,17 @@ export default function App() {
                   : "정상"}
             </div>
             <WindIndicator wx={hud.windX} wy={hud.windY} />
-            <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
+            {fpvMode ? (
+              <div>
+                동작 모드 <b>{acro ? "아크로" : "앵글"}</b>
+                <span className="muted small">
+                  {" "}
+                  — {acro ? "스틱 = 회전 속도, 놓아도 그 자세 유지" : "스틱을 놓으면 수평으로"} · GPS 없음
+                </span>
+              </div>
+            ) : (
+              <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
+            )}
             {sprayHud && (
               <SprayHud sp={sprayHud} speed={hud.speed} wind={Math.hypot(hud.windX, hud.windY)} warn={sprayWarn} />
             )}

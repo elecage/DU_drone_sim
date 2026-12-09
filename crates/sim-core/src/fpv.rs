@@ -603,6 +603,21 @@ mod tests {
         );
     }
 
+    /// 아크로: 손을 놓고 있으면 조금씩 기운다(가만히 두어도 '버티기'가 되지는 않음)
+    #[test]
+    fn acro_drifts_without_input() {
+        let mut s = fpv_sim();
+        s.set_sticks(sticks(0.6, 0.0));
+        while s.skid_altitude_m() < 20.0 {
+            s.step();
+        }
+        settle_vz(&mut s, 2000);
+        s.mode = crate::input::FlightMode::Acro;
+        s.step_n(8000);
+        let tilt = s.state.tilt_rad().to_degrees();
+        assert!(tilt > 6.0, "8초 동안 손을 놓았는데 기울기 {tilt:.1}°");
+    }
+
     /// 난이도별 코스 4개: 코스 전체 데모(1랩)가 게이트를 모두 순서대로 지나고 부딪히지 않는다
     #[test]
     fn course_demo_flies_every_gate_on_all_levels() {

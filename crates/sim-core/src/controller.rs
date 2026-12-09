@@ -58,6 +58,8 @@ pub struct Controller {
     /// 키보드 보조: 스로틀이 곧 추력인 FPV 앵글 모드라도 스로틀 가운데 = 고도 유지(키보드로는 추력을 섬세히 못 맞춘다).
     /// 조종기·데모에서는 끈다
     pub alt_assist: bool,
+    /// 아크로로 난 시간(s): 조금씩 기우는 몫(트림·자이로 드리프트·프롭 와시)을 만들 때 쓴다
+    acro_t: f64,
     heading_target_rad: f64,
     climb_integral: f64,
     rate_integral: DVec3,
@@ -315,11 +317,20 @@ impl Controller {
         let rate = lim.acro_rate_dps.to_radians();
         let yaw = lim.max_yaw_rate_dps.to_radians();
         // 기체 좌표계: x = 오른쪽 축(앞으로 숙이기 = -), y = 앞 축(오른쪽 기울이기 = +), z = 위(오른쪽 돌기 = -)
+        // 실제 기체는 손을 놓으면 아주 조금씩 기운다(트림·자이로 드리프트·프로펠러 와류): 초당 2~3°
+        self.acro_t += dt;
+        let t = self.acro_t;
+        // 한쪽으로 꾸준히 기우는 몫(약 1.5°/초) + 흔들리는 몫
+        let drift = DVec3::new(
+            0.02 + 0.03 * (0.53 * t + 0.4).sin() + 0.015 * (1.7 * t).sin(),
+            -0.015 + 0.03 * (0.41 * t + 1.3).sin() + 0.015 * (1.3 * t + 2.0).sin(),
+            0.0,
+        );
         let rate_target = DVec3::new(
             -expo(sticks.pitch) * rate,
             expo(sticks.roll) * rate,
             -expo(sticks.yaw) * yaw,
-        );
+        ) + drift;
         self.heading_target_rad = s.heading_rad();
         self.hold_xy = None;
         self.hold_z = None;

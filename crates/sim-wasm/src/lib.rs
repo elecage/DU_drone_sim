@@ -524,8 +524,9 @@ impl WasmSim {
         // 배터리도 새것으로(출발점에서 바꿔 끼운 것으로 본다)
         let search = self.sim.search.take().map(|mut r| {
             r.drops.clear();
+            // 귀환 기준 아래로 날았던 기록은 남긴다(리셋으로 지워지지 않게). 비행 시간은 새 배터리부터
             r.used_wh = 0.0;
-            r.below_reserve = false;
+            r.flight_s = 0.0;
             r
         });
         let terrain = self.sim.terrain.take();

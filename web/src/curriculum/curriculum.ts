@@ -743,6 +743,9 @@ export function speechSymbols(t: string): string {
   const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
   const steps: ((x: string) => string)[] = [
     (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    // 괄호 속 키 글자("(F)", "(P)")는 읽지 않는다, "=" "≈"는 말로
+    (x) => x.replace(/\s*\(([A-Z0-9])\)/g, ""),
+    (x) => x.replace(/\s*=\s*/g, "는 ").replace(/\s*≈\s*/g, " 약 "),
     (x) => x.replace(/(?<!\d)(10|[1-9])\s?번째/g, (_, n: string) => ORDINAL[Number(n) - 1]),
     // 낱말 사이 물결표("임도~임분")는 "에서"로
     (x) => x.replace(/([가-힣])\s*~\s*([가-힣])/g, "$1에서 $2"),
@@ -766,6 +769,7 @@ export function speechSymbols(t: string): string {
     (x) => x.replace(/[()[\]{}「」『』]/g, ", "),
     (x) => x.replace(/\s*[—–]\s*|\s*·\s*/g, ", "),
     (x) => x.replace(/\s*,(\s*,)+/g, ","),
+    (x) => x.replace(/\s+,/g, ","),
     (x) => x.replace(/,\s*([.!?])/g, "$1"),
     (x) => x.replace(/([.!?])\s*,\s*/g, "$1 "),
     (x) => x.replace(/^\s*,\s*/, "").replace(/\s*,\s*$/, ""),

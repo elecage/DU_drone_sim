@@ -50,7 +50,7 @@ pub struct SearchMap {
     pub reserve_pct: f64,
 }
 
-/// 400mm급 수색 기체: 6S 3.4Ah 어림(교육용, 교수 검수 필요)
+/// 400mm급 수색 기체: 4S 5000mAh(약 74Wh) 어림(교육용, 교수 검수 필요)
 fn default_battery_wh() -> f64 {
     74.0
 }

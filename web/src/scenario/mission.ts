@@ -27,7 +27,16 @@ export interface MissionState {
   flightS: number;
   spray?: { liquid: number; sprayed: number; okRatio: number; underRatio: number; pass: boolean };
   fpv?: { finished: boolean; laps: number; target: number; best: number };
-  search?: { found: number; total: number; coverage: number; falseReports: number };
+  search?: {
+    found: number;
+    total: number;
+    coverage: number;
+    falseReports: number;
+    /** 배터리(%)·귀환 기준(%), 기준 아래로 날았는지(-1 = 배터리 정보 없음) */
+    battery: number;
+    reserve: number;
+    belowReserve: boolean;
+  };
   recon?: {
     wps: number;
     wpTotal: number;
@@ -39,8 +48,6 @@ export interface MissionState {
   };
 }
 
-/** 수색 비행 가능 시간(400mm급 쿼드 배터리 약 20분) */
-export const SEARCH_FLIGHT_LIMIT_S = 20 * 60;
 /** 이착륙장으로 친다(m) */
 export const PAD_RADIUS_M = 3;
 
@@ -83,10 +90,16 @@ export function missionEnd(s: MissionState): MissionEnd | null {
     case "search": {
       const r = s.search;
       if (!r) return null;
-      const detail = `발견 ${r.found} / ${r.total}명 · 본 면적 ${pct(r.coverage)} · 오보 ${r.falseReports}`;
-      if (s.flew && !s.justShutDown && s.flightS > SEARCH_FLIGHT_LIMIT_S)
-        return { outcome: "fail", reason: "비행 가능 시간(20분)을 넘겼습니다 — 실제라면 배터리가 다 됩니다", detail };
+      const batt = r.battery >= 0 ? ` · 배터리 ${Math.round(r.battery)}% 남음` : "";
+      const detail = `발견 ${r.found} / ${r.total}명 · 본 면적 ${pct(r.coverage)} · 오보 ${r.falseReports}${batt}`;
+      // 비행 시간은 배터리가 정한다(다 쓰면 추락 — 위에서 실패). 귀환 기준 아래로 날았으면 완수가 아니다
       if (!s.justShutDown || !s.flew || s.padDist > PAD_RADIUS_M) return null;
+      if (r.belowReserve)
+        return {
+          outcome: "partial",
+          reason: `배터리 귀환 기준(${Math.round(r.reserve)}%) 아래로 날았습니다 — 기준 전에 돌아와야 합니다`,
+          detail,
+        };
       return r.found >= r.total && r.total > 0
         ? { outcome: "done", reason: "모두 찾고 이착륙장에 돌아왔습니다", detail }
         : { outcome: "partial", reason: "다 찾지 못하고 귀환했습니다", detail };

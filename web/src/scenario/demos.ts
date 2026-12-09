@@ -30,6 +30,28 @@ export interface SearchDemoOptions {
   pattern?: "square" | "sector";
   /** 발견 보고한 실종자에게 구조 물품 투하 */
   drop?: boolean;
+  /** 바람(ENU 속도 m/s): 투하할 때 바람 위쪽으로 비켜 선다 */
+  wind?: XY;
+}
+
+/** 구조 물품(1kg)이 높이 h에서 떨어지며 바람에 밀리는 거리(ENU m) — sim-core search.rs drop과 같은 항력(k = 0.015) */
+export function kitDrift(h: number, wind: XY): XY {
+  const k = 0.015;
+  let [x, y, z] = [0, 0, Math.max(0, h)];
+  let [vx, vy, vz] = [0, 0, 0];
+  const dt = 0.01;
+  for (let i = 0; i < 3000 && z > 0; i++) {
+    const rx = vx - wind[0];
+    const ry = vy - wind[1];
+    const rl = Math.hypot(rx, ry, vz);
+    vx += -k * rl * rx * dt;
+    vy += -k * rl * ry * dt;
+    vz += (-9.81 - k * rl * vz) * dt;
+    x += vx * dt;
+    y += vy * dt;
+    z += vz * dt;
+  }
+  return [x, y];
 }
 
 /** 수색 데모: 이륙 → 평행 탐색(사다리) → 실종자마다 10m 앞에서 짐벌을 맞추고 발견 보고 → 귀환·착륙 */
@@ -103,8 +125,14 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
     ops.push({ op: "hover", s: 2, label: "화면 가운데 조준선에 실종자를 맞춤" });
     ops.push({ op: "report", label: "📍 발견 보고" });
     if (o.drop) {
-      // 바로 위 낮은 곳에서 떨어뜨린다(바람에 덜 밀리게)
-      ops.push({ op: "hover", s: 1, label: "실종자 바로 위에서 멈춤" });
+      // 바람에 밀리는 만큼 바람 위쪽으로 비켜 서서 떨어뜨린다(실종자 머리 위로 바로 떨어지지 않게, 옆에 닿게)
+      const tz2 = o.ground ? o.ground(t[0], t[1]) : 0;
+      const [dx, dy] = kitDrift(here[2] - tz2, o.wind ?? [0, 0]);
+      const side = Math.hypot(dx, dy) < 1 ? 1.5 : 0; // 바람이 거의 없으면 1.5m 옆
+      const at: XY = [t[0] - dx + side, t[1] - dy];
+      const m = Math.round(Math.hypot(dx, dy) * 10) / 10;
+      fly(at, m >= 1 ? `바람 위쪽 ${m}m로(바람에 밀려 실종자 옆에 떨어지게)` : "실종자 옆 1.5m 위로", 1);
+      ops.push({ op: "hover", s: 1, label: "멈춰서 투하 지점 확인" });
       ops.push({ op: "drop", label: "📦 구조 물품 투하" });
     }
     ops.push({ op: "camera", pitch: 70, zoom: 1, thermal: !!o.thermal });
@@ -263,7 +291,14 @@ export function autoDemoLines(op: { kind?: unknown; dir?: unknown; lines?: unkno
 export function expandDemo(
   demo: unknown[],
   ctx: {
-    search?: { map: SearchMap; targets: XY[]; top?: TopAt; ground?: (x: number, y: number) => number };
+    search?: {
+      map: SearchMap;
+      targets: XY[];
+      top?: TopAt;
+      ground?: (x: number, y: number) => number;
+      /** 바람(ENU 속도 m/s) */
+      wind?: XY;
+    };
     recon?: ReconMap;
     /** 방제 심화: 기본 계획으로 자동 비행(논, 이착륙장에서 이륙) */
     auto?: AutoDemoCtx;
@@ -278,6 +313,7 @@ export function expandDemo(
         thermal: !!op.thermal,
         pattern: op.pattern === "square" || op.pattern === "sector" ? op.pattern : undefined,
         drop: !!op.drop,
+        wind: ctx.search.wind,
         top: ctx.search.top,
         ground: ctx.search.ground,
       });

@@ -530,6 +530,11 @@ export interface SearchStats {
   /** 구조 물품 투하, 남은 물품 수 */
   drops?: SearchDrop[];
   kits_left?: number;
+  /** 배터리 남은 양(%), 쓴 에너지(Wh), 귀환 기준 아래로 날았는지, 날아 있던 시간(s) — 이 기능 전 기록에는 없음 */
+  battery_pct?: number;
+  used_wh?: number;
+  below_reserve?: boolean;
+  flight_s?: number;
 }
 
 /** crates/sim-core/src/search.rs 의 Drop */
