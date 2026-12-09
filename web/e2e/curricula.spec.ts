@@ -40,11 +40,16 @@ test("정찰·감시 과정: 11회차, 3회차 데모가 상황을 찾아 보고
   await page.locator(".cur-weeks button", { hasText: "짐벌로 상황 찾기" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(bar).toContainText(/발견 [1-5]건/, { timeout: 240_000 });
-  // 찾으면 보고 카드가 열리고 숫자키로 지금 문항에 답한다(메뉴를 열 필요 없음)
+  // 데모 조종사는 카메라에 보일 때만 보고한다: 보고 카드가 열리고, 뒷 문항은 앞 문항에 답해야 보인다(답을 흘리지 않게)
   const card = page.getByRole("dialog", { name: "상황 보고" });
   await expect(card).toContainText("현장 상황은 무엇인가요?");
+  // 숫자키로 지금 문항에 답할 수 있다(데모 조종사가 먼저 답했으면 다음 문항에) — 첫 문항은 곧 답이 찬다
   await page.keyboard.press("Digit1");
-  await expect(card.getByRole("radiogroup").first().getByRole("radio").first()).toBeChecked();
+  await expect(card.getByRole("radiogroup").first().getByRole("radio", { checked: true })).toHaveCount(1);
+  // 데모 조종사가 남은 문항에 차례로 답하고, 다 답해야 순찰을 이어 간다(카드가 닫힘)
+  await expect(page.locator(".panel.demo-banner")).toContainText(/문항 \d:/, { timeout: 15_000 });
+  await expect(card).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".panel.demo-banner")).toContainText("순찰 경로점", { timeout: 20_000 });
   // 단계별 연습: 발견 조건이 보인다
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   await page.locator(".cur-actions button", { hasText: "단계별 연습 시작" }).click();

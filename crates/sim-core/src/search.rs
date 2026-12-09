@@ -117,6 +117,11 @@ pub const HFOV_DEG: f64 = 80.0;
 pub const VFOV_DEG: f64 = 60.0;
 
 /// 카메라 축: 앞, 오른쪽, 위(월드 ENU)
+/// 짐벌 카메라 축(앞·오른쪽·위)
+pub fn view_axes(heading_rad: f64, pitch_deg: f64) -> (DVec3, DVec3, DVec3) {
+    axes(heading_rad, pitch_deg)
+}
+
 fn axes(heading_rad: f64, pitch_deg: f64) -> (DVec3, DVec3, DVec3) {
     let p = pitch_deg.to_radians();
     let (sh, ch) = heading_rad.sin_cos();

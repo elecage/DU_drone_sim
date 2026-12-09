@@ -108,8 +108,33 @@ impl Sim {
         if self.state.on_ground || !self.gps.has_fix() || self.home.is_none() {
             return false;
         }
+        let alt_m = alt_m.max(self.rth_floor_m());
         self.rth = Some(Rth::new(alt_m, self.skid_altitude_m()));
         true
+    }
+
+    /// 시가지 귀환 고도 하한: 지금 자리에서 홈까지 가는 길(양옆 15m) 위 가장 높은 건물·홈 옥상보다 10m 위
+    pub fn rth_floor_m(&self) -> f64 {
+        let Some(home) = self.home else { return 0.0 };
+        let p = glam::DVec2::new(self.state.position.x, self.state.position.y);
+        let seg = home - p;
+        let l2 = seg.length_squared().max(1e-9);
+        let mut top = self.ground_height(home.x, home.y);
+        for b in &self.boxes {
+            let c = glam::DVec2::new(b[0], b[1]);
+            let u = ((c - p).dot(seg) / l2).clamp(0.0, 1.0);
+            let q = p + seg * u;
+            let dx = ((q.x - b[0]).abs() - b[2] / 2.0).max(0.0);
+            let dy = ((q.y - b[1]).abs() - b[3] / 2.0).max(0.0);
+            if dx.hypot(dy) < 15.0 {
+                top = top.max(b[4]);
+            }
+        }
+        if top > 0.0 {
+            top + 10.0
+        } else {
+            0.0
+        }
     }
 
     pub fn cancel_rth(&mut self) {
@@ -171,14 +196,18 @@ impl Sim {
                 crate::orbit::OrbitStep::Stop => self.orbit = None,
             }
         }
+        let (px, py) = (self.state.position.x, self.state.position.y);
+        let floor_here = self.ground_height(px, py);
         if let Some(rth) = self.rth.as_mut() {
             let skid = self.state.position.z - self.airframe.skid_height_m;
+            let agl = skid - floor_here;
             match rth.step(
                 &self.state,
                 &self.gps,
                 self.home.unwrap_or_default(),
                 &self.airframe,
                 skid,
+                agl,
                 self.controller.armed,
             ) {
                 RthStep::Fly(k) => {
@@ -238,8 +267,10 @@ impl Sim {
             t_now,
             water.map_or(ground, |w| w.max(ground)),
         );
-        // 시가지 건물(상자): 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 추락
+        // 시가지 건물(상자): 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 추락.
+        // 옥상 위(스키드가 옥상보다 높음)는 지면과 같다: 옥상에 앉고 뜨는 것은 충돌이 아니다
         if !self.boxes.is_empty() && !self.state.crashed && !self.state.on_ground {
+            let skid = self.state.position.z - self.airframe.skid_height_m;
             let reach = self
                 .layout
                 .iter()
@@ -250,7 +281,7 @@ impl Sim {
             if self
                 .boxes
                 .iter()
-                .any(|b| crate::recon::box_distance(p, b) < reach)
+                .any(|b| skid < b[4] - 0.05 && crate::recon::box_distance(p, b) < reach)
             {
                 self.damage.hit_building(&mut self.state, t_now);
             }
@@ -417,9 +448,13 @@ impl Sim {
         self.terrain_t0 + self.tick as f64 * DT
     }
 
-    /// 지면 높이(지형이 없으면 0)
+    /// 지면 높이(지형이 없으면 0). 시가지 건물 위면 옥상 높이(옥상에서 이착륙)
     pub fn ground_height(&self, x: f64, y: f64) -> f64 {
-        self.terrain.as_ref().map_or(0.0, |t| t.height(x, y))
+        let g = self.terrain.as_ref().map_or(0.0, |t| t.height(x, y));
+        self.boxes
+            .iter()
+            .filter(|b| (x - b[0]).abs() <= b[2] / 2.0 && (y - b[1]).abs() <= b[3] / 2.0)
+            .fold(g, |h, b| h.max(b[4]))
     }
 
     /// 지면(물 위면 수면) 위 스키드 높이
@@ -741,6 +776,53 @@ mod tests {
         }
         s.set_sticks(Sticks::default());
         s.step_n(3000);
+    }
+
+    #[test]
+    fn rooftop_pad_takeoff_and_rth_land_on_roof() {
+        // 20m 옥상(경찰서)에서 뜨고, 옆 40m 건물을 넘어 갔다가 귀환해 옥상에 내려앉는다
+        let mut s = Sim::new(test_airframe(), [0.0, 0.0], 0.0);
+        s.boxes = vec![[0.0, 0.0, 20.0, 14.0, 20.0], [0.0, 30.0, 16.0, 12.0, 40.0]];
+        s.gps.warm_start();
+        s.step_n(10);
+        assert!((s.agl_m()).abs() < 0.05, "옥상 위에 앉음: {}", s.agl_m());
+        assert!(s.skid_altitude_m() > 19.9);
+        s.mode = FlightMode::Gps;
+        assert!(s.arm(true));
+        takeoff(&mut s, 46.0);
+        assert!(!s.state.crashed, "옥상에서 뜰 때 건물에 부딪히지 않음");
+        s.set_sticks(Sticks {
+            pitch: 1.0,
+            ..Default::default()
+        });
+        while s.state.position.y < 45.0 {
+            s.step();
+        }
+        s.set_sticks(Sticks::default());
+        s.step_n(3000);
+        assert!(!s.state.crashed);
+        assert!(
+            s.rth_floor_m() >= 50.0,
+            "귀환 고도는 길 위 40m 건물 + 10m: {}",
+            s.rth_floor_m()
+        );
+        assert!(s.start_rth(DEFAULT_RTH_ALT_M));
+        for _ in 0..200_000 {
+            s.step();
+            if s.rth.is_none() {
+                break;
+            }
+        }
+        assert!(!s.state.crashed, "귀환 중 충돌 없음");
+        assert!(
+            s.state.on_ground && !s.controller.armed,
+            "옥상에 착륙해 모터 정지"
+        );
+        assert!(
+            s.skid_altitude_m() > 19.5,
+            "옥상 높이에 앉음: {}",
+            s.skid_altitude_m()
+        );
     }
 
     #[test]

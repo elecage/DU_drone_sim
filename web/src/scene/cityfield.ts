@@ -3,7 +3,7 @@
 // 같은 재질의 고정 물체는 합쳐(Mesh.MergeMeshes) 그리는 수를 줄인다. 경로점 고리·신고 지점 표시·조준점은 ReconField와 같다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import { Vector4 } from "@babylonjs/core/Maths/math.vector";
+import { Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -20,7 +20,7 @@ import { enu } from "./course";
 import { makePad } from "./pad";
 import { Person, type PersonLook } from "./person";
 import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
-import { pathPos } from "./reconfield";
+import { floorAt, pathPos } from "./reconfield";
 import type { CityMap, CityPerson, Vehicle } from "../scenario/cityGen";
 import { Traffic, signalLights, type Obstacle, type TrafficNet } from "./traffic";
 import { CarModels } from "./carmodel";
@@ -65,6 +65,7 @@ export class CityField {
   private ringOn: StandardMaterial;
   private ringOff: StandardMaterial;
   private ringDone: StandardMaterial;
+  private badges: { plane: Mesh; mats: StandardMaterial[] }[] = [];
   private walkers: { p: Person; a: [number, number]; b: [number, number]; spd: number }[] = [];
   private idle: Person[] = [];
   private hazards: StandardMaterial[] = [];
@@ -228,7 +229,8 @@ export class CityField {
       b.position = enu(x, y, h / 2);
       b.receiveShadows = true;
       this.bin(b, m);
-      this.box("roof", w - 0.4, 0.25, d - 0.4, x, y, h + 0.12, roof);
+      // 옥상 바닥: 윗면이 건물 높이와 거의 같게(시뮬레이터는 옥상 높이에서 이착륙한다 — 이착륙장이 묻히지 않게)
+      this.box("roof", w - 0.4, 0.25, d - 0.4, x, y, h - 0.1, roof);
       // 빌라 옥상 물탱크(우리나라 다세대 주택에 흔함)
       if (st.kind === "villa" && i % 3 === 0) {
         const t = CreateCylinder("wTank", { diameter: 1.6, height: 1.4, tessellation: 12 }, scene);
@@ -379,7 +381,8 @@ export class CityField {
       b.parent = this.root;
       this.badge(`${i + 1}`, x, y, z + 2.2);
     });
-    makePad(scene, this.root, map.start[0], map.start[1]);
+    // 이착륙장: 경찰서 옥상(시가지 건물보다 높은 곳에서 뜨고 내린다)
+    makePad(scene, this.root, map.start[0], map.start[1], floorAt(map.buildings, map.start[0], map.start[1]), 3);
     this.aim = CreateTorus("cityAim", { diameter: 1.6, thickness: 0.15, tessellation: 24 }, scene);
     this.aim.material = this.mat("cAim", new Color3(1, 0.9, 0.1), 0.8);
     this.aim.layerMask = OVERLAY_LAYER;
@@ -699,33 +702,41 @@ export class CityField {
     else this.idle.push(person);
   }
 
-  /** 경로점 번호: 작은 동그란 표(가까이 날 때 시야를 덜 가리게 — 글자 판 대신 번호만) */
+  /** 경로점 번호: 동그란 표. 멀리서도 보이게 화면에서 늘 같은 크기(setTime에서 거리만큼 키운다),
+   * 색은 다음 경로점 초록·지난 경로점 회색·남은 경로점 파랑 */
   private badge(text: string, x: number, y: number, z: number) {
-    const plane = CreatePlane(`wpNum-${text}`, { width: 1.3, height: 1.3 }, this.scene);
+    const plane = CreatePlane(`wpNum-${text}`, { width: 1, height: 1 }, this.scene);
     plane.position = enu(x, y, z);
     plane.billboardMode = 7;
     plane.layerMask = OVERLAY_LAYER;
     plane.parent = this.root;
-    const tex = new DynamicTexture(`wpNumTex-${text}`, { width: 64, height: 64 }, this.scene, false);
-    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-    ctx.clearRect(0, 0, 64, 64);
-    ctx.fillStyle = "rgba(20,60,110,0.85)";
-    ctx.beginPath();
-    ctx.arc(32, 32, 30, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 36px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, 32, 35);
-    tex.update();
-    tex.hasAlpha = true;
-    const m = new StandardMaterial(`wpNumMat-${text}`, this.scene);
-    m.diffuseTexture = tex;
-    m.useAlphaFromDiffuseTexture = true;
-    m.emissiveColor = new Color3(1, 1, 1);
-    m.disableLighting = true;
-    plane.material = m;
+    const mats = ["rgba(20,60,110,0.9)", "rgba(20,150,60,0.95)", "rgba(110,110,110,0.75)"].map((fill, k) => {
+      const tex = new DynamicTexture(`wpNumTex-${text}-${k}`, { width: 64, height: 64 }, this.scene, false);
+      const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(32, 32, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 36px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(k === 2 ? "✓" : text, 32, 35);
+      tex.update();
+      tex.hasAlpha = true;
+      const m = new StandardMaterial(`wpNumMat-${text}-${k}`, this.scene);
+      m.diffuseTexture = tex;
+      m.useAlphaFromDiffuseTexture = true;
+      m.emissiveColor = new Color3(1, 1, 1);
+      m.disableLighting = true;
+      return m;
+    });
+    plane.material = mats[0];
+    this.badges.push({ plane, mats });
   }
 
   private label(text: string, x: number, y: number, z: number): Mesh {
@@ -815,12 +826,25 @@ export class CityField {
       w.p.applyPose(t);
     }
     for (const p of this.idle) p.applyPose(t);
+    this.sizeBadges();
     const on = Math.floor(t * 1.6) % 2 === 0;
     for (const m of this.hazards) m.emissiveColor = on ? new Color3(1, 0.55, 0.05) : Color3.Black();
   }
 
   setNext(i: number) {
     this.rings.forEach((r, k) => (r.material = k < i ? this.ringDone : k === i ? this.ringOn : this.ringOff));
+    this.badges.forEach((b, k) => (b.plane.material = b.mats[k < i ? 2 : k === i ? 1 : 0]));
+  }
+
+  /** 경로점 번호 표: 지금 화면 카메라에서 늘 같은 크기로 보이게 */
+  private sizeBadges() {
+    const cam = this.scene.activeCamera;
+    if (!cam) return;
+    const c = cam.globalPosition;
+    for (const b of this.badges) {
+      const d = Vector3.Distance(c, b.plane.getAbsolutePosition());
+      b.plane.scaling.setAll(Math.max(1.2, d * 0.045));
+    }
   }
 
   setAim(p: [number, number] | null) {
@@ -832,6 +856,12 @@ export class CityField {
     this.root.dispose(false, true);
     // 한 번도 쓰이지 않은 재질은 메시와 함께 정리되지 않는다
     for (const m of [this.ringOn, this.ringOff, this.ringDone]) m.dispose();
+    for (const b of this.badges)
+      for (const m of b.mats) {
+        m.diffuseTexture?.dispose();
+        m.dispose();
+      }
+    this.badges = [];
     for (const t of this.nightTex.values()) t.dispose();
     this.nightTex.clear();
     this.rings = [];
@@ -873,6 +903,8 @@ function obstaclesOf(map: CityMap): Obstacle[] {
   }
   for (const p of map.city.props)
     if (p.kind === "debris" || p.kind === "triangle") out.push({ x: p.x, y: p.y, r: 1.0, from: from(p.inc) });
+  // 차도 위 사람: 차가 멈추거나 비켜 간다
+  for (const p of map.city.persons) if (p.road) out.push({ x: p.x, y: p.y, r: 1.2, from: from(p.inc) });
   return out;
 }
 

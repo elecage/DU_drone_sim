@@ -60,6 +60,7 @@ impl Rth {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         s: &BodyState,
@@ -67,6 +68,7 @@ impl Rth {
         home: DVec2,
         a: &AirframeConfig,
         skid_alt: f64,
+        agl: f64,
         armed: bool,
     ) -> RthStep {
         if !gps.has_fix() {
@@ -113,7 +115,7 @@ impl Rth {
                 (k.pitch, k.roll) = body(v);
                 k.throttle = if s.on_ground {
                     -1.0
-                } else if skid_alt > 1.5 {
+                } else if agl > 1.5 {
                     -0.6
                 } else {
                     -0.35

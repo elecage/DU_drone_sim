@@ -77,6 +77,7 @@ import {
   type ScenarioId,
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
+import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { generateCity } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
@@ -415,6 +416,8 @@ export default function App() {
   const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
   /** 수업 데모 구간(없으면 시험 코스)과 제목 */
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
+  const demoSegsRef = useRef(demoSegs);
+  demoSegsRef.current = demoSegs;
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   /** 기체 소리(모터·프로펠러) */
@@ -802,7 +805,18 @@ export default function App() {
    * 상황 데모를 끝낸다(데모를 멈추거나 다른 연습·과정으로 갈 때): 남은 장면 타이머가 새 연습에 손대지 않게 하고,
    * 데모가 끊어 둔 GPS 신호를 되돌리고, 자동 비행 기록도 지운다(꺼지는 데모를 "귀환 끝"으로 보지 않게)
    */
+  // ── 정찰 데모 조종사: 대본이 아니라 짐벌 카메라에 실제로 보이는 것으로 판단해 날고 보고한다 ──
+  const reconPilotRef = useRef<{ pilot: ReconPilot; timer: number } | null>(null);
+  const [pilotCaption, setPilotCaption] = useState<string | null>(null);
+  const stopReconPilot = () => {
+    const p = reconPilotRef.current;
+    if (!p) return;
+    reconPilotRef.current = null;
+    clearInterval(p.timer);
+    setPilotCaption(null);
+  };
   const endIncidentDemo = () => {
+    stopReconPilot();
     if (!incidentDemoRef.current) return;
     incidentDemoRef.current = null;
     setGpsSignal(true);
@@ -1466,6 +1480,66 @@ export default function App() {
   const shown = exam ? EXAM_LIKE : display;
   const hudRef = useRef(hud);
   hudRef.current = hud;
+  /** 정찰 데모 조종사로 데모를 시작한다(옥상 이착륙장에서 이륙 → 순찰 → 보이면 보고·답 → 귀환) */
+  const startReconPilot = (title: string, o: ReconPilotOptions) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    stopReconPilot();
+    if (demoRef.current) sim.demo(false);
+    sim.orbit(false);
+    const map = reconMapRef.current;
+    setReconCard(null);
+    sim.reset(map.start);
+    setDemoTitle(title);
+    if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    const pilot = new ReconPilot(
+      map,
+      {
+        fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        answer: (poi, q, c) => simRef.current?.reconAnswer(poi, q, c),
+        caption: (t, sp) => {
+          setPilotCaption(t);
+          if (sp) speak(t, { mode: "queue" });
+        },
+        finish: (t) => {
+          stopReconPilot();
+          simRef.current?.demo(false);
+          toastRef.current(t, "ok");
+          speak(t, { mode: "queue" });
+          simRef.current?.reconStats();
+          setReconPanel("result");
+        },
+      },
+      o,
+    );
+    let lastStats = -1;
+    const t0 = performance.now();
+    const timer = window.setInterval(() => {
+      const h = hudRef.current;
+      const now = (performance.now() - t0) / 1000;
+      // 지금 보이는 상황(visible)을 자주 받는다
+      if (now - lastStats > 0.4) {
+        lastStats = now;
+        simRef.current?.reconStats();
+      }
+      // 리셋한 자리(옥상)가 화면 값에 들어올 때까지 잠깐 기다린다
+      if (!h || now < 0.8) return;
+      const segs = demoSegsRef.current;
+      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const rsr = simRef.current?.latestRecon;
+      pilot.tick({
+        pos: [h.x, h.y, h.alt],
+        heading: h.heading,
+        onGround: h.onGround,
+        seg,
+        stats: reconStatsRef.current,
+        card: reconCardRef.current,
+        missionT: rsr && rsr.length > RECON.elapsed ? rsr[RECON.elapsed] : 0,
+        now,
+      });
+    }, 200);
+    reconPilotRef.current = { pilot, timer };
+  };
 
   // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
   useEffect(() => {
@@ -1994,14 +2068,20 @@ export default function App() {
       const [pitch, zoom, th] = seg.camera;
       const g = gimbalRef.current;
       if (g.pitch !== pitch || g.zoom !== zoom) setGimbal({ pitch, zoom });
-      if (searchModeRef.current && thermal !== th > 0.5) {
+      // 열화상도 구간대로(정찰 야간 데모는 열화상으로 봐야 식별 거리가 줄지 않는다)
+      if ((searchModeRef.current || reconModeRef.current) && thermalRef.current !== th > 0.5) {
         setThermal(th > 0.5);
         sceneRef.current?.setThermal(th > 0.5);
       }
     }
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
     if (seg.drop && searchModeRef.current) simRef.current?.searchDrop();
-    if (seg.report && reconModeRef.current) simRef.current?.reconReport();
+    // 정찰(선회·추적 데모): 카메라에 실제로 보일 때만 보고한다(보이지 않는데 '발견'하지 않게)
+    // (데모 조종사는 보일 때만 보고 구간을 보낸다)
+    if (seg.report && reconModeRef.current) {
+      if (reconPilotRef.current || reconStatsRef.current?.visible?.length) simRef.current?.reconReport();
+      else toastRef.current("아직 카메라에 상황이 보이지 않아 보고하지 않습니다", "info");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
   // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
@@ -2706,6 +2786,18 @@ export default function App() {
           };
           startAuto(lines, a.speed, a.height, autoOp.kind === "ab" ? "ab" : "auto", { ground: true });
           setDemoTitle(title);
+          return;
+        }
+        // 정찰 순찰 데모(선회·추적 제외)는 데모 조종사가 '보이는 것'으로 판단해 난다
+        const rop = (
+          w.demo as { op?: string; orbit?: boolean; chase?: boolean; observe?: boolean; thermal?: boolean }[]
+        ).find((op) => op.op === "recon_demo");
+        if (reconModeRef.current && rop && !rop.orbit && !rop.chase) {
+          startReconPilot(title, {
+            observe: rop.observe !== false,
+            thermal: !!rop.thermal,
+            night: reconNightRef.current,
+          });
           return;
         }
         // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
@@ -4876,6 +4968,25 @@ export default function App() {
                   📋 임무 결과
                 </button>
                 <button
+                  className={pilotCaption ? "on" : ""}
+                  onClick={() => {
+                    if (reconPilotRef.current || demo) {
+                      toggleDemo();
+                      return;
+                    }
+                    // 지금 임무 그대로(밤이면 열화상으로) 옥상에서 이륙해 순찰하고, 보이는 상황만 보고한다
+                    resetMission();
+                    startReconPilot("정찰 데모 비행 · 지금 임무", {
+                      observe: true,
+                      thermal: reconNightRef.current,
+                      night: reconNightRef.current,
+                    });
+                  }}
+                  title="데모 비행: 옥상에서 이륙해 순찰 경로점마다 네 갈래 길을 살피고, 카메라에 보이는 상황만 보고·답한 뒤 귀환합니다"
+                >
+                  {pilotCaption ? "■ 데모 중지" : "▶ 데모 비행"}
+                </button>
+                <button
                   onClick={() => newReconMission()}
                   title="새 임무: 무작위면 건물·차량·경로점·문제 정답이 바뀝니다"
                 >
@@ -5590,19 +5701,27 @@ export default function App() {
             {MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver] &&
               ` · ${MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver]}`}
           </div>
-          <strong className="db-line" title={demoSegList[hud.demoSegment]?.label}>
+          {/* 정찰 데모 조종사: 지금 판단(보임·조준·답함)을 위에, 지금 동작을 아래에 */}
+          {pilotCaption && (
+            <strong className="db-line" title={pilotCaption}>
+              {pilotCaption}
+            </strong>
+          )}
+          <strong className={pilotCaption ? "db-line muted" : "db-line"} title={demoSegList[hud.demoSegment]?.label}>
             {demoSegList[hud.demoSegment]?.label}
           </strong>
           <div className="demo-call db-line" title={demoSegList[hud.demoSegment]?.call}>
             {demoSegList[hud.demoSegment]?.call ? `구호: “${demoSegList[hud.demoSegment].call}”` : "\u00a0"}
           </div>
-          <div className="progress">
-            <div
-              style={{
-                width: `${(100 * hud.demoT) / (demoSegList.at(-1)!.t0 + demoSegList.at(-1)!.duration)}%`,
-              }}
-            />
-          </div>
+          {!pilotCaption && (
+            <div className="progress">
+              <div
+                style={{
+                  width: `${(100 * hud.demoT) / (demoSegList.at(-1)!.t0 + demoSegList.at(-1)!.duration)}%`,
+                }}
+              />
+            </div>
+          )}
           {/* 실기시험은 도구 막대에 데모 중지가 있다. 다른 과정은 여기서 멈춘다(학생 자동 비행이면 아래 조작) */}
           {(!autoState || incidentDemoRef.current) && scenario !== "exam1" && (
             <div className="row auto-ctl">

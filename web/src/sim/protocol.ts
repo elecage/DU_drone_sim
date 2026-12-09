@@ -439,6 +439,8 @@ export const RECON = {
 
 /** crates/sim-core/src/recon.rs 의 ReconStats */
 export interface ReconStats {
+  /** 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모 조종사가 '보일 때만' 보고하게) */
+  visible?: number[];
   waypoints_done: number;
   waypoints_total: number;
   waypoint_times: number[];

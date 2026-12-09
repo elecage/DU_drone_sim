@@ -135,7 +135,8 @@ export function ReconCard({
         없습니다.
       </div>
       <ol className="recon-qs">
-        {qs.map((q, qi) => (
+        {/* 지금 문항까지만 보인다: 뒷 문항(예: '쓰러진 사람의 옷 색은?')이 앞 문항의 답을 알려 주지 않게 */}
+        {qs.slice(0, cur < 0 ? qs.length : cur + 1).map((q, qi) => (
           <li key={qi} className={qi === cur ? "cur" : ""} role="radiogroup" aria-label={q.text}>
             <div className="small">{q.text}</div>
             {q.options.map((o, k) => (
@@ -153,6 +154,9 @@ export function ReconCard({
           </li>
         ))}
       </ol>
+      {cur >= 0 && cur + 1 < qs.length && (
+        <div className="muted small">남은 문항 {qs.length - cur - 1}개 — 이 문항에 답하면 다음 문항이 나옵니다</div>
+      )}
       {p.path && (
         <div className="small">
           🚗 움직이는 대상 — 놓치지 말고 화면에 담아 따라가세요. 추적 {Math.round(stats?.pois[poi]?.track_s ?? 0)}초
@@ -191,7 +195,10 @@ export function ReconResult({
     <div className="panel result recon-result" role="dialog" aria-label="임무 결과">
       <div className="row">
         <strong>📋 임무 결과</strong>
-        <span className={s.pass ? "ok" : "bad"}>{s.pass ? "✓ 임무 완수" : "✗ 미완"}</span>
+        {/* 아직 날고 있으면(착륙 전) 미완이 아니라 진행 중 */}
+        <span className={s.pass ? "ok" : reveal || s.landed_home ? "bad" : "muted"}>
+          {s.pass ? "✓ 임무 완수" : reveal || s.landed_home ? "✗ 임무 미완" : "진행 중"}
+        </span>
         <button onClick={onClose}>닫기</button>
       </div>
       <table className="list">

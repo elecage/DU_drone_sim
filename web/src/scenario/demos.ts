@@ -3,7 +3,7 @@
 import { abLines, autoOps, planFields, type PlanLine } from "../spray/plan";
 import { patternPoints } from "../search/pattern";
 import type { SearchMap } from "../scene/searchfield";
-import type { ReconMap } from "../scene/reconfield";
+import { floorAt, type ReconMap } from "../scene/reconfield";
 
 type Op = Record<string, unknown>;
 type XY = [number, number];
@@ -162,8 +162,10 @@ export interface ReconDemoOptions {
  * → 늦게 일어나는 상황은 순찰을 마친 뒤 가 본다 → 귀환·착륙(데모는 상황 자리를 알고 난다) */
 export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
   const alt = map.waypoints[0][2];
+  // 이착륙장 바닥(경찰서 옥상이면 옥상 높이)
+  const floor = floorAt(map.buildings, map.start[0], map.start[1]);
   const ops: Op[] = [
-    { op: "start", xy: map.start, heading: 0 },
+    { op: "start", xy: map.start, heading: 0, z: floor },
     { op: "takeoff", alt, label: `순찰 고도 ${alt}m까지 상승(건물보다 높이)` },
     { op: "camera", pitch: 45, zoom: 1, thermal: !!o.thermal },
   ];
@@ -245,7 +247,7 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
       if ((p.t_start ?? 0) && !p.path) visit(p, last, "순찰 중에 새로 일어난 상황을 확인하러");
     });
   ops.push({ op: "fly", to: [map.start[0], map.start[1], alt], speed: 5, label: "출발점 상공으로 귀환" });
-  ops.push({ op: "land", label: "출발점에 착륙" });
+  ops.push({ op: "land", label: "출발점에 착륙", z: floor });
   return ops;
 }
 
@@ -322,6 +324,14 @@ export function expandDemo(
         top: ctx.search.top,
         ground: ctx.search.ground,
       });
+    // 정찰 이착륙장(경찰서 옥상): {start|land, at: "recon_pad"}, {takeoff, above_pad: m}
+    if (ctx.recon && (op.at === "recon_pad" || op.above_pad !== undefined)) {
+      const [x, y] = ctx.recon.start;
+      const floor = floorAt(ctx.recon.buildings, x, y);
+      if (op.op === "start") return [{ op: "start", xy: [x, y], heading: op.heading ?? 0, z: floor }];
+      if (op.op === "land") return [{ op: "land", label: op.label, z: floor }];
+      if (op.op === "takeoff") return [{ op: "takeoff", label: op.label, alt: floor + Number(op.above_pad) }];
+    }
     if (op.op === "recon_demo" && ctx.recon)
       return reconDemoOps(ctx.recon, {
         observe: op.observe !== false,

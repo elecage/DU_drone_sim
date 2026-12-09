@@ -169,14 +169,16 @@ impl DemoPilot {
         } else {
             vz_des / a.limits.max_descent_mps
         };
+        // 바닥 높이(지형·옥상 이착륙장이면 그 높이): 이륙·착지 판단은 바닥 위 높이로
+        let floor = sim.ground_height(s.position.x, s.position.y);
         if s.on_ground {
             // 땅에 있는 동안은 바람을 버티지 않는다. 눈에 보인 기록도 다시 뜰 때 새로 쌓는다
             self.wind_hold = (0.0, 0.0);
             self.seen.clear();
             // 곧(1초 안에) 이륙해야 하는지. 착륙 중 먼저 닿은 경우는 다시 뜨지 않는다.
             let ahead = self.course.sample(self.t + 1.0);
-            let climb_now = r.pos[2] > 0.05 && r.vel[2] >= 0.0;
-            let climb_soon = climb_now || (ahead.pos[2] > 0.05 && ahead.vel[2] >= 0.0);
+            let climb_now = r.pos[2] > floor + 0.05 && r.vel[2] >= 0.0;
+            let climb_soon = climb_now || (ahead.pos[2] > floor + 0.05 && ahead.vel[2] >= 0.0);
             if !sim.controller.armed {
                 // 사람처럼 시동 조작(CSC)으로 모터를 켠다
                 return if climb_soon {
@@ -196,7 +198,7 @@ impl DemoPilot {
                     ..Default::default()
                 };
             }
-        } else if r.pos[2] < 0.02 && r.vel[2] == 0.0 && skid_alt < 0.4 {
+        } else if r.pos[2] < floor + 0.02 && r.vel[2] == 0.0 && skid_alt < floor + 0.4 {
             throttle = -1.0; // 접지 직전: 끝까지 내려 착지
         }
 
@@ -1006,5 +1008,44 @@ mod tests {
             .events
             .iter()
             .any(|e| e.what == crate::damage::ObstacleKind::Wire));
+    }
+
+    /// 정찰: 경찰서 옥상(20m) 이착륙장에서 시동·이륙 → 옆 건물 위로 갔다가 → 옥상에 내려앉아 시동을 끈다
+    #[test]
+    fn rooftop_pad_demo_takes_off_flies_and_lands_on_the_roof() {
+        use crate::course::{lesson_course, DemoOp};
+        let rules = test_rules();
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0],"z":20,"heading":0},
+                {"op":"takeoff","alt":40},
+                {"op":"fly","to":[0,30,40],"speed":5},
+                {"op":"fly","to":[0,0,40],"speed":5},
+                {"op":"land","z":20}]"#,
+        )
+        .unwrap();
+        let course = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let mut sim = Sim::new(test_airframe(), [0.0, 0.0], 0.0);
+        sim.boxes = vec![[0.0, 0.0, 20.0, 14.0, 20.0], [0.0, 30.0, 16.0, 12.0, 30.0]];
+        sim.gps.warm_start();
+        sim.mode = crate::input::FlightMode::Gps;
+        let mut pilot = DemoPilot::new(course);
+        let mut max_alt: f64 = 0.0;
+        while !pilot.finished() {
+            let k = pilot.step(&sim, DT);
+            sim.set_sticks(k);
+            sim.step();
+            max_alt = max_alt.max(sim.skid_altitude_m());
+        }
+        sim.set_sticks(pilot.step(&sim, DT));
+        sim.step_n(400);
+        assert!(!sim.state.crashed, "건물에 부딪히지 않음");
+        assert!(max_alt > 38.0, "옥상에서 40m까지 올라감: {max_alt}");
+        assert!(sim.state.on_ground, "옥상에 내려앉음");
+        assert!(
+            (sim.skid_altitude_m() - 20.0).abs() < 0.3,
+            "옥상 높이: {}",
+            sim.skid_altitude_m()
+        );
+        assert!(!sim.controller.armed, "착지 후 시동 꺼짐");
     }
 }

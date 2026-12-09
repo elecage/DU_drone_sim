@@ -629,7 +629,10 @@ export class Traffic {
         } else car.holdT = 0;
         if (this.moveBlocked(m)) hold = true;
         if (m.turn === "R" && toStop < 6 && !this.rightClear(m, t)) hold = true;
-        if (m.turn !== "S" && this.cars.some((o) => o.move && o.move.to === m.to && o.move !== m && o.s < o.move.len - 2))
+        if (
+          m.turn !== "S" &&
+          this.cars.some((o) => o.move && o.move.to === m.to && o.move !== m && o.s < o.move.len - 2)
+        )
           hold = toStop > 0.5 || hold;
       }
       if (hold) room = Math.min(room, toStop);
