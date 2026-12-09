@@ -49,7 +49,7 @@ test("FPV 비행: 출발 게이트를 지나면 랩이 시작되고, 앵글↔�
     .getByRole("dialog", { name: "교육 과정 고르기" })
     .getByRole("button", { name: "1종 실기시험 시작" })
     .click();
-  await expect(hud).toContainText("임시 1종 방제기", { timeout: 20_000 });
+  await expect(hud).toContainText("1종 교육용 6축 방제기", { timeout: 20_000 });
   await expect(osd).toHaveCount(0);
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
 });

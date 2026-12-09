@@ -965,7 +965,8 @@ mod tests {
         let b1 = sim.spray.as_ref().unwrap().battery_pct().unwrap();
         let per_min = (b0 - b1) / (sim.time_s() - t0) * 60.0;
         eprintln!("정지비행 1분에 {per_min:.1}% (약 {:.0}분)", 100.0 / per_min);
-        assert!((6.0..=8.0).contains(&per_min), "1분에 {per_min:.1}%");
+        // 10L급(E610급) 만재 정지비행 약 10~13분
+        assert!((7.5..=10.5).contains(&per_min), "1분에 {per_min:.1}%");
         // 거의 다 쓴 배터리로 계속 떠 있으면 방전되어 추락
         sim.spray.as_mut().unwrap().set_battery_pct(0.5);
         for _ in 0..20_000 {

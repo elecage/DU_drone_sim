@@ -834,7 +834,8 @@ mod tests {
         let mut s = sim();
         takeoff(&mut s, 4.0);
         let rpm = crate::airframe::rad_to_rpm(s.state.motor_w[0]);
-        assert!(rpm > 3000.0 && rpm < 3600.0, "호버 회전수 {rpm}");
+        // 23인치 프로펠러·약 4.2kg/로터(E610급 만재)의 정지비행 회전수
+        assert!(rpm > 3400.0 && rpm < 4300.0, "호버 회전수 {rpm}");
         // 엘리베이터 끝까지: 0.5초 안에 목표 기울기(25도)의 90%에 도달, 크게 넘치지 않음
         s.set_sticks(Sticks {
             pitch: 1.0,

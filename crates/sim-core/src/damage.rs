@@ -461,7 +461,8 @@ mod tests {
     #[test]
     fn flying_into_a_cone_breaks_a_prop() {
         // 스키드 0.3m: 로터면(약 1m)이 콘 위 술 막대(1.15m) 높이
-        let mut sim = hovering(0.3, [0.0, -4.0]);
+        // 콘이 앞쪽 왼쪽 로터 바로 밑을 지나게(가운데로 지나면 6축 앞 두 로터 사이로 빠진다)
+        let mut sim = hovering(0.3, [0.351, -4.0]);
         sim.obstacles = field_obstacles(&[[0.0, 0.0]], [0.0, -22.5], 1.0, 35.0);
         sim.set_sticks(Sticks {
             pitch: 0.3,
