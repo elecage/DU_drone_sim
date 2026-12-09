@@ -125,7 +125,8 @@ export class SprayField {
       const h = Math.max(0.05, f.crop_height_m);
       const crop = CreateBox(`crop-${f.id}`, { width: w, depth: l, height: h }, scene);
       crop.position = enu((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, h / 2);
-      const m = rice.clone(`rice-${f.id}`);
+      // 밭작물(콩 등)은 이랑 무늬, 벼는 포기 줄무늬
+      const m = (f.crop && f.crop !== "벼" ? this.uplandMaterial(f.crop) : rice).clone(`crop-${f.id}`);
       (m.diffuseTexture as Texture).uScale = w / 4;
       (m.diffuseTexture as Texture).vScale = l / 4;
       crop.material = m;
@@ -202,6 +203,25 @@ export class SprayField {
         tunnel.material = film;
         tunnel.parent = this.root;
         shadows?.addShadowCaster(tunnel, false);
+      } else if (z.kind === "crop") {
+        // 다른 작물(고추밭 등): 낮은 상자에 이랑 무늬(빨간 열매 점)
+        const g = CreateBox(`zone-${z.id}`, { width: w, depth: l, height: 0.7 }, scene);
+        g.position = enu((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0.35);
+        const m = this.uplandMaterial("고추").clone(`zonem-${z.id}`);
+        (m.diffuseTexture as Texture).uScale = w / 4;
+        (m.diffuseTexture as Texture).vScale = l / 4;
+        g.material = m;
+        g.parent = this.root;
+      } else if (z.kind === "apiary") {
+        // 양봉장: 벌통 줄
+        const hive = mat(`hive-${z.id}`, new Color3(0.85, 0.72, 0.35), 1);
+        for (let x = b.x0 + 1; x < b.x1 - 0.5; x += 2)
+          for (let y = b.y0 + 1; y < b.y1 - 0.5; y += 2.5) {
+            const h = CreateBox("hive", { width: 0.6, depth: 0.5, height: 0.6 }, scene);
+            h.position = enu(x, y, 0.3);
+            h.material = hive;
+            h.parent = this.root;
+          }
       } else {
         const g = CreateGround(`zone-${z.id}`, { width: w, height: l }, scene);
         g.position = enu((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0.02);
@@ -209,6 +229,29 @@ export class SprayField {
         g.parent = this.root;
       }
     }
+  }
+
+  /** 밭작물: 남북 이랑(포기 줄 + 고랑 흙), 고추는 빨간 열매 점 */
+  private uplandMaterial(crop: string) {
+    const key = `upland-${crop}`;
+    const tex = new DynamicTexture(`${key}Tex`, { width: 256, height: 256 }, this.scene, true);
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.fillStyle = "#7a6446"; // 고랑 흙
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = crop === "고추" ? "#3f7a2e" : "#4f8a34";
+    for (let i = 0; i < 256; i += 43) ctx.fillRect(i + 6, 0, 28, 256); // 이랑 위 포기(약 70cm 간격)
+    if (crop === "고추") {
+      ctx.fillStyle = "#c8281e";
+      for (let i = 0; i < 256; i += 43)
+        for (let j = 8; j < 256; j += 22) ctx.fillRect(i + 14 + ((j * 7) % 12), j, 4, 6);
+    }
+    tex.update();
+    tex.wrapU = Texture.WRAP_ADDRESSMODE;
+    tex.wrapV = Texture.WRAP_ADDRESSMODE;
+    const m = new StandardMaterial(key, this.scene);
+    m.diffuseTexture = tex;
+    m.specularColor = Color3.Black();
+    return m;
   }
 
   private riceMaterial() {

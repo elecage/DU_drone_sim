@@ -17,7 +17,16 @@ import {
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
-import { inSiteField, insidePoly, planSwath, setSpraySite, site, type SprayGoal, type SpraySiteId } from "./spray/site";
+import {
+  CROP_SITES,
+  inSiteField,
+  insidePoly,
+  planSwath,
+  setSpraySite,
+  site,
+  type SprayGoal,
+  type SpraySiteId,
+} from "./spray/site";
 import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
@@ -3165,8 +3174,12 @@ export default function App() {
         { mode: "interrupt" },
       );
     } else {
-      toastRef.current("방제 연습장 — 약액을 채우고, 시동 후 논 위 2~3m로 날며 F 키로 살포를 켜세요", "ok");
-      speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
+      const crop = site().map.fields[0]?.crop ?? "작물";
+      toastRef.current(
+        `방제 연습장(${crop}) — 약액을 채우고, 시동 후 작물 위 2~3m로 날며 F 키로 살포를 켜세요. 목표 ${site().q.target_rate_lpha}L/ha`,
+        "ok",
+      );
+      speak(`방제 연습장입니다. 약액을 채우고 시동을 건 뒤, ${crop} 위 2에서 3미터 높이로 날며 살포를 켜세요.`, {
         mode: "interrupt",
       });
     }
@@ -5220,6 +5233,26 @@ export default function App() {
                 >
                   🧭 작업 계획
                 </button>
+                {scenario === "spray" && (
+                  <button
+                    onClick={() => {
+                      if (demo || autoState) {
+                        toastRef.current("데모·자동 비행 중에는 연습장을 바꿀 수 없습니다", "warn");
+                        return;
+                      }
+                      const i = CROP_SITES.findIndex((c) => c.id === site().id);
+                      const next = CROP_SITES[(i + 1) % CROP_SITES.length];
+                      loadSpraySite(next.id);
+                      toastRef.current(
+                        `연습장: ${next.name} — 작물마다 10a당 살포량이 다릅니다(약제 표시사항). 방제 설정에서 유량을 맞추세요`,
+                        "info",
+                      );
+                    }}
+                    title="농작물 연습장 바꾸기: 평지 논(벼) → 다랑이 논(벼) → 콩밭. 작물마다 목표 살포량이 다르다"
+                  >
+                    🌾 {CROP_SITES.find((c) => c.id === site().id)?.name ?? "연습장"}
+                  </button>
+                )}
                 <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
                   🛢 방제 설정
                 </button>
@@ -5471,6 +5504,7 @@ export default function App() {
       {openPanel === "spray" && sprayMode && !rp && (
         <div className="panel wind-panel">
           <SprayPanel
+            key={site().id}
             swath={sprayPlanSwath}
             maxFlow={sprayCfg?.max_flow_lpm ?? 2}
             flowNow={sprayHud?.[SPRAY.flowLpm] ?? 0}

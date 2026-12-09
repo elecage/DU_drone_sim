@@ -5,11 +5,13 @@ import paddyRulesJson from "../../../rules/spray-basic.json";
 import forestMapJson from "../../../maps/forest-pest.json";
 import forestRulesJson from "../../../rules/forest-pest.json";
 import terraceMapJson from "../../../maps/terrace-paddy.json";
+import uplandMapJson from "../../../maps/practice-upland.json";
+import uplandRulesJson from "../../../rules/spray-upland.json";
 import type { SprayMap } from "../scene/sprayfield";
 import type { SprayStats } from "../sim/protocol";
 
-/** spray: 평지 논, forest: 산림(산비탈 임분), terrace: 다랑이(계단식 논)·전선 */
-export type SpraySiteId = "spray" | "forest" | "terrace";
+/** spray: 평지 논, forest: 산림(산비탈 임분), terrace: 다랑이(계단식 논)·전선, upland: 밭작물(콩밭) */
+export type SpraySiteId = "spray" | "forest" | "terrace" | "upland";
 
 export interface SprayOps {
   wind_max_mps: number;
@@ -89,7 +91,16 @@ export const SPRAY_SITES: Record<SpraySiteId, SpraySite> = {
   spray: make("spray", paddyMapJson, paddyRulesJson as never, "작물", "필지", "시설하우스"),
   forest: make("forest", forestMapJson, forestRulesJson as never, "수관", "방제구역", "민감 구역"),
   terrace: make("terrace", terraceMapJson, paddyRulesJson as never, "작물", "필지", "수로"),
+  // 작물마다 10a당 살포량이 다르다: 콩 등 밭작물 1.6L(16L/ha) — 벼(0.8L)의 두 배
+  upland: make("upland", uplandMapJson, uplandRulesJson as never, "작물", "필지", "다른 작물"),
 };
+
+/** 자유 연습에서 고를 수 있는 농작물 연습장(산림 방제는 따로) */
+export const CROP_SITES: { id: SpraySiteId; name: string }[] = [
+  { id: "spray", name: "평지 논(벼 8L/ha)" },
+  { id: "terrace", name: "다랑이 논(벼 8L/ha)" },
+  { id: "upland", name: "콩밭(16L/ha)" },
+];
 
 let current: SpraySite = SPRAY_SITES.spray;
 export const site = () => current;
