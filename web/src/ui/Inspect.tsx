@@ -157,6 +157,14 @@ export function InspectResult({
             <td>오보(결함이 없는 곳을 보고)</td>
             <td className={s.false_reports ? "num warn" : "num"}>{s.false_reports}번</td>
           </tr>
+          {s.false_reports > 0 && ((s.false_moving ?? 0) > 0 || (s.false_no_gps ?? 0) > 0) && (
+            <tr>
+              <td colSpan={2} className="note">
+                오보 {s.false_reports}번 가운데 밀리는 중 {s.false_moving ?? 0}번 · GPS 음영(자세모드){" "}
+                {s.false_no_gps ?? 0}번 — 기체가 멈추고 조준선이 결함 위에 머문 것을 확인한 뒤 보고하세요
+              </td>
+            </tr>
+          )}
           <tr>
             <td>구조물에 {STANDOFF_WARN_M}m보다 가까이 난 시간</td>
             <td className={s.too_close_s > 1 ? "num bad" : "num ok"}>{s.too_close_s.toFixed(1)}초</td>

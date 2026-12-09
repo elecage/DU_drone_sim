@@ -415,7 +415,13 @@ impl WasmSim {
     pub fn inspect_report(&mut self) -> i32 {
         let pos = self.sim.state.position;
         let h = self.sim.state.heading_rad();
-        self.sim.inspect.as_mut().map_or(-4, |r| r.report(pos, h))
+        let v = self.sim.state.velocity;
+        let speed_h = v.x.hypot(v.y);
+        let gps = self.sim.effective_mode() == FlightMode::Gps;
+        self.sim
+            .inspect
+            .as_mut()
+            .map_or(-4, |r| r.report(pos, h, speed_h, gps))
     }
 
     /// 찾은 결함의 문항에 답한다. 받았으면 true

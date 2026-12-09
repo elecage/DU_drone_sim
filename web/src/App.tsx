@@ -1144,8 +1144,20 @@ export default function App() {
         speak("결함 발견. 보고 카드에 답하세요.", { mode: "interrupt" });
         setInspectCard(r);
       } else if (r === -1) {
-        toastRef.current("조준점 근처에 결함이 없습니다(오보)", "warn");
-        speak("그곳에는 결함이 없습니다. 오보입니다.", { mode: "interrupt" });
+        // 오보의 까닭: 밀리는 중이었거나 GPS 음영(자세모드)에서 조준이 흔들렸는지
+        const L = sim.latest;
+        const v = L ? Math.hypot(L[STATE.vx], L[STATE.vy]) : 0;
+        const noGps = L ? L[STATE.gpsActive] < 0.5 : false;
+        const why =
+          v > 0.5
+            ? ` — 기체가 밀리는 중이었습니다(초속 ${v.toFixed(1)}m${noGps ? ", GPS 없음" : ""}). 멈춘 뒤 조준선이 결함 위에 머물 때 보고하세요`
+            : noGps
+              ? " — GPS 음영(자세모드)에서는 조준이 흔들립니다. 멈춘 것을 확인하고 보고하세요"
+              : "";
+        toastRef.current(`조준점 근처에 결함이 없습니다(오보)${why}`, "warn");
+        speak(v > 0.5 ? "오보입니다. 밀리는 중에는 보고하지 마세요." : "그곳에는 결함이 없습니다. 오보입니다.", {
+          mode: "interrupt",
+        });
       } else if (r === -3)
         toastRef.current("결함은 맞지만 너무 멀거나 비스듬해 알아볼 수 없습니다 — 더 가까이, 정면에서", "warn");
       else toastRef.current("짐벌 조준선이 구조물에 닿지 않습니다 — I/K로 짐벌을 맞추세요", "warn");
@@ -1834,6 +1846,7 @@ export default function App() {
         segs,
         stats: inspectStatsRef.current,
         speed: Math.hypot(simRef.current?.latest?.[STATE.vx] ?? 0, simRef.current?.latest?.[STATE.vy] ?? 0),
+        gps: (simRef.current?.latest?.[STATE.gpsActive] ?? 1) > 0.5,
         now,
       });
     }, 200);
@@ -2507,6 +2520,7 @@ export default function App() {
               frontal: inspectStats?.frontal_n ?? 0,
               tooCloseS: inspectStats?.too_close_s ?? 0,
               shadowS: inspectStats?.shadow_s ?? 0,
+              falseN: inspectStats?.false_reports ?? 0,
               near: hud ? nearStructure(INSPECT_SITES[inspectSite], hud.x, hud.y, hud.alt) : null,
             }
           : undefined,

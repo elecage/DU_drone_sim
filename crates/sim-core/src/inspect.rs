@@ -17,6 +17,8 @@ use crate::search::{camera_sees3, view_axes, Camera};
 
 /// 조준점이 결함에서 이 거리(m) 안이면 그 결함을 가리킨 것
 pub const REPORT_RADIUS_M: f64 = 0.8;
+/// 이보다 빠르게 밀리며 한 오보는 "밀리는 중 보고"로 센다(m/s)
+pub const MOVING_MPS: f64 = 0.5;
 /// 줌 1배에서 1m 떨어져 찍었을 때 화면 한 칸이 덮는 폭(mm) — 균열을 알아보려면 칸 폭이 균열 폭보다 작아야 한다
 pub const GSD_MM_PER_M: f64 = 0.13;
 /// 균열이 아닌 결함(박리·철근 노출·백태·누수)을 줌 1배로 알아볼 수 있는 거리(m)
@@ -248,6 +250,9 @@ pub struct InspectStats {
     pub found_n: usize,
     pub total: usize,
     pub false_reports: u32,
+    /// 오보 가운데 기체가 밀리던 중(수평 0.5m/s 넘게)·GPS 없이(자세모드) 한 것
+    pub false_moving: u32,
+    pub false_no_gps: u32,
     pub correct_n: usize,
     pub questions_n: usize,
     /// 정면(15° 안)에서 보고한 결함 수
@@ -309,6 +314,8 @@ pub struct InspectRun {
     pub report_at: Vec<Option<(f64, f64)>>,
     pub answers: Vec<Vec<Option<usize>>>,
     pub false_reports: u32,
+    pub false_moving: u32,
+    pub false_no_gps: u32,
     pub elapsed: f64,
     pub too_close_s: f64,
     pub shadow_s: f64,
@@ -352,6 +359,8 @@ impl InspectRun {
             report_at: vec![None; n],
             answers,
             false_reports: 0,
+            false_moving: 0,
+            false_no_gps: 0,
             elapsed: 0.0,
             too_close_s: 0.0,
             shadow_s: 0.0,
@@ -437,8 +446,9 @@ impl InspectRun {
             .collect()
     }
 
-    /// 발견 보고(F): 결함 번호, 또는 REPORT_FALSE(오보로 셈)·REPORT_NO_AIM·REPORT_TOO_FAR
-    pub fn report(&mut self, pos: DVec3, heading_rad: f64) -> i32 {
+    /// 발견 보고(F): 결함 번호, 또는 REPORT_FALSE(오보로 셈)·REPORT_NO_AIM·REPORT_TOO_FAR.
+    /// `speed_h`(수평 속도 m/s)·`gps`(GPS로 위치를 잡고 있었는지)는 오보의 까닭을 세는 데만 쓴다
+    pub fn report(&mut self, pos: DVec3, heading_rad: f64, speed_h: f64, gps: bool) -> i32 {
         let Some(aim) = self.aim(pos, heading_rad) else {
             return REPORT_NO_AIM;
         };
@@ -451,6 +461,12 @@ impl InspectRun {
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((k, _)) = best else {
             self.false_reports += 1;
+            if speed_h > MOVING_MPS {
+                self.false_moving += 1;
+            }
+            if !gps {
+                self.false_no_gps += 1;
+            }
             return REPORT_FALSE;
         };
         let d = &self.defects[k];
@@ -534,6 +550,8 @@ impl InspectRun {
             found_n: defects.iter().filter(|d| d.found).count(),
             total: defects.len(),
             false_reports: self.false_reports,
+            false_moving: self.false_moving,
+            false_no_gps: self.false_no_gps,
             correct_n: defects
                 .iter()
                 .filter(|d| d.found)
@@ -614,14 +632,33 @@ mod tests {
         let heading = to.x.atan2(to.y);
         r.camera.pitch_deg = (-to.z).asin().to_degrees();
         r.camera.zoom = 1.0;
-        let k = r.report(cam, heading);
+        let k = r.report(cam, heading, 0.0, true);
         assert_eq!(k, 0, "정면 2m에서 보고하면 발견");
         let st = r.stats();
         assert_eq!(st.found_n, 1);
         assert!(st.defects[0].oblique_deg.unwrap() < 2.0);
         // 아무것도 없는 곳(하늘)을 보면 조준점 없음
         r.camera.pitch_deg = -80.0;
-        assert_eq!(r.report(DVec3::new(0.0, -40.0, 5.0), 0.0), REPORT_NO_AIM);
+        assert_eq!(
+            r.report(DVec3::new(0.0, -40.0, 5.0), 0.0, 0.0, true),
+            REPORT_NO_AIM
+        );
+    }
+
+    #[test]
+    fn false_reports_count_drift_and_gps_loss() {
+        let mut r = InspectRun::new(bridge(), 0);
+        // 결함 없는 땅을 보고 보고하면 오보: 밀리는 중·GPS 없이 한 것을 따로 센다
+        r.camera.pitch_deg = 80.0;
+        let p = DVec3::new(0.0, -40.0, 5.0);
+        assert_eq!(r.report(p, 0.0, 0.1, true), REPORT_FALSE);
+        assert_eq!(r.report(p, 0.0, 1.2, false), REPORT_FALSE);
+        assert_eq!(r.report(p, 0.0, 0.2, false), REPORT_FALSE);
+        let st = r.stats();
+        assert_eq!(
+            (st.false_reports, st.false_moving, st.false_no_gps),
+            (3, 1, 2)
+        );
     }
 
     #[test]

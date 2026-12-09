@@ -32,6 +32,8 @@ export interface InspectPilotInput {
   stats: InspectStats | null;
   /** 수평 속도(m/s): 밀리는 중에는 보고하지 않는다 */
   speed?: number;
+  /** 실제로 GPS로 위치를 잡고 있는지(false = GPS 음영·자세모드) */
+  gps?: boolean;
   now: number;
 }
 
@@ -55,7 +57,17 @@ type State =
   | { k: "takeoff" }
   | { k: "leg"; i: number }
   | { k: "hold" }
-  | { k: "aim"; d: number; tries: number; at: number; ready?: number; reported?: number; onAt?: unknown }
+  | {
+      k: "aim";
+      d: number;
+      tries: number;
+      at: number;
+      ready?: number;
+      reported?: number;
+      onAt?: unknown;
+      /** 밀림·빗나감을 기다린다고 알렸는지 */
+      waitSaid?: boolean;
+    }
   | { k: "answer"; d: number; next: number }
   | { k: "return" }
   | { k: "done" };
@@ -69,6 +81,8 @@ export class InspectPilot {
   private legs: ScanLeg[];
   private exit: (number | "x" | "z")[][];
   private legIdx = 0;
+  /** 지난 틱에 GPS로 위치를 잡고 있었는지(음영 들어감·나옴을 알린다) */
+  private gpsWas: boolean | undefined;
 
   constructor(
     private map: InspectMap,
@@ -281,6 +295,16 @@ export class InspectPilot {
       this.io.finish("기체가 부딪혀 데모를 멈춥니다");
       return;
     }
+    // GPS 음영: 들어가고 나올 때 무엇이 바뀌는지 알린다(실제로 겪는 일 — 피하는 법을 보여 준다)
+    if (inp.gps !== undefined && !inp.onGround && s.k !== "takeoff") {
+      if (this.gpsWas === true && !inp.gps)
+        this.io.caption(
+          "GPS 음영 — 바닥판에 위성이 가려 자세모드로 바뀝니다. 바람에 밀리니 천천히 움직이며 버팁니다",
+          true,
+        );
+      else if (this.gpsWas === false && inp.gps) this.io.caption("GPS를 다시 잡았습니다 — 위치를 붙잡아 둡니다");
+    }
+    if (inp.gps !== undefined) this.gpsWas = inp.gps;
     if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8)
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 점검을 멈추고 돌아갑니다");
     switch (s.k) {
@@ -327,9 +351,22 @@ export class InspectPilot {
         const steady = onTarget && s.onAt !== undefined && s.onAt !== st;
         if (s.reported === undefined && steady && (st.visible ?? []).includes(s.d)) {
           s.reported = inp.now;
-          this.io.caption("📍 조준선이 결함에 맞았습니다 — 결함 보고(F)");
+          this.io.caption("📍 멈춘 채 조준선이 결함 위에 머뭅니다 — 결함 보고(F)");
           this.io.report();
           return;
+        }
+        // 밀리거나 빗나간 채로는 보고하지 않는다: 왜 기다리는지 한 번 알린다(GPS 음영에서는 말로도)
+        if (s.reported === undefined && !s.waitSaid && inp.now - s.ready > 1.2) {
+          s.waitSaid = true;
+          const v = inp.speed ?? 0;
+          if (v >= 0.35)
+            this.io.caption(
+              inp.gps === false
+                ? `GPS가 없어 기체가 바람에 밀립니다(초속 ${v.toFixed(1)}m) — 지금 보고하면 오보, 멈출 때까지 버티며 기다립니다`
+                : `기체가 아직 움직입니다(초속 ${v.toFixed(1)}m) — 멈출 때까지 기다렸다 보고합니다`,
+              inp.gps === false,
+            );
+          else if (!onTarget) this.io.caption("조준선이 결함에서 벗어나 있습니다 — 결함 위에 머물 때까지 맞춥니다");
         }
         // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
         const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 6;

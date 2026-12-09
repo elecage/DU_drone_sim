@@ -1910,6 +1910,11 @@ tr.comment-row td {
 .search-result {
   width: 380px;
 }
+.search-result td.note {
+  font-size: 12px;
+  color: #f3c26b;
+  line-height: 1.4;
+}
 .recon-identify,
 .recon-result {
   width: 400px;
