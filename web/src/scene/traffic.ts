@@ -332,7 +332,9 @@ export class Traffic {
   /** 차로 lane의 진행 거리 s 지점(오른쪽 통행: 진행 방향 오른쪽이 바깥) */
   lanePos(link: Link, lane: number, s: number): XY {
     const right: XY = [link.d[1], -link.d[0]];
-    return add(add(link.a, mul(link.d, s)), mul(right, (lane + 0.5) * link.laneW));
+    // 1차로 이면도로는 가장자리에 주차한 차를 비켜 가운데선 쪽으로 난다(차로 폭의 30%)
+    const off = link.lanes === 1 ? 0.3 * link.laneW : (lane + 0.5) * link.laneW;
+    return add(add(link.a, mul(link.d, s)), mul(right, off));
   }
 
   private obstacleActive(o: Obstacle) {
