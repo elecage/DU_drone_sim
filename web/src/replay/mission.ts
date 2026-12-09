@@ -133,5 +133,7 @@ export function finalFor(scenario: MissionScenario, f: CourseFinal): CourseFinal
       return { recon: f.recon };
     case "fpv":
       return { fpv: f.fpv };
+    case "inspect":
+      return { inspect: f.inspect };
   }
 }

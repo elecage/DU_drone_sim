@@ -1,0 +1,200 @@
+// 시설물 점검 화면 조각: 점검 상태 줄(찾음·오보·이격 거리·GPS 음영·배터리), 결함 보고 카드(종류·폭 등급·부재), 점검 결과.
+import { useEffect, useMemo } from "react";
+import type { InspectStats } from "../sim/protocol";
+
+export const DEFECT_NAME: Record<string, string> = {
+  crack: "균열",
+  spall: "박리·박락",
+  rebar: "철근 노출",
+  efflor: "백태(백화)",
+  leak: "누수 흔적",
+};
+
+/** 구조물에 이 거리(m)보다 가까우면 상태 줄에 경고 */
+export const STANDOFF_WARN_M = 1.5;
+
+export function InspectBar({
+  s,
+  siteName,
+  near,
+}: {
+  s: InspectStats | null;
+  siteName: string;
+  /** 가장 가까운 구조물까지 거리(m) */
+  near: number | null;
+}) {
+  return (
+    <div className="panel search-bar" role="status" aria-label="점검 상태">
+      <span>🏗 {siteName}</span>
+      <span>
+        찾음 {s?.found_n ?? 0}/{s?.total ?? 0}
+      </span>
+      <span className={s?.false_reports ? "warn" : ""}>오보 {s?.false_reports ?? 0}</span>
+      {near !== null && (
+        <span className={near < STANDOFF_WARN_M ? "bad" : near < 3 ? "ok" : ""}>
+          구조물까지 {near.toFixed(1)}m{near < STANDOFF_WARN_M ? " ⚠ 너무 가까움" : ""}
+        </span>
+      )}
+      {s?.shadow && <span className="bad">📡 GPS 음영(교량 아래) — 자세모드로 버티기</span>}
+      {s && <span className={s.battery_pct < 30 ? "warn" : ""}>🔋 {Math.round(s.battery_pct)}%</span>}
+    </div>
+  );
+}
+
+/**
+ * 결함 보고 카드: 문항에 차례로 답한다(숫자키 1~5). 균열은 카드에 측정 폭(균열 게이지)을 보여 준다.
+ * 뒷 문항은 앞 문항에 답해야 보인다
+ */
+export function InspectCard({
+  s,
+  k,
+  onAnswer,
+  onClose,
+}: {
+  s: InspectStats;
+  k: number;
+  onAnswer: (q: number, choice: number) => void;
+  onClose: () => void;
+}) {
+  const d = s.defects[k];
+  const qs = useMemo(() => s.questions?.[k] ?? [], [s.questions, k]);
+  const q = d ? d.answers.findIndex((a) => a == null) : -1;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
+      if (n >= 0 && q >= 0 && n < (qs[q]?.options.length ?? 0)) {
+        e.preventDefault();
+        onAnswer(q, n);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [q, qs, onAnswer]);
+  if (!d) return null;
+  return (
+    <div className="panel recon-card" role="dialog" aria-label="결함 보고">
+      <div className="row">
+        <strong>📋 결함 보고 {k + 1}</strong>
+        <button onClick={onClose}>닫기</button>
+      </div>
+      <div className="muted small">
+        보고 거리 {d.dist_m?.toFixed(1) ?? "—"}m · 정면에서 {d.oblique_deg?.toFixed(0) ?? "—"}°
+        {d.oblique_deg !== null && d.oblique_deg <= 15 ? " ✓ 정면 촬영" : " (15° 안이 좋습니다)"}
+        {d.kind === "crack" && ` · 균열 게이지 측정 폭 ${d.width_mm.toFixed(2)}mm`}
+      </div>
+      <ol className="recon-qs">
+        {qs.map((qq, i) =>
+          i > (q < 0 ? qs.length : q) ? null : (
+            <li key={qq.text}>
+              <div>{qq.text}</div>
+              <div className="row wrap" role="radiogroup" aria-label={qq.text}>
+                {qq.options.map((o, c) => (
+                  <label key={o} className="choice">
+                    <input
+                      type="radio"
+                      name={`insp-${k}-${i}`}
+                      checked={d.answers[i] === c}
+                      disabled={d.answers[i] != null}
+                      onChange={() => onAnswer(i, c)}
+                    />{" "}
+                    {c + 1}. {o}
+                  </label>
+                ))}
+              </div>
+              {d.answers[i] != null && (
+                <div className={d.answers[i] === qq.answer ? "small ok" : "small bad"}>
+                  {d.answers[i] === qq.answer ? "✓ 맞음" : `✗ 정답: ${qq.options[qq.answer]}`}
+                </div>
+              )}
+            </li>
+          ),
+        )}
+      </ol>
+    </div>
+  );
+}
+
+export function InspectResult({
+  s,
+  reveal,
+  onNew,
+  onClose,
+}: {
+  s: InspectStats;
+  /** 못 찾은 결함 자리도 보여 줄지(점검을 마쳤으면) */
+  reveal: boolean;
+  onNew?: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="panel result search-result" role="dialog" aria-label="점검 결과">
+      <div className="row">
+        <strong>📋 점검 결과</strong>
+        <span className={s.found_n === s.total ? "ok" : ""}>
+          {s.found_n === s.total ? "✓ 모두 찾음" : `${s.found_n}/${s.total}곳 찾음`}
+        </span>
+        <button onClick={onClose}>닫기</button>
+      </div>
+      <table className="list">
+        <tbody>
+          <tr>
+            <td>보고 문항(종류·폭 등급·부재) 맞힘</td>
+            <td className="num">
+              {s.correct_n}/{s.questions_n}
+            </td>
+          </tr>
+          <tr>
+            <td>정면(15° 안)에서 보고</td>
+            <td className="num">
+              {s.frontal_n}/{s.found_n}
+            </td>
+          </tr>
+          <tr>
+            <td>오보(결함이 없는 곳을 보고)</td>
+            <td className={s.false_reports ? "num warn" : "num"}>{s.false_reports}번</td>
+          </tr>
+          <tr>
+            <td>구조물에 {STANDOFF_WARN_M}m보다 가까이 난 시간</td>
+            <td className={s.too_close_s > 1 ? "num bad" : "num ok"}>{s.too_close_s.toFixed(1)}초</td>
+          </tr>
+          <tr>
+            <td>GPS 음영(교량 아래)에서 난 시간</td>
+            <td className="num">{s.shadow_s.toFixed(0)}초</td>
+          </tr>
+          <tr>
+            <td>배터리 남음</td>
+            <td className={s.below_reserve ? "num bad" : "num"}>
+              {Math.round(s.battery_pct)}%{s.below_reserve ? " · 귀환 기준 아래로 비행" : ""}
+            </td>
+          </tr>
+          {s.defects.map((d, i) => (
+            <tr key={d.id}>
+              <td>
+                결함 {i + 1}
+                {d.found || reveal ? ` · ${DEFECT_NAME[d.kind] ?? d.kind} · ${d.member}` : ""}
+                {(d.found || reveal) && d.kind === "crack" ? ` · ${d.width_mm.toFixed(2)}mm` : ""}
+              </td>
+              <td className={d.found ? "num ok" : "num"}>
+                {d.found
+                  ? `발견 ${d.found_t?.toFixed(0)}초 · ${d.dist_m?.toFixed(1)}m · ${d.oblique_deg?.toFixed(0)}° · 문항 ${d.correct_n}/${d.questions_n}`
+                  : "찾지 못함"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {onNew && (
+        <div className="row">
+          <button className="on" onClick={onNew}>
+            새 점검(다른 결함)
+          </button>
+        </div>
+      )}
+      <div className="muted small">
+        결함을 짐벌 화면 가운데 조준선에 두고 <kbd>F</kbd>로 보고합니다. 균열은 폭이 좁을수록 가까이(0.3mm면 약 4.6m, 줌
+        2×면 9m) 가야 보이고, 면을 정면에서 60° 넘게 비스듬히 보면 알아볼 수 없습니다. <kbd>I</kbd>/<kbd>K</kbd>로
+        짐벌을 위·아래로(교량 아래면은 위로).
+      </div>
+    </div>
+  );
+}

@@ -18,6 +18,8 @@ export class SimClient {
   /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
   onReconAnswer?: (poi: number, result: number) => void;
   onReconReport?: (result: number) => void;
+  onInspectReport?: (result: number) => void;
+  onInspectStats?: (stats: import("./protocol").InspectStats | null) => void;
   onReconStats?: (stats: import("./protocol").ReconStats | null) => void;
   onSearchGrid?: (g: Extract<FromWorker, { type: "searchGrid" }>) => void;
   onSearchTerrain?: (g: Extract<FromWorker, { type: "searchTerrain" }>) => void;
@@ -60,6 +62,8 @@ export class SimClient {
       else if (m.type === "searchDrop") this.onSearchDrop?.(m.drop);
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconReport") this.onReconReport?.(m.result);
+      else if (m.type === "inspectReport") this.onInspectReport?.(m.result);
+      else if (m.type === "inspectStats") this.onInspectStats?.(m.stats);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
       else if (m.type === "searchTerrain") this.onSearchTerrain?.(m);
@@ -192,6 +196,25 @@ export class SimClient {
   }
   /** 발견 보고(onSearchReport로 결과) */
   /** 정찰 발견 보고(짐벌 조준점) */
+  /** 시설물 점검 켜기(지도 JSON, 결함 고르는 seed)·끄기 */
+  inspectOn(mapJson: string, seed: number, start: [number, number]) {
+    this.send({ type: "inspect", on: true, mapJson, seed, start });
+  }
+  inspectOff(start: [number, number]) {
+    this.send({ type: "inspect", on: false, start });
+  }
+  inspectCamera(pitch: number, zoom: number) {
+    this.send({ type: "inspectCamera", pitch, zoom });
+  }
+  inspectReport() {
+    this.send({ type: "inspectReport" });
+  }
+  inspectAnswer(k: number, q: number, choice: number) {
+    this.send({ type: "inspectAnswer", k, q, choice });
+  }
+  inspectStats() {
+    this.send({ type: "inspectStats" });
+  }
   reconReport() {
     this.send({ type: "reconReport" });
   }

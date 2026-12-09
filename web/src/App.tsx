@@ -68,6 +68,11 @@ import searchCoast from "../../maps/search-coast.json";
 import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
 import searchValley from "../../maps/search-valley.json";
+import inspectBridge from "../../maps/inspect-bridge.json";
+import inspectTower from "../../maps/inspect-tower.json";
+import type { InspectMap } from "./scene/inspectfield";
+import { InspectBar, InspectCard, InspectResult } from "./ui/Inspect";
+import type { InspectStats } from "./sim/protocol";
 import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
@@ -100,6 +105,7 @@ import {
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
 import { SearchPilot, type SearchPilotOptions } from "./scenario/searchPilot";
+import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
@@ -319,6 +325,21 @@ const SEARCH_MAPS = [
   searchReservoir,
 ] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
+// 시설물 점검 현장: 교량·고층건물
+type InspectSiteId = "bridge" | "tower";
+const INSPECT_SITES = { bridge: inspectBridge, tower: inspectTower } as unknown as Record<InspectSiteId, InspectMap>;
+const INSPECT_SITE_NAME: Record<InspectSiteId, string> = { bridge: "교량", tower: "고층건물" };
+const INSPECT_SITE_KEY = "du-drone-sim.inspect.site";
+/** 가장 가까운 구조물(상자 [x, y, 가로, 세로, 아래 z, 위 z])까지 거리(m) — sim-core inspect.rs slab_distance와 같게 */
+const nearStructure = (m: InspectMap, x: number, y: number, z: number) =>
+  Math.min(
+    ...m.structures.map(([cx, cy, w, d, z0, z1]) => {
+      const dx = Math.max(0, Math.abs(x - cx) - w / 2);
+      const dy = Math.max(0, Math.abs(y - cy) - d / 2);
+      const dz = Math.max(0, z0 - z, z - z1);
+      return Math.hypot(dx, dy, dz);
+    }),
+  );
 /** 무작위 지형 켬/끔("0"이면 끔) */
 const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
 const searchMapById = (id: string | null | undefined) => SEARCH_MAPS.find((m) => m.id === id);
@@ -591,6 +612,21 @@ export default function App() {
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
   // ── 정찰·감시 ──
   const reconMode = scenario === "recon";
+  // 시설물 점검: 현장(교량·건물), 결함 고르는 seed, 결과·보고 카드
+  const inspectMode = scenario === "inspect";
+  const inspectModeRef = useRef(false);
+  const [inspectSite, setInspectSite] = useState<InspectSiteId>(() =>
+    localStorage.getItem(INSPECT_SITE_KEY) === "bridge" ? "bridge" : "tower",
+  );
+  const inspectSiteRef = useRef(inspectSite);
+  inspectSiteRef.current = inspectSite;
+  const inspectSeedRef = useRef(0);
+  const [inspectStats, setInspectStats] = useState<InspectStats | null>(null);
+  const inspectStatsRef = useRef(inspectStats);
+  inspectStatsRef.current = inspectStats;
+  const [inspectCard, setInspectCard] = useState<number | null>(null);
+  const [inspectResult, setInspectResult] = useState(false);
+  const inspectDefectsKey = useRef("");
   const reconModeRef = useRef(false);
   /** recon_state()(0.1초마다), 정찰이 아니면 null */
   const [reconHud, setReconHud] = useState<number[] | null>(null);
@@ -871,6 +907,7 @@ export default function App() {
   const [pilotCaption, setPilotCaption] = useState<string | null>(null);
   // 수색 데모 조종사도 같은 방식(보이는 실종자만 보고)
   const searchPilotRef = useRef<{ pilot: SearchPilot; timer: number } | null>(null);
+  const inspectPilotRef = useRef<{ pilot: InspectPilot; timer: number } | null>(null);
   const stopReconPilot = () => {
     // 데모가 띄운 소방헬기 알림도 함께 끝낸다(회차 연습의 헬기는 회차 준비가 정한다)
     if (heliDemoAfter.current !== undefined) {
@@ -881,10 +918,11 @@ export default function App() {
       clearTimeout(statusTimer.current);
       statusTimer.current = 0;
     }
-    const p = reconPilotRef.current ?? searchPilotRef.current;
+    const p = reconPilotRef.current ?? searchPilotRef.current ?? inspectPilotRef.current;
     if (!p) return;
     reconPilotRef.current = null;
     searchPilotRef.current = null;
+    inspectPilotRef.current = null;
     clearInterval(p.timer);
     setPilotCaption(null);
   };
@@ -949,7 +987,13 @@ export default function App() {
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
       // 정찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
-      if (!on && (reconPilotRef.current?.pilot.flying || searchPilotRef.current?.pilot.flying)) stopReconPilot();
+      if (
+        !on &&
+        (reconPilotRef.current?.pilot.flying ||
+          searchPilotRef.current?.pilot.flying ||
+          inspectPilotRef.current?.pilot.flying)
+      )
+        stopReconPilot();
       setDemo(on);
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
@@ -1028,6 +1072,35 @@ export default function App() {
       else toastRef.current("아직 발견 보고하지 않은 상황입니다 — 짐벌 조준점을 맞추고 F", "warn");
     };
     // 정찰 발견 보고(짐벌 조준점): 찾으면 그 상황의 보고 카드를 연다
+    sim.onInspectStats = (st) => {
+      setInspectStats(st);
+      const f = scene.inspectSite;
+      if (!f || !st) return;
+      // 점검마다 고른 결함이 바뀌면 자국을 다시 그린다
+      const key = st.defects.map((d) => `${d.id}:${d.width_mm}`).join(",");
+      if (key !== inspectDefectsKey.current) {
+        inspectDefectsKey.current = key;
+        f.setDefects(st.defects);
+      }
+      f.setFound(
+        st.defects,
+        st.defects.map((d) => d.found),
+      );
+      f.setAim(st.aim);
+    };
+    sim.onInspectReport = (r) => {
+      sim.inspectStats();
+      if (r >= 0) {
+        toastRef.current("결함 발견! 보고 카드에 종류·폭 등급·부재를 답하세요(숫자키)", "ok");
+        speak("결함 발견. 보고 카드에 답하세요.", { mode: "interrupt" });
+        setInspectCard(r);
+      } else if (r === -1) {
+        toastRef.current("조준점 근처에 결함이 없습니다(오보)", "warn");
+        speak("그곳에는 결함이 없습니다. 오보입니다.", { mode: "interrupt" });
+      } else if (r === -3)
+        toastRef.current("결함은 맞지만 너무 멀거나 비스듬해 알아볼 수 없습니다 — 더 가까이, 정면에서", "warn");
+      else toastRef.current("짐벌 조준선이 구조물에 닿지 않습니다 — I/K로 짐벌을 맞추세요", "warn");
+    };
     sim.onReconReport = (r) => {
       if (r >= 0) {
         sim.reconStats();
@@ -1435,7 +1508,11 @@ export default function App() {
           // 지나온 길(과정 연습장): 살포 중인지, 운용 기준을 벗어났는지도 함께
           if (
             !live.session &&
-            (sprayModeRef.current || fpvModeRef.current || searchModeRef.current || reconModeRef.current)
+            (sprayModeRef.current ||
+              fpvModeRef.current ||
+              searchModeRef.current ||
+              reconModeRef.current ||
+              inspectModeRef.current)
           ) {
             const tr = trailRef.current;
             const x = s[STATE.x];
@@ -1508,7 +1585,7 @@ export default function App() {
         !live.session &&
         !typing &&
         !e.repeat &&
-        (searchModeRef.current || reconModeRef.current) &&
+        (searchModeRef.current || reconModeRef.current || inspectModeRef.current) &&
         searchKeyRef.current(e.code)
       ) {
         e.preventDefault();
@@ -1644,6 +1721,56 @@ export default function App() {
     toastRef.current(`📻 ${t}`, "info");
     speak(t, { mode: "queue" });
   };
+  /** 점검 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 점검 계획대로 훑기 → 보이는 결함만 보고·답 → 귀환) */
+  const startInspectPilot = (title: string, o: InspectPilotOptions) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    stopReconPilot();
+    if (demoRef.current) sim.demo(false);
+    const map = INSPECT_SITES[inspectSiteRef.current];
+    sim.reset(map.start);
+    setDemoTitle(title);
+    setInspectCard(null);
+    const pilot = new InspectPilot(
+      map,
+      {
+        fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        answer: (k, q, c) => simRef.current?.inspectAnswer(k, q, c),
+        caption: (t, sp) => {
+          setPilotCaption(t);
+          if (sp) speak(t, { mode: "queue" });
+        },
+        finish: (t) => {
+          stopReconPilot();
+          simRef.current?.demo(false);
+          toastRef.current(t, "ok");
+          speak(t, { mode: "queue" });
+          simRef.current?.inspectStats();
+          setInspectResult(true);
+        },
+      },
+      o,
+    );
+    const t0 = performance.now();
+    const timer = window.setInterval(() => {
+      const h = hudRef.current;
+      const now = (performance.now() - t0) / 1000;
+      if (!h || now < 0.8) return;
+      const segs = demoSegsRef.current;
+      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      pilot.tick({
+        pos: [h.x, h.y, h.alt],
+        heading: h.heading,
+        onGround: h.onGround,
+        crashed: h.crashed,
+        seg,
+        segs,
+        stats: inspectStatsRef.current,
+        now,
+      });
+    }, 200);
+    inspectPilotRef.current = { pilot, timer };
+  };
   /** 수색 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 탐색 → 카메라에 보이는 실종자만 다가가 보고(·투하) → 귀환) */
   const startSearchPilot = (title: string, o: SearchPilotOptions) => {
     const sim = simRef.current;
@@ -1745,6 +1872,21 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
+
+  // 점검 보고 카드: 문항에 모두 답하면 1.5초 뒤 닫는다
+  const inspectCardDone = inspectCard !== null && !!inspectStats?.defects[inspectCard]?.answers.every((a) => a != null);
+  useEffect(() => {
+    if (!inspectCardDone) return;
+    const id = window.setTimeout(() => setInspectCard(null), 1500);
+    return () => clearTimeout(id);
+  }, [inspectCardDone]);
+
+  // ── 시설물 점검: 결과·지금 보이는 결함·조준점을 자주 받는다 ──
+  useEffect(() => {
+    if (!inspectMode) return;
+    const id = setInterval(() => simRef.current?.inspectStats(), 300);
+    return () => clearInterval(id);
+  }, [inspectMode]);
 
   // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
   useEffect(() => {
@@ -1971,7 +2113,9 @@ export default function App() {
         ? fpvCourseRef.current.start
         : searchMode
           ? searchMapRef.current.start
-          : reconMapRef.current.start;
+          : inspectMode
+            ? INSPECT_SITES[inspectSiteRef.current].start
+            : reconMapRef.current.start;
     const padDist = Math.hypot(hud.x - pad[0], hud.y - pad[1]);
     const rs = reconStats;
     const end = missionEnd({
@@ -2025,6 +2169,20 @@ export default function App() {
               // 결과(1초마다)는 착륙 직후 아직 안 바뀌었을 수 있어 착륙 여부는 지금 위치로 본다
               pass:
                 !!rs && rs.waypoints_done >= rs.waypoints_total && reconCoreOk(rs) && !rs.below_reserve && padDist <= 3,
+            }
+          : undefined,
+      inspect:
+        inspectMode && inspectStats
+          ? {
+              found: inspectStats.found_n,
+              total: inspectStats.total,
+              correct: inspectStats.correct_n,
+              questions: inspectStats.questions_n,
+              falseReports: inspectStats.false_reports,
+              tooCloseS: inspectStats.too_close_s,
+              battery: inspectStats.battery_pct,
+              belowReserve: inspectStats.below_reserve,
+              landedHome: padDist <= 3,
             }
           : undefined,
     });
@@ -2203,6 +2361,16 @@ export default function App() {
               pass: !!reconStats?.pass,
             }
           : undefined,
+        inspect: inspectMode
+          ? {
+              found: inspectStats?.found_n ?? 0,
+              correct: inspectStats?.correct_n ?? 0,
+              frontal: inspectStats?.frontal_n ?? 0,
+              tooCloseS: inspectStats?.too_close_s ?? 0,
+              shadowS: inspectStats?.shadow_s ?? 0,
+              near: hud ? nearStructure(INSPECT_SITES[inspectSite], hud.x, hud.y, hud.alt) : null,
+            }
+          : undefined,
         fpv: fpvHud
           ? {
               view,
@@ -2254,7 +2422,7 @@ export default function App() {
     // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
     if (autoRef.current) return;
     // 수색·정찰 데모 조종사는 자기 해설(판단·할 일)을 따로 말한다: 짧게 나눈 구간 이름("탐색 3/8" 조각마다)을 되풀이해 읽지 않게
-    if (reconPilotRef.current || searchPilotRef.current) return;
+    if (reconPilotRef.current || searchPilotRef.current || inspectPilotRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
     // 1종 실기시험이 아닌 과정의 데모는 시험 기동 이름("이륙비행" 등)을 외치지 않는다
     const call =
@@ -2274,7 +2442,7 @@ export default function App() {
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
-    if (!seg || !(searchModeRef.current || reconModeRef.current)) return;
+    if (!seg || !(searchModeRef.current || reconModeRef.current || inspectModeRef.current)) return;
     // 데모 조종사가 새 구간 목록을 보내면 잠깐 새 목록에 지난 구간 번호가 짝지어진다: 지금 시각이 그 구간 안일 때만
     const tNow = hudRef.current?.demoT ?? -1;
     if (tNow >= 0 && (tNow < seg.t0 - 0.1 || tNow > seg.t0 + seg.duration + 0.3)) return;
@@ -2289,6 +2457,7 @@ export default function App() {
       }
     }
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
+    if (seg.report && inspectModeRef.current) simRef.current?.inspectReport();
     if (seg.drop && searchModeRef.current) simRef.current?.searchDrop();
     // 정찰(선회·추적 데모): 카메라에 실제로 보일 때만 보고한다(보이지 않는데 '발견'하지 않게)
     // (데모 조종사는 보일 때만 보고 구간을 보낸다)
@@ -2848,6 +3017,11 @@ export default function App() {
       setSprayResult(false);
       setSprayGoal(sprayGoalOf(w));
     }
+    // 시설물 점검 과정: 회차 현장(교량·건물), 결함 새로, 짐벌 수평
+    if (inspectModeRef.current) {
+      loadInspect(w.setup.inspect_site ?? inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
+      setGimbal({ pitch: 0, zoom: 1 });
+    }
     // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
     if (searchModeRef.current || reconModeRef.current) {
       setGimbal({ pitch: 45, zoom: 1 });
@@ -2926,7 +3100,9 @@ export default function App() {
           ? searchMapRef.current.start
           : w.setup.start === "recon"
             ? reconMapRef.current.start
-            : coursePoint(w.setup.start);
+            : w.setup.start === "inspect"
+              ? INSPECT_SITES[w.setup.inspect_site ?? inspectSiteRef.current].start
+              : coursePoint(w.setup.start);
   const lessonDemo = (base: Week) => {
     const w = scenarioRef.current === "exam1" ? weekForVariant(base, variant) : base;
     if (guideRef.current) stopGuide({ discard: true });
@@ -3017,6 +3193,14 @@ export default function App() {
             thermal: !!rop.thermal,
             night: reconNightRef.current,
           });
+          return;
+        }
+        // 점검 데모: 점검 계획대로 훑으며 카메라에 보이는 결함만 보고
+        const iop = (w.demo as { op?: string; count?: number; only?: "under" }[]).find(
+          (op) => op.op === "inspect_demo",
+        );
+        if (inspectModeRef.current && iop) {
+          startInspectPilot(title, { count: iop.count ?? 0, only: iop.only });
           return;
         }
         // 수색 데모(탐색·보고)는 데모 조종사가 '카메라에 보이는 실종자'만 보고 판단해 난다
@@ -3339,7 +3523,9 @@ export default function App() {
             ? searchMapRef.current.start
             : reconModeRef.current
               ? reconMapRef.current.start
-              : coursePoint("H"),
+              : inspectModeRef.current
+                ? INSPECT_SITES[inspectSiteRef.current].start
+                : coursePoint("H"),
       fpvModeRef.current ? (fpvCourseRef.current.start_heading_deg ?? 0) : 0,
     );
     sceneRef.current?.overlay?.clearTrails();
@@ -3988,7 +4174,8 @@ export default function App() {
   const setGimbal = (g: { pitch: number; zoom: number }) => {
     gimbalRef.current = g;
     setGimbalState(g);
-    if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom, thermalRef.current);
+    if (inspectModeRef.current) simRef.current?.inspectCamera(g.pitch, g.zoom);
+    else if (reconModeRef.current) simRef.current?.reconCamera(g.pitch, g.zoom, thermalRef.current);
     else simRef.current?.searchCamera(g.pitch, g.zoom, thermalRef.current);
     sceneRef.current?.setGimbal(g.pitch, g.zoom);
   };
@@ -4136,7 +4323,10 @@ export default function App() {
   searchKeyRef.current = (code) => {
     const g = gimbalRef.current;
     const card = reconCardRef.current;
-    if (code === "KeyF") {
+    if (code === "KeyF" && inspectModeRef.current) {
+      if (missionRef.current) toastRef.current("점검이 끝났습니다 — 🔄 새 점검이나 출발점으로 리셋", "warn");
+      else simRef.current?.inspectReport();
+    } else if (code === "KeyF") {
       if (reconModeRef.current) {
         // 임무가 끝나면(착륙해 시동을 끔·추락) 더 보고하지 않는다(결과에 못 찾은 상황이 나온 뒤)
         if (missionRef.current) toastRef.current("임무가 끝났습니다 — 🔄 새 임무나 출발점으로 리셋", "warn");
@@ -4156,7 +4346,9 @@ export default function App() {
         sent.add(`${card}:${q}`);
         simRef.current?.reconAnswer(card, q, choice);
       }
-    } else if (code === "KeyI") setGimbal({ ...g, pitch: Math.max(0, g.pitch - 10) });
+    } else if (code === "KeyI")
+      // 점검 짐벌은 위로도 본다(교량 아래면): -90°(바로 위)까지
+      setGimbal({ ...g, pitch: Math.max(inspectModeRef.current ? -90 : 0, g.pitch - 10) });
     else if (code === "KeyK") setGimbal({ ...g, pitch: Math.min(90, g.pitch + 10) });
     else if (code === "KeyZ") setGimbal({ ...g, zoom: ZOOMS[(ZOOMS.indexOf(g.zoom) + 1) % ZOOMS.length] });
     else if (code === "KeyO" && reconModeRef.current) toggleOrbit();
@@ -4267,6 +4459,79 @@ export default function App() {
     setView("pilot");
   };
 
+  /** 점검 현장을 올린다(seed로 결함 몇 곳을 고르고 균열 폭을 정한다) */
+  const loadInspect = (siteId: InspectSiteId, seed: number) => {
+    const map = INSPECT_SITES[siteId];
+    setInspectSite(siteId);
+    inspectSiteRef.current = siteId;
+    localStorage.setItem(INSPECT_SITE_KEY, siteId);
+    inspectSeedRef.current = seed;
+    inspectDefectsKey.current = "";
+    simRef.current?.inspectOn(JSON.stringify(map), seed, map.start);
+    simRef.current?.inspectCamera(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    sceneRef.current?.enterInspect(map);
+    sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
+    setInspectStats(null);
+    setInspectCard(null);
+    setInspectResult(false);
+    batteryWarned.current = 0;
+    window.setTimeout(() => simRef.current?.inspectStats(), 300);
+  };
+  /** 시설물 점검으로: 짐벌 보조 화면을 켜고 지금 현장(교량·건물)을 올린다. 기록 중에 취소하면 false */
+  const enterInspect = (): boolean => {
+    if (!finishRecordingFirst(true)) return false;
+    if (guideRef.current) stopGuide({ discard: true });
+    cancelBriefing();
+    if (demo) simRef.current?.demo(false);
+    stopSpeaking();
+    setLesson(null);
+    setInspect(null);
+    setRecorded(null);
+    setShowCurriculum(false);
+    setOpenPanel(null);
+    sceneRef.current?.overlay?.clearTrails();
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
+    inspectModeRef.current = true;
+    setGimbal({ pitch: 0, zoom: 1 });
+    loadInspect(inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
+    setScenario("inspect");
+    setGps(true);
+    setThermal(false);
+    setView("chase");
+    const name = INSPECT_SITE_NAME[inspectSiteRef.current];
+    toastRef.current(
+      `${name} 점검 — 구조물에 1.5~3m로 다가가 짐벌(I/K: 위·아래)로 결함을 찾아 조준선에 두고 F로 보고하세요`,
+      "ok",
+    );
+    speak(
+      `${name} 점검입니다. 구조물에 1.5에서 3미터로 다가가 짐벌 카메라로 균열, 박리, 철근 노출, 백태, 누수 흔적을 찾으세요. 찾으면 화면 가운데 조준선을 맞추고 F 키로 보고합니다. 교량 아래는 GPS가 끊깁니다.`,
+      { mode: "interrupt" },
+    );
+    return true;
+  };
+  const exitInspect = () => {
+    stopSpeaking();
+    stopReconPilot();
+    simRef.current?.inspectOff(coursePoint("H"));
+    simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
+    sceneRef.current?.exitInspect();
+    sceneRef.current?.overlay?.clearTrails();
+    inspectModeRef.current = false;
+    setScenario("exam1");
+    setInspectStats(null);
+    setInspectCard(null);
+    setInspectResult(false);
+    setOpenPanel(null);
+    setView("pilot");
+  };
+  /** 새 점검: 같은 현장에서 결함 자리·종류·균열 폭을 새로 */
+  const newInspection = (siteId: InspectSiteId = inspectSiteRef.current) => {
+    loadInspect(siteId, Math.floor(Math.random() * 1e6) + 1);
+    resetMission();
+    trailRef.current.length = 0;
+    sceneRef.current?.overlay?.clearTrails();
+  };
+
   /** 교육 과정을 바꾼다: 현재 과정의 연습장을 정리하고 새 과정의 연습장으로 옮긴다 */
   const switchScenario = (raw: ScenarioId) => {
     // 예전 방제 심화(sprayauto)는 방제 실무로
@@ -4283,6 +4548,7 @@ export default function App() {
     if (scenario === "fpv") exitFpv();
     if (scenario === "search") exitSearch();
     if (scenario === "recon") exitRecon();
+    if (scenario === "inspect") exitInspect();
     trailRef.current.length = 0;
     searchSeenRef.current = null;
     setSprayAnalysis(false);
@@ -4296,7 +4562,9 @@ export default function App() {
           ? enterSearch()
           : id === "recon"
             ? enterRecon()
-            : true;
+            : id === "inspect"
+              ? enterInspect()
+              : true;
     if (ok) saveScenario(id);
   };
   switchScenarioRef.current = switchScenario;
@@ -4353,6 +4621,8 @@ export default function App() {
     else if (searchMapsOpen) setSearchMapsOpen(false);
     else if (searchEnvOpen) setSearchEnvOpen(false);
     else if (searchResult) setSearchResult(false);
+    else if (inspectCard !== null) setInspectCard(null);
+    else if (inspectResult) setInspectResult(false);
     else if (reconCard !== null) setReconCard(null);
     else if (reconPanel) setReconPanel(null);
     else if (sprayResult) setSprayResult(false);
@@ -5198,7 +5468,52 @@ export default function App() {
               </button>
             </div>
             {scenario === "exam1" && <PathToggles value={display} onChange={setDisplay} disabled={!!exam} />}
-            {reconMode ? (
+            {inspectMode ? (
+              <>
+                {keySensGroup}
+                <button onClick={() => resetToPad()} title="출발점으로 옮긴다(찾은 결함은 그대로, 배터리 새로)">
+                  출발점으로 리셋
+                </button>
+                <button
+                  onClick={() => {
+                    if (demo) {
+                      toastRef.current("데모 중에는 현장을 바꿀 수 없습니다", "warn");
+                      return;
+                    }
+                    newInspection(inspectSite === "tower" ? "bridge" : "tower");
+                  }}
+                  title="점검 현장 바꾸기: 고층건물 외벽 ↔ 교량(바닥판·거더·교각·교대)"
+                >
+                  🏗 {INSPECT_SITE_NAME[inspectSite]}
+                </button>
+                <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
+                  🔄 새 점검
+                </button>
+                <button className="attn" onClick={() => simRef.current?.inspectReport()} title="F 키">
+                  📍 결함 보고
+                </button>
+                <button
+                  className={inspectResult ? "on" : ""}
+                  onClick={() => {
+                    simRef.current?.inspectStats();
+                    setInspectResult((v) => !v);
+                  }}
+                >
+                  📋 점검 결과
+                </button>
+                <button
+                  className={showCurriculum ? "on" : "attn"}
+                  onClick={() => setShowCurriculum(true)}
+                  title="시설물 점검 과정: 회차별 설명·데모·단계별 연습"
+                >
+                  📚 회차별 과정
+                </button>
+                {windBtn}
+                {voiceBtn}
+                {soundBtn}
+                {displayBtn}
+              </>
+            ) : reconMode ? (
               <>
                 {keySensGroup}
                 <button onClick={() => resetToPad()} title="출발점으로 옮기고 임무를 처음부터(배터리 새로)">
@@ -5858,7 +6173,7 @@ export default function App() {
           assist={kbAssistRef.current && !acro && !demo}
         />
       )}
-      {(searchMode || reconMode) && !rp && (
+      {(searchMode || reconMode || inspectMode) && !rp && (
         <GimbalFrame
           pitch={gimbal.pitch}
           zoom={gimbal.zoom}
@@ -5866,6 +6181,29 @@ export default function App() {
           rect={pip}
           hidden={gimbalHidden}
           onHidden={setGimbalHidden}
+        />
+      )}
+      {inspectMode && !rp && (
+        <InspectBar
+          s={inspectStats}
+          siteName={INSPECT_SITE_NAME[inspectSite]}
+          near={hud && !hud.onGround ? nearStructure(INSPECT_SITES[inspectSite], hud.x, hud.y, hud.alt) : null}
+        />
+      )}
+      {inspectMode && inspectCard !== null && inspectStats && !rp && (
+        <InspectCard
+          s={inspectStats}
+          k={inspectCard}
+          onAnswer={(q, c) => simRef.current?.inspectAnswer(inspectCard, q, c)}
+          onClose={() => setInspectCard(null)}
+        />
+      )}
+      {inspectMode && inspectResult && inspectStats && !rp && (
+        <InspectResult
+          s={inspectStats}
+          reveal={!!mission}
+          onNew={() => newInspection()}
+          onClose={() => setInspectResult(false)}
         />
       )}
       {reconMode && reconHud && (!rp || rp.mission) && (

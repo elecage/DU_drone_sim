@@ -6,6 +6,7 @@ import { euro, site, type SprayGoal, type SpraySiteId } from "../spray/site";
 import fpvData from "../../../rules/curriculum-fpv.json";
 import searchData from "../../../rules/curriculum-search.json";
 import reconData from "../../../rules/curriculum-recon.json";
+import inspectData from "../../../rules/curriculum-inspect.json";
 import type { ScenarioId } from "../scenario/scenarios";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
@@ -111,6 +112,15 @@ export interface StepCheck {
   pattern_min?: number;
   drop_ok_min?: number;
   /** 정찰: 지난 경로점 수, 발견 보고한 상황 수(observed_min), 맞힌 문항 수, 남은 배터리(%) 이상, 임무 완수 */
+  /** 시설물 점검: 발견한 결함 수, 맞힌 문항 수, 정면(15° 안) 보고 수 이상, 구조물 1.5m 안 시간(s) 이하,
+   *  GPS 음영(교량 아래) 비행 시간(s) 이상, 가장 가까운 구조물까지 거리(m) 이하, 짐벌 각(도) 이하(음수 = 위로) */
+  insp_found_min?: number;
+  insp_correct_min?: number;
+  insp_frontal_min?: number;
+  insp_close_max_s?: number;
+  insp_shadow_min_s?: number;
+  near_max?: number;
+  pitch_max?: number;
   wp_min?: number;
   observed_min?: number;
   correct_min?: number;
@@ -207,6 +217,15 @@ export interface SearchLive {
   /** 소방헬기 진입: 없음·알림(아직 안 내림)·제때 피양·늦음 */
   heli?: "none" | "pending" | "ok" | "late";
 }
+export interface InspectLive {
+  found: number;
+  correct: number;
+  frontal: number;
+  tooCloseS: number;
+  shadowS: number;
+  /** 가장 가까운 구조물까지 거리(m), 모르면 null */
+  near: number | null;
+}
 export interface ReconLive {
   wp: number;
   observed: number;
@@ -258,6 +277,8 @@ export interface Week {
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
+    /** 시설물 점검: 점검 현장(교량·고층건물) */
+    inspect_site?: "bridge" | "tower";
     /** 수색: 이륙해 이 시간(s)을 날면 소방헬기가 비행 공역에 들어온다 → 즉시 착륙(피양) */
     heli_after_s?: number;
     /** 수색·정찰: 밤, 날씨 */
@@ -381,6 +402,7 @@ export const CURRICULA: Record<ScenarioId, Course> = {
   fpv: fpvCurriculum,
   search: searchCurriculum,
   recon: reconCurriculum,
+  inspect: inspectData as unknown as Course,
 };
 /** 모든 과정의 회차 */
 export const allWeeks = () => [...new Set(Object.values(CURRICULA))].flatMap((c) => c.weeks);
@@ -409,6 +431,7 @@ export interface LiveState {
   camera?: CameraLive;
   search?: SearchLive;
   recon?: ReconLive;
+  inspect?: InspectLive;
 }
 
 export interface CheckItem {
@@ -608,6 +631,45 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({
       label: `오보 ${c.false_max}번 이하 (지금 ${se?.falseReports ?? 0}번)`,
       ok: (se?.falseReports ?? 0) <= c.false_max,
+    });
+  const ins = s.inspect;
+  if (c.near_max !== undefined)
+    out.push({
+      label: `구조물까지 ${c.near_max}m 안 (지금 ${ins?.near == null ? "—" : `${ins.near.toFixed(1)}m`})`,
+      ok: ins?.near != null && ins.near <= c.near_max,
+    });
+  if (c.pitch_max !== undefined)
+    out.push({
+      label:
+        c.pitch_max < 0
+          ? `짐벌 위로 ${-c.pitch_max}° 넘게 (지금 ${cam ? (cam.pitch < 0 ? `위로 ${-cam.pitch}°` : `아래로 ${cam.pitch}°`) : "—"})`
+          : `짐벌 거의 수평(아래로 ${c.pitch_max}° 안) (지금 ${cam ? (cam.pitch < 0 ? `위로 ${-cam.pitch}°` : `아래로 ${cam.pitch}°`) : "—"})`,
+      ok: !!cam && cam.pitch <= c.pitch_max,
+    });
+  if (c.insp_found_min !== undefined)
+    out.push({
+      label: `결함 ${c.insp_found_min}곳 발견 보고 (지금 ${ins?.found ?? 0}곳)`,
+      ok: (ins?.found ?? 0) >= c.insp_found_min,
+    });
+  if (c.insp_frontal_min !== undefined)
+    out.push({
+      label: `정면(15° 안)에서 ${c.insp_frontal_min}곳 보고 (지금 ${ins?.frontal ?? 0}곳)`,
+      ok: (ins?.frontal ?? 0) >= c.insp_frontal_min,
+    });
+  if (c.insp_correct_min !== undefined)
+    out.push({
+      label: `보고 문항 ${c.insp_correct_min}개 정답 (지금 ${ins?.correct ?? 0}개)`,
+      ok: (ins?.correct ?? 0) >= c.insp_correct_min,
+    });
+  if (c.insp_shadow_min_s !== undefined)
+    out.push({
+      label: `교량 아래(GPS 음영) ${c.insp_shadow_min_s}초 (지금 ${Math.floor(ins?.shadowS ?? 0)}초)`,
+      ok: (ins?.shadowS ?? 0) >= c.insp_shadow_min_s,
+    });
+  if (c.insp_close_max_s !== undefined)
+    out.push({
+      label: `구조물 1.5m 안 ${c.insp_close_max_s}초 이하 (지금 ${(ins?.tooCloseS ?? 0).toFixed(1)}초)`,
+      ok: (ins?.tooCloseS ?? 0) <= c.insp_close_max_s,
     });
   const rc = s.recon;
   if (c.wp_min !== undefined)

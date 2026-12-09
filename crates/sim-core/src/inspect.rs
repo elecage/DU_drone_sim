@@ -4,7 +4,8 @@
 //! - 결함(균열·박리·철근 노출·백태·누수 흔적)은 구조물 면 위의 점과 그 면의 바깥 방향(법선).
 //! - 짐벌 카메라는 위로도 본다(교량 아래면). 화면 가운데 조준선이 구조물 면에 닿는 곳이 조준점.
 //! - 발견 보고: 조준점이 결함에서 `REPORT_RADIUS_M` 안이고, 결함을 알아볼 수 있는 거리·각도 안이면 발견.
-//!   균열은 폭이 좁을수록 가까이 가야 보인다(지상 해상도 약 0.13mm/m — 7m에서 약 0.9mm, 줌만큼 멀리서도).
+//!   균열은 폭이 좁을수록 가까이 가야 보인다(지상 해상도 약 0.13mm/m — 7m에서 약 0.9mm. 균열이 화면 반 칸 이상이면
+//!   알아본다고 보아 거리 = 2 × 폭 ÷ 해상도, 줌만큼 멀리서도).
 //! - 안전: 구조물에 `min_standoff_m`보다 가까이 날면 그 시간을 센다(부딪히면 추락은 Sim이 판정).
 //!   교량 바닥판 아래는 GPS 음영(Sim이 GPS 신호를 막는다).
 //!
@@ -319,7 +320,7 @@ impl InspectRun {
     /// 결함을 알아볼 수 있는 거리(m): 균열은 폭 ÷ 해상도, 그 밖은 고정. 줌만큼 늘어난다
     pub fn range_of(&self, d: &Defect) -> f64 {
         let base = if d.kind == "crack" {
-            (d.width_mm / GSD_MM_PER_M).clamp(0.5, BIG_DEFECT_RANGE_M)
+            (2.0 * d.width_mm / GSD_MM_PER_M).clamp(0.5, BIG_DEFECT_RANGE_M)
         } else {
             BIG_DEFECT_RANGE_M
         };
@@ -582,12 +583,82 @@ mod tests {
         d.kind = "crack".into();
         d.width_mm = 0.2;
         r.camera.zoom = 1.0;
-        assert!((r.range_of(&d) - 0.2 / GSD_MM_PER_M).abs() < 1e-9);
+        assert!((r.range_of(&d) - 2.0 * 0.2 / GSD_MM_PER_M).abs() < 1e-9);
         r.camera.zoom = 4.0;
         assert!(r.range_of(&d) > 6.0);
         assert_eq!(crack_grade(0.2), 1);
         assert_eq!(crack_grade(0.35), 2);
         assert_eq!(crack_grade(1.2), 4);
+    }
+
+    /// 데모 조종사의 점검 계획(scan): 출발점 → (돌아가는 길) → 줄 → … → 나가는 길 → 출발점이 구조물과 1.6m 넘게 떨어진다
+    #[test]
+    fn scan_plans_keep_standoff() {
+        for src in [
+            include_str!("../../../maps/inspect-bridge.json"),
+            include_str!("../../../maps/inspect-tower.json"),
+        ] {
+            let m = InspectMap::from_json(src).unwrap();
+            let v: serde_json::Value = serde_json::from_str(src).unwrap();
+            let pt = |p: &serde_json::Value| {
+                DVec3::new(
+                    p[0].as_f64().unwrap(),
+                    p[1].as_f64().unwrap(),
+                    p[2].as_f64().unwrap(),
+                )
+            };
+            let mut path = vec![DVec3::new(m.start[0], m.start[1], 3.0)];
+            // 바닥판 아래만 도는 데모(GPS 음영 회차): 들어가는 길 + 짐벌을 위로 하는 줄들
+            if let Some(entry) = v["scan"]["under_entry"].as_array() {
+                let mut under = path.clone();
+                under.extend(entry.iter().map(pt));
+                for l in v["scan"]["legs"].as_array().unwrap() {
+                    if l["pitch"].as_f64().unwrap() > -45.0 {
+                        continue;
+                    }
+                    under.extend(l["via"].as_array().unwrap().iter().map(pt));
+                    under.push(pt(&l["from"]));
+                    under.push(pt(&l["to"]));
+                }
+                check(&m, &under);
+            }
+            for l in v["scan"]["legs"].as_array().unwrap() {
+                for p in l["via"].as_array().unwrap() {
+                    path.push(pt(p));
+                }
+                path.push(pt(&l["from"]));
+                path.push(pt(&l["to"]));
+            }
+            // 나가는 길: "x"·"z"는 지금 자리 값
+            for p in v["scan"]["exit"].as_array().unwrap() {
+                let last = *path.last().unwrap();
+                let c = |i: usize, cur: f64| p[i].as_f64().unwrap_or(cur);
+                path.push(DVec3::new(c(0, last.x), c(1, last.y), c(2, last.z)));
+            }
+            let last = *path.last().unwrap();
+            path.push(DVec3::new(m.start[0], m.start[1], last.z));
+            check(&m, &path);
+        }
+        fn check(m: &InspectMap, path: &[DVec3]) {
+            for w in path.windows(2) {
+                let n = ((w[1] - w[0]).length() / 0.25).ceil().max(1.0) as usize;
+                for k in 0..=n {
+                    let p = w[0] + (w[1] - w[0]) * (k as f64 / n as f64);
+                    let near = m
+                        .structures
+                        .iter()
+                        .map(|b| slab_distance(p, b))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(
+                        near > 1.6,
+                        "{}: {:?} → {:?} 사이 {p:?}에서 구조물까지 {near:.2}m",
+                        m.id,
+                        w[0],
+                        w[1]
+                    );
+                }
+            }
+        }
     }
 
     #[test]

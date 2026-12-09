@@ -35,6 +35,7 @@ import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
 import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
+import { InspectField, type InspectMap } from "./inspectfield";
 import { ReconField, floorAt, type ReconMap } from "./reconfield";
 import { CityField } from "./cityfield";
 import { Backdrop, type BackdropSpec } from "./backdrop";
@@ -491,6 +492,28 @@ export class SimScene {
     this.backToExam();
   }
 
+  // ── 시설물 점검(교량·고층건물, 짐벌 보조 화면을 함께 쓴다) ──
+  private inspectField: InspectField | null = null;
+  get inspectSite() {
+    return this.inspectField;
+  }
+  enterInspect(map: InspectMap) {
+    this.leaveFields();
+    this.course.setExamVisible(false);
+    this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
+    this.inspectField = new InspectField(this.scene, map, this.shadows);
+    this.examBackdrop();
+    this.placeObservers(map.pilot[0], map.pilot[1]);
+    this.openGimbal();
+  }
+  exitInspect() {
+    if (!this.inspectField) return;
+    this.inspectField.dispose();
+    this.inspectField = null;
+    this.closeGimbal();
+    this.backToExam();
+  }
+
   // ── 원경 배경 ──
   private backdrop: Backdrop | null = null;
   /** 배경을 바꾼다(null이면 없앤다) */
@@ -518,6 +541,7 @@ export class SimScene {
   private leaveFields() {
     this.exitSearch();
     this.exitRecon();
+    this.exitInspect();
     this.exitFpv();
     this.exitSpray();
   }
