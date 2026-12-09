@@ -40,7 +40,21 @@ export interface CityPerson {
 /** 바닥·물건: 잔해·경고 삼각대·가방·담·역 입구·버스 정류장·소화전 */
 export interface CityProp {
   kind:
-    "debris" | "triangle" | "suitcase" | "backpack" | "box" | "trashbag" | "wall" | "station" | "busstop" | "hydrant";
+    | "debris"
+    | "triangle"
+    | "suitcase"
+    | "backpack"
+    | "box"
+    | "trashbag"
+    | "wall"
+    | "station"
+    | "busstop"
+    | "hydrant"
+    | "sign"
+    | "gantry";
+  /** 교통 표지판: 최고 속도(limit30·limit50)·횡단보도·일시정지·도로명판 / 문형 안내 표지(gantry: len = 폭, text) */
+  sign?: "limit30" | "limit50" | "crosswalk" | "stop" | "name";
+  text?: string;
   x: number;
   y: number;
   heading?: number;
@@ -337,6 +351,71 @@ export function generateCity(
   const persons: CityPerson[] = [];
   const props: CityProp[] = [];
   const occupied: XY[] = [];
+
+  // ── 교통 표지판(도로교통법 표지 모양): 토막마다 들어오는 쪽 오른편 보도에 최고 속도, 큰길과 만나는 이면도로 끝에
+  // 일시정지, 교차로마다 도로명판·횡단보도 표지, 큰길 한가운데 문형 방향 안내. 표지 면은 다가오는 차를 본다
+  const EW_NAMES = ["시청로", "중앙로", "중앙대로", "공원로"];
+  const NS_NAMES = ["서문로", "역전로", "동문로"];
+  const ewName = (j: number) => (yw[j] > 15 ? "중앙대로" : EW_NAMES[j] === "중앙대로" ? "대학로" : EW_NAMES[j]);
+  const crossW = (x: number, y: number, ns: boolean) => {
+    const jj = junctions.find(([jx, jy, jw, jd]) => Math.abs(jx - x) < jw / 2 + 1 && Math.abs(jy - y) < jd / 2 + 1);
+    return jj ? (ns ? jj[3] : jj[2]) : 0;
+  };
+  for (const st of streets) {
+    const [cx, cy, w, d] = st.rect;
+    const len = st.dir === "ns" ? d : w;
+    if (len < 30) continue;
+    const lim = st.lanes >= 2 ? "limit50" : "limit30";
+    if (st.dir === "ns") {
+      props.push({ kind: "sign", sign: lim, x: cx + w / 2 + 0.8, y: cy - d / 2 + 7, heading: 180 });
+      props.push({ kind: "sign", sign: lim, x: cx - w / 2 - 0.8, y: cy + d / 2 - 7, heading: 0 });
+      // 이면도로가 큰길과 만나는 끝: 일시정지
+      if (st.lanes === 1) {
+        if (crossW(cx, cy + d / 2 + 2, true) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx + w / 2 + 0.8, y: cy + d / 2 - 3, heading: 180 });
+        if (crossW(cx, cy - d / 2 - 2, true) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx - w / 2 - 0.8, y: cy - d / 2 + 3, heading: 0 });
+      }
+    } else {
+      props.push({ kind: "sign", sign: lim, x: cx - w / 2 + 7, y: cy - d / 2 - 0.8, heading: 270 });
+      props.push({ kind: "sign", sign: lim, x: cx + w / 2 - 7, y: cy + d / 2 + 0.8, heading: 90 });
+      if (st.lanes === 1) {
+        if (crossW(cx + w / 2 + 2, cy, false) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx + w / 2 - 3, y: cy - d / 2 - 0.8, heading: 270 });
+        if (crossW(cx - w / 2 - 2, cy, false) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx - w / 2 + 3, y: cy + d / 2 + 0.8, heading: 90 });
+      }
+      // 큰길(3차로) 가운데: 문형 방향 안내 표지(동쪽으로 가는 쪽 면·서쪽으로 가는 쪽 면)
+      if (st.lanes >= 3 && len > 50)
+        props.push({
+          kind: "gantry",
+          x: cx,
+          y: cy,
+          heading: 270,
+          len: d + 3,
+          text: `${NS_NAMES[2]} · 역|${NS_NAMES[0]} · 시청`,
+        });
+    }
+  }
+  junctions.forEach(([x, y, w, d]) => {
+    const i = xs.findIndex((v) => Math.abs(v - x) < 0.5);
+    const j = ys.findIndex((v) => Math.abs(v - y) < 0.5);
+    // 도로명판: 북동 모퉁이(남북 길 이름, 남쪽을 봄)·남서 모퉁이(동서 길 이름, 동쪽을 봄)
+    if (i >= 0)
+      props.push({
+        kind: "sign",
+        sign: "name",
+        text: NS_NAMES[i],
+        x: x + w / 2 + 1.4,
+        y: y + d / 2 + 1.4,
+        heading: 180,
+      });
+    if (j >= 0)
+      props.push({ kind: "sign", sign: "name", text: ewName(j), x: x - w / 2 - 1.4, y: y - d / 2 - 1.4, heading: 90 });
+    // 횡단보도 표지: 남동·북서 모퉁이(신호등 반대편)
+    props.push({ kind: "sign", sign: "crosswalk", x: x - w / 2 - 1.4, y: y + d / 2 + 1.4, heading: 180 });
+    props.push({ kind: "sign", sign: "crosswalk", x: x + w / 2 + 1.4, y: y - d / 2 - 1.4, heading: 0 });
+  });
   const free = (x: number, y: number, d: number) => !occupied.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < d);
   const laneAt = (s: CityStreet, k: number, side: 1 | -1) => {
     // 오른쪽 통행: side 1 = 북/동쪽으로 가는 차로(가운데선 기준 동/남 쪽에 놓인다)
