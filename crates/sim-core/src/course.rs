@@ -833,10 +833,12 @@ pub enum DemoOp {
         #[serde(default)]
         label: Option<String>,
     },
-    /// 제자리 착륙
+    /// 제자리 착륙(`z`: 내려앉을 바닥 높이 — 옥상 이착륙장이면 옥상 높이)
     Land {
         #[serde(default)]
         label: Option<String>,
+        #[serde(default)]
+        z: f64,
     },
     /// 시험 기동 전체(takeoff, hover, straight, triangle, circle, emergency, normal_landing, crosswind_landing)
     Maneuver { id: String },
@@ -930,7 +932,7 @@ pub fn lesson_course(
             | DemoOp::Report { label }
             | DemoOp::Drop { label }
             | DemoOp::Route { label, .. }
-            | DemoOp::Land { label } => label.clone(),
+            | DemoOp::Land { label, .. } => label.clone(),
             _ => None,
         };
         match op {
@@ -1081,10 +1083,10 @@ pub fn lesson_course(
                 bd.note = note;
                 bd.yaw(*deg, &txt(label, "기수 전환"));
             }
-            DemoOp::Land { label } => {
+            DemoOp::Land { label, z } => {
                 bd.maneuver = "lesson".into();
                 bd.note = note;
-                bd.up(0.0, &txt(label, "착륙"));
+                bd.up(z.max(0.0), &txt(label, "착륙"));
                 bd.hover(2.0, "착지 후 스로틀 내려 시동 끄기");
             }
             DemoOp::Maneuver { id } => {

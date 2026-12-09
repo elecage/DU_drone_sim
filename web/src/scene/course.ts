@@ -63,6 +63,7 @@ export class Course {
   /** 풍향계 중 피벗에 달리지 않은 것(기둥·글자): 옮길 때 같이 옮긴다 */
   private sockLoose: AbstractMesh[] = [];
   private sockAt: [number, number] = [6, 18];
+  private sockZ = 0;
 
   constructor(private scene: Scene) {
     const before = new Set(scene.meshes);
@@ -92,12 +93,14 @@ export class Course {
   }
 
   /** 풍향계를 (x, y)로 옮긴다(방제 연습장 등) */
-  placeWindsock(x: number, y: number) {
+  /** 풍향등을 (x, y)로 옮긴다. z: 세울 바닥 높이(옥상이면 옥상) */
+  placeWindsock(x: number, y: number, z = 0) {
     const [ox, oy] = this.sockAt;
-    const d = enu(x - ox, y - oy, 0);
+    const d = enu(x - ox, y - oy, z - this.sockZ);
     for (const m of this.sockLoose) m.position.addInPlace(d);
     this.sock.pivot.position.addInPlace(d);
     this.sockAt = [x, y];
+    this.sockZ = z;
   }
 
   /**

@@ -443,13 +443,21 @@ impl ReconRun {
             return REPORT_NO_AIM;
         };
         let range = self.detect_range();
+        let (f, _, _) = crate::search::view_axes(heading_rad, self.camera.pitch_deg);
         let mut best: Option<(usize, f64)> = None;
         for (k, p) in self.map.pois.iter().enumerate() {
             if self.elapsed < p.t_start {
                 continue;
             }
             let at = self.poi_pos(k);
-            let d = (aim[0] - at[0]).hypot(aim[1] - at[1]);
+            // 조준선이 상황 높이(옥상 위 사람이면 옥상)를 지나는 곳과 상황 자리 사이 거리
+            let hit = if f.z < -1e-3 && pos.z > p.h {
+                let t = (p.h - pos.z) / f.z;
+                [pos.x + f.x * t, pos.y + f.y * t]
+            } else {
+                aim
+            };
+            let d = (hit[0] - at[0]).hypot(hit[1] - at[1]);
             if d <= REPORT_RADIUS_M && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((k, d));
             }
@@ -468,6 +476,23 @@ impl ReconRun {
             self.found[k] = Some(self.elapsed);
         }
         k as i32
+    }
+
+    /// 지금 짐벌 카메라로 알아볼 수 있는(화면 안·식별 거리 안·건물에 가리지 않은) 일어난 상황 번호들
+    pub fn visible(&self, pos: DVec3, heading_rad: f64) -> Vec<usize> {
+        let range = self.detect_range();
+        (0..self.map.pois.len())
+            .filter(|&k| {
+                let p = &self.map.pois[k];
+                if self.elapsed < p.t_start {
+                    return false;
+                }
+                let at = self.poi_pos(k);
+                let target = [at[0], at[1], p.h];
+                camera_sees3(pos, heading_rad, self.camera, target, range)
+                    && !self.map.blocked(pos, DVec3::from(target))
+            })
+            .collect()
     }
 
     /// 다음 경로점까지 수평 거리(m)와 높이 차(지금 - 목표, m). 모두 지났으면 None

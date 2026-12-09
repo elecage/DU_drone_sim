@@ -32,6 +32,8 @@ export interface CityPerson {
   z?: number;
   /** 보도를 오가는 사람: 끝점 */
   walkTo?: XY;
+  /** 차도 위에 있는 사람(다니는 차가 피해 간다) */
+  road?: boolean;
   /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
   inc?: number;
 }
@@ -132,6 +134,9 @@ const SITUATION: Record<string, string> = {
   congestion: "도로 정체",
   parking: "불법 주정차",
   pursuit: "도주 차량(뺑소니)",
+  collapse: "쓰러진 사람(응급 환자)",
+  roadPerson: "차도 위 사람(교통 위험)",
+  rooftop: "옥상 끝의 사람(투신 우려)",
 };
 const COLOR_NAME: Record<string, string> = {
   white: "흰색",
@@ -274,9 +279,10 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
           }
         }
     }
-  // 출발점(지구대 마당): 맨 아래 도로 남쪽, 지구대 건물
-  const start: XY = [0, -2];
-  buildings.push([-22, -6, 16, 12, 9]);
+  // 출발점: 맨 아래 도로 남쪽 경찰서(6층) 옥상 이착륙장. 조종자도 옥상에서 본다
+  // (고층 건물 사이 지상에서 뜨면 GPS·시야·통신이 가려져, 경찰 드론은 옥상에서 이착륙한다)
+  const start: XY = [4, -6];
+  buildings.push([0, -6, 28, 14, 20.4]);
   bstyle.push({ color: 0, kind: "police" });
   open.push([0, -6, 40, 18, 1]);
 
@@ -893,7 +899,172 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
     };
   };
 
+  // ── 사람의 이상 행동 ──
+  const collapse: Make = () => {
+    // 보도에 쓰러진 사람(응급 환자): 곁에 도우려는 사람이 0~2명(무릎 꿇고 살핌·손짓으로 도움 요청)
+    const s = sidewalkSpot();
+    if (!s) return null;
+    const [x, y, along] = s;
+    clearAround(x, y, 7);
+    const shirt = r.pick(SHIRTS.filter((c) => c !== "gray"));
+    persons.push({ x, y, heading: along ? r.pick([90, 270]) : r.pick([0, 180]), pose: 0, shirt });
+    const helpers = r.int(0, 2);
+    for (let k = 0; k < helpers; k++)
+      persons.push({
+        x: x + (along ? (k === 0 ? 1.2 : -1.4) : 0.9),
+        y: y + (along ? 0.6 : k === 0 ? 1.2 : -1.4),
+        heading: r.range(0, 360),
+        pose: k === 0 ? 1 : 2,
+        shirt: r.pick(SHIRTS),
+      });
+    const q2 = choices(r, SHIRT_NAME[shirt], Object.values(SHIRT_NAME));
+    const q3 = choices(r, helpers === 0 ? "아무도 없다" : helpers === 1 ? "1명" : "2명", [
+      "아무도 없다",
+      "1명",
+      "2명",
+      "5명 이상",
+    ]);
+    const q4 = choices(r, "구급차(119)·경찰 출동", [
+      "구급차(119)·경찰 출동",
+      "견인차",
+      "소방차(화재 진압)",
+      "할 일 없음",
+    ]);
+    return {
+      at: [x, y],
+      poi: {
+        id: "collapse",
+        name: "쓰러진 사람",
+        kind: "person",
+        pos: [x, y],
+        h: 0.4,
+        question: "",
+        options: [],
+        answer: 0,
+        questions: [
+          { text: "쓰러진 사람의 윗옷 색은?", ...q2 },
+          { text: "곁에서 돕는 사람은 몇 명인가요?", ...q3 },
+          { text: "필요한 지원은?", ...q4 },
+        ],
+      } as ReconPoi,
+    };
+  };
+
+  const roadPerson: Make = () => {
+    // 차도 한가운데 주저앉은 사람(취객 등): 다니는 차가 멈추거나 비켜 간다
+    const cand = streets.filter((st) => (st.dir === "ns" ? st.rect[3] : st.rect[2]) > 34 && st.rect[1] > 20);
+    if (!cand.length) return null;
+    const st = r.pick(cand);
+    const [cx, cy, w, d] = st.rect;
+    const len = st.dir === "ns" ? d : w;
+    const t = r.range(-len / 2 + 12, len / 2 - 12);
+    const side = r.pick([1, -1] as const);
+    const [lx, ly] = st.lanes === 1 ? laneAt1(st, side) : laneAt(st, r.int(0, st.lanes - 1), side);
+    const x = st.dir === "ns" ? lx : cx + t;
+    const y = st.dir === "ns" ? cy + t : ly;
+    clearAround(x, y, 10);
+    const shirt = r.pick(SHIRTS.filter((c) => c !== "gray" && c !== "black"));
+    persons.push({ x, y, heading: r.range(0, 360), pose: 1, shirt, road: true });
+    const big = st.lanes >= 2;
+    const q2 = choices(r, SHIRT_NAME[shirt], Object.values(SHIRT_NAME));
+    const q3 = choices(r, big ? "큰길(여러 차로)" : "이면도로(한 차로)", [
+      "큰길(여러 차로)",
+      "이면도로(한 차로)",
+      "공원 안",
+      "건물 옥상",
+    ]);
+    const q4 = choices(r, "경찰 출동(차량 통제·보호 조치)", [
+      "경찰 출동(차량 통제·보호 조치)",
+      "견인차",
+      "소방차(화재 진압)",
+      "할 일 없음",
+    ]);
+    return {
+      at: [x, y],
+      poi: {
+        id: "roadPerson",
+        name: "차도 위 사람",
+        kind: "person",
+        pos: [x, y],
+        h: 0.8,
+        question: "",
+        options: [],
+        answer: 0,
+        questions: [
+          { text: "그 사람의 윗옷 색은?", ...q2 },
+          { text: "어떤 길인가요?", ...q3 },
+          { text: "필요한 조치는?", ...q4 },
+        ],
+      } as ReconPoi,
+    };
+  };
+
+  const rooftop: Make = () => {
+    // 건물 옥상 끝(길 쪽)에 걸터앉은 사람: 위에서 보는 드론이 먼저 찾을 수 있다
+    const cand = buildings
+      .map((b, k) => ({ b, k }))
+      .filter(({ b, k }) => b[4] >= 12 && b[4] <= 45 && bstyle[k]?.kind !== "police" && b[1] > 20);
+    for (let tries = 0; tries < 12 && cand.length; tries++) {
+      const { b } = r.pick(cand);
+      const [bx, by, bw, bd, bh] = b;
+      // 길 쪽 변: 바깥 4m가 건물이 아닌 변
+      const sides = (
+        [
+          [0, 1],
+          [0, -1],
+          [1, 0],
+          [-1, 0],
+        ] as const
+      ).filter(([sx, sy]) => !inBuilding(bx + sx * (bw / 2 + 4), by + sy * (bd / 2 + 4)));
+      if (!sides.length) continue;
+      const [sx, sy] = r.pick(sides);
+      const off = r.range(-0.3, 0.3);
+      const x = bx + (sx ? sx * (bw / 2 - 0.5) : off * bw);
+      const y = by + (sy ? sy * (bd / 2 - 0.5) : off * bd);
+      const shirt = r.pick(SHIRTS.filter((c) => c !== "gray"));
+      // 바깥을 보고 앉음
+      const heading = sx ? (sx > 0 ? 90 : 270) : sy > 0 ? 0 : 180;
+      persons.push({ x, y, heading, pose: 1, shirt, z: bh });
+      const floors = Math.round(bh / 3.2);
+      const q2 = choices(r, floors <= 5 ? "5층 이하" : floors <= 10 ? "6~10층" : "11층 이상", [
+        "5층 이하",
+        "6~10층",
+        "11층 이상",
+        "1층",
+      ]);
+      const q3 = choices(r, SHIRT_NAME[shirt], Object.values(SHIRT_NAME));
+      const q4 = choices(r, "경찰·소방(에어매트)·구급차 출동", [
+        "경찰·소방(에어매트)·구급차 출동",
+        "견인차",
+        "할 일 없음",
+        "교통 통제만",
+      ]);
+      return {
+        at: [x, y],
+        poi: {
+          id: "rooftop",
+          name: "옥상 끝의 사람",
+          kind: "person",
+          pos: [x, y],
+          h: bh + 0.9,
+          question: "",
+          options: [],
+          answer: 0,
+          questions: [
+            { text: "건물은 대략 몇 층인가요?", ...q2 },
+            { text: "그 사람의 윗옷 색은?", ...q3 },
+            { text: "필요한 지원은?", ...q4 },
+          ],
+        } as ReconPoi,
+      };
+    }
+    return null;
+  };
+
   const byId: Record<string, Make> = {
+    collapse,
+    roadPerson,
+    rooftop,
     accident,
     suspicious,
     fight,
@@ -928,42 +1099,27 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
       }
     }
 
-  // ── 경로점: 상황과 상관없는 순찰 경로(시가지를 도는 고리 또는 지그재그). 높이는 가장 높은 건물 + 8m(최소 30m)
-  const tallest = Math.max(...buildings.map((b) => b[4]));
-  const alt = Math.max(30, Math.ceil(tallest + 8));
-  const [W, , E] = xs;
-  const [, S, M, N] = ys;
-  const routes: XY[][] = [
-    [
-      [W, S],
-      [W, N],
-      [E, N],
-      [E, S],
-    ],
-    [
-      [E, S],
-      [E, N],
-      [W, N],
-      [W, S],
-    ],
-    [
-      [W, S],
-      [E, S],
-      [E, M],
-      [W, M],
-      [W, N],
-      [E, N],
-    ],
-    [
-      [E, S],
-      [W, S],
-      [W, M],
-      [E, M],
-      [E, N],
-      [W, N],
-    ],
-  ];
-  const waypoints = r.pick(routes).map(([x, y]): [number, number, number] => [Math.round(x), Math.round(y), alt]);
+  // ── 경로점: 상황과 상관없는 순찰 경로. 모든 교차로 상공을 관찰 지점으로 지그재그로 돈다.
+  // 경찰 드론 실무(옥상 이륙 → 지붕 위 이동 → 현장 상공 정지·줌 관측)처럼 건물 사이로 내려가지 않고,
+  // 교차로 바로 위(길 축 위)에서 네 갈래 길을 길게 내려다본다(옆에서 비스듬히 보면 건물이 가린다).
+  // 높이는 그 교차로 둘레 40m 안 가장 높은 옥상 + 8m(최소 20m): 이웃 교차로 사이를 날아도 옥상보다 높다.
+  const obsAlt = (x: number, y: number) => {
+    let top = 0;
+    for (const b of buildings) {
+      const dx = Math.max(0, Math.abs(x - b[0]) - b[2] / 2);
+      const dy = Math.max(0, Math.abs(y - b[1]) - b[3] / 2);
+      if (Math.hypot(dx, dy) < 40) top = Math.max(top, b[4]);
+    }
+    return Math.max(20, Math.ceil(top + 8));
+  };
+  const cols = r.f() < 0.5 ? xs.slice() : xs.slice().reverse();
+  const rows = ys.slice();
+  const grid: XY[] = [];
+  if (r.f() < 0.5)
+    // 동서로 지그재그: 남쪽 줄부터 줄마다 방향을 바꾼다
+    rows.forEach((y, j) => (j % 2 ? cols.slice().reverse() : cols).forEach((x) => grid.push([x, y])));
+  else cols.forEach((x, i) => (i % 2 ? rows.slice().reverse() : rows).forEach((y) => grid.push([x, y])));
+  const waypoints = grid.map(([x, y]): [number, number, number] => [Math.round(x), Math.round(y), obsAlt(x, y)]);
 
   // ── 다니는 차: 차로가 이어진 범위(같은 방향 도로들이 그 옆 좌표를 덮는 구간), 사고·정체·불법 주정차 둘레 차로는 통제(차를 뺌)
   // 상황 차량(사고 대기 줄·불법 주정차 등)과 겹치는 배경 차는 뺀다
@@ -1050,7 +1206,7 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
     id: `city-${seed}`,
     title: "정찰 시가지(무작위) · 경찰 상황",
     start,
-    pilot: [-6, -6],
+    pilot: [-6, -8],
     waypoints,
     waypoint_radius_m: 10,
     waypoint_alt_tol_m: 6,

@@ -35,7 +35,7 @@ import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
 import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
-import { ReconField, type ReconMap } from "./reconfield";
+import { ReconField, floorAt, type ReconMap } from "./reconfield";
 import { CityField } from "./cityfield";
 import type { CityMap } from "../scenario/cityGen";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
@@ -446,12 +446,18 @@ export class SimScene {
   enterRecon(map: ReconMap) {
     this.leaveFields();
     this.course.setExamVisible(false);
-    this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
+    // 풍향등은 조종자 곁(옥상이면 옥상 위)
+    this.course.placeWindsock(
+      map.pilot[0] - 4,
+      map.pilot[1] + 2,
+      floorAt(map.buildings, map.pilot[0] - 4, map.pilot[1] + 2),
+    );
     this.reconField =
       "city" in map
         ? new CityField(this.scene, map as CityMap, this.shadows)
         : new ReconField(this.scene, map, this.shadows);
-    this.placeObservers(map.pilot[0], map.pilot[1]);
+    // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다
+    this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1]));
     this.openGimbal();
   }
   exitRecon() {
@@ -667,10 +673,10 @@ export class SimScene {
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);
   }
-  private placeObservers(px: number, py: number) {
-    this.cameras.pilot.position = enu(px, py, EYE_HEIGHT);
+  private placeObservers(px: number, py: number, floor = 0) {
+    this.cameras.pilot.position = enu(px, py, floor + EYE_HEIGHT);
     const off = rules.course.examiner_offset_from_p_m;
-    this.cameras.examiner.position = enu(px + off, py - 0.8, EYE_HEIGHT);
+    this.cameras.examiner.position = enu(px + off, py - 0.8, floor + EYE_HEIGHT);
   }
 
   /** 고정 시점은 기체를 바라보게, 따라가는 시점은 기체 위치로 옮긴다 */

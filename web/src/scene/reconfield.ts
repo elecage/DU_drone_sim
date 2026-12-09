@@ -65,6 +65,13 @@ export function pathPos(
   }
   return { x: path[0][0], y: path[0][1], heading: 0 };
 }
+/** (x, y) 바닥 높이: 건물 위면 옥상 높이(시뮬레이터와 같은 규칙), 아니면 0 */
+export function floorAt(buildings: ReconMap["buildings"], x: number, y: number) {
+  let h = 0;
+  for (const b of buildings)
+    if (Math.abs(x - b[0]) <= b[2] / 2 && Math.abs(y - b[1]) <= b[3] / 2) h = Math.max(h, b[4]);
+  return h;
+}
 /** 관심 지점의 문항들(한 문항짜리 예전 형식도) */
 export const poiQuestions = (p: ReconPoi) =>
   p.questions?.length ? p.questions : [{ text: p.question, options: p.options, answer: p.answer }];

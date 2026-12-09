@@ -188,6 +188,7 @@ impl FpvCourse {
         });
         ops.push(DemoOp::Land {
             label: Some("착륙".into()),
+            z: 0.0,
         });
         ops
     }
@@ -260,6 +261,7 @@ impl FpvCourse {
         fly(&mut ops, &mut pos, home, "출발점 상공으로".into());
         ops.push(DemoOp::Land {
             label: Some("착륙".into()),
+            z: 0.0,
         });
         ops
     }

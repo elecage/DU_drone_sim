@@ -439,9 +439,20 @@ impl WasmSim {
     }
 
     /// 정찰 결과(JSON)
+    /// 정찰 기록(JSON). `visible`: 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모가 '보일 때만' 보고하게)
     pub fn recon_stats(&self) -> Result<String, JsError> {
         match &self.sim.recon {
-            Some(r) => Ok(serde_json::to_string(&r.stats())?),
+            Some(r) => {
+                let mut v = serde_json::to_value(r.stats())?;
+                let pos = self.sim.state.position;
+                let seen = if self.sim.state.on_ground {
+                    vec![]
+                } else {
+                    r.visible(pos, self.sim.state.heading_rad())
+                };
+                v["visible"] = serde_json::json!(seen);
+                Ok(serde_json::to_string(&v)?)
+            }
             None => Ok("null".into()),
         }
     }
