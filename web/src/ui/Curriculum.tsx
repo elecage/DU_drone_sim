@@ -214,6 +214,9 @@ export function describeWindHold(hold: { pitch: number; roll: number }): string 
 
 /** 지금 스틱 입력을 말로(가장 큰 조작 두 가지) */
 export function describeSticks(k: StickValues): string {
+  // 두 스틱을 아래 안쪽(또는 바깥쪽)으로 모은 시동 조작(CSC): 오르내림이 아니다
+  if (k.throttle < -0.8 && Math.abs(k.yaw) > 0.8 && k.pitch < -0.8 && Math.abs(k.roll) > 0.8)
+    return "시동 조작(CSC): 두 스틱을 아래 안쪽으로 모음";
   const parts: [number, string][] = [
     [k.throttle, k.throttle > 0 ? "스로틀 올림(상승)" : "스로틀 내림(하강)"],
     [k.yaw, k.yaw > 0 ? "러더 오른쪽(기수 시계 방향)" : "러더 왼쪽(기수 반시계)"],

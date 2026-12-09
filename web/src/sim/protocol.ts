@@ -305,6 +305,8 @@ export interface ExamScore {
   mode_faults?: number;
   /** 모의 평가의 비행 전 기체 점검(화면에서 기록, 시뮬레이터 채점과 별개) */
   preflight?: PreflightScore;
+  /** 모의 평가: 비행 후 점검(착륙해 시동을 끈 뒤) */
+  postflight?: PreflightScore;
 }
 
 export interface PreflightScore {
@@ -321,6 +323,9 @@ export interface PreflightScore {
   duration_s: number;
   /** 기체에 심은 이상과 찾았는지(이상이 없었으면 없음) */
   defect?: { text: string; found: boolean; repaired?: boolean };
+  /** 비행 후 점검: 평가를 끝낸 순간 기체가 떠 있었는지·시동이 켜져 있었는지 */
+  ended_airborne?: boolean;
+  ended_armed?: boolean;
 }
 
 export interface WindSetting {

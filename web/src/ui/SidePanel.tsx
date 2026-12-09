@@ -587,8 +587,11 @@ function examTitle(f: FlightRow) {
   const pre = e.preflight
     ? ` · 비행 전 점검 ${e.preflight.total - e.preflight.skipped.length}/${e.preflight.total}${e.preflight.armed_before_done ? "(마치기 전 시동)" : ""}${!e.preflight.defect ? "" : !e.preflight.defect.found ? " · 이상 놓침" : e.preflight.defect.repaired ? " · 이상 발견·수리" : " · 이상 발견(수리 안 함)"}`
     : "";
+  const po = e.postflight
+    ? ` · 비행 후 점검 ${e.postflight.total - e.postflight.skipped.length}/${e.postflight.total}${e.postflight.ended_airborne ? "(착륙 전 종료)" : e.postflight.ended_armed ? "(시동 끄기 전 종료)" : ""}`
+    : "";
   const x = sv?.exam ?? e;
-  return `정지비행 ${x.hover_pass}/${x.hover_total} 통과 · 머뭇거림 ${x.hesitations} · 멈춤 ${x.stops} · 기수 이탈 ${x.heading_faults}${pre}${server}`;
+  return `정지비행 ${x.hover_pass}/${x.hover_total} 통과 · 머뭇거림 ${x.hesitations} · 멈춤 ${x.stops} · 기수 이탈 ${x.heading_faults}${pre}${po}${server}`;
 }
 
 const MISMATCH_NAME: Record<string, string> = {

@@ -15,59 +15,154 @@
         {
           "name": "비행 환경",
           "items": [
-            { "id": "pre-weather", "text": "기상", "detail": "강수·안개 없음, 시정 양호" },
-            { "id": "pre-wind", "text": "풍속·풍향", "detail": "풍속계로 확인, 기체 운용 한계 이내", "live": "wind" },
-            { "id": "pre-area", "text": "비행 구역", "detail": "장애물·전선·사람 없음, 비상착륙장 확보" }
+            {
+              "id": "pre-weather",
+              "text": "기상",
+              "detail": "강수·안개 없음, 시정 양호"
+            },
+            {
+              "id": "pre-wind",
+              "text": "풍속·풍향",
+              "detail": "풍속계로 확인, 기체 운용 한계 이내",
+              "live": "wind"
+            },
+            {
+              "id": "pre-area",
+              "text": "비행 구역",
+              "detail": "장애물·전선·사람 없음, 비상착륙장 확보"
+            }
           ]
         },
         {
           "name": "기체 외관",
           "items": [
-            { "id": "pre-frame", "text": "프레임·암", "detail": "균열·변형 없음, 접이식 암 잠금 확인" },
-            { "id": "pre-gear", "text": "착륙장치(스키드)", "detail": "균열·변형 없음, 고정 볼트 체결" },
-            { "id": "pre-wiring", "text": "배선·커넥터", "detail": "피복 손상 없음, 커넥터 체결" },
-            { "id": "pre-tank", "text": "약제 탱크·펌프·노즐", "detail": "누수 없음, 뚜껑 체결, 노즐 막힘 없음" }
+            {
+              "id": "pre-frame",
+              "text": "프레임·암",
+              "detail": "균열·변형 없음, 접이식 암 잠금 확인"
+            },
+            {
+              "id": "pre-gear",
+              "text": "착륙장치(스키드)",
+              "detail": "균열·변형 없음, 고정 볼트 체결"
+            },
+            {
+              "id": "pre-wiring",
+              "text": "배선·커넥터",
+              "detail": "피복 손상 없음, 커넥터 체결"
+            },
+            {
+              "id": "pre-tank",
+              "text": "약제 탱크·펌프·노즐",
+              "detail": "누수 없음, 뚜껑 체결, 노즐 막힘 없음"
+            }
           ]
         },
         {
           "name": "프로펠러·모터",
           "items": [
-            { "id": "pre-prop", "text": "프로펠러 상태", "detail": "파손·균열·변형 없음, 날 끝 손상 없음" },
-            { "id": "pre-prop-mount", "text": "프로펠러 장착", "detail": "고정 볼트 체결, 회전 방향(CW/CCW)별 위치 확인" },
-            { "id": "pre-motor", "text": "모터", "detail": "이물질·유격 없음, 손으로 돌려 걸림·이상음 없음" }
+            {
+              "id": "pre-prop",
+              "text": "프로펠러 상태",
+              "detail": "파손·균열·변형 없음, 날 끝 손상 없음"
+            },
+            {
+              "id": "pre-prop-mount",
+              "text": "프로펠러 장착",
+              "detail": "고정 볼트 체결, 회전 방향(CW/CCW)별 위치 확인"
+            },
+            {
+              "id": "pre-motor",
+              "text": "모터",
+              "detail": "이물질·유격 없음, 손으로 돌려 걸림·이상음 없음"
+            }
           ]
         },
         {
           "name": "배터리",
           "items": [
-            { "id": "pre-batt", "text": "기체 배터리 외관", "detail": "부풂·파손·누액 없음" },
-            { "id": "pre-batt-volt", "text": "기체 배터리 전압", "detail": "완충, 셀 전압 균형" },
-            { "id": "pre-batt-lock", "text": "배터리 장착", "detail": "슬롯 잠금 확인" },
-            { "id": "pre-rc-batt", "text": "조종기 배터리", "detail": "잔량 충분" }
+            {
+              "id": "pre-batt",
+              "text": "기체 배터리 외관",
+              "detail": "부풂·파손·누액 없음"
+            },
+            {
+              "id": "pre-batt-volt",
+              "text": "기체 배터리 전압",
+              "detail": "완충, 셀 전압 균형"
+            },
+            {
+              "id": "pre-batt-lock",
+              "text": "배터리 장착",
+              "detail": "슬롯 잠금 확인"
+            },
+            {
+              "id": "pre-rc-batt",
+              "text": "조종기 배터리",
+              "detail": "잔량 충분"
+            }
           ]
         },
         {
           "name": "조종기·통신",
           "items": [
-            { "id": "pre-rc-sticks", "text": "조종기 스틱·스위치", "detail": "스로틀 최저, 비행모드 스위치 위치 확인, 트림 중립" },
-            { "id": "pre-link", "text": "송수신 연결", "detail": "기체-조종기 연결 정상, 신호 세기 양호" },
-            { "id": "pre-failsafe", "text": "비상 설정", "detail": "신호 끊김 시 동작(자동 귀환) 설정, 귀환 고도 확인" }
+            {
+              "id": "pre-rc-sticks",
+              "text": "조종기 스틱·스위치",
+              "detail": "스로틀 최저, 비행모드 스위치 위치 확인, 트림 중립"
+            },
+            {
+              "id": "pre-link",
+              "text": "송수신 연결",
+              "detail": "기체-조종기 연결 정상, 신호 세기 양호"
+            },
+            {
+              "id": "pre-failsafe",
+              "text": "비상 설정",
+              "detail": "신호 끊김 시 동작(자동 귀환) 설정, 귀환 고도 확인"
+            }
           ]
         },
         {
           "name": "GPS·센서",
           "items": [
-            { "id": "pre-gps", "text": "GPS 수신", "detail": "위성 수 충분, 위치 확정(RTK 사용 시 RTK 확정)", "live": "gps" },
-            { "id": "pre-compass", "text": "나침반(컴퍼스)", "detail": "보정 완료, 간섭 경고 없음" },
-            { "id": "pre-imu", "text": "IMU·기압계", "detail": "센서 이상 경고 없음, 기체 수평에서 기수 방향 확인" },
-            { "id": "pre-home", "text": "홈 지점", "detail": "이륙 위치에서 홈 지점 기록 확인", "live": "home" }
+            {
+              "id": "pre-gps",
+              "text": "GPS 수신",
+              "detail": "위성 수 충분, 위치 확정(RTK 사용 시 RTK 확정)",
+              "live": "gps"
+            },
+            {
+              "id": "pre-compass",
+              "text": "나침반(컴퍼스)",
+              "detail": "보정 완료, 간섭 경고 없음"
+            },
+            {
+              "id": "pre-imu",
+              "text": "IMU·기압계",
+              "detail": "센서 이상 경고 없음, 기체 수평에서 기수 방향 확인"
+            },
+            {
+              "id": "pre-home",
+              "text": "홈 지점",
+              "detail": "이륙 위치에서 홈 지점 기록 확인",
+              "live": "home"
+            }
           ]
         },
         {
           "name": "시동 후",
           "items": [
-            { "id": "pre-spin", "text": "모터 회전", "detail": "시동 후 이상음·진동 없음, 모든 프로펠러 회전" },
-            { "id": "pre-hover", "text": "저고도 점검", "detail": "1~2m 호버링에서 전후좌우·기수 조종 반응 확인" }
+            {
+              "id": "pre-spin",
+              "text": "모터 회전",
+              "detail": "시동 후 이상음·진동 없음, 모든 프로펠러 회전"
+            },
+            {
+              "id": "pre-hover",
+              "text": "저고도 점검",
+              "detail": "1~2m 호버링에서 전후좌우·기수 조종 반응 확인"
+            }
           ]
         }
       ]
@@ -79,24 +174,61 @@
         {
           "name": "착륙 후",
           "items": [
-            { "id": "post-disarm", "text": "모터 정지", "detail": "시동 끔 확인 후 기체 접근" },
-            { "id": "post-batt", "text": "배터리", "detail": "분리, 발열·부풂 확인, 잔량 기록", "focus": "battery" },
-            { "id": "post-motor", "text": "모터 발열", "detail": "모터별 온도 차이 없음", "focus": "rotors" }
+            {
+              "id": "post-disarm",
+              "text": "모터 정지",
+              "detail": "시동 끔 확인 후 기체 접근"
+            },
+            {
+              "id": "post-batt",
+              "text": "배터리",
+              "detail": "분리, 발열·부풂 확인, 잔량 기록",
+              "focus": "battery"
+            },
+            {
+              "id": "post-motor",
+              "text": "모터 발열",
+              "detail": "모터별 온도 차이 없음",
+              "focus": "rotors"
+            }
           ]
         },
         {
           "name": "기체",
           "items": [
-            { "id": "post-prop", "text": "프로펠러", "detail": "비행 중 손상 없음", "focus": "rotors" },
-            { "id": "post-frame", "text": "프레임·착륙장치", "detail": "충격 흔적·풀린 볼트 없음", "focus": "gear" },
-            { "id": "post-tank", "text": "약제 계통", "detail": "잔량 처리, 세척, 누수 없음", "focus": "tank" }
+            {
+              "id": "post-prop",
+              "text": "프로펠러",
+              "detail": "비행 중 손상 없음",
+              "focus": "rotors"
+            },
+            {
+              "id": "post-frame",
+              "text": "프레임·착륙장치",
+              "detail": "충격 흔적·풀린 볼트 없음",
+              "focus": "gear"
+            },
+            {
+              "id": "post-tank",
+              "text": "약제 계통",
+              "detail": "잔량 처리, 세척, 누수 없음",
+              "focus": "tank"
+            }
           ]
         },
         {
           "name": "기록",
           "items": [
-            { "id": "post-log", "text": "비행 기록 작성", "detail": "비행 시간·특이사항 기록" },
-            { "id": "post-issue", "text": "특이사항", "detail": "이상 현상 있으면 정비 요청" }
+            {
+              "id": "post-log",
+              "text": "비행 기록 작성",
+              "detail": "비행 시간·특이사항 기록"
+            },
+            {
+              "id": "post-issue",
+              "text": "특이사항",
+              "detail": "이상 현상 있으면 정비 요청"
+            }
           ]
         }
       ]
@@ -116,7 +248,11 @@
         "focus": "area",
         "text": "비행 환경",
         "look": "하늘·바람·주변을 둘러봅니다. 강수·안개 없음, 풍속이 운용 한계 이내, 장애물·전선·사람 없음.",
-        "items": ["pre-weather", "pre-wind", "pre-area"],
+        "items": [
+          "pre-weather",
+          "pre-wind",
+          "pre-area"
+        ],
         "live": "wind",
         "callout": "기상, 풍속, 비행 구역 이상 무!"
       },
@@ -124,7 +260,9 @@
         "focus": "frame",
         "text": "프레임(중앙)",
         "look": "위·아래 판과 덮개에 균열·변형이 없는지, 볼트가 풀리지 않았는지 봅니다.",
-        "items": ["pre-frame"],
+        "items": [
+          "pre-frame"
+        ],
         "callout": "프레임 이상 무!"
       },
       {
@@ -132,42 +270,61 @@
         "per_rotor": true,
         "text": "{n}번 암·모터·프로펠러",
         "look": "암 접이식 잠금, 모터 이물질·유격(손으로 돌려 걸림 없음), 프로펠러 균열·날 끝 손상, 고정 볼트, 회전 방향({dir}).",
-        "items": ["pre-frame", "pre-motor", "pre-prop", "pre-prop-mount"],
+        "items": [
+          "pre-frame",
+          "pre-motor",
+          "pre-prop",
+          "pre-prop-mount"
+        ],
         "callout": "{n}번 암, 모터, 프로펠러 이상 무!"
       },
       {
         "focus": "wiring",
         "text": "배선·커넥터",
         "look": "암을 따라 지나는 배선 피복이 벗겨지지 않았는지, 커넥터가 끝까지 꽂혔는지 봅니다.",
-        "items": ["pre-wiring"],
+        "items": [
+          "pre-wiring"
+        ],
         "callout": "배선, 커넥터 이상 무!"
       },
       {
         "focus": "gear",
         "text": "착륙장치(스키드)",
         "look": "다리·스키드·보강대에 균열·변형이 없고 고정 볼트가 체결되었는지 봅니다.",
-        "items": ["pre-gear"],
+        "items": [
+          "pre-gear"
+        ],
         "callout": "착륙장치 이상 무!"
       },
       {
         "focus": "tank",
         "text": "약제 탱크·펌프·노즐",
         "look": "탱크 누수, 뚜껑 체결, 펌프 배관, 노즐 막힘을 봅니다.",
-        "items": ["pre-tank"],
+        "items": [
+          "pre-tank"
+        ],
         "callout": "약제 탱크, 노즐 이상 무!"
       },
       {
         "focus": "battery",
         "text": "배터리",
         "look": "부풂·파손·누액이 없고, 완충·셀 전압 균형이며, 슬롯에 끝까지 꽂혀 잠겼는지 봅니다.",
-        "items": ["pre-batt", "pre-batt-volt", "pre-batt-lock"],
+        "items": [
+          "pre-batt",
+          "pre-batt-volt",
+          "pre-batt-lock"
+        ],
         "callout": "배터리 외관, 전압, 장착 이상 무!"
       },
       {
         "focus": "gps",
         "text": "GPS·센서",
         "look": "GPS 안테나 고정, 위성 수·위치 확정, 나침반 보정·간섭 경고 없음, IMU·기압계 경고 없음.",
-        "items": ["pre-gps", "pre-compass", "pre-imu"],
+        "items": [
+          "pre-gps",
+          "pre-compass",
+          "pre-imu"
+        ],
         "live": "gps",
         "callout": "GPS, 센서 이상 무!"
       },
@@ -175,7 +332,12 @@
         "focus": "overview",
         "text": "조종기·통신",
         "look": "조종기 배터리 잔량, 스로틀 최저·모드 스위치·트림 중립, 기체 연결과 신호 세기, 신호 끊김 시 자동 귀환 설정.",
-        "items": ["pre-rc-batt", "pre-rc-sticks", "pre-link", "pre-failsafe"],
+        "items": [
+          "pre-rc-batt",
+          "pre-rc-sticks",
+          "pre-link",
+          "pre-failsafe"
+        ],
         "callout": "조종기, 통신, 비상 설정 이상 무!"
       }
     ],
@@ -188,13 +350,109 @@
       ],
       "chance": 0.15,
       "kinds": [
-        { "id": "prop-tip", "focus": "rotor", "text": "{n}번 프로펠러 날 끝 파손", "fix": "프로펠러 교체" },
-        { "id": "prop-loose", "focus": "rotor", "text": "{n}번 프로펠러 기울어짐(고정 볼트 풀림)", "fix": "볼트 다시 체결" },
-        { "id": "battery-unseated", "focus": "battery", "text": "배터리가 끝까지 꽂히지 않음", "fix": "배터리 다시 장착·잠금" },
-        { "id": "tank-cap", "focus": "tank", "text": "약제 탱크 뚜껑 열림", "fix": "뚜껑 체결" },
-        { "id": "gps-tilt", "focus": "gps", "text": "GPS 안테나 기울어짐", "fix": "안테나 바로 고정" },
-        { "id": "skid-bent", "focus": "gear", "text": "착륙장치 스키드 휨", "fix": "스키드 교체" }
+        {
+          "id": "prop-tip",
+          "focus": "rotor",
+          "text": "{n}번 프로펠러 날 끝 파손",
+          "fix": "프로펠러 교체"
+        },
+        {
+          "id": "prop-loose",
+          "focus": "rotor",
+          "text": "{n}번 프로펠러 기울어짐(고정 볼트 풀림)",
+          "fix": "볼트 다시 체결"
+        },
+        {
+          "id": "battery-unseated",
+          "focus": "battery",
+          "text": "배터리가 끝까지 꽂히지 않음",
+          "fix": "배터리 다시 장착·잠금"
+        },
+        {
+          "id": "tank-cap",
+          "focus": "tank",
+          "text": "약제 탱크 뚜껑 열림",
+          "fix": "뚜껑 체결"
+        },
+        {
+          "id": "gps-tilt",
+          "focus": "gps",
+          "text": "GPS 안테나 기울어짐",
+          "fix": "안테나 바로 고정"
+        },
+        {
+          "id": "skid-bent",
+          "focus": "gear",
+          "text": "착륙장치 스키드 휨",
+          "fix": "스키드 교체"
+        }
       ]
     }
+  },
+  "walkaround_post": {
+    "name": "비행 후 점검(구호)",
+    "notes": [
+      "착륙해 시동을 끈 뒤 기체 주위를 돌며 하는 점검입니다. items는 점검표 '비행 후 점검' 항목 id입니다."
+    ],
+    "steps": [
+      {
+        "focus": "overview",
+        "text": "시동 꺼짐·프로펠러 정지",
+        "look": "스로틀을 최저로 내려 시동을 끄고, 프로펠러가 완전히 멈춘 것을 확인한 뒤 기체에 다가갑니다.",
+        "items": [
+          "post-disarm"
+        ],
+        "callout": "시동 꺼짐, 프로펠러 정지 확인!"
+      },
+      {
+        "focus": "battery",
+        "text": "배터리 분리",
+        "look": "배터리를 분리하고 발열·부풂을 만져 보고 봅니다. 남은 전압을 기록합니다.",
+        "items": [
+          "post-batt"
+        ],
+        "callout": "배터리 분리, 발열·부풂 이상 무!"
+      },
+      {
+        "focus": "rotor",
+        "per_rotor": true,
+        "text": "{n}번 모터·프로펠러",
+        "look": "모터를 손등으로 대 보아 다른 모터와 온도가 비슷한지, 프로펠러에 비행 중 생긴 손상(날 끝 깨짐·균열)이 없는지 봅니다.",
+        "items": [
+          "post-motor",
+          "post-prop"
+        ],
+        "callout": "{n}번 모터 발열, 프로펠러 이상 무!"
+      },
+      {
+        "focus": "gear",
+        "text": "프레임·착륙장치",
+        "look": "착륙 충격 흔적, 균열, 풀린 볼트가 없는지 봅니다.",
+        "items": [
+          "post-frame"
+        ],
+        "callout": "프레임, 착륙장치 이상 무!"
+      },
+      {
+        "focus": "tank",
+        "text": "약제 계통",
+        "look": "남은 약제를 처리하고, 누수가 없는지 봅니다(세척은 작업 뒤).",
+        "items": [
+          "post-tank"
+        ],
+        "callout": "약제 계통 이상 무!"
+      },
+      {
+        "focus": "overview",
+        "text": "비행 기록",
+        "look": "비행 시간·배터리 잔량·특이사항을 비행 기록부에 적고, 이상이 있으면 정비를 요청합니다.",
+        "items": [
+          "post-log",
+          "post-issue"
+        ],
+        "callout": "비행 기록 작성 완료!"
+      }
+    ],
+    "done_callout": "비행 후 점검 이상 무!"
   }
 }

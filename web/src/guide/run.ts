@@ -79,6 +79,8 @@ export class GuideRun {
   private pendingKey = "";
   private pendingSince = 0;
   private hint = "";
+  /** 지난번에 시동이 켜져 있었는지(꺼진 순간을 알아채려고) */
+  private wasArmed = false;
   private lastView: GuideView;
   private results = new Map<string, ManeuverResult & { start: number; failedHold: boolean }>();
   finished = false;
@@ -283,6 +285,23 @@ export class GuideRun {
     }
     const say: Say[] = [];
     this.lastL = L;
+    // 이륙하지 않고 15초가 지나 시동이 저절로 꺼짐(또는 학생이 껐음): 이 기동의 시동 단계로 되돌린다
+    if (L.onGround && !L.armed && this.wasArmed && s.kind !== "arm" && s.kind !== "ground" && s.kind !== "land") {
+      this.wasArmed = false;
+      let k = this.i;
+      while (k > 0 && this.steps[k].kind !== "arm" && this.steps[k - 1].maneuver === s.maneuver) k--;
+      if (this.steps[k].kind === "arm") this.i = k;
+      const back = this.announce(now, false).map((x) => ({ ...x, mode: "interrupt" as const }));
+      this.lastView = this.view(this.step!, deviation(this.step!, L), "ok", 0);
+      return [
+        {
+          text: "시동이 꺼졌습니다. 시동을 걸면 바로 이륙하세요. 15초 안에 뜨지 않으면 저절로 꺼집니다.",
+          mode: "interrupt",
+        },
+        ...back.map((x) => ({ ...x, mode: "next" as const })),
+      ];
+    }
+    this.wasArmed = L.armed;
     const d = deviation(s, L);
     const status = statusOf(d);
     const r = this.result(s.maneuver, now);

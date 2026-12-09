@@ -161,6 +161,7 @@ import {
   whenQuiet,
   voiceSupported,
   sprayGoalOf,
+  objParticle,
   type CheckItem,
   type Week,
 } from "./curriculum/curriculum";
@@ -392,7 +393,14 @@ export default function App() {
   const [lesson, setLesson] = useState<{ week: Week; step: number; done: boolean } | null>(null);
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
-  const lessonRt = useRef({ origin: [0, 0] as [number, number], holdStart: -1, lastT: 0, counted: 0 });
+  const lessonRt = useRef({
+    origin: [0, 0] as [number, number],
+    holdStart: -1,
+    lastT: 0,
+    counted: 0,
+    /** 지난번에 시동이 켜져 있었는지(저절로 꺼진 순간을 알아채려고) */
+    wasArmed: false,
+  });
   const [coachView, setCoachView] = useState<{ items: CheckItem[]; hold: number }>({ items: [], hold: 0 });
   /** 수업 데모 구간(없으면 시험 코스)과 제목 */
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
@@ -459,7 +467,19 @@ export default function App() {
     note?: { text: string; tone: "ok" | "bad" };
     /** 회차 연습의 기체 점검(기체 이상이 나올 수 있고, 놓치면 바로 알려 준다) */
     lesson?: boolean;
+    /** 모의 평가의 비행 후 점검(착륙해 시동을 끈 뒤) */
+    post?: boolean;
   } | null>(null);
+  // 모의 평가 비행 후 점검 기록: 착륙해 시동을 끄면 시작한다. flown = 이번 평가에서 떠 본 적이 있는지
+  const examPostRef = useRef<{
+    startedAt: number;
+    doneAt?: number;
+    steps: WalkStep[];
+    results: Record<string, StepResult>;
+  } | null>(null);
+  const examFlownRef = useRef(false);
+  /** 평가를 끝낸 순간 기체가 떠 있었는지·시동이 켜져 있었는지(착륙·시동 정지 전에 끝내면 감점) */
+  const examEndStateRef = useRef<{ airborne: boolean; armed: boolean } | null>(null);
   // 모의 평가 비행 전 점검 기록(평가가 끝나면 채점 결과에 붙인다)
   const examPreRef = useRef<{
     startedAt: number;
@@ -994,6 +1014,32 @@ export default function App() {
       // 모의 평가: 비행 전 기체 점검 결과를 채점 결과에 붙인다
       const pre = recordKindRef.current === "mock_exam" ? examPreRef.current : null;
       examPreRef.current = null;
+      // 모의 평가: 비행 후 점검(착륙해 시동을 끈 뒤). 하지 않았으면 모두 확인하지 않은 것으로
+      if (recordKindRef.current === "mock_exam") {
+        const post = examPostRef.current;
+        const sc = sceneRef.current;
+        const steps = post?.steps ?? (sc ? walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i), "post") : []);
+        const end = examEndStateRef.current;
+        r = {
+          ...r,
+          exam: {
+            ...r.exam,
+            postflight: {
+              ...preflightScore(
+                steps,
+                post?.results ?? {},
+                false,
+                post ? ((post.doneAt ?? performance.now()) - post.startedAt) / 1000 : 0,
+                null,
+              ),
+              ended_airborne: !!end?.airborne,
+              ended_armed: !!end?.armed,
+            },
+          },
+        };
+      }
+      examPostRef.current = null;
+      examEndStateRef.current = null;
       if (pre)
         r = {
           ...r,
@@ -1321,8 +1367,10 @@ export default function App() {
         return;
       }
       if (!live.session && !typing && !e.repeat) {
-        if (e.code === "KeyE") toggleArmRef.current();
-        else if (e.code === "KeyG") {
+        // 모의 평가 시작 확인 창이 떠 있는 동안에는 시동을 걸지 않는다(점검부터)
+        if (e.code === "KeyE") {
+          if (!document.querySelector('[role="dialog"][aria-label="모의 평가 시작"]')) toggleArmRef.current();
+        } else if (e.code === "KeyG") {
           if (fpvModeRef.current) setAcroRef.current(!acroRef.current);
           else setGps((g) => !g);
         } else if (e.code === "KeyF") toggleSprayRef.current();
@@ -1804,6 +1852,15 @@ export default function App() {
       },
       rt.origin,
     );
+    // 떠야 하는 단계인데 땅에서 시동이 꺼져 있으면(이륙하지 않고 15초가 지나 저절로 꺼짐 등) 먼저 알려 준다
+    if ((st.check as { airborne?: boolean }).airborne === true && hud.onGround && !hud.armed) {
+      items.unshift({ label: "시동 켜짐(꺼져 있으면 다시 거세요)", ok: false });
+      if (rt.wasArmed)
+        speak("시동이 꺼졌습니다. 다시 시동을 걸고 바로 이륙하세요. 15초 안에 뜨지 않으면 저절로 꺼집니다.", {
+          mode: "interrupt",
+        });
+    }
+    rt.wasArmed = hud.armed;
     const ok = items.every((i) => i.ok);
     if (ok && rt.holdStart < 0) rt.holdStart = hud.t;
     if (!ok) rt.holdStart = -1;
@@ -1969,6 +2026,22 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.armed, demo, exam, rp, hud?.crashed]);
+  // 모의 평가: 떠 본 뒤 착륙해 시동을 끄면 비행 후 점검을 시작한다(실제 시험처럼 프로펠러 정지 확인 → 배터리 분리 → 기체 → 기록)
+  useEffect(() => {
+    if (!exam || !hud || rp) return;
+    if (!hud.onGround) {
+      examFlownRef.current = true;
+      return;
+    }
+    const sc = sceneRef.current;
+    if (!examFlownRef.current || hud.armed || hud.crashed || examPostRef.current || !sc) return;
+    const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i), "post");
+    examPostRef.current = { startedAt: performance.now(), steps, results: {} };
+    setInspect({ steps, i: 0, results: {}, exam: true, post: true });
+    toastRef.current("착륙·시동 정지 — 비행 후 점검을 하세요(부위를 가리키며 구호)", "info");
+    speak("착륙했습니다. 비행 후 점검을 하세요.", { mode: "interrupt" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.onGround, hud?.armed, exam]);
   useEffect(() => {
     const o = sceneRef.current?.overlay;
     // 방제 연습장에는 시험 코스 기준 경로·허용 범위가 없다
@@ -2037,7 +2110,19 @@ export default function App() {
     const sc = sceneRef.current;
     if (!sc || !hud?.onGround || armed || demo || briefing || rp || hud.crashed) return;
     setOpenPanel(null);
-    // 모의 평가 중이면 평가용 점검을 이어서 한다
+    // 모의 평가 중이면 평가용 점검을 이어서 한다(착륙한 뒤면 비행 후 점검)
+    const post = exam ? examPostRef.current : null;
+    if (post) {
+      const first = post.steps.findIndex((s) => !post.results[s.key]);
+      setInspect({
+        steps: post.steps,
+        i: first >= 0 ? first : post.steps.length,
+        results: { ...post.results },
+        exam: true,
+        post: true,
+      });
+      return;
+    }
     const pre = exam ? examPreRef.current : null;
     // 회차 연습의 점검 단계면 그 점검을 이어서 한다
     const lessonStep = lesson && !lesson.done ? lesson.week.steps[lesson.step] : undefined;
@@ -2076,7 +2161,19 @@ export default function App() {
       i = next >= 0 ? next : inspect.steps.length;
     }
     const allOk = i === inspect.steps.length && inspect.steps.every((s) => isOk(results[s.key]));
-    const pre = inspect.exam ? examPreRef.current : null;
+    const pre = inspect.exam && !inspect.post ? examPreRef.current : null;
+    const post = inspect.post ? examPostRef.current : null;
+    if (post) {
+      // 비행 후 점검도 학생이 직접 구호를 외친다. 모든 부위를 보면 조금 뒤 평가를 끝내고 채점한다
+      post.results = results;
+      if (post.doneAt === undefined && post.steps.every((s) => results[s.key])) {
+        post.doneAt = performance.now();
+        toastRef.current("비행 후 점검을 마쳤습니다 — 곧 채점합니다", "ok");
+        setTimeout(() => {
+          if (examRef.current && examPostRef.current === post) endExamRef.current(false);
+        }, 2500);
+      }
+    }
     if (pre) {
       // 평가에서는 학생이 직접 구호를 외친다(화면은 말하지 않고, 맞았는지도 알려 주지 않음)
       pre.results = results;
@@ -2180,6 +2277,9 @@ export default function App() {
       const defect = pickDefect(steps, sc.rotorCount);
       sc.setDefect(defect?.kind ?? null, defect?.rotor);
       examPreRef.current = { startedAt: performance.now(), steps, results: {}, armedEarly: false, defect };
+      examPostRef.current = null;
+      examFlownRef.current = false;
+      examEndStateRef.current = null;
       setShowChecklist(false);
       setInspect({ steps, i: 0, results: {}, exam: true });
     }
@@ -2187,7 +2287,12 @@ export default function App() {
   const endExam = (abort: boolean) => {
     if (abort && !window.confirm("모의 평가를 중단할까요? 이번 비행 기록은 남지 않습니다.")) return;
     discardRef.current = abort;
-    if (abort) examPreRef.current = null;
+    if (abort) {
+      examPreRef.current = null;
+      examPostRef.current = null;
+    }
+    const s = simRef.current?.latest;
+    examEndStateRef.current = s ? { airborne: s[STATE.onGround] < 0.5, armed: s[STATE.armed] > 0.5 } : null;
     sceneRef.current?.setDefect(null);
     setInspect(null);
     simRef.current?.record(false);
@@ -2454,6 +2559,11 @@ export default function App() {
     }
     const title = `${w.week}회차 데모 · ${w.title}`;
     setDemoTitle(title);
+    // 산림: 조종자 자리에서는 임도~임분 사이 나무에 가려 기체가 안 보인다 → 데모는 따라가기 시점으로
+    if (scenarioRef.current === "forest" && view === "pilot") {
+      setView("chase");
+      toastRef.current("나무에 가려 잘 안 보여 따라가기 시점으로 바꿨습니다(위 시점 버튼으로 바꿀 수 있음)", "info");
+    }
     // 수색 데모는 지금 실종자 자리로 보고한다: 안내를 듣는 동안 수색 기록을 새로 받아 둔다
     if (searchModeRef.current) simRef.current?.searchGrid();
     const start = () => {
@@ -2598,7 +2708,7 @@ export default function App() {
     const title = `가이드 비행 · ${full ? "시험 코스 전체" : maneuverName(maneuver)}`;
     guideRef.current = { run, title, full, recording: full };
     setGuideResults([]);
-    speak(`${title}을 시작합니다.`, { mode: "interrupt", keep: true });
+    speak(`${title}${objParticle(title)} 시작합니다.`, { mode: "interrupt", keep: true });
     sayAll(run.start(performance.now() / 1000));
     setGuideView(run.current);
   };
@@ -2669,7 +2779,7 @@ export default function App() {
     simRef.current?.reset(startOf(w));
     sceneRef.current?.overlay?.clearTrails();
     const [x, y] = startOf(w);
-    lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0, counted: 0 };
+    lessonRt.current = { origin: [x, y], holdStart: -1, lastT: 0, counted: 0, wasArmed: false };
     lessonPreRef.current = null;
     // 점검이 들어 있는 회차는 점검표를 새로 쓴다(앞 비행의 표시가 남아 단계가 저절로 넘어가지 않게)
     if (w.steps.some((s) => s.check.checklist !== undefined || s.check.inspect)) resetChecklist();
@@ -2690,6 +2800,7 @@ export default function App() {
       holdStart: -1,
       counted: 0,
     };
+    setCoachView({ items: [], hold: 0 }); // 앞 단계의 확인 항목이 잠깐 남아 보이지 않게
     if (step >= lesson.week.steps.length) {
       setLesson({ ...lesson, step: lesson.week.steps.length - 1, done: true });
       void pushDone(account.session?.user.id, lesson.week.id, markDone(lesson.week.id));
@@ -2756,6 +2867,17 @@ export default function App() {
       setReconPanel(null);
       setReconCard(null);
     }
+    // 가이드 비행 중이면 가이드를 끝낸다(기록이 끝났으므로 이어 가면 단계·채점이 맞지 않음)
+    const guiding = !!guideRef.current;
+    if (guiding) stopGuide();
+    toastRef.current(
+      `${
+        reconModeRef.current || searchModeRef.current
+          ? "출발점으로 옮겼습니다 — 시동이 꺼졌고 배터리를 새것으로 바꿨습니다"
+          : "이착륙장으로 옮겼습니다 — 시동이 꺼졌습니다"
+      }${guiding ? ". 가이드 비행은 처음부터 다시 시작하세요" : ""}`,
+      "info",
+    );
   };
 
   /** 방제 실무(논)·산림 방제로: 하던 연습·데모·가이드를 멈추고 그 연습장으로 옮긴다. 기록 중에 취소하면 false */
@@ -4457,6 +4579,9 @@ export default function App() {
               <li>실제 시험처럼 기준 경로·허용 범위·궤적·상태 창이 숨겨집니다.</li>
               <li>비행 기록이 자동으로 시작되고, 끝나면 자동 채점 결과를 보여 줍니다.</li>
               <li>
+                착륙해 시동을 끄면 비행 후 점검(프로펠러 정지 확인·배터리 분리·기체·기록)이 이어지고, 마치면 채점합니다.
+              </li>
+              <li>
                 정상접근 및 착륙은 자세모드(ATTI)로 해야 합니다. <kbd>G</kbd> 키로 바꿀 수 있습니다.
               </li>
               <li>현재 바람: {wind.speed > 0 ? `${wind.speed} m/s, ${windFromName(wind.fromDeg)}에서` : "없음"}</li>
@@ -4982,6 +5107,7 @@ export default function App() {
           live={checkLive}
           auto={inspect.auto}
           exam={inspect.exam}
+          phase={inspect.post ? "post" : "pre"}
           note={inspect.note}
           onSkip={() => {
             skipInspectRef.current = true;

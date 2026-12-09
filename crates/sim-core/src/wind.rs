@@ -60,7 +60,8 @@ impl Wind {
 
     pub fn step(&mut self, dt: f64) {
         let c = &self.config;
-        if c.gust_mps <= 0.0 {
+        // 평균 바람이 없으면(무풍) 돌풍도 없다 — 방향 없이 이리저리 부는 바람이 "바람 없음" 표시와 어긋나지 않게
+        if c.gust_mps <= 0.0 || c.speed_mps <= 0.0 {
             self.gust = DVec3::ZERO;
             return;
         }
@@ -106,8 +107,9 @@ mod tests {
 
     #[test]
     fn gust_statistics() {
+        // 돌풍 성분만 본다(평균 바람이 있어야 돌풍이 분다): 평균을 뺀 값의 통계
         let mut w = Wind::new(WindConfig {
-            speed_mps: 0.0,
+            speed_mps: 2.0,
             gust_mps: 1.5,
             gust_time_s: 2.0,
             ..Default::default()
@@ -117,7 +119,7 @@ mod tests {
         for i in 0..600_000 {
             w.step(dt);
             if i > 10_000 {
-                let g = w.velocity().x;
+                let g = (w.velocity() - w.config.mean_velocity()).x;
                 sum += g;
                 sq += g * g;
                 n += 1.0;
@@ -127,5 +129,18 @@ mod tests {
         let sd = (sq / n - mean * mean).sqrt();
         assert!(mean.abs() < 0.5, "평균 {mean}");
         assert!(sd > 1.0 && sd < 2.0, "표준편차 {sd}");
+    }
+
+    #[test]
+    fn no_gust_without_mean_wind() {
+        let mut w = Wind::new(WindConfig {
+            speed_mps: 0.0,
+            gust_mps: 1.5,
+            ..Default::default()
+        });
+        for _ in 0..10_000 {
+            w.step(0.001);
+        }
+        assert_eq!(w.velocity(), glam::DVec3::ZERO);
     }
 }
