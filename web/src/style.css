@@ -1731,7 +1731,8 @@ tr.comment-row td {
 
 /* 방제 과정: 약량 계산기·작업 판단 시나리오 */
 .panel.spray-calc,
-.panel.spray-judge {
+.panel.spray-judge,
+.panel.spray-checklist {
   position: relative;
   width: min(640px, 94vw);
   max-height: 86vh;
@@ -1742,7 +1743,8 @@ tr.comment-row td {
   background: #151b20;
 }
 .spray-calc > .row,
-.spray-judge > .row {
+.spray-judge > .row,
+.spray-checklist > .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2362,4 +2364,26 @@ tr.comment-row td {
   color: #fff;
   font-weight: 700;
   padding: 8px 14px;
+}
+.spray-checklist fieldset {
+  border: 1px solid #2c3640;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.spray-checklist .choice {
+  display: block;
+  line-height: 1.4;
+}
+.spray-log label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.spray-log input {
+  flex: 1;
+}
+.spray-checklist > .row[role="tablist"] {
+  justify-content: flex-start;
 }

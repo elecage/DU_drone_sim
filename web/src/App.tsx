@@ -54,6 +54,7 @@ import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { MissionRecorder, finalFor, missionAt, missionTrail, type MissionLog } from "./replay/mission";
 import { missionSummary } from "./replay/courseScore";
+import { loadSprayCheck, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -620,6 +621,9 @@ export default function App() {
   const [reconCard, setReconCard] = useState<number | null>(null);
   // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
   const [statusAsk, setStatusAsk] = useState<number | null>(null);
+  // 방제 안전점검 체크리스트(매뉴얼 부록 1)·방제 기록부
+  const [sprayCheckOpen, setSprayCheckOpen] = useState(false);
+  const [sprayCheck, setSprayCheck] = useState<SprayCheckState>(loadSprayCheck);
   // 수색: 소방헬기 진입(SOP 325 — 즉시 착륙해 비켜 준다). since: 이륙한 시각, at: 알림 시각, landedAt: 내린 시각(s, 벽시계)
   const [heli, setHeli] = useState<"none" | "pending" | "ok" | "late">("none");
   const heliRef = useRef({
@@ -2135,6 +2139,7 @@ export default function App() {
               nearWireS: sprayStats?.log.near_wire_s ?? 0,
               calcPassed: sprayQuiz.calc,
               judgePassed: sprayQuiz.judge,
+              checklist: { pre: !!sprayCheck.done.pre, during: !!sprayCheck.done.during, post: !!sprayCheck.done.post },
               auto: { ...autoInfo, swaps: batterySwaps },
             }
           : undefined,
@@ -5456,6 +5461,13 @@ export default function App() {
                 <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
                   🛢 방제 설정
                 </button>
+                <button
+                  className={sprayCheckOpen ? "on" : ""}
+                  onClick={() => setSprayCheckOpen((v) => !v)}
+                  title="무인항공방제 안전점검 체크리스트(살포 전·살포 단계·살포 후)와 방제 기록부 — 농촌진흥청 안전사용 매뉴얼 부록 1"
+                >
+                  📋 방제 점검표
+                </button>
                 <button className={sprayResult ? "on" : ""} onClick={() => showSprayResult(!sprayResult)}>
                   📊 살포 결과
                 </button>
@@ -5875,6 +5887,21 @@ export default function App() {
             newSearch();
           }}
           onClose={() => setSearchMapsOpen(false)}
+        />
+      )}
+      {sprayCheckOpen && sprayMode && !rp && (
+        <SprayChecklist
+          record={{
+            site: CROP_SITES.find((c) => c.id === site().id)?.name ?? site().map.title,
+            crop: site().map.fields[0]?.crop ?? "",
+            areaM2: sprayStats?.field_area_m2 ?? 0,
+            sprayedL: sprayStats?.sprayed_l ?? 0,
+            rateLpha: sprayStats?.field_area_m2 ? (sprayStats.sprayed_l / sprayStats.field_area_m2) * 10000 : null,
+            targetLpha: site().q.target_rate_lpha,
+            windText: wind.speed > 0 ? `${wind.speed}m/s(${wind.fromDeg}° 쪽에서, 돌풍 ${wind.gust}m/s)` : "바람 없음",
+          }}
+          onChange={setSprayCheck}
+          onClose={() => setSprayCheckOpen(false)}
         />
       )}
       {statusAsk !== null && searchMode && !rp && (

@@ -60,6 +60,8 @@ export interface StepCheck {
   /** 약량 계산 문제·작업 판단 시나리오를 모두 맞혔다 */
   calc?: boolean;
   judge?: boolean;
+  /** 방제: 안전점검 체크리스트의 이 단계(살포 전·살포 단계·살포 후)를 마침 */
+  spray_checklist?: "pre" | "during" | "post";
   // ── 방제 심화(자동 비행) ──
   /** 이 종류의 자동 비행(필지 자동 경로·A-B)을 시작했다 */
   auto_started?: "auto" | "ab";
@@ -162,6 +164,8 @@ export interface SprayLive {
   nearWireS?: number;
   calcPassed: boolean;
   judgePassed: boolean;
+  /** 안전점검 체크리스트에서 마친 단계 */
+  checklist?: { pre?: boolean; during?: boolean; post?: boolean };
   /** 방제 심화: 이번 연습의 자동 비행(시작한 종류·끝까지 마침·사람 접근 대응) */
   auto?: AutoLive;
 }
@@ -423,6 +427,11 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   const sp = s.spray;
   if (c.calc) out.push({ label: "약량 계산 문제 모두 정답", ok: !!sp?.calcPassed });
   if (c.judge) out.push({ label: "작업 판단 시나리오 모두 정답", ok: !!sp?.judgePassed });
+  if (c.spray_checklist)
+    out.push({
+      label: `📋 방제 점검표 ${{ pre: "살포 전", during: "살포 단계", post: "살포 후" }[c.spray_checklist]} 점검 완료`,
+      ok: !!sp?.checklist?.[c.spray_checklist],
+    });
   const au = sp?.auto;
   if (c.auto_started)
     out.push({

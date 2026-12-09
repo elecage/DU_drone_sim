@@ -142,3 +142,23 @@ test("방제 17회차: 다랑이 연습장으로 바뀌고, 전선 아래 살포
   await page.getByRole("button", { name: "📊 살포 결과" }).click();
   await expect(page.getByRole("dialog", { name: "살포 결과" })).not.toContainText("전선 3m");
 });
+
+test("방제 점검표: 살포 전 항목을 모두 확인해야 완료되고, 살포 후에는 방제 기록부가 자동으로 채워진다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await open(page);
+  await toSpray(page);
+  await page.getByRole("button", { name: "📋 방제 점검표" }).click();
+  const dlg = page.getByRole("dialog", { name: "방제 안전점검" });
+  await expect(dlg).toContainText("살포 전");
+  const done = dlg.getByRole("button", { name: "살포 전 점검 완료" });
+  await expect(done).toBeDisabled();
+  for (const box of await dlg.getByRole("checkbox").all()) await box.check();
+  await done.click();
+  await expect(dlg).toContainText("완료 ✓");
+  await dlg.getByRole("tab", { name: /살포 후/ }).click();
+  await expect(dlg).toContainText("방제 기록부");
+  await expect(dlg).toContainText("목표 8L/ha");
+});
