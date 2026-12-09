@@ -29,6 +29,8 @@ export interface InspectPilotInput {
   segs: unknown;
   crashed: boolean;
   stats: InspectStats | null;
+  /** 수평 속도(m/s): 밀리는 중에는 보고하지 않는다 */
+  speed?: number;
   now: number;
 }
 
@@ -52,7 +54,7 @@ type State =
   | { k: "takeoff" }
   | { k: "leg"; i: number }
   | { k: "hold" }
-  | { k: "aim"; d: number; tries: number; at: number; ready?: number; reported?: number }
+  | { k: "aim"; d: number; tries: number; at: number; ready?: number; reported?: number; onAt?: unknown }
   | { k: "answer"; d: number; next: number }
   | { k: "return" }
   | { k: "done" };
@@ -319,16 +321,21 @@ export class InspectPilot {
         if (!this.legDone(inp)) return;
         s.ready ??= inp.now;
         const def = st.defects[s.d];
-        // 조준점이 결함에 맞았을 때만 보고한다(밀려서 빗나간 채 보고하면 오보)
-        const onTarget = !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.6;
-        if (s.reported === undefined && onTarget && (st.visible ?? []).includes(s.d)) {
+        // 조준점이 결함에 맞았을 때만 보고한다(밀려서 빗나간 채 보고하면 오보).
+        // 점검 결과(조준점)는 0.3초마다 오므로, 거의 멈춘 채 두 번 잇달아 결함 위에 있을 때만
+        const onTarget =
+          !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.45 && (inp.speed ?? 0) < 0.35;
+        if (!onTarget) s.onAt = undefined;
+        else if (s.onAt === undefined) s.onAt = st;
+        const steady = onTarget && s.onAt !== undefined && s.onAt !== st;
+        if (s.reported === undefined && steady && (st.visible ?? []).includes(s.d)) {
           s.reported = inp.now;
           this.io.caption("📍 조준선이 결함에 맞았습니다 — 결함 보고(F)");
           this.io.report();
           return;
         }
         // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
-        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 4;
+        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 6;
         if (late) {
           if (s.tries < 2 && (st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
           this.skip.add(s.d);

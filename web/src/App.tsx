@@ -1835,6 +1835,7 @@ export default function App() {
         seg,
         segs,
         stats: inspectStatsRef.current,
+        speed: Math.hypot(simRef.current?.latest?.[STATE.vx] ?? 0, simRef.current?.latest?.[STATE.vy] ?? 0),
         now,
       });
     }, 200);

@@ -29,6 +29,8 @@ test("모의 평가 중 추락하면 자동으로 끝나고 실격으로 채점�
   await open(page);
   await page.getByRole("button", { name: "📝 모의 평가" }).click();
   await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  // 시험은 GPS 모드로 시작한다: 자세모드로 바꿔야 스로틀을 내려 처박을 수 있다
+  await page.keyboard.press("KeyG");
   await takeOff(page);
   await crash(page);
   const result = page.locator(".panel.result");

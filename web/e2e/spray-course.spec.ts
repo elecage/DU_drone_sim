@@ -166,7 +166,8 @@ test("방제 점검표: 살포 전 항목을 모두 확인해야 완료되고, �
   await expect(dlg.getByRole("checkbox", { checked: false })).toHaveCount(0);
   await done.click();
   await expect(dlg).toContainText("완료 ✓");
-  await dlg.getByRole("tab", { name: /살포 후/ }).click();
+  // 느린 CI에서 '움직이지 않음' 확인이 끝나지 않을 때가 있어 DOM에서 바로 누른다
+  await dlg.getByRole("tab", { name: /살포 후/ }).evaluate((el) => (el as HTMLButtonElement).click());
   await expect(dlg).toContainText("방제 기록부");
   await expect(dlg).toContainText("목표 8L/ha");
 });
