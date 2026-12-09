@@ -1998,6 +1998,40 @@ export default function App() {
     return () => clearInterval(id);
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
+  // 늦게 일어나는 정찰 상황: 일어나는 순간 112 신고가 들어온다(실제 경찰 드론처럼). 위치는 출발점에서 본 대략의 방향·거리만
+  const reconLateSaid = useRef<{ map: string; ids: Set<string> }>({ map: "", ids: new Set() });
+  const reconElapsed = reconHud && reconHud.length > RECON.elapsed ? reconHud[RECON.elapsed] : -1;
+  useEffect(() => {
+    if (!reconMode || rp || reconElapsed < 0) return;
+    const m = reconMapRef.current;
+    const said = reconLateSaid.current;
+    if (said.map !== m.id) {
+      said.map = m.id;
+      said.ids = new Set();
+    }
+    for (const p of m.pois) {
+      if (!(p.t_start && p.t_start > 0) || reconElapsed < p.t_start || said.ids.has(p.id)) continue;
+      said.ids.add(p.id);
+      // 이미 지난 상황(리셋 등으로 시간이 앞서 있음)은 알리지 않는다
+      if (reconElapsed - p.t_start > 5) continue;
+      const dx = p.pos[0] - m.start[0];
+      const dy = p.pos[1] - m.start[1];
+      const dirs = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"];
+      const dir = dirs[Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8];
+      const dist = Math.max(50, Math.round(Math.hypot(dx, dy) / 50) * 50);
+      const what = p.report ? `“${p.report}”` : "현장 확인 요청";
+      const t = `📻 112 신고 접수 — 출발점에서 ${dir}쪽 약 ${dist}m 부근: ${what}`;
+      toastRef.current(t, "info");
+      speak(
+        `112 신고 접수. 출발점에서 ${dir}쪽 약 ${dist}미터 부근. ${p.report ? `${p.report}는 신고입니다.` : "현장을 확인하세요."}`,
+        {
+          mode: "next",
+          keep: true,
+        },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconMode, rp, Math.floor(reconElapsed)]);
   // FPV 시점(수색·정찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
   const framedFpv = view === "fpv" && (fpvMode || searchMode || reconMode || inspectMode) && !rp && spotPoi === null;
   useEffect(() => {
