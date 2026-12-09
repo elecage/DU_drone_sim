@@ -100,6 +100,10 @@ export interface StepCheck {
   coverage_min?: number;
   found_min?: number;
   false_max?: number;
+  /** 수색: 현장지휘소에 상태(누움·앉음·손짓·걷기)를 맞게 보고한 수 이상 */
+  status_ok_min?: number;
+  /** 수색: 소방헬기가 들어오면 제한 시간 안에 착륙(피양) */
+  heli_yield?: boolean;
   /** 수색: 탐색 패턴(종류)을 켜고 꺾는 점의 이 비율(0~1) 이상 지나기, 구조 물품을 실종자 5m 안에 떨어뜨린 횟수 */
   pattern?: "parallel" | "square" | "sector";
   pattern_min?: number;
@@ -183,6 +187,9 @@ export interface CameraLive {
   zoom: number;
   thermal: boolean;
 }
+/** 소방헬기 진입 뒤 착륙(피양)까지 허용 시간(s) — SOP 325는 "즉시"라고만 해 교육용으로 정한 값(교수 검수) */
+export const HELI_YIELD_S = 60;
+
 export interface SearchLive {
   coverage: number;
   found: number;
@@ -191,6 +198,10 @@ export interface SearchLive {
   pattern?: string;
   patternDone?: number;
   dropsOk?: number;
+  /** 현장지휘소에 상태를 맞게 보고한 수 */
+  statusOk?: number;
+  /** 소방헬기 진입: 없음·알림(아직 안 내림)·제때 피양·늦음 */
+  heli?: "none" | "pending" | "ok" | "late";
 }
 export interface ReconLive {
   wp: number;
@@ -243,6 +254,8 @@ export interface Week {
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
+    /** 수색: 이륙해 이 시간(s)을 날면 소방헬기가 비행 공역에 들어온다 → 즉시 착륙(피양) */
+    heli_after_s?: number;
     /** 수색·정찰: 밤, 날씨 */
     night?: boolean;
     /** 정찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
@@ -565,6 +578,18 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       ok: (!c.pattern || se?.pattern === c.pattern) && (se?.patternDone ?? 0) >= want,
     });
   }
+  if (c.heli_yield)
+    out.push({
+      label: `소방헬기 진입 시 ${HELI_YIELD_S}초 안에 착륙(피양) (지금 ${
+        { none: "헬기 아직 없음", pending: "헬기 진입 — 착륙하세요", ok: "피양 완료", late: "늦음" }[se?.heli ?? "none"]
+      })`,
+      ok: se?.heli === "ok",
+    });
+  if (c.status_ok_min !== undefined)
+    out.push({
+      label: `현장지휘소에 상태 ${c.status_ok_min}명 맞게 보고 (지금 ${se?.statusOk ?? 0}명)`,
+      ok: (se?.statusOk ?? 0) >= c.status_ok_min,
+    });
   if (c.drop_ok_min !== undefined)
     out.push({
       label: `구조 물품을 실종자 5m 안에 ${c.drop_ok_min}번 떨어뜨리기(P) (지금 ${se?.dropsOk ?? 0}번)`,

@@ -35,6 +35,8 @@ export interface SearchPilotInput {
   stats: SearchStats | null;
   /** 지금 시각(s, 실시간) */
   now: number;
+  /** 소방헬기: 진입(내려야 함)·지나감(다시 떠도 됨) */
+  heli?: "pending" | "clear" | null;
 }
 
 export interface SearchPilotIO {
@@ -68,6 +70,8 @@ type State =
   | { k: "aim"; target: number; tries: number; at: number }
   | { k: "drop"; target: number; at: number }
   | { k: "return" }
+  /** 소방헬기 진입: 출발점으로 가서 내려앉아 기다린다(헬기가 지나가면 resumeAfterYield) */
+  | { k: "yield" }
   | { k: "done" };
 
 export class SearchPilot {
@@ -198,6 +202,28 @@ export class SearchPilot {
     this.send(inp, [this.cam(), ...toStart, ...this.route([a[0], a[1], zA], b, name, 4), this.wait()]);
   }
 
+  /** 소방헬기가 비행 공역에 들어옴(SOP 325: 즉시 착륙해 비켜 준다): 하던 일을 멈추고 출발점(안전한 이착륙장)에 내린다 */
+  yieldNow(inp: SearchPilotInput) {
+    if (this.st.k === "done" || this.st.k === "yield" || this.st.k === "return") return;
+    this.st = { k: "yield" };
+    const [x, y] = this.map.start;
+    this.io.caption("소방헬기 진입 — 수색을 멈추고 이착륙장에 바로 내려 비켜 줍니다", true);
+    this.send(inp, [
+      this.cam(45, 1),
+      ...this.route(inp.pos, [x, y], "헬기 피양: 이착륙장으로", 7),
+      { op: "land", label: "착륙(피양)" },
+      this.wait(),
+    ]);
+  }
+
+  /** 헬기가 지나감: 다시 이륙해 하던 탐색 줄부터 잇는다 */
+  resumeAfterYield() {
+    if (this.st.k !== "yield") return;
+    this.st = { k: "takeoff" };
+    this.sent = false;
+    this.io.caption("헬기가 지나갔습니다 — 다시 이륙해 수색을 이어 갑니다", true);
+  }
+
   private startReturn(inp: SearchPilotInput, why: string) {
     this.st = { k: "return" };
     const [x, y] = this.map.start;
@@ -293,6 +319,8 @@ export class SearchPilot {
       this.io.finish("기체가 부딪혀 데모를 멈춥니다");
       return;
     }
+    if (inp.heli === "pending" && s.k !== "yield") return this.yieldNow(inp);
+    if (inp.heli === "clear" && s.k === "yield" && inp.onGround && this.legDone(inp)) return this.resumeAfterYield();
     if ((s.k === "leg" || s.k === "aim") && stats?.battery_pct != null && stats.battery_pct < RESERVE_PCT + 8)
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 탐색을 멈추고 돌아갑니다");
     switch (s.k) {
@@ -306,7 +334,7 @@ export class SearchPilot {
             this.wait(),
           ]);
         } else if (this.legDone(inp)) {
-          if (this.legs.length) this.startLeg(inp, 0);
+          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, this.legIdx > 0);
           else this.startReturn(inp, "출발점으로 귀환");
         }
         return;
@@ -346,6 +374,7 @@ export class SearchPilot {
           this.io.finish(`착륙했습니다 — 데모를 마칩니다(찾은 실종자 ${stats?.found ?? 0}/${stats?.total ?? 0}명)`);
         }
         return;
+      case "yield":
       case "done":
         return;
     }

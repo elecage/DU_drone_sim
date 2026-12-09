@@ -70,7 +70,15 @@ import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
-import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
+import {
+  GimbalFrame,
+  pipAvoiding,
+  POSE_STATUS,
+  SearchBar,
+  SearchResult,
+  SearchStatusCard,
+  type PipRect,
+} from "./ui/Search";
 import { HideBtn } from "./ui/Fold";
 import { PATTERN_NAME, PATTERN_REACH_M, patternPoints, patternSpacing, type PatternKind } from "./search/pattern";
 import reconMapJson from "../../maps/recon-site.json";
@@ -173,6 +181,7 @@ import {
   voiceSupported,
   sprayGoalOf,
   objParticle,
+  HELI_YIELD_S,
   type CheckItem,
   type Week,
 } from "./curriculum/curriculum";
@@ -609,6 +618,24 @@ export default function App() {
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
+  // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
+  const [statusAsk, setStatusAsk] = useState<number | null>(null);
+  // 수색: 소방헬기 진입(SOP 325 — 즉시 착륙해 비켜 준다). since: 이륙한 시각, at: 알림 시각, landedAt: 내린 시각(s, 벽시계)
+  const [heli, setHeli] = useState<"none" | "pending" | "ok" | "late">("none");
+  const heliRef = useRef({
+    phase: "none" as "none" | "pending" | "ok" | "late",
+    since: -1,
+    at: 0,
+    landedAt: -1,
+    clear: false,
+  });
+  /** 데모(회차 수업이 아닐 때)에서 헬기가 들어오는 시각 */
+  const heliDemoAfter = useRef<number | undefined>(undefined);
+  const resetHeli = () => {
+    heliRef.current = { phase: "none", since: -1, at: 0, landedAt: -1, clear: false };
+    setHeli("none");
+  };
+  const [searchStatus, setSearchStatus] = useState<Record<number, number>>({});
   const reconCardRef = useRef<number | null>(null);
   reconCardRef.current = reconCard;
   const batteryWarned = useRef(0);
@@ -949,6 +976,9 @@ export default function App() {
       if (key !== searchTargetsKey.current) {
         searchTargetsKey.current = key;
         f.setTargets(g.stats.targets);
+        // 새 수색(실종자 자리가 바뀜): 상태 보고도 새로
+        setStatusAsk(null);
+        setSearchStatus({});
       }
       setSearchStats(g.stats);
     };
@@ -1015,8 +1045,15 @@ export default function App() {
     sim.onSearchReport = (r) => {
       sim.searchGrid();
       if (r >= 0) {
-        toastRef.current(`실종자 발견! 위치를 보고했습니다`, "ok");
-        speak("실종자 발견. 위치를 보고했습니다.", { mode: "interrupt" });
+        toastRef.current(`실종자 발견! 위치를 보고했습니다 — 이어서 상태를 보고하세요(1~4)`, "ok");
+        speak("실종자 발견. 위치를 보고했습니다. 상태를 보고하세요.", { mode: "interrupt" });
+        setStatusAsk(r);
+        // 데모 조종사는 짐벌 화면을 보고 상태를 고른다(카메라에 보인 자세)
+        if (searchPilotRef.current)
+          window.setTimeout(() => {
+            const pose = searchStatsRef.current?.targets[r]?.pose;
+            if (pose !== undefined && searchPilotRef.current) answerStatus(r, pose);
+          }, 1500);
       } else if (r === -1) {
         toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
         speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
@@ -1568,6 +1605,14 @@ export default function App() {
     reconPilotRef.current = { pilot, timer };
   };
 
+  /** 현장지휘소에 상태를 보고한다(맞았는지는 결과·회차 확인에서) */
+  const answerStatus = (target: number, pose: number) => {
+    setSearchStatus((m) => ({ ...m, [target]: pose }));
+    setStatusAsk((a) => (a === target ? null : a));
+    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
+    toastRef.current(`📻 ${t}`, "info");
+    speak(t, { mode: "queue" });
+  };
   /** 수색 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 탐색 → 카메라에 보이는 실종자만 다가가 보고(·투하) → 귀환) */
   const startSearchPilot = (title: string, o: SearchPilotOptions) => {
     const sim = simRef.current;
@@ -1618,10 +1663,56 @@ export default function App() {
         segs,
         stats: searchStatsRef.current,
         now,
+        heli: heliRef.current.phase === "pending" ? "pending" : heliRef.current.clear ? "clear" : null,
       });
     }, 200);
     searchPilotRef.current = { pilot, timer };
   };
+
+  // ── 수색: 이륙해 정해진 시간을 날면 소방헬기가 들어온다 → 제한 시간 안에 착륙(피양), 내린 뒤 20초면 지나간다 ──
+  useEffect(() => {
+    if (!hud || !searchMode || rp) return;
+    const after = lesson?.week.setup.heli_after_s ?? (searchPilotRef.current ? heliDemoAfter.current : undefined);
+    if (after === undefined) return;
+    const h = heliRef.current;
+    const now = performance.now() / 1000;
+    if (h.phase === "none") {
+      if (hud.onGround) return;
+      if (h.since < 0) h.since = now;
+      if (now - h.since >= after) {
+        h.phase = "pending";
+        h.at = now;
+        setHeli("pending");
+        toastRef.current(
+          `🚁 소방헬기 진입! 수색을 멈추고 ${HELI_YIELD_S}초 안에 안전한 곳에 착륙해 비켜 주세요`,
+          "bad",
+        );
+        speak("소방헬기 진입. 즉시 착륙해 비켜 주세요.", { mode: "interrupt", force: true });
+      }
+      return;
+    }
+    if (h.phase === "pending") {
+      if (hud.onGround) {
+        h.phase = "ok";
+        h.landedAt = now;
+        setHeli("ok");
+        toastRef.current("피양 완료 — 헬기가 지나갈 때까지 내린 채로 기다리세요", "ok");
+        speak("피양 완료. 헬기가 지나갈 때까지 기다리세요.", { mode: "interrupt" });
+      } else if (now - h.at > HELI_YIELD_S) {
+        h.phase = "late";
+        setHeli("late");
+        toastRef.current("피양이 늦었습니다 — 헬기가 들어오면 하던 일을 멈추고 바로 내립니다", "bad");
+      }
+      return;
+    }
+    if (h.landedAt < 0 && hud.onGround) h.landedAt = now;
+    if (!h.clear && h.landedAt >= 0 && now - h.landedAt > 20) {
+      h.clear = true;
+      toastRef.current("🚁 헬기가 지나갔습니다 — 다시 이륙해 수색을 이어 가세요", "info");
+      speak("헬기가 지나갔습니다. 다시 이륙해 수색을 이어 가세요.", { mode: "queue" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
 
   // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
   useEffect(() => {
@@ -2056,6 +2147,9 @@ export default function App() {
               pattern: searchPattern?.kind,
               patternDone: searchPattern ? searchPattern.next / Math.max(1, searchPattern.points.length) : 0,
               dropsOk: searchStats?.drops?.filter((d) => d.ok).length ?? 0,
+              heli,
+              statusOk: Object.entries(searchStatus).filter(([k, v]) => searchStats?.targets[Number(k)]?.pose === v)
+                .length,
             }
           : undefined,
         recon: reconHud
@@ -2126,6 +2220,8 @@ export default function App() {
     const seg = demoSegList[demoSegIdx];
     // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
     if (autoRef.current) return;
+    // 수색·정찰 데모 조종사는 자기 해설(판단·할 일)을 따로 말한다: 짧게 나눈 구간 이름("탐색 3/8" 조각마다)을 되풀이해 읽지 않게
+    if (reconPilotRef.current || searchPilotRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
     // 1종 실기시험이 아닌 과정의 데모는 시험 기동 이름("이륙비행" 등)을 외치지 않는다
     const call =
@@ -2689,6 +2785,8 @@ export default function App() {
   /** 회차 설정을 맞춘다. fresh: 수색이면 실종자 자리를 새로(연습 시작). 데모는 지금 자리를 그대로 쓴다 */
   const applySetup = (w: Week, opts: { fresh?: boolean } = {}) => {
     endIncidentDemo();
+    resetHeli();
+    heliDemoAfter.current = undefined;
     // GPS 끊김 회차가 끊어 둔 신호는 새 회차에서 되돌린다(끊김은 회차가 다시 정함)
     setGpsSignal(true);
     setGps(w.setup.gps);
@@ -2903,6 +3001,7 @@ export default function App() {
               Number(trees.some(([x, y, , , r]) => Math.hypot(x - a.pos[0], y - a.pos[1]) < r + 0.8)) -
               Number(trees.some(([x, y, , , r]) => Math.hypot(x - b.pos[0], y - b.pos[1]) < r + 0.8)),
           );
+          heliDemoAfter.current = w.setup.heli_after_s;
           startSearchPilot(title, {
             legs: sop.legs ?? 0,
             reports: sop.reports ?? 0,
@@ -5778,10 +5877,14 @@ export default function App() {
           onClose={() => setSearchMapsOpen(false)}
         />
       )}
+      {statusAsk !== null && searchMode && !rp && (
+        <SearchStatusCard target={statusAsk} onAnswer={(p) => answerStatus(statusAsk, p)} />
+      )}
       {searchResult && searchMode && searchStats && !rp && (
         <SearchResult
           s={searchStats}
           revealed={revealed}
+          status={searchStatus}
           onReveal={() => {
             const on = !revealed;
             setRevealed(on);
@@ -6169,6 +6272,11 @@ export default function App() {
               refPath={course.refPath}
             />
           )}
+        </div>
+      )}
+      {heli === "pending" && searchMode && !rp && (
+        <div className="panel heli-alert" role="alert">
+          🚁 소방헬기 진입 — 수색을 멈추고 {HELI_YIELD_S}초 안에 안전한 곳에 착륙(피양)
         </div>
       )}
       {!rp &&
