@@ -1,12 +1,13 @@
-// 수색 탐색 패턴(국제 항공·해상 수색 구조 매뉴얼 IAMSAR의 기본 패턴을 드론 수색에 맞게 줄인 것):
-// 평행(사다리), 확장 사각형, 섹터. 꺾는 점들을 만들고, 기체가 다음 점에 다가가면 다음으로 넘어간다.
+// 수색 탐색 패턴(국제 항공·해상 수색 구조 매뉴얼 IAMSAR의 기본 패턴을 드론 수색에 맞게 줄인 것.
+// 소방 재난현장 표준작전절차 SOP 325 2.2: 대략 위치를 알면 확대 정방형(ESS), 트인 곳은 평행(ㄹ자, PSS)):
+// 평행(ㄹ자), 확대 정방형(확장 사각형), 섹터. 꺾는 점들을 만들고, 기체가 다음 점에 다가가면 다음으로 넘어간다.
 
 export type XY = [number, number];
 export type PatternKind = "parallel" | "square" | "sector";
 
 export const PATTERN_NAME: Record<PatternKind, string> = {
-  parallel: "평행(사다리)",
-  square: "확장 사각형",
+  parallel: "평행(ㄹ자)",
+  square: "확대 정방형",
   sector: "섹터",
 };
 

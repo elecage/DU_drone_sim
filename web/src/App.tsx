@@ -3936,7 +3936,7 @@ export default function App() {
     setSearchResult(on);
   };
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
-  /** 탐색 패턴 안내(수색): 끔 → 평행 → 확장 사각형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
+  /** 탐색 패턴 안내(수색): 끔 → 평행(ㄹ자) → 확대 정방형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
   const cyclePattern = () => {
     const order: (PatternKind | null)[] = [null, "parallel", "square", "sector"];
     const cur = searchPatternRef.current?.kind ?? null;
@@ -5193,7 +5193,7 @@ export default function App() {
                 <button
                   className={searchPattern ? "on" : ""}
                   onClick={() => cyclePattern()}
-                  title="탐색 패턴 안내: 끔 → 평행 → 확장 사각형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
+                  title="탐색 패턴 안내: 끔 → 평행(ㄹ자) → 확대 정방형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
                 >
                   🧭 {searchPattern ? PATTERN_NAME[searchPattern.kind] : "패턴"}
                 </button>

@@ -558,7 +558,7 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       ok: (se?.found ?? 0) >= c.found_min,
     });
   if (c.pattern !== undefined || c.pattern_min !== undefined) {
-    const name = { parallel: "평행", square: "확장 사각형", sector: "섹터" }[c.pattern ?? "parallel"];
+    const name = { parallel: "평행(ㄹ자)", square: "확대 정방형", sector: "섹터" }[c.pattern ?? "parallel"];
     const want = c.pattern_min ?? 1;
     out.push({
       label: `🧭 ${name} 패턴 꺾는 점 ${Math.round(want * 100)}% 지나기 (지금 ${Math.round((se?.pattern === (c.pattern ?? se?.pattern) ? (se?.patternDone ?? 0) : 0) * 100)}%)`,
