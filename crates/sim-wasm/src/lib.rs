@@ -368,6 +368,81 @@ impl WasmSim {
         }
     }
 
+    /// 시설물 점검(교량·고층건물): 땅에 선 구조물은 건물 상자로, 공중 구조물(바닥판·거더)은 slab으로.
+    /// seed로 결함 후보 중 몇 곳을 고르고 균열 폭을 정한다(0이면 지도 그대로)
+    pub fn inspect_setup(&mut self, map_json: &str, seed: u32) -> Result<(), JsError> {
+        let map = sim_core::inspect::InspectMap::from_json(map_json)?;
+        self.obstacles.clear();
+        self.sim.obstacles.clear();
+        self.sim.boxes = map.ground_boxes();
+        self.sim.slabs = map.slabs();
+        let cam = self.sim.inspect.as_ref().map(|r| r.camera);
+        let mut run = sim_core::inspect::InspectRun::new(map, seed as u64);
+        if let Some(c) = cam {
+            run.camera = c;
+        }
+        self.sim.inspect = Some(run);
+        Ok(())
+    }
+
+    pub fn inspect_off(&mut self) {
+        self.sim.inspect = None;
+        self.sim.boxes.clear();
+        self.sim.slabs.clear();
+        self.sim.gps.shadow = false;
+    }
+
+    /// 짐벌: 점검은 위로도 본다(교량 아래면) — 아래로 기울인 각 -90(바로 위)~90(바로 아래)
+    pub fn inspect_camera(&mut self, pitch_deg: f64, zoom: f64) {
+        if let Some(r) = self.sim.inspect.as_mut() {
+            r.camera = sim_core::search::Camera {
+                pitch_deg: pitch_deg.clamp(-90.0, 90.0),
+                zoom: zoom.max(1.0),
+                thermal: false,
+            };
+        }
+    }
+
+    /// 발견 보고: 결함 번호(0~), -1 오보, -2 조준점 없음, -3 멀거나 비스듬해 알아볼 수 없음, -4 점검 아님
+    pub fn inspect_report(&mut self) -> i32 {
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        self.sim.inspect.as_mut().map_or(-4, |r| r.report(pos, h))
+    }
+
+    /// 찾은 결함의 문항에 답한다. 받았으면 true
+    pub fn inspect_answer(&mut self, k: u32, q: u32, choice: u32) -> bool {
+        self.sim
+            .inspect
+            .as_mut()
+            .is_some_and(|r| r.answer(k as usize, q as usize, choice as usize))
+    }
+
+    /// 점검 결과(JSON) + 문항(questions: 결함마다), 지금 알아볼 수 있는 결함(visible),
+    /// 조준점(aim, 없으면 null), GPS 음영 중인지(shadow)
+    pub fn inspect_stats(&self) -> Result<String, JsError> {
+        let Some(r) = self.sim.inspect.as_ref() else {
+            return Ok("null".into());
+        };
+        let mut v = serde_json::to_value(r.stats())?;
+        let pos = self.sim.state.position;
+        let h = self.sim.state.heading_rad();
+        let qs: Vec<_> = r
+            .defects
+            .iter()
+            .map(|d| sim_core::inspect::questions(&r.map, d))
+            .collect();
+        v["questions"] = serde_json::to_value(qs)?;
+        v["visible"] = serde_json::json!(if self.sim.state.on_ground {
+            vec![]
+        } else {
+            r.visible(pos, h)
+        });
+        v["aim"] = serde_json::json!(r.aim(pos, h).map(|a| [a.x, a.y, a.z]));
+        v["shadow"] = serde_json::json!(self.sim.gps.shadow);
+        Ok(serde_json::to_string(&v)?)
+    }
+
     /// 정찰 야간: 열화상이 아니면 식별 거리가 반으로 준다
     pub fn recon_night(&mut self, on: bool) {
         if let Some(r) = self.sim.recon.as_mut() {
@@ -563,6 +638,12 @@ impl WasmSim {
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
         // 정찰 시가지의 건물(충돌 상자)도 그대로
         let boxes = std::mem::take(&mut self.sim.boxes);
+        // 시설물 점검: 구조물·고른 결함·찾은 기록은 그대로, 배터리만 새것으로
+        let slabs = std::mem::take(&mut self.sim.slabs);
+        let inspect = self.sim.inspect.take().map(|mut r| {
+            r.used_wh = 0.0;
+            r
+        });
         let recon = self.sim.recon.take().map(|r| {
             let mut n = sim_core::recon::ReconRun::new(r.map);
             n.camera = r.camera;
@@ -584,6 +665,8 @@ impl WasmSim {
         self.sim.search = search;
         self.sim.recon = recon;
         self.sim.boxes = boxes;
+        self.sim.slabs = slabs;
+        self.sim.inspect = inspect;
         self.sim.terrain = terrain;
         // 리셋은 기체를 옮겨 놓는 것: 밀물·걷는 사람의 시간은 이어진다
         self.sim.terrain_t0 = terrain_t;

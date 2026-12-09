@@ -16,6 +16,7 @@ pub mod droplet;
 pub mod fpv;
 pub mod gps;
 pub mod input;
+pub mod inspect;
 pub mod orbit;
 pub mod physics;
 pub mod pilot;

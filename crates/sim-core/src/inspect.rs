@@ -1,0 +1,606 @@
+//! 시설물 결함 점검(교량·고층건물 외벽).
+//!
+//! - 구조물은 축에 맞춘 상자들(바닥판·거더·교각·교대, 건물 몸체). 공중에 뜬 상자(교량 바닥판)도 있다.
+//! - 결함(균열·박리·철근 노출·백태·누수 흔적)은 구조물 면 위의 점과 그 면의 바깥 방향(법선).
+//! - 짐벌 카메라는 위로도 본다(교량 아래면). 화면 가운데 조준선이 구조물 면에 닿는 곳이 조준점.
+//! - 발견 보고: 조준점이 결함에서 `REPORT_RADIUS_M` 안이고, 결함을 알아볼 수 있는 거리·각도 안이면 발견.
+//!   균열은 폭이 좁을수록 가까이 가야 보인다(지상 해상도 약 0.13mm/m — 7m에서 약 0.9mm, 줌만큼 멀리서도).
+//! - 안전: 구조물에 `min_standoff_m`보다 가까이 날면 그 시간을 센다(부딪히면 추락은 Sim이 판정).
+//!   교량 바닥판 아래는 GPS 음영(Sim이 GPS 신호를 막는다).
+//!
+//! 기준값(해상도·이격 거리·정면 각)은 시설물 안전점검 드론 활용 자료를 참고한 교육용 값이다(교수 검수).
+use glam::DVec3;
+use serde::{Deserialize, Serialize};
+
+use crate::search::{camera_sees3, view_axes, Camera};
+
+/// 조준점이 결함에서 이 거리(m) 안이면 그 결함을 가리킨 것
+pub const REPORT_RADIUS_M: f64 = 0.8;
+/// 줌 1배에서 1m 떨어져 찍었을 때 화면 한 칸이 덮는 폭(mm) — 균열을 알아보려면 칸 폭이 균열 폭보다 작아야 한다
+pub const GSD_MM_PER_M: f64 = 0.13;
+/// 균열이 아닌 결함(박리·철근 노출·백태·누수)을 줌 1배로 알아볼 수 있는 거리(m)
+pub const BIG_DEFECT_RANGE_M: f64 = 18.0;
+/// 면을 정면에서 벗어나 비스듬히 볼 수 있는 한계(도) — 이보다 비스듬하면 알아볼 수 없다
+pub const MAX_OBLIQUE_DEG: f64 = 60.0;
+/// 정면 촬영으로 치는 각(도)
+pub const GOOD_OBLIQUE_DEG: f64 = 15.0;
+
+pub const REPORT_FALSE: i32 = -1;
+pub const REPORT_NO_AIM: i32 = -2;
+/// 결함은 맞게 가리켰지만 멀거나 너무 비스듬해 알아볼 수 없다
+pub const REPORT_TOO_FAR: i32 = -3;
+
+/// 결함 종류(보고 카드 첫 문항의 보기 순서와 같다)
+pub const KINDS: [&str; 5] = ["crack", "spall", "rebar", "efflor", "leak"];
+pub const KIND_NAMES: [&str; 5] = ["균열", "박리·박락", "철근 노출", "백태(백화)", "누수 흔적"];
+/// 균열 폭 등급(시설물 안전점검 기준): A 0.1mm 미만, B 0.1~0.3, C 0.3~0.5, D 0.5~1.0, E 1.0mm 이상
+pub const CRACK_GRADES: [&str; 5] = [
+    "A(0.1mm 미만)",
+    "B(0.1~0.3mm)",
+    "C(0.3~0.5mm)",
+    "D(0.5~1.0mm)",
+    "E(1.0mm 이상)",
+];
+
+pub fn crack_grade(width_mm: f64) -> usize {
+    match width_mm {
+        w if w < 0.1 => 0,
+        w if w < 0.3 => 1,
+        w if w < 0.5 => 2,
+        w if w < 1.0 => 3,
+        _ => 4,
+    }
+}
+
+/// 결함
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Defect {
+    pub id: String,
+    /// crack·spall·rebar·efflor·leak
+    pub kind: String,
+    /// 면 위의 점(ENU, m)
+    pub pos: [f64; 3],
+    /// 면의 바깥 방향(단위 벡터)
+    pub normal: [f64; 3],
+    /// 균열 폭(mm). 균열이 아니면 0
+    #[serde(default)]
+    pub width_mm: f64,
+    /// 부재 이름(바닥판 아래면·거더·교각·교대·외벽 n층 …) — 보고 카드 둘째 문항
+    pub member: String,
+}
+
+/// 점검 지도(`maps/inspect-*.json`)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InspectMap {
+    pub id: String,
+    pub title: String,
+    /// bridge(교량)·tower(고층건물)
+    pub kind: String,
+    pub pilot: [f64; 2],
+    pub start: [f64; 2],
+    /// 구조물 상자: [가운데 x, 가운데 y, 가로(동서), 세로(남북), 아래 z, 위 z]
+    pub structures: Vec<[f64; 6]>,
+    /// 결함 후보(점검마다 `count`개를 고른다)
+    pub defects: Vec<Defect>,
+    #[serde(default = "default_count")]
+    pub count: usize,
+    /// 부재 이름 보기(둘째 문항): 교량은 부재, 건물은 층
+    pub members: Vec<String>,
+    pub battery_wh: f64,
+    #[serde(default = "default_reserve")]
+    pub reserve_pct: f64,
+    #[serde(default = "default_standoff")]
+    pub min_standoff_m: f64,
+    #[serde(default = "default_electronics")]
+    pub electronics_w: f64,
+}
+
+fn default_count() -> usize {
+    6
+}
+fn default_reserve() -> f64 {
+    25.0
+}
+fn default_standoff() -> f64 {
+    1.5
+}
+fn default_electronics() -> f64 {
+    40.0
+}
+
+impl InspectMap {
+    pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(s)
+    }
+
+    /// 땅에 선 상자(아래 z ≈ 0)는 Sim의 건물 상자([x, y, 가로, 세로, 높이])로 — 충돌·옥상 착륙
+    pub fn ground_boxes(&self) -> Vec<[f64; 5]> {
+        self.structures
+            .iter()
+            .filter(|s| s[4] <= 0.05)
+            .map(|s| [s[0], s[1], s[2], s[3], s[5]])
+            .collect()
+    }
+
+    /// 공중에 뜬 상자(교량 바닥판·거더): [x, y, 가로, 세로, 아래 z, 위 z]
+    pub fn slabs(&self) -> Vec<[f64; 6]> {
+        self.structures
+            .iter()
+            .filter(|s| s[4] > 0.05)
+            .copied()
+            .collect()
+    }
+}
+
+/// 상자 [x, y, 가로, 세로, 아래 z, 위 z]에서 점까지 거리(안이면 0)
+pub fn slab_distance(p: DVec3, b: &[f64; 6]) -> f64 {
+    let dx = ((p.x - b[0]).abs() - b[2] / 2.0).max(0.0);
+    let dy = ((p.y - b[1]).abs() - b[3] / 2.0).max(0.0);
+    let dz = (b[4] - p.z).max(p.z - b[5]).max(0.0);
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// 점이 상자 바닥 아래(그 상자 그늘 안)에 있는지: 교량 아래 GPS 음영
+pub fn under_slab(p: DVec3, b: &[f64; 6]) -> bool {
+    (p.x - b[0]).abs() <= b[2] / 2.0 + 1.0 && (p.y - b[1]).abs() <= b[3] / 2.0 + 1.0 && p.z < b[4]
+}
+
+/// 반직선 o + t·d가 상자에 처음 닿는 t와 그 면의 법선(없으면 None)
+fn ray_box(o: DVec3, d: DVec3, b: &[f64; 6]) -> Option<(f64, DVec3)> {
+    let lo = DVec3::new(b[0] - b[2] / 2.0, b[1] - b[3] / 2.0, b[4]);
+    let hi = DVec3::new(b[0] + b[2] / 2.0, b[1] + b[3] / 2.0, b[5]);
+    let mut t0 = 0.0f64;
+    let mut t1 = f64::INFINITY;
+    let mut n = DVec3::ZERO;
+    for a in 0..3 {
+        let (oa, da, la, ha) = (o[a], d[a], lo[a], hi[a]);
+        if da.abs() < 1e-12 {
+            if oa < la || oa > ha {
+                return None;
+            }
+            continue;
+        }
+        let (mut ta, mut tb) = ((la - oa) / da, (ha - oa) / da);
+        let mut na = DVec3::ZERO;
+        na[a] = -da.signum();
+        if ta > tb {
+            std::mem::swap(&mut ta, &mut tb);
+        }
+        if ta > t0 {
+            t0 = ta;
+            n = na;
+        }
+        t1 = t1.min(tb);
+        if t0 > t1 {
+            return None;
+        }
+    }
+    (n != DVec3::ZERO).then_some((t0, n))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DefectResult {
+    pub id: String,
+    pub kind: String,
+    pub pos: [f64; 3],
+    pub normal: [f64; 3],
+    pub width_mm: f64,
+    pub member: String,
+    pub found: bool,
+    pub found_t: Option<f64>,
+    /// 보고할 때 결함까지 거리(m), 정면에서 벗어난 각(도)
+    pub dist_m: Option<f64>,
+    pub oblique_deg: Option<f64>,
+    pub answers: Vec<Option<usize>>,
+    pub correct_n: usize,
+    pub questions_n: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InspectStats {
+    pub defects: Vec<DefectResult>,
+    pub found_n: usize,
+    pub total: usize,
+    pub false_reports: u32,
+    pub correct_n: usize,
+    pub questions_n: usize,
+    /// 정면(15° 안)에서 보고한 결함 수
+    pub frontal_n: usize,
+    /// 구조물에 이격 거리보다 가까이 난 시간(s), GPS 음영(교량 아래)에서 난 시간(s)
+    pub too_close_s: f64,
+    pub shadow_s: f64,
+    pub battery_pct: f64,
+    pub used_wh: f64,
+    pub below_reserve: bool,
+    pub landed_home: bool,
+    pub elapsed: f64,
+}
+
+/// 보고 카드 문항: 결함 종류, (균열이면) 폭 등급, 부재
+#[derive(Debug, Clone, Serialize)]
+pub struct InspectQuestion {
+    pub text: String,
+    pub options: Vec<String>,
+    pub answer: usize,
+}
+
+pub fn questions(map: &InspectMap, d: &Defect) -> Vec<InspectQuestion> {
+    let mut qs = vec![InspectQuestion {
+        text: "어떤 결함인가요?".into(),
+        options: KIND_NAMES.iter().map(|s| s.to_string()).collect(),
+        answer: KINDS.iter().position(|k| *k == d.kind).unwrap_or(0),
+    }];
+    if d.kind == "crack" {
+        qs.push(InspectQuestion {
+            text: "균열 폭 등급은?(측정 폭을 보고)".into(),
+            options: CRACK_GRADES.iter().map(|s| s.to_string()).collect(),
+            answer: crack_grade(d.width_mm),
+        });
+    }
+    qs.push(InspectQuestion {
+        text: if map.kind == "tower" {
+            "몇 층 외벽인가요?".into()
+        } else {
+            "어느 부재인가요?".into()
+        },
+        options: map.members.clone(),
+        answer: map.members.iter().position(|m| *m == d.member).unwrap_or(0),
+    });
+    qs
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectRun {
+    pub map: InspectMap,
+    pub camera: Camera,
+    /// 이번 점검에 고른 결함
+    pub defects: Vec<Defect>,
+    pub found: Vec<Option<f64>>,
+    pub report_at: Vec<Option<(f64, f64)>>,
+    pub answers: Vec<Vec<Option<usize>>>,
+    pub false_reports: u32,
+    pub elapsed: f64,
+    pub too_close_s: f64,
+    pub shadow_s: f64,
+    pub used_wh: f64,
+    pub below_reserve: bool,
+    pub landed_home: bool,
+    was_airborne: bool,
+}
+
+impl InspectRun {
+    /// 후보 중 `count`개를 seed로 고르고, 균열 폭도 seed로 정한다(0이면 지도 그대로)
+    pub fn new(map: InspectMap, seed: u64) -> Self {
+        let mut pool = map.defects.clone();
+        let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut rnd = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64
+        };
+        if seed != 0 {
+            for i in (1..pool.len()).rev() {
+                let j = (rnd() * (i + 1) as f64) as usize;
+                pool.swap(i, j.min(i));
+            }
+            for d in pool.iter_mut().filter(|d| d.kind == "crack") {
+                d.width_mm = [0.08, 0.2, 0.35, 0.4, 0.7, 1.2][(rnd() * 6.0) as usize % 6];
+            }
+        }
+        pool.truncate(map.count.min(pool.len()));
+        let n = pool.len();
+        let answers = pool
+            .iter()
+            .map(|d| vec![None; questions(&map, d).len()])
+            .collect();
+        Self {
+            map,
+            camera: Camera::default(),
+            defects: pool,
+            found: vec![None; n],
+            report_at: vec![None; n],
+            answers,
+            false_reports: 0,
+            elapsed: 0.0,
+            too_close_s: 0.0,
+            shadow_s: 0.0,
+            used_wh: 0.0,
+            below_reserve: false,
+            landed_home: false,
+            was_airborne: false,
+        }
+    }
+
+    pub fn battery_pct(&self) -> f64 {
+        (100.0 * (1.0 - self.used_wh / self.map.battery_wh.max(1.0))).max(0.0)
+    }
+
+    /// 결함을 알아볼 수 있는 거리(m): 균열은 폭 ÷ 해상도, 그 밖은 고정. 줌만큼 늘어난다
+    pub fn range_of(&self, d: &Defect) -> f64 {
+        let base = if d.kind == "crack" {
+            (d.width_mm / GSD_MM_PER_M).clamp(0.5, BIG_DEFECT_RANGE_M)
+        } else {
+            BIG_DEFECT_RANGE_M
+        };
+        base * self.camera.zoom.max(1.0)
+    }
+
+    /// 카메라에서 결함 면을 정면에서 벗어나 보는 각(도)
+    fn oblique(pos: DVec3, d: &Defect) -> f64 {
+        let to_cam = (pos - DVec3::from(d.pos)).normalize_or_zero();
+        to_cam
+            .dot(DVec3::from(d.normal))
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
+    }
+
+    /// 화면 가운데 조준선이 처음 닿는 구조물·땅의 점
+    pub fn aim(&self, pos: DVec3, heading_rad: f64) -> Option<DVec3> {
+        let (f, _, _) = view_axes(heading_rad, self.camera.pitch_deg);
+        let mut best: Option<f64> = None;
+        for b in &self.map.structures {
+            if let Some((t, _)) = ray_box(pos, f, b) {
+                if t > 0.05 && best.is_none_or(|bt| t < bt) {
+                    best = Some(t);
+                }
+            }
+        }
+        if f.z < -1e-3 {
+            let t = -pos.z / f.z;
+            if t > 0.0 && best.is_none_or(|bt| t < bt) {
+                best = Some(t);
+            }
+        }
+        best.filter(|t| *t < 400.0).map(|t| pos + f * t)
+    }
+
+    /// 카메라와 결함 사이를 구조물이 가리는지(결함이 붙은 면 바로 앞 5cm는 뺀다)
+    fn blocked(&self, pos: DVec3, d: &Defect) -> bool {
+        let target = DVec3::from(d.pos) + DVec3::from(d.normal) * 0.05;
+        let v = target - pos;
+        let len = v.length();
+        if len < 1e-6 {
+            return false;
+        }
+        let dir = v / len;
+        self.map
+            .structures
+            .iter()
+            .any(|b| ray_box(pos, dir, b).is_some_and(|(t, _)| t > 0.01 && t < len - 0.02))
+    }
+
+    fn recognizable(&self, pos: DVec3, heading_rad: f64, d: &Defect) -> bool {
+        let range = self.range_of(d);
+        camera_sees3(pos, heading_rad, self.camera, d.pos, range)
+            && Self::oblique(pos, d) <= MAX_OBLIQUE_DEG
+            && !self.blocked(pos, d)
+    }
+
+    /// 지금 짐벌 카메라로 알아볼 수 있는(화면 안·거리 안·정면에서 60° 안·가리지 않은) 못 찾은 결함
+    pub fn visible(&self, pos: DVec3, heading_rad: f64) -> Vec<usize> {
+        (0..self.defects.len())
+            .filter(|&k| {
+                self.found[k].is_none() && self.recognizable(pos, heading_rad, &self.defects[k])
+            })
+            .collect()
+    }
+
+    /// 발견 보고(F): 결함 번호, 또는 REPORT_FALSE(오보로 셈)·REPORT_NO_AIM·REPORT_TOO_FAR
+    pub fn report(&mut self, pos: DVec3, heading_rad: f64) -> i32 {
+        let Some(aim) = self.aim(pos, heading_rad) else {
+            return REPORT_NO_AIM;
+        };
+        let best = self
+            .defects
+            .iter()
+            .enumerate()
+            .map(|(k, d)| (k, (DVec3::from(d.pos) - aim).length()))
+            .filter(|&(_, dist)| dist <= REPORT_RADIUS_M)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((k, _)) = best else {
+            self.false_reports += 1;
+            return REPORT_FALSE;
+        };
+        let d = &self.defects[k];
+        if !self.recognizable(pos, heading_rad, d) {
+            return REPORT_TOO_FAR;
+        }
+        if self.found[k].is_none() {
+            self.found[k] = Some(self.elapsed);
+            self.report_at[k] = Some(((DVec3::from(d.pos) - pos).length(), Self::oblique(pos, d)));
+        }
+        k as i32
+    }
+
+    /// 찾은 결함의 문항에 답한다(한 번 고른 답은 바꿀 수 없다). 받았으면 true
+    pub fn answer(&mut self, k: usize, q: usize, choice: usize) -> bool {
+        if self.found.get(k).is_none_or(|f| f.is_none()) {
+            return false;
+        }
+        match self.answers[k].get_mut(q) {
+            Some(slot) if slot.is_none() => {
+                *slot = Some(choice);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// 매 스텝: 시간·배터리·이격 거리·GPS 음영·착륙
+    pub fn step(&mut self, pos: DVec3, airborne: bool, crashed: bool, power_w: f64, dt: f64) {
+        self.elapsed += dt;
+        self.used_wh += power_w * dt / 3600.0;
+        if self.battery_pct() < self.map.reserve_pct {
+            self.below_reserve = true;
+        }
+        if airborne {
+            self.landed_home = false;
+            let near = self
+                .map
+                .structures
+                .iter()
+                .map(|b| slab_distance(pos, b))
+                .fold(f64::INFINITY, f64::min);
+            if near < self.map.min_standoff_m {
+                self.too_close_s += dt;
+            }
+            if self.map.slabs().iter().any(|b| under_slab(pos, b)) {
+                self.shadow_s += dt;
+            }
+        } else if self.was_airborne {
+            let s = self.map.start;
+            self.landed_home = !crashed && (pos.x - s[0]).hypot(pos.y - s[1]) <= 3.0;
+        }
+        self.was_airborne = airborne;
+    }
+
+    pub fn stats(&self) -> InspectStats {
+        let defects: Vec<DefectResult> = self
+            .defects
+            .iter()
+            .enumerate()
+            .map(|(k, d)| {
+                let qs = questions(&self.map, d);
+                let correct_n = qs
+                    .iter()
+                    .zip(&self.answers[k])
+                    .filter(|(q, a)| **a == Some(q.answer))
+                    .count();
+                DefectResult {
+                    id: d.id.clone(),
+                    kind: d.kind.clone(),
+                    pos: d.pos,
+                    normal: d.normal,
+                    width_mm: d.width_mm,
+                    member: d.member.clone(),
+                    found: self.found[k].is_some(),
+                    found_t: self.found[k],
+                    dist_m: self.report_at[k].map(|r| r.0),
+                    oblique_deg: self.report_at[k].map(|r| r.1),
+                    answers: self.answers[k].clone(),
+                    correct_n,
+                    questions_n: qs.len(),
+                }
+            })
+            .collect();
+        InspectStats {
+            found_n: defects.iter().filter(|d| d.found).count(),
+            total: defects.len(),
+            false_reports: self.false_reports,
+            correct_n: defects
+                .iter()
+                .filter(|d| d.found)
+                .map(|d| d.correct_n)
+                .sum(),
+            questions_n: defects
+                .iter()
+                .filter(|d| d.found)
+                .map(|d| d.questions_n)
+                .sum(),
+            frontal_n: defects
+                .iter()
+                .filter(|d| d.oblique_deg.is_some_and(|a| a <= GOOD_OBLIQUE_DEG))
+                .count(),
+            defects,
+            too_close_s: self.too_close_s,
+            shadow_s: self.shadow_s,
+            battery_pct: self.battery_pct(),
+            used_wh: self.used_wh,
+            below_reserve: self.below_reserve,
+            landed_home: self.landed_home,
+            elapsed: self.elapsed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bridge() -> InspectMap {
+        InspectMap::from_json(include_str!("../../../maps/inspect-bridge.json")).unwrap()
+    }
+
+    #[test]
+    fn maps_parse_and_defects_sit_on_surfaces() {
+        for src in [
+            include_str!("../../../maps/inspect-bridge.json"),
+            include_str!("../../../maps/inspect-tower.json"),
+        ] {
+            let m = InspectMap::from_json(src).unwrap();
+            assert!(m.defects.len() >= m.count, "{}: 후보 수", m.id);
+            for d in &m.defects {
+                // 면 위의 점: 어떤 상자의 겉면(거리 0)이고, 법선 쪽 10cm는 상자 밖
+                let p = DVec3::from(d.pos);
+                let out = p + DVec3::from(d.normal) * 0.1;
+                assert!(
+                    m.structures.iter().any(|b| slab_distance(p, b) < 0.02),
+                    "{}: {} 면 위가 아님",
+                    m.id,
+                    d.id
+                );
+                assert!(
+                    m.structures.iter().all(|b| slab_distance(out, b) > 0.05),
+                    "{}: {} 법선이 안쪽",
+                    m.id,
+                    d.id
+                );
+                assert!(m.members.contains(&d.member), "{}: {} 부재", m.id, d.id);
+            }
+        }
+    }
+
+    #[test]
+    fn report_needs_aim_distance_and_angle() {
+        let m = bridge();
+        let mut r = InspectRun::new(m, 0);
+        let d = r.defects[0].clone();
+        let n = DVec3::from(d.normal);
+        let p = DVec3::from(d.pos);
+        // 결함 정면 2m에서 결함을 바라본다(카메라 축이 결함을 향하게)
+        let cam = p + n * 2.0;
+        let to = (p - cam).normalize();
+        let heading = to.x.atan2(to.y);
+        r.camera.pitch_deg = (-to.z).asin().to_degrees();
+        r.camera.zoom = 1.0;
+        let k = r.report(cam, heading);
+        assert_eq!(k, 0, "정면 2m에서 보고하면 발견");
+        let st = r.stats();
+        assert_eq!(st.found_n, 1);
+        assert!(st.defects[0].oblique_deg.unwrap() < 2.0);
+        // 아무것도 없는 곳(하늘)을 보면 조준점 없음
+        r.camera.pitch_deg = -80.0;
+        assert_eq!(r.report(DVec3::new(0.0, -40.0, 5.0), 0.0), REPORT_NO_AIM);
+    }
+
+    #[test]
+    fn thin_cracks_need_to_be_close() {
+        let mut r = InspectRun::new(bridge(), 0);
+        let mut d = r.defects[0].clone();
+        d.kind = "crack".into();
+        d.width_mm = 0.2;
+        r.camera.zoom = 1.0;
+        assert!((r.range_of(&d) - 0.2 / GSD_MM_PER_M).abs() < 1e-9);
+        r.camera.zoom = 4.0;
+        assert!(r.range_of(&d) > 6.0);
+        assert_eq!(crack_grade(0.2), 1);
+        assert_eq!(crack_grade(0.35), 2);
+        assert_eq!(crack_grade(1.2), 4);
+    }
+
+    #[test]
+    fn standoff_and_gps_shadow_are_counted() {
+        let m = bridge();
+        let slab = m.slabs()[0];
+        let mut r = InspectRun::new(m, 0);
+        // 바닥판 아래 가운데, 바닥판에서 0.8m 아래: 너무 가깝고 GPS 음영
+        let p = DVec3::new(slab[0], slab[1], slab[4] - 0.8);
+        for _ in 0..1000 {
+            r.step(p, true, false, 200.0, 0.001);
+        }
+        let st = r.stats();
+        assert!(st.too_close_s > 0.9 && st.shadow_s > 0.9, "{st:?}");
+    }
+}
