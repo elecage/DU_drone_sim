@@ -1450,3 +1450,17 @@ mod tests {
         assert!(segs.as_array().unwrap().len() > 20);
     }
 }
+
+/// 드론 조립: 부품 목록(catalog.json)·고른 부품(BuildSpec)·같은 급 기본 제원으로
+/// 조립 가능 여부·성능·비행 제원(JSON, `sim_core::build::Assessment`)을 낸다
+#[wasm_bindgen]
+pub fn assess_build(
+    catalog_json: &str,
+    spec_json: &str,
+    template_airframe_json: &str,
+) -> Result<String, JsError> {
+    let cat = sim_core::build::Catalog::from_json(catalog_json)?;
+    let spec: sim_core::build::BuildSpec = serde_json::from_str(spec_json)?;
+    let tpl = AirframeConfig::from_json(template_airframe_json)?;
+    Ok(serde_json::to_string(&sim_core::build::assess(&cat, &spec, &tpl))?)
+}

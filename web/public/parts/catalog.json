@@ -1,0 +1,2592 @@
+{
+  "version": 1,
+  "parts": [
+    {
+      "id": "frame-tbs-source-one-v5",
+      "category": "frame",
+      "brand": "TBS",
+      "model": "Source One V5 5\"",
+      "class": "fpv5",
+      "mass_g": 123.5,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Plates: top 2 mm, middle 2 mm, bottom 2.5 mm; 30 mm or 22 mm standoffs. Also mounts DJI Air Unit. Open-source design; V5/V5.1/V6 naming varies by retailer.",
+      "sources": [
+        "https://oscarliang.com/source-one-v5",
+        "https://www.racedayquads.com/products/tbs-source-one-v5-5-freestyle-long-range-frame",
+        "https://www.rotorama.com/product/tbs-source-one-v5-5"
+      ],
+      "wheelbase_mm": 226,
+      "max_prop_in": 5,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": [
+        "30.5x30.5",
+        "20x20"
+      ],
+      "arm_thickness_mm": 6,
+      "material": "carbon fiber",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-impulserc-apex-5",
+      "category": "frame",
+      "brand": "ImpulseRC",
+      "model": "Apex 5\"",
+      "class": "fpv5",
+      "mass_g": 115,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Dry weight ~115 g with aluminium hardware, ~125 g with steel hardware. Plates: key 5 mm, lower main 2.5 mm, upper main/top/camera sides 2 mm. Standoffs front 28 mm / rear 20 mm. Compressed-X geometry.",
+      "sources": [
+        "https://www.getfpv.com/impulserc-apex-5-base-frame-kit.html",
+        "https://www.unmannedtechshop.co.uk/products/impulserc-apex-5-quadcopter-frame"
+      ],
+      "wheelbase_mm": 225,
+      "max_prop_in": 5,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": 5.5,
+      "material": "carbon fiber",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-iflight-nazgul-evoque-f5-v2",
+      "category": "frame",
+      "brand": "iFlight",
+      "model": "Nazgul Evoque F5 V2 frame kit (DeadCat)",
+      "class": "fpv5",
+      "mass_g": 249,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "VTX mount 25.5x25.5; max stack height 22 mm. Weight 249+/-5 g is the O4 frame-kit listing (likely includes hardware/camera plates). V3 kit is 236 mm (DC) / 239 mm (True X).",
+      "sources": [
+        "https://shop.iflight.com/Nazgul-Evoque-F5-V2-O4-Frame-Kit-Pro2283",
+        "https://iflight-rc.eu/en/products/nazgul-evoque-f5-v2-frame-kit"
+      ],
+      "wheelbase_mm": 223,
+      "max_prop_in": 5,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": [
+        "16x16"
+      ],
+      "stack_mounts_mm": [
+        "20x20"
+      ],
+      "arm_thickness_mm": 6,
+      "material": "carbon fiber",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-geprc-mark5",
+      "category": "frame",
+      "brand": "GEPRC",
+      "model": "Mark5 (GEP-MK5) Pro 5\"",
+      "class": "fpv5",
+      "mass_g": 130,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Independent 5 mm arms; top/bottom plates 2.5 mm. Variants differ: O4 Pro wide-X 165.1 g / 230 mm DC variant 197 g.",
+      "sources": [
+        "https://www.racedayquads.com/products/geprc-mark5-pro-5-frame",
+        "https://www.getfpv.com/geprc-mark5-gep-mk5-5-freestyle-frame-black-pro-version.html",
+        "https://newbeedrone.com/products/geprc-gep-mk5-standard-frame"
+      ],
+      "wheelbase_mm": 225,
+      "max_prop_in": 5,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": [
+        "16x16",
+        "19x19"
+      ],
+      "stack_mounts_mm": [
+        "30.5x30.5",
+        "20x20"
+      ],
+      "arm_thickness_mm": 5,
+      "material": "carbon fiber",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "motor-tmotor-f60-pro-v-1950kv",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "F60 PRO V 1950KV",
+      "class": "fpv5",
+      "mass_g": 33.9,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "12N14P, rated 6S, 5 mm prop thread on 4 mm shaft. max_current/max_power are 10 s peak ratings. Light version (F60 PRO V-LV) is 32.4 g with slightly different ratings.",
+      "sources": [
+        "https://store.tmotor.com/goods.php?id=1217",
+        "https://www.ligpower.com/jp/product/f60prov-fpv-motor.html",
+        "https://windriderlabs.com/product/electronics/f60-pro-v-2207-5-5-inch-fpv-racing-drone-motor/",
+        "https://www.team-blacksheep.com/products/prod:tmotor_f60prov_19",
+        "https://www.defiancerc.com/products/t-motor-f60-pro-v-2207-5-motors"
+      ],
+      "stator": "2207.5",
+      "kv": 1950,
+      "mount_pattern_mm": null,
+      "shaft_mm": 4,
+      "cell_range": [
+        6,
+        6
+      ],
+      "max_current_a": 49.3,
+      "max_power_w": 1216,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": 1.1,
+      "max_thrust_g": 1990.4,
+      "thrust_table": [
+        {
+          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 25.2,
+          "throttle_pct": 20,
+          "thrust_g": 262.5,
+          "current_a": 2.5,
+          "rpm": 11662,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 25.2,
+          "throttle_pct": 40,
+          "thrust_g": 645.3,
+          "current_a": 8.3,
+          "rpm": 17791,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 25.0,
+          "throttle_pct": 60,
+          "thrust_g": 1044.1,
+          "current_a": 17.4,
+          "rpm": 22331,
+          "power_w": 435.9
+        },
+        {
+          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 24.9,
+          "throttle_pct": 80,
+          "thrust_g": 1591.9,
+          "current_a": 30.4,
+          "rpm": 27203,
+          "power_w": 756.3
+        },
+        {
+          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 24.7,
+          "throttle_pct": 100,
+          "thrust_g": 1990.4,
+          "current_a": 49.3,
+          "rpm": 31401,
+          "power_w": 1215.8
+        }
+      ]
+    },
+    {
+      "id": "motor-iflight-xing2-2207-1855kv",
+      "category": "motor",
+      "brand": "iFlight",
+      "model": "XING2 2207 1855KV",
+      "class": "fpv5",
+      "mass_g": 31.6,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "12N14P, unibell 7075 aluminium bell, 5 mm titanium-alloy shaft. Peak current/power quoted at 24 V. 1855KV is the 6S wind (2755KV is the 4S wind).",
+      "sources": [
+        "https://shop.iflight.com/xing2-2207-4s-6s-fpv-motor-unibell-pro1464",
+        "https://iflight-rc.eu/en/products/xing2-2207-1855kv-fpv-motor",
+        "https://www.rotorama.com/assets/docs/a7096414bfd47dcb0cecd5ae9a9d2967/46280-1/iflight-xing2-2207-1855kv-manual-en.pdf",
+        "https://www.readymaderc.com/products/details/86757-xing2-2207-fpv-motor-unibell-motor-1855kv"
+      ],
+      "stator": "2207",
+      "kv": 1855,
+      "mount_pattern_mm": "16x16",
+      "shaft_mm": 5,
+      "cell_range": [
+        6,
+        6
+      ],
+      "max_current_a": 35.08,
+      "max_power_w": 841.9,
+      "internal_resistance_mohm": 50,
+      "no_load_current_a": null,
+      "max_thrust_g": null,
+      "thrust_table": [
+        {
+          "prop": "unspecified 5\" prop (iFlight manual table)",
+          "voltage_v": 24.0,
+          "throttle_pct": 60,
+          "thrust_g": 909,
+          "current_a": 10.56,
+          "rpm": null,
+          "power_w": 253.4
+        }
+      ]
+    },
+    {
+      "id": "motor-emax-eco-ii-2207-1900kv",
+      "category": "motor",
+      "brand": "EMAX",
+      "model": "ECO II 2207 1900KV",
+      "class": "fpv5",
+      "mass_g": 32,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "N52SH arc magnets; M5 prop adapter. EMAX notes results vary with prop, voltage sag, ESC and ambient conditions. Discontinued at some retailers.",
+      "sources": [
+        "https://shop.emax-usa.com/collections/hot-products/products/eco-ii-2207-brushless-motor-1700kv-1900kv-2400kv",
+        "https://www.getfpv.com/emax-eco-ii-series-2207-motor-1700kv-1900kv-2400kv.html",
+        "https://www.readymaderc.com/products/details/EMAX-ECO-II-2207-Brushless-Motor-1900KV"
+      ],
+      "stator": "2207",
+      "kv": 1900,
+      "mount_pattern_mm": "16x16",
+      "shaft_mm": null,
+      "cell_range": [
+        3,
+        6
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 2020,
+      "thrust_table": [
+        {
+          "prop": "DALPROP Cyclone 5046 3-blade",
+          "voltage_v": 25.2,
+          "throttle_pct": 100,
+          "thrust_g": 2020,
+          "current_a": 40.6,
+          "rpm": null,
+          "power_w": 1023.12
+        }
+      ]
+    },
+    {
+      "id": "motor-tmotor-velox-v2207-v2-1950kv",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "VELOX V2207 V2 1950KV",
+      "class": "fpv5",
+      "mass_g": 35.1,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Budget T-Motor line. Max thrust 1879 g quoted with a 5.1x4.7 prop (voltage/current not given). Peak current is a 60 s rating.",
+      "sources": [
+        "https://www.getfpv.com/t-motor-velox-v2-v2207-1750kv-1950kv-2550kv-motor.html",
+        "https://brushlessmotorsparade.com/brushless-motor/t-motor-velox-v2207-v2-1950kv",
+        "https://reduxair.com/products/t-motor-velox-v2-v2207-1950kv"
+      ],
+      "stator": "2207",
+      "kv": 1950,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        5,
+        6
+      ],
+      "max_current_a": 45.8,
+      "max_power_w": 1003,
+      "internal_resistance_mohm": 59,
+      "no_load_current_a": null,
+      "max_thrust_g": 1879,
+      "thrust_table": []
+    },
+    {
+      "id": "prop-gemfan-hurricane-51466",
+      "category": "propeller",
+      "brand": "Gemfan",
+      "model": "Hurricane 51466 (3-blade)",
+      "class": "fpv5",
+      "mass_g": 4.13,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Mass is per propeller. MCK V2 edition is a different pitch (3.6\") at 4.2 g.",
+      "sources": [
+        "https://www.getfpv.com/gemfan-hurricane-51466-propeller-set-of-4.html",
+        "https://www.kiwiquads.co.nz/product/gemfan-hurricane-51466-propellers/"
+      ],
+      "diameter_in": 5.1,
+      "pitch_in": 4.66,
+      "blades": 3,
+      "hub": "5 mm bore, 7 mm hub thickness",
+      "material": "polycarbonate",
+      "recommended_motors": [
+        "2207",
+        "2306"
+      ]
+    },
+    {
+      "id": "prop-tmotor-t5147",
+      "category": "propeller",
+      "brand": "T-Motor",
+      "model": "T5147 (5.1x4.7x3)",
+      "class": "fpv5",
+      "mass_g": 4.4,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Prop used in T-Motor's F60 PRO V test table. Marked discontinued at some retailers.",
+      "sources": [
+        "https://www.fpvfaster.com.au/collections/propellers/products/t-motor-t5147-propeller",
+        "https://www.getfpv.com/t-motor-t5147-propeller-set-of-10.html"
+      ],
+      "diameter_in": 5.1,
+      "pitch_in": 4.7,
+      "blades": 3,
+      "hub": "5 mm bore, 7 mm hub thickness",
+      "material": "polycarbonate",
+      "recommended_motors": [
+        "motor-tmotor-f60-pro-v-1950kv"
+      ]
+    },
+    {
+      "id": "prop-hqprop-ethix-s5",
+      "category": "propeller",
+      "brand": "HQProp",
+      "model": "Ethix S5 5x4x3",
+      "class": "fpv5",
+      "mass_g": 3.7,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Freestyle prop, light weight.",
+      "sources": [
+        "https://www.fpvfaster.com.au/collections/propellers/products/hqprop-ethix-s5-light-grey-props-set-of-4",
+        "https://www.getfpv.com/hqprop-ethix-s5-light-grey-props-set-of-4.html"
+      ],
+      "diameter_in": 5,
+      "pitch_in": 4,
+      "blades": 3,
+      "hub": "5 mm shaft, 12.8 mm hub dia, 6 mm hub thickness",
+      "material": "polycarbonate",
+      "recommended_motors": [
+        "2207"
+      ]
+    },
+    {
+      "id": "prop-dalprop-cyclone-t5046c",
+      "category": "propeller",
+      "brand": "DALPROP",
+      "model": "Cyclone T5046C (5x4.6x3)",
+      "class": "fpv5",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Included because EMAX's ECO II 2207 test uses it. Weight not found.",
+      "sources": [
+        "https://shop.emax-usa.com/collections/hot-products/products/eco-ii-2207-brushless-motor-1700kv-1900kv-2400kv"
+      ],
+      "diameter_in": 5,
+      "pitch_in": 4.6,
+      "blades": 3,
+      "hub": "5 mm (T-mount style)",
+      "material": "polycarbonate",
+      "recommended_motors": [
+        "motor-emax-eco-ii-2207-1900kv"
+      ]
+    },
+    {
+      "id": "esc-speedybee-bls-50a-4in1",
+      "category": "esc",
+      "brand": "SpeedyBee",
+      "model": "BLS 50A 4-in-1 (30x30)",
+      "class": "fpv5",
+      "mass_g": 13.8,
+      "dimensions_mm": "45.6x44x6.1",
+      "price_krw_approx": null,
+      "notes": "Burst 55 A for 5 s per channel. Usually sold as SpeedyBee F405 V4 stack.",
+      "sources": [
+        "https://www.fpvfaster.com.au/collections/esc/products/speedybee-bls-50a-4in1-esc-30-5x30-5mm",
+        "https://www.racedayquads.com/collections/all/products/speedybee-bls-50a-3-6s-30x30-4in1-esc",
+        "https://st.robu.in/?p=1619480"
+      ],
+      "type": "4in1",
+      "continuous_a": 50,
+      "burst_a": 55,
+      "cell_range": [
+        3,
+        6
+      ],
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware": "BLHeli_S (JH50)",
+      "has_current_sensor": null,
+      "bec_outputs": null
+    },
+    {
+      "id": "esc-tmotor-f55a-pro-ii-4in1",
+      "category": "esc",
+      "brand": "T-Motor",
+      "model": "F55A PRO II 4-in-1",
+      "class": "fpv5",
+      "mass_g": 17.3,
+      "dimensions_mm": "45x41x7.3",
+      "price_krw_approx": null,
+      "notes": "Weight includes heatsink (17.3-17.5 g). Do not confuse with ULTRA Mini F55A PRO II (20x20, 11.6 g, 65 A burst).",
+      "sources": [
+        "https://www.getfpv.com/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc-w-bec.html",
+        "https://www.fpvfaster.com.au/products/t-motor-f55a-pro-ii-4in1-32bit-blheli32-esc",
+        "https://pyrodrone.com/products/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc"
+      ],
+      "type": "4in1",
+      "continuous_a": 55,
+      "burst_a": 75,
+      "cell_range": [
+        3,
+        6
+      ],
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware": "BLHeli_32 (AM32 variant also sold)",
+      "has_current_sensor": null,
+      "bec_outputs": [
+        {
+          "v": 10,
+          "a": 2
+        }
+      ]
+    },
+    {
+      "id": "esc-iflight-blitz-e55-4in1",
+      "category": "esc",
+      "brand": "iFlight",
+      "model": "BLITZ E55 4-in-1",
+      "class": "fpv5",
+      "mass_g": 15.3,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "MCU G071, no BEC (FC needs its own 5 V). iFlight advises an extra capacitor on 7-10\" builds.",
+      "sources": [
+        "https://shop.iflight.com/BLITZ-E55-4-IN-1-2-6S-ESC-Pro1694",
+        "https://iflight-rc.eu/en/products/blitz-e55-4in1-esc"
+      ],
+      "type": "4in1",
+      "continuous_a": 55,
+      "burst_a": 65,
+      "cell_range": [
+        2,
+        6
+      ],
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware": "BLHeli_32 (target IFLIGHT_BLITZ_G2)",
+      "has_current_sensor": true,
+      "bec_outputs": null
+    },
+    {
+      "id": "esc-holybro-tekko32-f4-50a-4in1",
+      "category": "esc",
+      "brand": "Holybro",
+      "model": "Tekko32 F4 4in1 50A",
+      "class": "fpv5",
+      "mass_g": 13.8,
+      "dimensions_mm": "48x37x6",
+      "price_krw_approx": null,
+      "notes": "M4 holes with M3 grommets; DShot150-1200. Current-sensor scale differs by hardware revision (168 vs 120) - calibrate.",
+      "sources": [
+        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/Holybro_Tekko32_F4_4in1_50A_ESC_spec_7f900ab6-7c29-483f-86a9-260c69b669fd.pdf",
+        "https://www.getfpv.com/electronics/electronic-speed-controllers-esc/holybro-tekko32-50a-4-6s-am32-4-in-1-esc-30-5x30-5-f4-mcu.html",
+        "https://openelab.io/products/holybro-tekko32-f4-50a"
+      ],
+      "type": "4in1",
+      "continuous_a": 50,
+      "burst_a": 60,
+      "cell_range": [
+        4,
+        6
+      ],
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware": "AM32 (SKU 31102; older BLHeli_32 SKU 17520 discontinued)",
+      "has_current_sensor": true,
+      "bec_outputs": null
+    },
+    {
+      "id": "fc-speedybee-f405-v4",
+      "category": "flight_controller",
+      "brand": "SpeedyBee",
+      "model": "F405 V4 (30x30)",
+      "class": "fpv5",
+      "mass_g": 10.5,
+      "dimensions_mm": "41.6x39.4x7.8",
+      "price_krw_approx": null,
+      "notes": "Analog OSD chip AT7456E. Also has 3.3 V and 4.5 V rails. ArduPilot docs cover SpeedyBee F4 V3/V4.",
+      "sources": [
+        "https://betaflight.com/docs/wiki/boards/current/SPEEDYBEEF405V4",
+        "https://oscarliang.com/speedybee-f405-v4/",
+        "https://www.getfpv.com/discontinued/speedybee-f405-v4-flight-controller-30x30.html",
+        "https://www.racedayquads.com/products/speedybee-f405-v4-3-6s-30x30-flight-controller",
+        "https://ardupilot.org/plane/docs/common-speedybeef4-v3.html"
+      ],
+      "mcu": "STM32F405",
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware_support": [
+        "Betaflight",
+        "INAV",
+        "ArduPilot"
+      ],
+      "input_voltage_range": "3-6S",
+      "bec_outputs": [
+        {
+          "v": 5,
+          "a": 3
+        },
+        {
+          "v": 9,
+          "a": 3
+        }
+      ],
+      "uarts": null,
+      "gyro": "ICM42688P",
+      "has_baro": true,
+      "has_osd": true
+    },
+    {
+      "id": "fc-holybro-kakute-h7-v2",
+      "category": "flight_controller",
+      "brand": "Holybro",
+      "model": "Kakute H7 V2",
+      "class": "fpv5",
+      "mass_g": 8,
+      "dimensions_mm": "35x35",
+      "price_krw_approx": null,
+      "notes": "Baro BMP280, OSD AT7456E, 128 MB logging flash, no compass. M4 holes with M3 grommets.",
+      "sources": [
+        "https://docs.px4.io/main/en/flight_controller/kakuteh7v2.html",
+        "https://ardupilot.org/copter/docs/common-holybro-kakuteh7-v2.html"
+      ],
+      "mcu": "STM32H743 (480 MHz)",
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware_support": [
+        "ArduPilot",
+        "PX4"
+      ],
+      "input_voltage_range": "2-8S",
+      "bec_outputs": [
+        {
+          "v": 5,
+          "a": 2
+        },
+        {
+          "v": 9,
+          "a": 1.5
+        }
+      ],
+      "uarts": 6,
+      "gyro": "BMI270",
+      "has_baro": true,
+      "has_osd": true
+    },
+    {
+      "id": "fc-matek-h743-slim-v3",
+      "category": "flight_controller",
+      "brand": "Matek",
+      "model": "H743-SLIM V3",
+      "class": "fpv5",
+      "mass_g": 7,
+      "dimensions_mm": "36x36x5",
+      "price_krw_approx": null,
+      "notes": "Baro DPS310, OSD AT7456E, 1x CAN, 2x I2C, 13 PWM outputs. Marked EOL by Matek (replaced by V4).",
+      "sources": [
+        "https://www.mateksys.com/?p=7837",
+        "https://www.getfpv.com/mateksys-h743-slim-v3-flight-controller.html"
+      ],
+      "mcu": "STM32H743VIH6 (480 MHz)",
+      "mount_pattern_mm": "30.5x30.5",
+      "firmware_support": [
+        "Betaflight",
+        "INAV",
+        "ArduPilot"
+      ],
+      "input_voltage_range": null,
+      "bec_outputs": [
+        {
+          "v": 5,
+          "a": null
+        }
+      ],
+      "uarts": 7,
+      "gyro": "ICM42688P + ICM42605",
+      "has_baro": true,
+      "has_osd": true,
+      "also_fits": [
+        "mid"
+      ]
+    },
+    {
+      "id": "batt-tattu-rline-v5-1200-6s",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "R-Line V5.0 1200mAh 6S 150C",
+      "class": "fpv5",
+      "mass_g": 197,
+      "dimensions_mm": "78x40x34",
+      "price_krw_approx": null,
+      "notes": "Balance plug JST-XHR. Mass +/-20 g.",
+      "sources": [
+        "https://www.getfpv.com/tattu-r-line-version-5-0-1200mah-6s1p-150c-lipo-battery.html",
+        "https://www.progressiverc.com/products/tattu-r-line-v5-6s-1200mah-150c",
+        "https://rotorvillage.ca/tattu-r-line-v5-0-1200mah-6s-150c-lipo-xt60/"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 6,
+      "capacity_mah": 1200,
+      "c_rating_continuous": 150,
+      "c_rating_burst": 260,
+      "connector": "XT60",
+      "energy_wh": 26.64
+    },
+    {
+      "id": "batt-cnhl-black-1100-6s-100c",
+      "category": "battery",
+      "brand": "CNHL",
+      "model": "Black Series 1100mAh 6S 100C",
+      "class": "fpv5",
+      "mass_g": 211,
+      "dimensions_mm": "75x39.5x35",
+      "price_krw_approx": null,
+      "notes": "Mass includes wire and connector. A newer V2 is sold as 130C.",
+      "sources": [
+        "https://www.racedayquads.com/products/cnhl-black-series-22-2v-6s-1100mah-100c-lipo-battery-xt60",
+        "https://chinahobbyline.com/shop/detail/277"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 6,
+      "capacity_mah": 1100,
+      "c_rating_continuous": 100,
+      "c_rating_burst": 200,
+      "connector": "XT60",
+      "energy_wh": 24.42
+    },
+    {
+      "id": "batt-tattu-rline-v3-1550-4s",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "R-Line V3.0 1550mAh 4S 120C",
+      "class": "fpv5",
+      "mass_g": 177,
+      "dimensions_mm": "77x38.5x32.5",
+      "price_krw_approx": null,
+      "notes": "For 4S 5-inch builds (use a 4S-wind motor, e.g. 2400-2750KV). V4 version is rated 130C.",
+      "sources": [
+        "https://www.progressiverc.com/tattu-r-line-v3-4s-1550mah-120c.html",
+        "https://www.racedayquads.com/products/tattu-r-line-version-3-0-1550mah-14-8v-120c-4s1p-lipo-battery-pack-with-xt60-plug"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 4,
+      "capacity_mah": 1550,
+      "c_rating_continuous": 120,
+      "c_rating_burst": null,
+      "connector": "XT60",
+      "energy_wh": 22.94
+    },
+    {
+      "id": "gps-matek-m10q-5883",
+      "category": "gps",
+      "brand": "Matek",
+      "model": "M10Q-5883",
+      "class": "fpv5",
+      "mass_g": 8,
+      "dimensions_mm": "20x20x12.4",
+      "price_krw_approx": null,
+      "notes": "Patch antenna 15x15x4 mm. Reported EOL by Matek.",
+      "sources": [
+        "https://openelab.io/products/matek-m10q-5883-gps-compass",
+        "https://www.racedayquads.com/products/matek-m10q-5883-gnss-compass"
+      ],
+      "chipset": "u-blox SAM-M10Q",
+      "constellations": [
+        "GPS",
+        "GLONASS",
+        "Galileo",
+        "BeiDou",
+        "QZSS",
+        "SBAS"
+      ],
+      "has_compass": true,
+      "interface": "UART (GNSS) + I2C (compass QMC5883L)",
+      "connector": null,
+      "also_fits": [
+        "mid"
+      ]
+    },
+    {
+      "id": "fpvcam-caddx-ratel-2",
+      "category": "fpv_camera",
+      "brand": "Caddx",
+      "model": "Ratel 2 (1/1.8\" 1200TVL)",
+      "class": "fpv5",
+      "mass_g": 5.9,
+      "dimensions_mm": "19x19x20",
+      "price_krw_approx": null,
+      "notes": "2.1 mm lens, FOV 165 deg, NTSC/PAL 16:9/4:3. Baby Ratel 2 is a different, smaller camera.",
+      "sources": [
+        "https://www.getfpv.com/caddx-ratel-2-micro-starlight-1200tvl-low-latency-fpv-camera.html",
+        "https://www.readymaderc.com/products/details/86888-caddx-ratel-2-starlight-analog-camera-black-with-2-1-lens"
+      ],
+      "system": "analog",
+      "power_v_range": [
+        5,
+        40
+      ],
+      "power_w": null,
+      "latency_ms": 8,
+      "resolution": "1200TVL"
+    },
+    {
+      "id": "fpvcam-runcam-phoenix-2",
+      "category": "fpv_camera",
+      "brand": "RunCam",
+      "model": "Phoenix 2 (1000TVL)",
+      "class": "fpv5",
+      "mass_g": 9,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "1/2\" CMOS, 2.1 mm lens, FOV 155 deg. Current 200 mA @5 V / 85 mA @12 V. Latency stated as <25 ms.",
+      "sources": [
+        "https://oscarliang.com/runcam-phoenix-2",
+        "https://www.racedayquads.com/products/runcam-phoenix-2-1000tvl-16-9-4-3-ntsc-pal-cmos-micro-fpv-camera"
+      ],
+      "system": "analog",
+      "power_v_range": [
+        5,
+        36
+      ],
+      "power_w": 1.0,
+      "latency_ms": 25,
+      "resolution": "1000TVL"
+    },
+    {
+      "id": "vtx-dji-o3-air-unit",
+      "category": "vtx",
+      "brand": "DJI",
+      "model": "O3 Air Unit",
+      "class": "fpv5",
+      "mass_g": 36.4,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Includes camera module (air unit alone ~28 g). EIRP: FCC <33 dBm, CE <14 dBm, SRRC <30 dBm. Range 10 km FCC. Records 4K onboard.",
+      "sources": [
+        "https://www.dji.com/o3-air-unit/info",
+        "https://store.dji.com/product/dji-o3-air-unit",
+        "https://www.getfpv.com/fpv/video-transmitters/dji-o3-air-unit.html"
+      ],
+      "system": "DJI O3",
+      "power_v_range": [
+        7.4,
+        26.4
+      ],
+      "power_w": null,
+      "output_mw": null,
+      "latency_ms": 30
+    },
+    {
+      "id": "vtx-dji-o4-air-unit-pro",
+      "category": "vtx",
+      "brand": "DJI",
+      "model": "O4 Air Unit Pro",
+      "class": "fpv5",
+      "mass_g": 32,
+      "dimensions_mm": "33.5x33.5x13 (TX module); camera 25.55x20x23.3",
+      "price_krw_approx": null,
+      "notes": "Mass ~32 g with camera (~15.6 g without) plus ~2.1 g per antenna (dual antennas). 1/1.3\" sensor, 4K/120fps recording. 15 ms latency with Goggles 3 racing mode. Range 15 km FCC.",
+      "sources": [
+        "https://www.dji.com/o4-air-unit/specs",
+        "https://store.dji.com/product/dji-o4-air-unit-pro?vid=180741",
+        "https://cliftoncameras.co.uk/uploads/specifications/DJI%20O4%20Air%20Unit%20Pro%20Specifications.pdf"
+      ],
+      "system": "DJI O4",
+      "power_v_range": null,
+      "power_w": null,
+      "output_mw": null,
+      "latency_ms": 15
+    },
+    {
+      "id": "vtx-walksnail-avatar-hd-pro-kit",
+      "category": "vtx",
+      "brand": "Walksnail (Caddx)",
+      "model": "Avatar HD Pro Kit (dual antenna)",
+      "class": "fpv5",
+      "mass_g": 15.4,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Average latency 22 ms. 2-6S direct. 32 GB onboard recording, gyro for Gyroflow.",
+      "sources": [
+        "https://www.caddxfpv.com/products/walksnail-avatar-hd-pro-kit-dual-antenna",
+        "https://www.getfpv.com/walksnail-avatar-hd-pro-kit-32gb-w-gyro.html"
+      ],
+      "system": "Walksnail Avatar",
+      "power_v_range": [
+        6,
+        25.2
+      ],
+      "power_w": null,
+      "output_mw": null,
+      "latency_ms": 22
+    },
+    {
+      "id": "vtx-tbs-unify-pro32-hv",
+      "category": "vtx",
+      "brand": "TBS",
+      "model": "Unify Pro32 HV (MMCX)",
+      "class": "fpv5",
+      "mass_g": 8.7,
+      "dimensions_mm": "37x25x5.8",
+      "price_krw_approx": null,
+      "notes": "MMCX antenna. Mount pressed against carbon for heat transfer. Manual: 2-6S, 6-36 V.",
+      "sources": [
+        "https://www.progressiverc.com/media/tbs-unify-pro32-manual.pdf",
+        "https://team-blacksheep.com/products/prod:unifypro32_hv",
+        "https://www.getfpv.com/fpv/video-transmitters/tbs-unify-pro32-5-8ghz-video-transmitter.html"
+      ],
+      "system": "analog 5.8 GHz",
+      "power_v_range": [
+        6,
+        36
+      ],
+      "power_w": null,
+      "output_mw": [
+        25,
+        100,
+        400,
+        1000
+      ],
+      "latency_ms": null
+    },
+    {
+      "id": "rx-radiomaster-rp1-v2",
+      "category": "receiver",
+      "brand": "RadioMaster",
+      "model": "RP1 V2 ELRS 2.4 GHz Nano",
+      "class": "fpv5",
+      "mass_g": 2.2,
+      "dimensions_mm": "13x11x3",
+      "price_krw_approx": null,
+      "notes": "Up to 500 Hz packet rate. Mass includes antenna.",
+      "sources": [
+        "https://cdn.shopify.com/s/files/1/0609/8324/7079/files/RP1_User_Manual.pdf",
+        "https://www.racedayquads.com/products/radiomaster-rp1-v2-2-4ghz-elrs-nano-receiver",
+        "https://amainhobbies.com/radiomaster-rp1-v2-expresslrs-elrs-2.4ghz-nano-receiver-rm-hp0157.rx-rp1-v2/p1587084"
+      ],
+      "protocol": "ExpressLRS (CRSF)",
+      "frequency": "2.4 GHz",
+      "power_v": 5,
+      "telemetry_mw": 10
+    },
+    {
+      "id": "rx-betafpv-elrs-nano",
+      "category": "receiver",
+      "brand": "BETAFPV",
+      "model": "ELRS Nano Receiver 2.4G",
+      "class": "fpv5",
+      "mass_g": 0.7,
+      "dimensions_mm": "12x19",
+      "price_krw_approx": null,
+      "notes": "Mass is receiver only (no antenna). U.FL antenna connector.",
+      "sources": [
+        "https://betafpv.com/products/elrs-nano-receiver"
+      ],
+      "protocol": "ExpressLRS (CRSF)",
+      "frequency": "2.4 GHz",
+      "power_v": 5,
+      "telemetry_mw": 100
+    },
+    {
+      "id": "rx-tbs-crossfire-nano",
+      "category": "receiver",
+      "brand": "TBS",
+      "model": "Crossfire Nano RX",
+      "class": "fpv5",
+      "mass_g": 0.5,
+      "dimensions_mm": "11x18",
+      "price_krw_approx": null,
+      "notes": "Long-range 900 MHz link.",
+      "sources": [
+        "https://team-blacksheep.com/products/prod:crossfire_nano_rx",
+        "https://betafpv.com/products/tbs-crossfire-nano-receiver"
+      ],
+      "protocol": "TBS Crossfire (CRSF)",
+      "frequency": "868/915 MHz",
+      "power_v": [
+        3.3,
+        8.4
+      ],
+      "telemetry_mw": null,
+      "also_fits": [
+        "mid"
+      ]
+    },
+    {
+      "id": "frame-holybro-x500-v2",
+      "category": "frame",
+      "brand": "Holybro",
+      "model": "X500 V2",
+      "class": "mid",
+      "mass_g": 610,
+      "dimensions_mm": "body plates 144x144x2; landing gear height 215",
+      "price_krw_approx": null,
+      "notes": "arm_thickness_mm is the 16 mm tube diameter. Holybro: ~18 min hover with 4S 5000 mAh, no payload. Recommended battery 4S 3000-5000 mAh 20C+ XT60. Kit motor: Holybro 2216 KV920 + 1045 props + 20A ESCs.",
+      "sources": [
+        "https://holybro.com/products/x500-v2-kits",
+        "https://www.getfpv.com/holybro-x500-v2-frame-kit.html",
+        "https://docs.px4.io/v1.15/en/frames_multicopter/holybro_x500V2_pixhawk5x"
+      ],
+      "wheelbase_mm": 500,
+      "max_prop_in": 10,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": [
+        "16x16",
+        "19x19"
+      ],
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": 16,
+      "material": "carbon fiber (twill plates, 16 mm CF tube arms)",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-holybro-s500-v2",
+      "category": "frame",
+      "brand": "Holybro",
+      "model": "S500 V2",
+      "class": "mid",
+      "mass_g": 782,
+      "dimensions_mm": "383x385x240",
+      "price_krw_approx": null,
+      "notes": "782 g is the ARF kit weight (retailer). V2 uses 10\" (1045) props; motors listed as 2216 KV880 (PX4 docs) or KV920 (Holybro store).",
+      "sources": [
+        "https://holybro.com/products/s500-v2-development-kit",
+        "https://docs.px4.io/v1.14/en/frames_multicopter/holybro_s500_v2_pixhawk4.html",
+        "https://www.mybotshop.de/Holybro-S500-V2-Kit-ARF_3"
+      ],
+      "wheelbase_mm": 480,
+      "max_prop_in": 10,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": "high-strength plastic arms, mixed-material plates",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-holybro-x650",
+      "category": "frame",
+      "brand": "Holybro",
+      "model": "X650 (V2) frame",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": "plates 160x160x2",
+      "price_krw_approx": null,
+      "notes": "Dev kit uses T-Motor MN4014 KV330 + Gemfan 1555 CF props + Tekko32 F4 45A ESCs. Payload 4.3 kg w/o battery, 3.5 kg with 5200 mAh, 3.1 kg with 10000 mAh. Recommended 6S 5000-12000 mAh.",
+      "sources": [
+        "https://docs.holybro.com/drone-development-kit/x650-development-kit/overview",
+        "https://rcdrone.top/products/holybro-x650-development-drone-kit",
+        "https://www.unmannedtechshop.co.uk/products/holybro-x650-v2-quadcopter-frame-kit"
+      ],
+      "wheelbase_mm": 650,
+      "max_prop_in": 15,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": [
+        "16-25 (slotted range)"
+      ],
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": "carbon fiber, folding arms",
+      "max_takeoff_g": 6300
+    },
+    {
+      "id": "frame-tarot-650-sport",
+      "category": "frame",
+      "brand": "Tarot",
+      "model": "650 Sport (TL65S01)",
+      "class": "mid",
+      "mass_g": 750,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Includes motorized retractable landing gear (TL8X002 controller). Suggested 4-6S 4000-5000 mAh, 20-40 A ESCs.",
+      "sources": [
+        "https://readymaderc.com/products/details/86704-tarot-tl65s01-650-sport-carbon-quad-frame-w-retracting-gear",
+        "https://rcdrone.top/fa/products/tarot-650-sport-quadcopter-frame-tl65s01-fa"
+      ],
+      "wheelbase_mm": 600,
+      "max_prop_in": null,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": "carbon fiber, folding arms",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-tarot-ironman-650",
+      "category": "frame",
+      "brand": "Tarot",
+      "model": "Iron Man 650 (TL65B01)",
+      "class": "mid",
+      "mass_g": 476,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Folding arms. A retailer lists 10-11\" carbon props as the prop range, which looks low for 650 mm; verify.",
+      "sources": [
+        "https://hobbyking.com/en_us/tarot-fy650-iron-man-650-quad-copter-carbon-kit-tl65b01.html",
+        "https://www.desertcart.tw/products/13568898-tarot-650.md"
+      ],
+      "wheelbase_mm": 650,
+      "max_prop_in": null,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": "3K hollow twill carbon fiber",
+      "max_takeoff_g": null
+    },
+    {
+      "id": "frame-dji-f450",
+      "category": "frame",
+      "brand": "DJI",
+      "model": "Flame Wheel F450",
+      "class": "mid",
+      "mass_g": 282,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Recommended takeoff weight 800-1600 g. Props 10x4 or 8x4.5; motors 22x12/22x15 stator class. Discontinued (clones widely sold).",
+      "sources": [
+        "https://www.bhphotovideo.com/c/product/1272299-REG/dji_cp_fq_000002_f450_arf_kit_with.html",
+        "https://www.getfpv.com/discontinued/dji-flamewheel-f450-basic-kit.html",
+        "https://www.amainhobbies.com/dji-flame-wheel-f450-arf-quadcopter-drone-kit-dji-fw450/p235232"
+      ],
+      "wheelbase_mm": 450,
+      "max_prop_in": 10,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": null,
+      "max_takeoff_g": 1600
+    },
+    {
+      "id": "motor-tmotor-air2216-ii-kv920",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "AIR2216 II KV920 (Air Gear 450 II)",
+      "class": "mid",
+      "mass_g": 64,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Max current 17 A / max power 272 W are 180 s ratings; rated voltage 4S; idle current at 10 V; Ri 115+/-10 mOhm. Sold as Air Gear 450 II combo (motor + AIR 20A ESC + T1045 prop). Drop-in 2216/920KV class for X500/S500/F450.",
+      "sources": [
+        "https://store.tmotor.com/goods.php?id=1220",
+        "https://www.ligpower.com/cn/product/air-gear-450II-combo-set.html",
+        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-266/pdf/ligpower_airgear_450ii_combo_set_multi_rotor_uav_p_datasheet.pdf",
+        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
+      ],
+      "stator": "2216",
+      "kv": 920,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        4,
+        4
+      ],
+      "max_current_a": 17,
+      "max_power_w": 272,
+      "internal_resistance_mohm": 115,
+      "no_load_current_a": 0.8,
+      "max_thrust_g": 1332,
+      "thrust_table": [
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 30,
+          "thrust_g": 210,
+          "current_a": 1.44,
+          "rpm": 4042,
+          "power_w": 23
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 35,
+          "thrust_g": 259,
+          "current_a": 1.87,
+          "rpm": 4469,
+          "power_w": 30
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 40,
+          "thrust_g": 309,
+          "current_a": 2.29,
+          "rpm": 4855,
+          "power_w": 37
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 50,
+          "thrust_g": 447,
+          "current_a": 3.6,
+          "rpm": null,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 100,
+          "thrust_g": 1332,
+          "current_a": 16.37,
+          "rpm": 9857,
+          "power_w": 260
+        }
+      ]
+    },
+    {
+      "id": "motor-holybro-2216-kv920",
+      "category": "motor",
+      "brand": "Holybro",
+      "model": "2216 KV920 (X500 V2 / S500 V2 kit motor)",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Holybro does not publish electrical specs or a thrust table (retailer states 'Holybro don't provide that information'). Rated for 1.5-2 kg quadcopters. Pre-soldered MR30. For simulation, the T-Motor AIR2216 II KV920 table is the closest published equivalent (not the same motor).",
+      "sources": [
+        "https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw/",
+        "https://holybro.com/products/x500-v2-kits"
+      ],
+      "stator": "2216",
+      "kv": 920,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        3,
+        4
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": null,
+      "thrust_table": []
+    },
+    {
+      "id": "motor-tmotor-mn3508-kv380",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "MN3508 KV380",
+      "class": "mid",
+      "mass_g": 103,
+      "dimensions_mm": "41.8 dia x 26.5",
+      "price_krw_approx": null,
+      "notes": "12N14P, mass 103 g incl. cable (82 g without). Idle current at 10 V. 6S table at 22.2 V; T-Motor page also has a 14.8 V block (not reproduced). Typical for 650-class 6S quads with 15\" props.",
+      "sources": [
+        "https://store.tmotor.com/product/mn3508-motor-navigator-type.html",
+        "https://store.tmotor.com/goods.php?id=354",
+        "https://zbotic.in/product/t-motor-mn3508-kv380-brushless-motor-for-drone/",
+        "https://rcdrone.top/products/t-motor-mn3508-kv380-kv580-kv7"
+      ],
+      "stator": "3508",
+      "kv": 380,
+      "mount_pattern_mm": "25x25 (4-M3)",
+      "shaft_mm": 4,
+      "cell_range": [
+        3,
+        6
+      ],
+      "max_current_a": 14,
+      "max_power_w": null,
+      "internal_resistance_mohm": 205,
+      "no_load_current_a": 0.4,
+      "max_thrust_g": 1880,
+      "thrust_table": [
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 50,
+          "thrust_g": 820,
+          "current_a": 3.6,
+          "rpm": 3900,
+          "power_w": 79.92
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 65,
+          "thrust_g": 1200,
+          "current_a": 6.1,
+          "rpm": 4800,
+          "power_w": 135.42
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 75,
+          "thrust_g": 1500,
+          "current_a": 9.5,
+          "rpm": 5300,
+          "power_w": 210.9
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 85,
+          "thrust_g": 1700,
+          "current_a": 11.3,
+          "rpm": 5700,
+          "power_w": 250.86
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 100,
+          "thrust_g": 1880,
+          "current_a": 13.3,
+          "rpm": 5900,
+          "power_w": 295.26
+        }
+      ]
+    },
+    {
+      "id": "motor-tmotor-mn4014-kv330",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "MN4014 KV330",
+      "class": "mid",
+      "mass_g": 171,
+      "dimensions_mm": "44.7 dia x 34.5",
+      "price_krw_approx": null,
+      "notes": "18N24P, stator 40x14 mm. Test report MN.00026. Holybro X650 kit motor. T-Motor recommends P17x5.8 prop (max thrust 2.6 kg quoted with it; another listing says 3.3 kg).",
+      "sources": [
+        "https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html",
+        "https://www.ligpower.com/jp/product/mn4014-kv330-motor-navigator-type.html",
+        "https://www.flyingtech.co.uk/product/t-motor-mn4014-330kv-brushless-motor-for-holybro-x650-cw-ccw"
+      ],
+      "stator": "4014",
+      "kv": 330,
+      "mount_pattern_mm": null,
+      "shaft_mm": 4,
+      "cell_range": null,
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": 85,
+      "no_load_current_a": null,
+      "max_thrust_g": null,
+      "thrust_table": [
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 50,
+          "thrust_g": 830,
+          "current_a": 3.6,
+          "rpm": 3900,
+          "power_w": 79.92
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 65,
+          "thrust_g": 1150,
+          "current_a": 5.9,
+          "rpm": 4600,
+          "power_w": 130.98
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 75,
+          "thrust_g": 1430,
+          "current_a": 7.8,
+          "rpm": 5100,
+          "power_w": 173.16
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 85,
+          "thrust_g": 1690,
+          "current_a": 10.1,
+          "rpm": 5600,
+          "power_w": 224.22
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 100,
+          "thrust_g": 1920,
+          "current_a": 11.9,
+          "rpm": 6000,
+          "power_w": 264.18
+        }
+      ]
+    },
+    {
+      "id": "prop-holybro-1045",
+      "category": "propeller",
+      "brand": "Holybro",
+      "model": "1045 propeller (X500/S500)",
+      "class": "mid",
+      "mass_g": 12,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Sold as 2 CW + 2 CCW.",
+      "sources": [
+        "https://www.readymaderc.com/products/details/87244-holybro-1045-propeller-set-2cw-2ccw-x500-s500-spare-parts",
+        "https://www.unmannedtechshop.co.uk/products/holybro-1045-propeller-set-for-s500-x500-pack-of-4"
+      ],
+      "diameter_in": 10,
+      "pitch_in": 4.5,
+      "blades": 2,
+      "hub": null,
+      "material": "ABS plastic",
+      "recommended_motors": [
+        "motor-holybro-2216-kv920"
+      ]
+    },
+    {
+      "id": "prop-tmotor-t1045",
+      "category": "propeller",
+      "brand": "T-Motor",
+      "model": "T1045 (Air Gear 450 II)",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Thrust limit 1.2 kg; optimum 6000-7000 rpm (T-Motor).",
+      "sources": [
+        "https://store.tmotor.com/goods.php?id=1220"
+      ],
+      "diameter_in": 10,
+      "pitch_in": 4.5,
+      "blades": 2,
+      "hub": null,
+      "material": null,
+      "recommended_motors": [
+        "motor-tmotor-air2216-ii-kv920"
+      ]
+    },
+    {
+      "id": "prop-tmotor-15x5-cf",
+      "category": "propeller",
+      "brand": "T-Motor",
+      "model": "15x5 CF (P15x5 polished)",
+      "class": "mid",
+      "mass_g": 21,
+      "dimensions_mm": "381 dia",
+      "price_krw_approx": null,
+      "notes": "Mass per blade 21+/-1.5 g (official). Thrust limit 6 kg. Used in MN3508/MN4014 test tables.",
+      "sources": [
+        "https://store.tmotor.com/goods.php?id=381",
+        "https://uk.robotshop.com/products/t-motor-15-5-carbon-fiber-propeller-pair"
+      ],
+      "diameter_in": 15,
+      "pitch_in": 5,
+      "blades": 2,
+      "hub": "T-Motor CF prop hub (fits MN-series)",
+      "material": "carbon fiber + epoxy",
+      "recommended_motors": [
+        "motor-tmotor-mn3508-kv380",
+        "motor-tmotor-mn4014-kv330"
+      ]
+    },
+    {
+      "id": "esc-hobbywing-xrotor-40a",
+      "category": "esc",
+      "brand": "Hobbywing",
+      "model": "XRotor 40A (APAC)",
+      "class": "mid",
+      "mass_g": 26,
+      "dimensions_mm": "68x25x8.7",
+      "price_krw_approx": null,
+      "notes": "No BEC. Burst 60 A for 10 s.",
+      "sources": [
+        "https://hobbywing.com/en/products/xrotor-40a122",
+        "https://rcdrone.top/products/hobbywing-xrotor-40a-esc",
+        "https://www.readymaderc.com/products/details/85497-hobbywing-xrotor-40a-2-6s-opto-esc-for-multirotor"
+      ],
+      "type": "single",
+      "continuous_a": 40,
+      "burst_a": 60,
+      "cell_range": [
+        2,
+        6
+      ],
+      "mount_pattern_mm": null,
+      "firmware": "Hobbywing proprietary (multirotor)",
+      "has_current_sensor": false,
+      "bec_outputs": null
+    },
+    {
+      "id": "esc-tmotor-air-40a",
+      "category": "esc",
+      "brand": "T-Motor",
+      "model": "AIR 40A",
+      "class": "mid",
+      "mass_g": 26,
+      "dimensions_mm": "68x25x8.7",
+      "price_krw_approx": null,
+      "notes": "No BEC; throttle signal up to 621 Hz; 60 A burst for 10 s. Matches MN3508/2216-class motors.",
+      "sources": [
+        "https://uk.robotshop.com/products/t-motor-40a-air-multirotor-esc",
+        "https://store.tmotor.com/goods.php?id=368"
+      ],
+      "type": "single",
+      "continuous_a": 40,
+      "burst_a": 60,
+      "cell_range": [
+        2,
+        6
+      ],
+      "mount_pattern_mm": null,
+      "firmware": "T-Motor proprietary",
+      "has_current_sensor": false,
+      "bec_outputs": null
+    },
+    {
+      "id": "esc-tmotor-flame-60a-12s",
+      "category": "esc",
+      "brand": "T-Motor",
+      "model": "FLAME 60A 12S (V2)",
+      "class": "mid",
+      "mass_g": 73.5,
+      "dimensions_mm": "66.5x38.5x17.7",
+      "price_krw_approx": null,
+      "notes": "Waterproof heavy-lift ESC, no BEC. Burst 80 A for 10 s. Also rebadged as LIGPOWER FLAME 60A.",
+      "sources": [
+        "https://store.tmotor.com/product/flame-60a-12s-V2-esc.html",
+        "https://www.worldronemarket.com/product/t-motor-flame-60a-12s/",
+        "https://upgraderc.com/products/flame-60a-hv-12s-waterproof-esc"
+      ],
+      "type": "single",
+      "continuous_a": 60,
+      "burst_a": 80,
+      "cell_range": [
+        6,
+        12
+      ],
+      "mount_pattern_mm": null,
+      "firmware": "T-Motor proprietary",
+      "has_current_sensor": false,
+      "bec_outputs": null,
+      "also_fits": [
+        "agri"
+      ]
+    },
+    {
+      "id": "esc-holybro-blheli-s-20a",
+      "category": "esc",
+      "brand": "Holybro",
+      "model": "BLHeli_S 20A (X500 V2 kit ESC)",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Slim enough to fit in 16 mm arm tubes; pre-wired for X500. Holybro publishes no further specs.",
+      "sources": [
+        "https://www.flyingtech.co.uk/product/holybro-blheli-s-esc-20a-2-4s-speed-controller/"
+      ],
+      "type": "single",
+      "continuous_a": 20,
+      "burst_a": null,
+      "cell_range": [
+        2,
+        4
+      ],
+      "mount_pattern_mm": null,
+      "firmware": "BLHeli_S",
+      "has_current_sensor": false,
+      "bec_outputs": null
+    },
+    {
+      "id": "fc-holybro-pixhawk-6c",
+      "category": "flight_controller",
+      "brand": "Holybro",
+      "model": "Pixhawk 6C",
+      "class": "mid",
+      "mass_g": 59.3,
+      "dimensions_mm": "84.8x44x12.4",
+      "price_krw_approx": null,
+      "notes": "Mass 59.3 g aluminium case / 34.6 g plastic case. Baro MS5611, mag IST8310. 16 PWM, 2 CAN. Powered via PM02/PM06-class module, not from battery directly.",
+      "sources": [
+        "https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification",
+        "https://docs.px4.io/v1.16/en/flight_controller/pixhawk6c.html"
+      ],
+      "mcu": "STM32H743 (480 MHz) + STM32F103 IO",
+      "mount_pattern_mm": null,
+      "firmware_support": [
+        "PX4",
+        "ArduPilot"
+      ],
+      "input_voltage_range": "4.9-5.5 V (POWER1/2 from power module)",
+      "bec_outputs": null,
+      "uarts": 5,
+      "gyro": "ICM-42688-P + BMI088 (newer rev: DSK320X + BMI423)",
+      "has_baro": true,
+      "has_osd": false
+    },
+    {
+      "id": "fc-holybro-pixhawk-6x",
+      "category": "flight_controller",
+      "brand": "Holybro",
+      "model": "Pixhawk 6X (Rev 8, standard baseboard)",
+      "class": "mid",
+      "mass_g": 74,
+      "dimensions_mm": "FC module 38.8x31.8x14.6; baseboard 52.4x103.4x16.7",
+      "price_krw_approx": null,
+      "notes": "Baro ICP20100 + BMP388, mag BMM150. Digital I2C battery monitoring (use PM02D-class); analog battery monitoring not supported. FC module 23 g + standard baseboard 51 g (mini baseboard 26.5 g).",
+      "sources": [
+        "https://docs.px4.io/v1.16/en/flight_controller/pixhawk6x",
+        "https://docs.px4.io/v1.14/en/flight_controller/pixhawk6x.html"
+      ],
+      "mcu": null,
+      "mount_pattern_mm": null,
+      "firmware_support": [
+        "PX4",
+        "ArduPilot"
+      ],
+      "input_voltage_range": "4.1-5.7 V (POWER1/2)",
+      "bec_outputs": null,
+      "uarts": 5,
+      "gyro": "3x ICM-45686 (Rev 8)",
+      "has_baro": true,
+      "has_osd": false
+    },
+    {
+      "id": "fc-cubepilot-cube-orange-plus",
+      "category": "flight_controller",
+      "brand": "CubePilot",
+      "model": "Cube Orange+ (with carrier)",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": "Cube 38.25x38.25x22.3; carrier 94.5x44.3x17.3",
+      "price_krw_approx": null,
+      "notes": "2x MS5611 barometers; temperature-controlled, vibration-isolated IMU board. ADS-B carrier has uAvionix 1090 MHz ADS-B-In receiver.",
+      "sources": [
+        "https://docs.px4.io/v1.16/en/flight_controller/cubepilot_cube_orangeplus.html",
+        "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"
+      ],
+      "mcu": "STM32H757 (400 MHz) + STM32F103 failsafe",
+      "mount_pattern_mm": null,
+      "firmware_support": [
+        "ArduPilot",
+        "PX4"
+      ],
+      "input_voltage_range": "4.1-5.7 V",
+      "bec_outputs": null,
+      "uarts": null,
+      "gyro": "ICM42688P, ICM20948, ICM20649 (triple IMU)",
+      "has_baro": true,
+      "has_osd": false
+    },
+    {
+      "id": "batt-tattu-5200-4s-35c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "5200mAh 4S 35C (G-Tech) XT60",
+      "class": "mid",
+      "mass_g": 436.5,
+      "dimensions_mm": "133x45x33.5",
+      "price_krw_approx": null,
+      "notes": "X500 V2 / S500 / F450-class battery. Balance JST-XHR.",
+      "sources": [
+        "https://www.readymaderc.com/products/details/tattu-5200mah-4s1p-35c-xt60",
+        "https://www.grepow.com/uav-battery/tattu-g-tech-4s-5200mah-14-8v-35c-lipo-drone-battery.html",
+        "https://pyrodrone.com/collections/in-stock-items-only/products/tattu-5200mah-14-8v-35c-4s1p-lipo-battery-pack-with-xt60-plug-1"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 4,
+      "capacity_mah": 5200,
+      "c_rating_continuous": 35,
+      "c_rating_burst": 70,
+      "connector": "XT60",
+      "energy_wh": 76.96
+    },
+    {
+      "id": "batt-tattu-10000-6s-25c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "10000mAh 6S 25C",
+      "class": "mid",
+      "mass_g": 1400,
+      "dimensions_mm": "165x64x59",
+      "price_krw_approx": null,
+      "notes": "X650/Tarot 650-class battery. Tattu Plus smart variant (AS150+XT150) is ~1517 g, 186x70x63 mm.",
+      "sources": [
+        "https://robokits.co.in/batteries-chargers/tattu-battery/tattu-10000mah-6s-25c-22.2v-lipo-battery?cPath=&",
+        "https://www.gensace.de/tattu-plus-10000mah-22-2v-25c-6s1p-lipo-battery-pack-with-as150-xt150-plug.html"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 6,
+      "capacity_mah": 10000,
+      "c_rating_continuous": 25,
+      "c_rating_burst": null,
+      "connector": "XT90S / XT60 / AS150 / EC5 (SKU dependent)",
+      "energy_wh": 222.0
+    },
+    {
+      "id": "batt-tattu-plus-16000-6s-15c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "Plus 16000mAh 6S 15C (smart)",
+      "class": "mid",
+      "mass_g": 2063,
+      "dimensions_mm": "202x88x70",
+      "price_krw_approx": null,
+      "notes": "Long-endurance 650-class battery. XT90-S variant also sold.",
+      "sources": [
+        "https://www.getfpv.com/tattu-plus-16000mah-22-2v-15c-6s-lipo-smart-battery-pack.html",
+        "https://www.gensace.de/tattu-plus-16000mah-22-2v-15c-6s1p-lipo-battery-pack-with-as150-xt150-plug.html"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 6,
+      "capacity_mah": 16000,
+      "c_rating_continuous": 15,
+      "c_rating_burst": 30,
+      "connector": "AS150 + XT150",
+      "energy_wh": 355.2
+    },
+    {
+      "id": "gps-holybro-micro-m10",
+      "category": "gps",
+      "brand": "Holybro",
+      "model": "Micro M10 GPS (with case)",
+      "class": "mid",
+      "mass_g": 16,
+      "dimensions_mm": "34x28x11",
+      "price_krw_approx": null,
+      "notes": "Up to 4 concurrent GNSS. 14 g without case (32x26x9 mm). M9N version has the same size/mass.",
+      "sources": [
+        "https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/micro-m10-m9n-gps/overview",
+        "https://holybro.com/products/micro-m10-m9n-gps",
+        "https://www.readymaderc.com/products/details/87169-holybro-micro-m10-gps-ist8310"
+      ],
+      "chipset": "u-blox M10",
+      "constellations": [
+        "GPS",
+        "GLONASS",
+        "Galileo",
+        "BeiDou",
+        "QZSS",
+        "SBAS"
+      ],
+      "has_compass": true,
+      "interface": "UART + I2C (IST8310)",
+      "connector": "JST-GH 6-pin",
+      "also_fits": [
+        "fpv5"
+      ]
+    },
+    {
+      "id": "gps-holybro-m10-standard",
+      "category": "gps",
+      "brand": "Holybro",
+      "model": "M10 GPS (standard, 10-pin)",
+      "class": "mid",
+      "mass_g": 32,
+      "dimensions_mm": "50 dia x 14.4",
+      "price_krw_approx": null,
+      "notes": "Plugs straight into Pixhawk 6C/6X GPS1 port (includes safety switch/LED lines).",
+      "sources": [
+        "https://www.readymaderc.com/products/details/87167-holybro-m10-gps-with-standard-10-pin-connector-ist8308",
+        "https://openelab.io/products/holybro-gps-m10"
+      ],
+      "chipset": "u-blox M10",
+      "constellations": [
+        "GPS",
+        "GLONASS",
+        "Galileo",
+        "BeiDou"
+      ],
+      "has_compass": true,
+      "interface": "UART + I2C (IST8308)",
+      "connector": "JST-GH 10-pin (Pixhawk GPS1)"
+    },
+    {
+      "id": "gps-holybro-h-rtk-f9p-helical",
+      "category": "gps",
+      "brand": "Holybro",
+      "model": "H-RTK F9P Helical",
+      "class": "mid",
+      "mass_g": 49,
+      "dimensions_mm": "board 34.8x52.7x12.9; antenna 27.5 dia x 59",
+      "price_krw_approx": null,
+      "notes": "Helical antenna via SMA. Cold start <=25 s, hot start <=1 s. Needs RTK base/corrections for cm accuracy.",
+      "sources": [
+        "https://www.getfpv.com/electronics/autopilot-systems/holybro-h-rtk-f9p-helical.html",
+        "https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html",
+        "https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/standard-f9p-uart/specification-and-comparison"
+      ],
+      "chipset": "u-blox ZED-F9P (RTK)",
+      "constellations": [
+        "GPS",
+        "GLONASS",
+        "Galileo",
+        "BeiDou"
+      ],
+      "has_compass": true,
+      "interface": "UART + I2C (IST8310)",
+      "connector": null
+    },
+    {
+      "id": "gps-cubepilot-here3plus",
+      "category": "gps",
+      "brand": "CubePilot",
+      "model": "Here3+",
+      "class": "mid",
+      "mass_g": 51.8,
+      "dimensions_mm": "68x68x16",
+      "price_krw_approx": null,
+      "notes": "STM32H757 processor, ICM42688 IMU, RM3100 compass. 8 Hz update. Pairs with Cube Orange+.",
+      "sources": [
+        "https://www.getfpv.com/cubepilot-here3-can-gnss-gps-module-w-istand.html",
+        "https://uk.robotshop.com/products/cubepilot-here3-gps-module-istand"
+      ],
+      "chipset": "u-blox M8P (RTK-capable)",
+      "constellations": null,
+      "has_compass": true,
+      "interface": "DroneCAN (CAN)",
+      "connector": null
+    },
+    {
+      "id": "pm-holybro-pm02-v3",
+      "category": "bec_pdb",
+      "brand": "Holybro",
+      "model": "PM02 V3 (analog power module)",
+      "class": "mid",
+      "mass_g": 20,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Rated 60 A continuous, 120 A max (<60 s). Analog V/I sensing for 3.3 V ADC (Pixhawk 6C). Ships with 220 uF 63 V cap.",
+      "sources": [
+        "https://docs.px4.io/main/en/power_module/holybro_pm02.html"
+      ],
+      "input_voltage_range": "up to 12S",
+      "outputs": [
+        {
+          "v": 5.2,
+          "a": 3
+        }
+      ],
+      "has_current_sensor": true,
+      "max_current_a": 120
+    },
+    {
+      "id": "pm-holybro-pm06-v2",
+      "category": "bec_pdb",
+      "brand": "Holybro",
+      "model": "PM06 V2 (micro power module / PDB)",
+      "class": "mid",
+      "mass_g": 24,
+      "dimensions_mm": "35x35x5",
+      "price_krw_approx": null,
+      "notes": "PCB 120 A continuous; module rated 60 A, 120 A <60 s (14S manual). 30.5x30.5 mount. Output 5.1-5.3 V. 14S version usable on agri builds.",
+      "sources": [
+        "https://docs.px4.io/v1.16/en/power_module/holybro_pm06_pixhawk4mini_power_module.html",
+        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf"
+      ],
+      "input_voltage_range": "2-10S (14S version: 2-14S)",
+      "outputs": [
+        {
+          "v": 5.2,
+          "a": 3
+        }
+      ],
+      "has_current_sensor": true,
+      "max_current_a": 120,
+      "also_fits": [
+        "agri"
+      ]
+    },
+    {
+      "id": "gimbal-siyi-a8-mini",
+      "category": "gimbal_camera",
+      "brand": "SIYI",
+      "model": "A8 mini",
+      "class": "mid",
+      "mass_g": 95,
+      "dimensions_mm": "55x55x70",
+      "price_krw_approx": null,
+      "notes": "No zoom while recording 4K. Power via MX1.25 4-pin. Users report 3S-4S fine; early lots may not support 25.2 V.",
+      "sources": [
+        "https://siyi.biz/en/product/tri-axis-single-camera-gimbal/a8-mini/spec/",
+        "https://www.manualslib.com/manual/3251738/Siyi-A8-Mini.html?page=18",
+        "https://www.readymaderc.com/products/details/87067-siyi-a8-mini-4k-8mp-ultra-hd-6x-digital-zoom-gimbal-camera"
+      ],
+      "axes": 3,
+      "sensor": "Sony 1/1.7\" 8 MP (4K)",
+      "zoom": {
+        "optical": null,
+        "digital": 6
+      },
+      "thermal": false,
+      "power_v": null,
+      "power_w": null,
+      "interface": "video: Ethernet / CVBS / micro-HDMI; control: S.Bus / UART / Ethernet UDP/TCP (MAVLink)"
+    },
+    {
+      "id": "gimbal-siyi-zr10",
+      "category": "gimbal_camera",
+      "brand": "SIYI",
+      "model": "ZR10",
+      "class": "mid",
+      "mass_g": 381,
+      "dimensions_mm": "121x101x78",
+      "price_krw_approx": null,
+      "notes": "Manual v1.6 adds cautions for 6S power input.",
+      "sources": [
+        "https://siyi.biz/en/product/tri-axis-single-camera-gimbal/zr10/spec/",
+        "https://www.mybotshop.de/SIYI-ZR10-Gimbal-Camera_2"
+      ],
+      "axes": 3,
+      "sensor": "2K QHD 4 MP (2560x1440)",
+      "zoom": {
+        "optical": 10,
+        "hybrid": 30
+      },
+      "thermal": false,
+      "power_v": null,
+      "power_w": 5,
+      "interface": "video: Ethernet; control: S.Bus / PPM / UART / Ethernet UDP"
+    },
+    {
+      "id": "gimbal-siyi-zt6",
+      "category": "gimbal_camera",
+      "brand": "SIYI",
+      "model": "ZT6 (thermal + visible)",
+      "class": "mid",
+      "mass_g": 177,
+      "dimensions_mm": "73.5x75x131.5",
+      "price_krw_approx": null,
+      "notes": "Average 6.5 W, peak 15 W. 177 g without / 197 g with anti-vibration board. IP53.",
+      "sources": [
+        "https://siyi.biz/en/product/tri-axis-multi-sensor-gimbal-pod/zt6/spec/",
+        "https://siyi.biz/en/product/tri-axis-multi-sensor-gimbal-pod/zt6/"
+      ],
+      "axes": 3,
+      "sensor": "640x512 thermal (30 fps) + visible camera",
+      "zoom": null,
+      "thermal": true,
+      "power_v": [
+        11,
+        25.2
+      ],
+      "power_w": 6.5,
+      "interface": null
+    },
+    {
+      "id": "gimbal-siyi-zt30",
+      "category": "gimbal_camera",
+      "brand": "SIYI",
+      "model": "ZT30 (4-sensor pod)",
+      "class": "mid",
+      "mass_g": 854,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Average 9 W, peak 20 W. 854 g incl. quick-release damping claw (claw alone 104 g). For 650-class or larger.",
+      "sources": [
+        "https://siyi.biz/en/product/tri-axis-multi-sensor-gimbal-pod/zt30/spec/",
+        "https://www.mybotshop.de/SIYI-ZT30_1"
+      ],
+      "axes": 3,
+      "sensor": "zoom + wide + thermal + laser rangefinder",
+      "zoom": {
+        "optical": 30,
+        "hybrid": 180
+      },
+      "thermal": true,
+      "power_v": [
+        11,
+        25.2
+      ],
+      "power_w": 9,
+      "interface": null
+    },
+    {
+      "id": "rx-radiomaster-er6",
+      "category": "receiver",
+      "brand": "RadioMaster",
+      "model": "ER6 ELRS 2.4 GHz PWM (6ch)",
+      "class": "mid",
+      "mass_g": 14.5,
+      "dimensions_mm": "43x25x15",
+      "price_krw_approx": null,
+      "notes": "Dual antenna, 6 PWM channels.",
+      "sources": [
+        "https://radiomasterrc.com/products/er6-2-4ghz-elrs-pwm-receiver",
+        "https://hobbyking.com/en_us/radiomaster-er6-fcc-2-4ghz-6ch-elrs-pwm-receiver-w-dual-antenna.html"
+      ],
+      "protocol": "ExpressLRS (PWM + CRSF)",
+      "frequency": "2.4 GHz",
+      "power_v": [
+        4.5,
+        8.4
+      ],
+      "telemetry_mw": 100
+    },
+    {
+      "id": "frame-eft-e416p",
+      "category": "frame",
+      "brand": "EFT",
+      "model": "E416P 16L (4-axis)",
+      "class": "agri",
+      "mass_g": 6500,
+      "dimensions_mm": "1844x1844x628 (unfolded)",
+      "price_krw_approx": null,
+      "notes": "Frame 6.5 kg without spray system. 16 L tank. Power system, FC and battery not included.",
+      "sources": [
+        "https://www.hnhcart.com/products/eft-e416p-16l-4-axis-agricultural-drone-frame",
+        "https://bharatskytech.com/product/eft-e416p-16l-agricultural-drone-frame/",
+        "https://www.3dxr.co.uk/multirotor-c3/multirotor-frames-c97/eft-e416p-16l-agricultural-crop-sprayer-drone-frame-kit-p4303"
+      ],
+      "wheelbase_mm": 1362,
+      "max_prop_in": 34,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": "carbon fiber tube + aluminium",
+      "max_takeoff_g": 37000,
+      "tank_l": 16
+    },
+    {
+      "id": "frame-eft-e616p",
+      "category": "frame",
+      "brand": "EFT",
+      "model": "E616P 16L (6-axis)",
+      "class": "agri",
+      "mass_g": 6410,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Hexacopter, 16 L tank. Loaded takeoff weight quoted 35-37 kg.",
+      "sources": [
+        "https://druav.com/products/eft-e616p-agriculture-drone",
+        "https://bharatskytech.com/product/eft-e616p-16l-agricultural-drone-frame/",
+        "https://kspelectronics.in/product/eft-e616p-16l-hexacopter-agriculture-spraying-drone-precision-farming-with-advanced-drone-technology/"
+      ],
+      "wheelbase_mm": 1644,
+      "max_prop_in": 30,
+      "arm_count": 6,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": null,
+      "max_takeoff_g": 36000,
+      "tank_l": 16
+    },
+    {
+      "id": "frame-eft-e420p",
+      "category": "frame",
+      "brand": "EFT",
+      "model": "E420P 20L (4-axis)",
+      "class": "agri",
+      "mass_g": 6550,
+      "dimensions_mm": "1954x1954x663 (unfolded); 713x713x663 folded",
+      "price_krw_approx": null,
+      "notes": "Payload ~20-22 kg. Listing recommends Hobbywing X9 Plus with 36\" props and 14S 22000 mAh battery.",
+      "sources": [
+        "https://rc-wing.com/products/eft-e420-4-axis-20l-drone",
+        "https://bharatskytech.com/product/eft-e420p-20l-agricultural-drone-frame/",
+        "https://rcdrone.top/products/eft-e420p-agriculture-drone"
+      ],
+      "wheelbase_mm": 1462,
+      "max_prop_in": 42,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": null,
+      "max_takeoff_g": null,
+      "tank_l": 20
+    },
+    {
+      "id": "frame-eft-z30",
+      "category": "frame",
+      "brand": "EFT",
+      "model": "Z30 30L (4-axis, complete airframe)",
+      "class": "agri",
+      "mass_g": 29800,
+      "dimensions_mm": "2435x2541x752 (unfolded); 979x684x752 folded",
+      "price_krw_approx": null,
+      "notes": "Sold as an airframe with its own power system (11115 KV95 14S motors, 43\" props, 7350 W max) and two 30 W pumps; 29.8 kg without batteries, 40 kg with. Flight time 17.5 min empty / 7.5 min full on 14S 30000 mAh (~10 kg).",
+      "sources": [
+        "https://flycaststore.com/30l-agriculture-drone-eft-z30/",
+        "https://www.rotorxpress.com/product/eft-z30-30l-agriculture-drone-4-axis-30kg-30l-agricultural-uav-large-capacity-pesticide-spraying-aircraft-automatic-seeding-for-spraying-fruit-trees-basic-set",
+        "https://dronezoid.com/product/eft-z30-4-axis-30kg-30l-agricultural-drone-with-camera-and-transmitter-for-spraying-fruit-trees/"
+      ],
+      "wheelbase_mm": 2025,
+      "max_prop_in": 43,
+      "arm_count": 4,
+      "motor_mount_patterns_mm": null,
+      "stack_mounts_mm": null,
+      "arm_thickness_mm": null,
+      "material": null,
+      "max_takeoff_g": 70000,
+      "tank_l": 30
+    },
+    {
+      "id": "motor-hobbywing-x8-100kv",
+      "category": "motor",
+      "brand": "Hobbywing",
+      "model": "XRotor X8 integrated system (100KV, 80A ESC)",
+      "class": "agri",
+      "mass_g": 1150,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Combo weight (motor+ESC+prop) 1150 g (another listing 1040 g). Max thrust ~15 kg (15.3 kg @48 V sea level). Recommended 5-7 kg per rotor -> 20-28 kg quad / 30-42 kg hex. 12S (up to 52.2 V). IPX6. Typical for 10-16 L sprayers.",
+      "sources": [
+        "https://www.hobbywing.com/en/uploads/file/20240416/6b4aff6a588836c29c6345663608c21f.pdf",
+        "https://www.worldronemarket.com/product/hobbywing-xrotor-x8-system/",
+        "https://multirotors.store/products/xrotor-x8-system",
+        "https://hobbywinguav.com/product/x8-8120-100kv/",
+        "https://elecfy.in/product/hobbywing-xrotor-x8-motor-and-x8-3090-or-3011-folding-propeller-combo-kit-cw/"
+      ],
+      "stator": "8120",
+      "kv": 100,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        12,
+        12
+      ],
+      "max_current_a": null,
+      "max_power_w": 2490,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 15289,
+      "thrust_table": [
+        {
+          "prop": "Hobbywing 3090 folding (30\")",
+          "voltage_v": 48.0,
+          "throttle_pct": 45,
+          "thrust_g": 3009,
+          "current_a": 5.0,
+          "rpm": null,
+          "power_w": 243.7
+        },
+        {
+          "prop": "Hobbywing 3090 folding (30\")",
+          "voltage_v": 48.0,
+          "throttle_pct": 51,
+          "thrust_g": 3999,
+          "current_a": 7.7,
+          "rpm": null,
+          "power_w": 376.1
+        },
+        {
+          "prop": "Hobbywing 3090 folding (30\")",
+          "voltage_v": 48.0,
+          "throttle_pct": 66,
+          "thrust_g": 7013,
+          "current_a": 18.1,
+          "rpm": null,
+          "power_w": 879.3
+        },
+        {
+          "prop": "Hobbywing 3090 folding (30\")",
+          "voltage_v": 48.0,
+          "throttle_pct": 100,
+          "thrust_g": 15289,
+          "current_a": 65.3,
+          "rpm": null,
+          "power_w": 3134.9
+        }
+      ],
+      "integrated_esc": {
+        "continuous_a": 80,
+        "type": "single (integrated)"
+      },
+      "recommended_load_g_per_rotor": [
+        5000,
+        7000
+      ]
+    },
+    {
+      "id": "motor-hobbywing-x9-plus",
+      "category": "motor",
+      "brand": "Hobbywing",
+      "model": "XRotor X9 Plus integrated system (150A FOC)",
+      "class": "agri",
+      "mass_g": 1760,
+      "dimensions_mm": "motor 104 dia x 43",
+      "price_krw_approx": null,
+      "notes": "1760 g with cable and props (official). Rated 12S 46 V / 14S 54 V (input 18-65 V). Recommended 11-13 kg per axis (11-12 kg most efficient) -> 44-52 kg quad. Typical for 20-30 L sprayers (EFT E420P recommends it).",
+      "sources": [
+        "https://www.hobbywing.com/en/products/xrotor-x9-plus112",
+        "https://www.hobbywing.com/en/uploads/file/20260707/26771acb46fcf6f0be0892bf945c1af2.pdf",
+        "https://www.hobbywing.com/en/uploads/file/20231229/8706a696d9efa2ed7ed62e900422ea80.pdf",
+        "https://openelab.io/products/hobbywing-x9-plus-thrust-system"
+      ],
+      "stator": "9620",
+      "kv": 100,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        12,
+        14
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 27000,
+      "thrust_table": [
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 42,
+          "thrust_g": 6800,
+          "current_a": 12.7,
+          "rpm": null,
+          "power_w": null
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 45,
+          "thrust_g": 7800,
+          "current_a": 15.3,
+          "rpm": null,
+          "power_w": null
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 54,
+          "thrust_g": 10800,
+          "current_a": 24.8,
+          "rpm": null,
+          "power_w": null
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 57,
+          "thrust_g": 11900,
+          "current_a": 28.6,
+          "rpm": null,
+          "power_w": null
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 69,
+          "thrust_g": 17146,
+          "current_a": 49.0,
+          "rpm": 3197,
+          "power_w": 2648.5
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 81,
+          "thrust_g": 23745,
+          "current_a": 84.7,
+          "rpm": 3746,
+          "power_w": 4575.2
+        },
+        {
+          "prop": "Hobbywing MFP 36x19.0",
+          "voltage_v": 54.0,
+          "throttle_pct": 90,
+          "thrust_g": 27696,
+          "current_a": 109.3,
+          "rpm": 3965,
+          "power_w": 5902.2
+        }
+      ],
+      "integrated_esc": {
+        "continuous_a": null,
+        "type": "150A FOC (integrated)"
+      },
+      "recommended_load_g_per_rotor": [
+        11000,
+        13000
+      ]
+    },
+    {
+      "id": "motor-tmotor-a8-kv115",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "A8 modular propulsion (KV115, 14S FOC 100A, MF3119P)",
+      "class": "agri",
+      "mass_g": 1290,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Rated thrust 5-7 kg, efficiency 8.9 g/W at 6 kg, max 18 kg (reseller: 19 kg). Recommended 10 L quad or 16 L hex. A8-X variant (80A ESC): 9.53 g/W at 5.2 kg, max 19 kg.",
+      "sources": [
+        "https://uav-en.tmotor.com/2024/a_series_0726/1215.html",
+        "https://store.tmotor.com/product/a8-uav-modular-propulsion-kit.html",
+        "https://www.3dxr.co.uk/multirotor-c3/drone-arm-sets-c283/t-motor-a8-kv115-mf3119p-props-modular-propulsion-system-p6152"
+      ],
+      "stator": "8120",
+      "kv": 115,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        12,
+        14
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 18000,
+      "thrust_table": [
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": null,
+          "throttle_pct": null,
+          "thrust_g": 6000,
+          "current_a": null,
+          "rpm": null,
+          "power_w": 674,
+          "derived": true
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 80,
+          "thrust_g": 14400,
+          "current_a": 45.7,
+          "rpm": 3800,
+          "power_w": null
+        }
+      ],
+      "integrated_esc": {
+        "continuous_a": 100,
+        "type": "14S FOC (integrated arm module)"
+      },
+      "recommended_load_g_per_rotor": [
+        5000,
+        7000
+      ]
+    },
+    {
+      "id": "motor-tmotor-a10-kv120",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "A10 modular propulsion (KV120, MF3424P)",
+      "class": "agri",
+      "mass_g": 1550,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Rated 7-11 kg, max 22 kg, 7.6 g/W at 11 kg. Recommended 16 L quad / 25 L hex. Official series page names this motor 'A8-X' in places - check naming.",
+      "sources": [
+        "https://uav-en.tmotor.com/2024/a_series_0801/1219.html",
+        "https://druav.com/products/t-motor-a10-modular-propulsion-system-a10-motor-foc-100a-esc-34-propeller-for-uav-drones",
+        "https://uav-en.tmotor.com/Multirotor/PropulsionSystem/a_series/"
+      ],
+      "stator": "9915",
+      "kv": 120,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        14,
+        14
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 22000,
+      "thrust_table": [
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": null,
+          "throttle_pct": null,
+          "thrust_g": 11000,
+          "current_a": null,
+          "rpm": null,
+          "power_w": 1447,
+          "derived": true
+        }
+      ],
+      "integrated_esc": {
+        "continuous_a": 100,
+        "type": "14S FOC (integrated arm module)"
+      },
+      "recommended_load_g_per_rotor": [
+        7000,
+        11000
+      ]
+    },
+    {
+      "id": "motor-tmotor-a10l-kv110",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "A10L modular propulsion (KV110, MF3628P)",
+      "class": "agri",
+      "mass_g": 1870,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Rated 11-13 kg, max 26 kg, 7.3 g/W at 13 kg. Recommended 20 L quad / 30 L hex.",
+      "sources": [
+        "https://uav-en.tmotor.com/2024/a_series_0801/1220.html",
+        "https://uav-en.tmotor.com/Multirotor/PropulsionSystem/a_series/"
+      ],
+      "stator": "9919",
+      "kv": 110,
+      "mount_pattern_mm": null,
+      "shaft_mm": null,
+      "cell_range": [
+        14,
+        14
+      ],
+      "max_current_a": null,
+      "max_power_w": null,
+      "internal_resistance_mohm": null,
+      "no_load_current_a": null,
+      "max_thrust_g": 26000,
+      "thrust_table": [
+        {
+          "prop": "T-Motor MF3628P (36\")",
+          "voltage_v": null,
+          "throttle_pct": null,
+          "thrust_g": 13000,
+          "current_a": null,
+          "rpm": null,
+          "power_w": 1781,
+          "derived": true
+        }
+      ],
+      "integrated_esc": {
+        "continuous_a": null,
+        "type": "14S FOC 200A (series page) / 100A (product page)"
+      },
+      "recommended_load_g_per_rotor": [
+        11000,
+        13000
+      ]
+    },
+    {
+      "id": "prop-tmotor-mf3119p",
+      "category": "propeller",
+      "brand": "T-Motor",
+      "model": "MF3119P polymer folding",
+      "class": "agri",
+      "mass_g": 205.4,
+      "dimensions_mm": "787.4 dia",
+      "price_krw_approx": null,
+      "notes": "Mass per blade 205.4 g; package 664.6 g.",
+      "sources": [
+        "https://store.tmotor.com/product/mf3119p-polymer-folding-prop.html",
+        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-362/pdf/ligpower_polymer_folding_propellers_mf3119p_2pcs_p_datasheet.pdf"
+      ],
+      "diameter_in": 31,
+      "pitch_in": 10.2,
+      "blades": 2,
+      "hub": "folding (T-Motor clamp)",
+      "material": "polymer + carbon fiber",
+      "recommended_motors": [
+        "motor-tmotor-a8-kv115"
+      ]
+    },
+    {
+      "id": "prop-hobbywing-mfp-36x19",
+      "category": "propeller",
+      "brand": "Hobbywing",
+      "model": "MFP 36x19.0 (36190) folding",
+      "class": "agri",
+      "mass_g": 75.5,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Single blade 75.5 g; total 253 g including propeller adapter (official spec sheet). Used in X9 Plus test data.",
+      "sources": [
+        "https://www.hobbywing.com/en/uploads/file/20260104/31eb10feb0f2b54ccb7b2e23700c6485.pdf"
+      ],
+      "diameter_in": 36,
+      "pitch_in": 19.0,
+      "blades": 2,
+      "hub": "folding with adapter",
+      "material": null,
+      "recommended_motors": [
+        "motor-hobbywing-x9-plus"
+      ]
+    },
+    {
+      "id": "prop-hobbywing-3090",
+      "category": "propeller",
+      "brand": "Hobbywing",
+      "model": "3090 folding (X8)",
+      "class": "agri",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Supplied with X8 combo (3011 also offered). Weight not found.",
+      "sources": [
+        "https://elecfy.in/product/hobbywing-xrotor-x8-motor-and-x8-3090-or-3011-folding-propeller-combo-kit-cw/"
+      ],
+      "diameter_in": 30,
+      "pitch_in": 9.0,
+      "blades": 2,
+      "hub": "folding with adapter",
+      "material": null,
+      "recommended_motors": [
+        "motor-hobbywing-x8-100kv"
+      ]
+    },
+    {
+      "id": "fc-jiyi-kpp-v2",
+      "category": "flight_controller",
+      "brand": "JIYI",
+      "model": "K++ V2 (agricultural)",
+      "class": "agri",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Kit: FC + GPS + LED + PMU (+ terrain radar, optional front/rear radar, CAN hub, flow meter depending on bundle). Specs not published in retrievable form; see support.jiyiuav.com.",
+      "sources": [
+        "https://www.worldronemarket.com/product/jiyi-k-v2-flight-controller/",
+        "https://robu.in/product/jiyi-k-v2-flight-controller-kit/",
+        "https://rcdrone.top/products/jiyi-k-v2-flight-control"
+      ],
+      "mcu": null,
+      "mount_pattern_mm": null,
+      "firmware_support": [
+        "JIYI proprietary"
+      ],
+      "input_voltage_range": "3-12S (kit listing)",
+      "bec_outputs": null,
+      "uarts": null,
+      "gyro": null,
+      "has_baro": null,
+      "has_osd": false
+    },
+    {
+      "id": "batt-tattu-3-14s-22000-25c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "3.0 14S 22000mAh 53.2V 25C (smart, HV)",
+      "class": "agri",
+      "mass_g": 7950,
+      "dimensions_mm": "290x236x91",
+      "price_krw_approx": null,
+      "notes": "Max continuous discharge 150 A. Mass +/-100 g. For X9 Plus / A10-class 14S sprayers.",
+      "sources": [
+        "https://www.grepow.com/uav-battery/tattu-3-0-14s-22000mah-53-2v-25c-lipo-smart-drone-battery-pack.html"
+      ],
+      "chemistry": "LiHV (LiPo)",
+      "cells_s": 14,
+      "capacity_mah": 22000,
+      "c_rating_continuous": 25,
+      "c_rating_burst": null,
+      "connector": "Molex",
+      "energy_wh": 1170.4
+    },
+    {
+      "id": "batt-tattu-pro-14s-22000-25c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "Pro 14S 22000mAh 51.8V 25C (smart, AS150U-F)",
+      "class": "agri",
+      "mass_g": 7350,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Smart battery. HV 53.2 V version: 1170.4 Wh, 6550 g, 100 A max continuous.",
+      "sources": [
+        "https://www.nextfpv.com/products/tattu-pro-22000mah-51-8v-25c-14s1p-lipo-smart-battery-pack-with-as150u-f-plug",
+        "https://www.worldronemarket.com/product/tattu-pro-22000mah-25c-14s1p-battery/"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 14,
+      "capacity_mah": 22000,
+      "c_rating_continuous": 25,
+      "c_rating_burst": null,
+      "connector": "AS150U-F",
+      "energy_wh": 1139.6
+    },
+    {
+      "id": "batt-tattu-3-14s-28000-25c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "3.0 14S 28000mAh 25C (smart)",
+      "class": "agri",
+      "mass_g": 9100,
+      "dimensions_mm": "290x236x91",
+      "price_krw_approx": null,
+      "notes": "Mass 9100+/-200 g. Sold in 51.8 V and 53.2 V (HV) versions.",
+      "sources": [
+        "https://www.grepow.com/uav-battery/tattu-3-0-14s-28000mah-53-2v-25c-lipo-smart-drone-battery.html",
+        "https://www.gensace.de/tattu-3-0-28000mah-51-8v-25c-14s1p-hv-lipo-battery-pack-with-molex-plug.html"
+      ],
+      "chemistry": "LiPo / LiHV",
+      "cells_s": 14,
+      "capacity_mah": 28000,
+      "c_rating_continuous": 25,
+      "c_rating_burst": 50,
+      "connector": "Molex (QS9 variant also sold)",
+      "energy_wh": 1489.6
+    },
+    {
+      "id": "batt-tattu-plus-12s-16000-15c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "Plus 1.0 12S 16000mAh 15C (compact, smart)",
+      "class": "agri",
+      "mass_g": 4250,
+      "dimensions_mm": "217x150x80",
+      "price_krw_approx": null,
+      "notes": "12S option for Hobbywing X8 (12S) builds. Non-compact version ~4740-4800 g.",
+      "sources": [
+        "https://www.grepow.com/battery-news/tattu-16000mah-12s-smart-battery-compact-version.html",
+        "https://grepow.com/uav-battery/15c-16000-12s-lipo-tattu-smart-uav-battery.html",
+        "https://genstattu.com/ta-plus1-0-15c-16000-12s1p-c-xt90.html"
+      ],
+      "chemistry": "LiPo",
+      "cells_s": 12,
+      "capacity_mah": 16000,
+      "c_rating_continuous": 15,
+      "c_rating_burst": 30,
+      "connector": "XT90-S (compact version listing)",
+      "energy_wh": 710.4
+    },
+    {
+      "id": "spray-hobbywing-pump-5l",
+      "category": "spray_system",
+      "brand": "Hobbywing",
+      "model": "One-piece brushless water pump 5L (COMBO-PUMP 5L 10A 14S V1)",
+      "class": "agri",
+      "mass_g": 388,
+      "dimensions_mm": "123x76x52",
+      "price_krw_approx": null,
+      "notes": "12-14S, working pressure 0.35 MPa, working current <=2.5 A, IP67. Pump only (tank comes with frame; nozzles separate).",
+      "sources": [
+        "https://www.hobbywing.com/en/products/one-piece-brushless-water-pump-5l105",
+        "https://www.hobbywing.com/en/Service?page=7",
+        "https://robocraze.com/products/hobbywing-5l-brushless-water-pump-10a-14s-v1-for-agriculture"
+      ],
+      "tank_l": null,
+      "pump_lpm": 5,
+      "nozzles": null,
+      "mass_empty_g": 388,
+      "power_v_range": [
+        44,
+        60.9
+      ],
+      "power_w": 60
+    },
+    {
+      "id": "spray-hobbywing-pump-8l",
+      "category": "spray_system",
+      "brand": "Hobbywing",
+      "model": "One-piece brushless water pump 8L",
+      "class": "agri",
+      "mass_g": 698,
+      "dimensions_mm": "139x95x70",
+      "price_krw_approx": null,
+      "notes": "12-14S, 0.8-1.0 MPa, working current <=2.5 A (10 A max), IP67. For 20-30 L tanks.",
+      "sources": [
+        "https://www.hobbywing.com/en/products/one-piece-brushless-water-pump-8l106",
+        "https://rcdrone.top/products/hobbywing-8l-brushless-water-pump"
+      ],
+      "tank_l": null,
+      "pump_lpm": 8,
+      "nozzles": null,
+      "mass_empty_g": 698,
+      "power_v_range": [
+        44,
+        60.9
+      ],
+      "power_w": 120
+    }
+  ]
+}

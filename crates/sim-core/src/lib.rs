@@ -8,6 +8,7 @@
 
 pub use glam;
 pub mod airframe;
+pub mod build;
 pub mod compare;
 pub mod controller;
 pub mod course;
