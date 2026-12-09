@@ -888,7 +888,7 @@ impl Terrain {
             let g = self.height(x, y);
             let w = self.water.map_or(0.0, |w| w.max_level);
             let ok = if spec.kind == "valley" {
-                if out.len() % 2 == 0 {
+                if out.len().is_multiple_of(2) {
                     (3.0..20.0).contains(&self.trail_dist(x, y))
                 } else {
                     (x - valley_x(y)).abs() < 45.0 && g > w
