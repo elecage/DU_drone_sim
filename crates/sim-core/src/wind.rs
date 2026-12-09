@@ -58,6 +58,11 @@ impl Wind {
         self.config.mean_velocity() + self.gust
     }
 
+    /// 돌풍(난류) 성분만(월드)
+    pub fn gust(&self) -> DVec3 {
+        self.gust
+    }
+
     pub fn step(&mut self, dt: f64) {
         let c = &self.config;
         // 평균 바람이 없으면(무풍) 돌풍도 없다 — 방향 없이 이리저리 부는 바람이 "바람 없음" 표시와 어긋나지 않게

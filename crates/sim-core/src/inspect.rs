@@ -265,6 +265,9 @@ pub struct InspectStats {
     pub below_reserve: bool,
     pub landed_home: bool,
     pub elapsed: f64,
+    /// 지금 자리의 구조물 바람 구역(0 없음, 1 모서리 가속, 2 후류·소용돌이, 3 바닥판 아래, 4 옥상 위)·받는 풍속(m/s)
+    pub wind_zone: u8,
+    pub wind_speed: f64,
 }
 
 /// 보고 카드 문항: 결함 종류, (균열이면) 폭 등급, 부재
@@ -322,6 +325,9 @@ pub struct InspectRun {
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
+    /// 시뮬레이터가 매 스텝 채운다(구조물 바람)
+    pub wind_zone: u8,
+    pub wind_speed: f64,
     was_airborne: bool,
 }
 
@@ -367,6 +373,8 @@ impl InspectRun {
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
+            wind_zone: 0,
+            wind_speed: 0.0,
             was_airborne: false,
         }
     }
@@ -573,6 +581,8 @@ impl InspectRun {
             used_wh: self.used_wh,
             below_reserve: self.below_reserve,
             landed_home: self.landed_home,
+            wind_zone: self.wind_zone,
+            wind_speed: self.wind_speed,
             elapsed: self.elapsed,
         }
     }

@@ -53,6 +53,11 @@ pub struct Sim {
     pub slabs: Vec<[f64; 6]>,
     /// 케이블 장애물(현수교·사장교) [x0, y0, z0, x1, y1, z1, 반지름]: 로터가 닿으면 추락
     pub cables: Vec<[f64; 7]>,
+    /// 구조물 주변 바람을 만드는 상자 [x, y, 가로, 세로, 아래 z, 위 z](비면 어디서나 같은 바람)
+    pub wind_structures: Vec<[f64; 6]>,
+    /// 지금 자리의 구조물 바람 구역·실제로 받는 바람(m/s, 월드)
+    pub wind_zone: crate::structwind::WindZone,
+    pub wind_here: DVec3,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -93,6 +98,9 @@ impl Sim {
             inspect: None,
             slabs: Vec::new(),
             cables: Vec::new(),
+            wind_structures: Vec::new(),
+            wind_zone: crate::structwind::WindZone::None,
+            wind_here: DVec3::ZERO,
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -187,8 +195,26 @@ impl Sim {
         self.wind = Wind::new(config);
     }
 
+    /// 지금 기체 자리에서 받는 바람: 평균 + 구조물 주변 변화 + 돌풍(구조물 둘레는 더 거칠다)
+    fn wind_at_drone(&mut self) -> DVec3 {
+        if self.wind_structures.is_empty() {
+            self.wind_zone = crate::structwind::WindZone::None;
+            return self.wind.velocity();
+        }
+        let mean = self.wind.config.mean_velocity();
+        let lw = crate::structwind::local_wind(
+            self.state.position,
+            mean,
+            self.tick as f64 * DT,
+            &self.wind_structures,
+        );
+        self.wind_zone = lw.zone;
+        mean + lw.delta + self.wind.gust() * lw.turb
+    }
+
     pub fn step(&mut self) {
         self.wind.step(DT);
+        self.wind_here = self.wind_at_drone();
         // 교량 바닥판 아래: 위성이 가려 GPS 위치를 잃는다(벗어나면 다시 잡을 때까지 시간이 걸린다)
         self.gps.shadow = self
             .slabs
@@ -268,7 +294,7 @@ impl Sim {
             &out.w_cmd[..self.layout.len()],
             &self.layout,
             &self.airframe,
-            self.wind.velocity(),
+            self.wind_here,
             DT,
             ground,
             water,
@@ -467,6 +493,8 @@ impl Sim {
         }
         // 시설물 점검: 추력으로 배터리 소모, 이격 거리·GPS 음영
         if let Some(run) = self.inspect.as_mut() {
+            run.wind_zone = self.wind_zone as u8;
+            run.wind_speed = self.wind_here.length();
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
             let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();

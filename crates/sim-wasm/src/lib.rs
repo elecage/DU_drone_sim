@@ -383,6 +383,8 @@ impl WasmSim {
         self.sim.boxes = map.ground_boxes();
         self.sim.slabs = map.slabs();
         self.sim.cables = map.cables.clone();
+        // 구조물 주변 바람(모서리 가속·후류·바닥판 아래·옥상)
+        self.sim.wind_structures = map.structures.clone();
         let cam = self.sim.inspect.as_ref().map(|r| r.camera);
         let mut run = sim_core::inspect::InspectRun::new(map, seed as u64);
         if let Some(c) = cam {
@@ -397,6 +399,7 @@ impl WasmSim {
         self.sim.boxes.clear();
         self.sim.slabs.clear();
         self.sim.cables.clear();
+        self.sim.wind_structures.clear();
         self.sim.gps.shadow = false;
     }
 
