@@ -17,6 +17,8 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
 import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { AirframeInfo } from "../sim/protocol";
 
 interface Rotor {
@@ -58,10 +60,11 @@ export class DroneModel {
 
     const carbon = this.mat("carbon", new Color3(0.07, 0.07, 0.08), 0.25);
     const shell = this.mat("shell", new Color3(0.93, 0.94, 0.95), 0.5);
-    const accent = this.mat("accent", new Color3(0.95, 0.45, 0.1), 0.3);
+    // 포인트 색: 동서울대학교 청록(특정 제품의 도색을 따르지 않는다)
+    const accent = this.mat("accent", new Color3(0.0, 0.39, 0.46), 0.3);
     const alu = this.mat("alu", new Color3(0.62, 0.64, 0.67), 0.8);
     const darkGray = this.mat("dark", new Color3(0.18, 0.19, 0.2), 0.3);
-    const tankMat = this.mat("tank", new Color3(0.9, 0.9, 0.86), 0.2);
+    const tankMat = this.mat("tank", new Color3(0.92, 0.93, 0.92), 0.2);
     tankMat.alpha = 0.93;
     const motorMat = this.mat("motor", new Color3(0.1, 0.1, 0.11), 0.9);
     const bellMat = this.mat("bell", new Color3(0.7, 0.72, 0.75), 1.0);
@@ -83,9 +86,21 @@ export class DroneModel {
     canopy.scaling.set(0.44, 0.26, 0.6);
     canopy.position.y = 0.045;
     this.add(canopy, shell);
-    // 기수 쪽 주황 띠와 전방 카메라
+    // 동서울대학교 엠블럼: 캐노피 앞 비탈·약통 양옆
+    const emblem = this.emblemMat();
+    const top = CreateGround("emblemTop", { width: 0.15, height: 0.15 }, scene);
+    top.rotation.x = 0.29; // 캐노피 앞 비탈을 따라
+    top.position.set(0, 0.158, 0.17);
+    this.add(top, emblem);
+    for (const side of [-1, 1]) {
+      const d = CreatePlane(`emblemTank${side}`, { size: 0.17 }, scene);
+      d.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      d.position.set(side * 0.147, -0.17, 0);
+      this.add(d, emblem);
+    }
+    // 기수 쪽 청록 띠와 전방 카메라
     const stripe = CreateBox("stripe", { width: 0.3, height: 0.012, depth: 0.08 }, scene);
-    stripe.position.set(0, 0.155, 0.12);
+    stripe.position.set(0, 0.168, 0.05);
     stripe.rotation.x = -0.35;
     this.add(stripe, accent);
     const cam = CreateBox("fpvCam", { width: 0.06, height: 0.045, depth: 0.04 }, scene);
@@ -468,6 +483,30 @@ export class DroneModel {
     m.useAlphaFromDiffuseTexture = true;
     m.specularColor = Color3.Black();
     m.backFaceCulling = false;
+    return m;
+  }
+
+  /** 동서울대학교 엠블럼(받은 로고를 그린 emblem.svg) 무늬 — 둥근 판에 붙인다 */
+  private emblemMat() {
+    const res = 256;
+    const tex = new DynamicTexture("droneEmblemTex", { width: res, height: res }, this.scene, true);
+    tex.hasAlpha = true;
+    const m = new StandardMaterial("droneEmblem", this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.specularColor = new Color3(0.1, 0.1, 0.1);
+    m.zOffset = -2; // 바로 밑 몸체 면과 겹쳐 깜빡이지 않게
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, res, res);
+    tex.update();
+    const img = new Image();
+    img.onload = () => {
+      if (this.scene.isDisposed) return;
+      ctx.clearRect(0, 0, res, res);
+      ctx.drawImage(img, 0, 0, res, res);
+      tex.update();
+    };
+    img.src = `${import.meta.env.BASE_URL}emblem.svg`;
     return m;
   }
 

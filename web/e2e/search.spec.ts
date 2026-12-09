@@ -61,7 +61,7 @@ test("수색·구조: 발견 보고(오보), 짐벌·줌, 본 면적, 결과와 
   await expect(bar).toHaveCount(0);
   await expect(frame).toHaveCount(0);
   await expect(page.getByRole("button", { name: "📝 모의 평가" })).toBeVisible();
-  await expect(page.locator(".panel.hud")).toContainText("임시 1종 방제기", { timeout: 20_000 });
+  await expect(page.locator(".panel.hud")).toContainText("1종 교육용 6축 방제기", { timeout: 20_000 });
 });
 
 test("수색 무작위 지형: 켜면 새 수색마다 지형이 바뀌고, 산림에는 등산로가 있다", async ({ page, errors }) => {

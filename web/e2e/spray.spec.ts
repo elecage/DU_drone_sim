@@ -22,7 +22,7 @@ test("방제 교육: 약액 채우기 → 살포 비행 → 살포 결과 → �
   const settings = page.getByRole("dialog", { name: "방제 설정" });
   await expect(settings).toBeVisible();
   await expect(hud).toContainText("약액 0.0 / 10 L");
-  await expect(hud).toContainText("기체 18.0 kg");
+  await expect(hud).toContainText("기체 15.5 kg");
 
   // 빈 탱크로는 살포를 켤 수 없다
   await page.keyboard.press("KeyF");
@@ -31,7 +31,7 @@ test("방제 교육: 약액 채우기 → 살포 비행 → 살포 결과 → �
   // 약액을 채우면 무거워진다. 유량 계산: 8 L/ha × 4 m/s × 5 m × 60 ÷ 10,000 = 0.96 L/min
   await settings.getByRole("button", { name: /약액 채우기/ }).click();
   await expect(hud).toContainText("약액 10.0 / 10 L");
-  await expect(hud).toContainText("기체 28.0 kg");
+  await expect(hud).toContainText("기체 25.5 kg");
   await expect(settings).toContainText("0.96 L/min");
   await settings.getByRole("button", { name: "유량 적용" }).click();
   await settings.getByRole("button", { name: "닫기" }).click();
