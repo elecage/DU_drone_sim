@@ -2495,3 +2495,11 @@ button.mini {
 .fpv-osd.framed .osd-next.osd-volt {
   top: 66px;
 }
+/* 조종기 화면 아래에는 자리가 좁다: 스틱 그림은 빼고(OSD에 THR·모드가 있다) 넘치면 안에서 내린다 */
+.fpv-framed .demo-banner .demo-sticks {
+  display: none;
+}
+.fpv-framed .demo-banner {
+  max-height: calc(100vh - var(--fpv-bottom, 0px) - 70px);
+  overflow-y: auto;
+}
