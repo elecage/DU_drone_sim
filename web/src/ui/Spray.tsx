@@ -1,5 +1,6 @@
 // 방제 교육 화면 조각: 방제 상태(약액·유량·살포·작물 위 고도·속도·풍속), 방제 설정(목표 살포량·계획 속도 → 유량,
 // 약액 채우기, 새 작업), 살포 결과(적정·미살포·과다·균일도·비산·운용 기준 위반).
+import type { PaperRow } from "../spray/papers";
 import { useState } from "react";
 import { SPRAY, type SprayStats } from "../sim/protocol";
 import { rateColor } from "../scene/sprayfield";
@@ -307,6 +308,10 @@ export function sprayViolations(lg: SprayStats["log"]): [string, number, number]
   return viol;
 }
 
+/** 감수지 통과 기준(교육용): 구역 안 입자 밀도 지수 이상, 구역 밖 비산 지수 이하 */
+const PAPER_STAND_MIN = 3;
+const PAPER_DRIFT_MAX = 1;
+
 /** 위로 날면 안 되는 민감 구역 종류 — sim-core spray.rs NO_OVERFLY_KINDS와 같게 */
 const NO_OVERFLY_KINDS = ["apiary", "house", "water"];
 
@@ -314,10 +319,13 @@ const NO_OVERFLY_KINDS = ["apiary", "house", "water"];
 export function SprayResult({
   s,
   goal,
+  papers,
   onClose,
   onAnalyze,
 }: {
   s: SprayStats;
+  /** 산림 방제: 감수지 평가(구역 안 입자 밀도·구역 밖 비산) */
+  papers?: PaperRow[] | null;
   /** 지금 회차의 살포 기준(있으면 이것으로 통과 판단) */
   goal?: SprayGoal | null;
   onClose: () => void;
@@ -413,6 +421,39 @@ export function SprayResult({
           )}
         </tbody>
       </table>
+      {papers && papers.length > 0 && (
+        <>
+          <div className="small">
+            🧻 감수지 평가(산림병해충 방제사업 매뉴얼 5.2·5.3 — 구역 안은 고르게, 구역 밖 풍하 20·30m는 날아가지 않게)
+          </div>
+          <table className="list small" aria-label="감수지 평가">
+            <tbody>
+              {papers.map((p) => {
+                const ok = p.kind === "stand" ? p.index >= PAPER_STAND_MIN : p.index <= PAPER_DRIFT_MAX;
+                return (
+                  <tr key={p.name}>
+                    <td>{p.name}</td>
+                    <td className={ok ? "num ok" : "num bad"}>
+                      {p.drops.toFixed(0)}개/cm² · 지수 {p.index}
+                      {p.kind === "stand"
+                        ? ok
+                          ? " ✓"
+                          : ` ✗ 부족(지수 ${PAPER_STAND_MIN} 이상)`
+                        : ok
+                          ? " ✓ 비산 적음"
+                          : " ✗ 비산"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="muted small">
+            지수는 0.2mm 물방울 기준(2·4·8…256개/cm²마다 1씩). 통과 기준(구역 안 {PAPER_STAND_MIN} 이상, 밖{" "}
+            {PAPER_DRIFT_MAX} 이하)은 교육용 값입니다.
+          </div>
+        </>
+      )}
       <div className="small">운용 기준 위반(살포하는 동안, 총 살포 {sec(lg.spraying_s)})</div>
       <ul className="spray-viol">
         {viol.map(([t, v, lim]) => (

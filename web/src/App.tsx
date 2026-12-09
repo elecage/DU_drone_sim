@@ -54,6 +54,7 @@ import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { MissionRecorder, finalFor, missionAt, missionTrail, type MissionLog } from "./replay/mission";
 import { missionSummary } from "./replay/courseScore";
+import { paperSites, readPapers } from "./spray/papers";
 import { loadSprayCheck, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
@@ -4550,6 +4551,18 @@ export default function App() {
   const sprayCfg = (
     airframeInfoRef.current as { spray?: { swath_m: number; max_flow_lpm: number; ref_height_m: number } } | null
   )?.spray;
+  /** 산림 방제 감수지 평가: 살포량 격자를 감수지 자리에서 읽는다(산림 연습장만) */
+  const forestPapers = () => {
+    const g = sprayGridRef.current;
+    const stand = site().map.fields[0]?.polygon;
+    if (site().id !== "forest" || !g || !stand) return null;
+    const flow: [number, number] = [
+      -Math.sin((wind.fromDeg * Math.PI) / 180) * wind.speed,
+      -Math.cos((wind.fromDeg * Math.PI) / 180) * wind.speed,
+    ];
+    const um = (airframeInfoRef.current as { spray?: { droplet_um?: number } } | null)?.spray?.droplet_um ?? 200;
+    return readPapers(paperSites(stand, flow), g.grid, g.info, um);
+  };
   /** 유량·줄 간격을 정할 살포폭(산림은 수관 위 계획 높이의 살포폭) */
   const sprayPlanSwath = sprayCfg ? Number(planSwath(site(), sprayCfg.swath_m, sprayCfg.ref_height_m).toFixed(1)) : 5;
   const keySensGroup = (
@@ -5954,6 +5967,7 @@ export default function App() {
         <SprayResult
           s={sprayStats}
           goal={sprayGoal}
+          papers={forestPapers()}
           onClose={() => setSprayResult(false)}
           onAnalyze={() => {
             setSprayResult(false);

@@ -69,4 +69,10 @@ test("산림 방제 7회차 데모: 나무 위로 올라 등고선을 따라 수
   await expect(hud).toContainText("💧 살포 중", { timeout: 90_000 });
   // 살포 중에는 수관 위 3~5m(초록) — 낮거나 높으면 빨강
   await expect(hud.locator(".spray-hud .ok", { hasText: "수관 위" })).toBeVisible();
+  // 살포 결과에 감수지 평가(구역 안 3곳 × 2장, 구역 밖 풍하 20·30m)
+  await page.getByRole("button", { name: "📊 살포 결과" }).click();
+  const papers = page.getByRole("table", { name: "감수지 평가" });
+  await expect(papers.locator("tr")).toHaveCount(8);
+  await expect(papers).toContainText("구역 밖 20m(풍하)");
+  await expect(papers).toContainText("개/cm²");
 });
