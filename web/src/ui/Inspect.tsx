@@ -145,7 +145,7 @@ export function InspectResult({
   s: InspectStats;
   /** 못 찾은 결함과 그 자리·정답도 보여 줄지(점검을 마쳤으면) */
   reveal: boolean;
-  /** 임무 완수로 끝났는지(임무가 끝났을 때만 의미) */
+  /** 임무 판정(완수인지). 없으면 같은 기준으로 여기서 판정 */
   passed?: boolean;
   /** 결함 자리를 3D 화면에서 보기(점검을 마친 뒤) */
   onSpot?: (k: number) => void;
@@ -158,12 +158,16 @@ export function InspectResult({
     .filter((r) => r.d.found || reveal)
     .sort((a, b) => (a.d.found_t ?? 1e9) - (b.d.found_t ?? 1e9));
   const allFound = s.found_n === s.total && s.total > 0;
+  // 임무 판정이 없으면(데모 등) 임무 종료와 같은 기준으로: 모두 발견·문항 80%·이격 거리·배터리·출발점 착륙
+  const ok =
+    passed ??
+    (allFound && s.correct_n >= s.questions_n * 0.8 && s.too_close_s < 1 && !s.below_reserve && s.landed_home);
   return (
     <div className="panel result recon-result" role="dialog" aria-label="점검 결과">
       <div className="row">
         <strong>📋 점검 결과 보고서</strong>
-        <span className={passed ? "ok" : reveal ? "bad" : "muted"}>
-          {passed ? "✓ 점검 완료" : reveal ? (allFound ? "✗ 기준 미달" : "✗ 점검 미완") : "점검 중"}
+        <span className={ok ? "ok" : reveal ? "bad" : "muted"}>
+          {ok ? "✓ 점검 완료" : reveal ? (allFound ? "✗ 기준 미달" : "✗ 점검 미완") : "점검 중"}
         </span>
         <button onClick={onClose}>닫기</button>
       </div>

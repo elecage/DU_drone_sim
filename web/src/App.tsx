@@ -4735,6 +4735,7 @@ export default function App() {
   };
   /** 새 점검: 같은 현장에서 결함 자리·종류·균열 폭을 새로 */
   const newInspection = (siteId: InspectSiteId = inspectSiteRef.current) => {
+    showReconSpot(null); // 결함 자리 보기 중이면 끝낸다(결함 번호가 새로 정해진다)
     loadInspect(siteId, Math.floor(Math.random() * 1e6) + 1);
     resetMission();
     trailRef.current.length = 0;
@@ -6521,7 +6522,7 @@ export default function App() {
         <InspectResult
           s={inspectStats}
           reveal={!!mission || inspectStats.landed_home}
-          passed={mission?.outcome === "done"}
+          passed={mission ? mission.outcome === "done" : undefined}
           onSpot={(k) => {
             setInspectResult(false);
             showInspectSpot(k);
