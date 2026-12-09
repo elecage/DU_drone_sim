@@ -357,6 +357,38 @@ export function buildBridge(
     }
   }
 
+  // 접속 도로가 비탈 아래에서 끊기지 않게: 평지로 이어지는 길(차선)과, 강을 따라가는 강변로(남북)와의 교차로
+  if (parapets.length >= 2 && fills.length) {
+    const ys2 = parapets.map((p) => p[1]).sort((a, b) => a - b);
+    const roadW = ys2[ys2.length - 1] - ys2[0] - parapets[0][3];
+    const cy = (ys2[0] + ys2[ys2.length - 1]) / 2;
+    const groundRoad = (name: string, cx: number, cyy: number, len: number, w: number, ns: boolean) => {
+      const g = CreateGround(name, { width: len, height: w }, scene);
+      g.position = enu(cx, cyy, 0.03);
+      if (ns) g.rotation.y = Math.PI / 2;
+      const t = roadTex(scene, w);
+      t.uScale = len / 10;
+      g.material = mat(scene, `${name}Mat`, t);
+      g.parent = root;
+      g.receiveShadows = true;
+    };
+    for (const f of fills) {
+      const sgn = f[0] > 0 ? 1 : -1;
+      const foot = f[0] + (sgn * f[2]) / 2 + sgn * 26;
+      // 비탈 아래부터 강변로까지, 강변로 너머로 더
+      const cross = foot + sgn * 22;
+      groundRoad("approachFlat", (foot + cross) / 2 - sgn * 0.5, cy, Math.abs(cross - foot) + 1, roadW, false);
+      groundRoad("approachFar", cross + sgn * 95, cy, 170, roadW, false);
+      // 강변로(남북 2차로): 교차로에서 위아래로 길게
+      groundRoad("riverRoad", cross, cy, 420, 8, true);
+      // 교차로 바닥(차선 없이)
+      const j = CreateGround("riverJunction", { width: 8.4, height: roadW + 0.4 }, scene);
+      j.position = enu(cross, cy, 0.035);
+      j.material = asphalt;
+      j.parent = root;
+    }
+  }
+
   // 교량받침: 거더마다 교대 받침 자리와 교각 코핑 위
   const bearingAt = (x: number, zTop: number, y: number) =>
     batch.add(rubber, box(scene, [x, y, 0.5, 0.55, zTop, zTop + 0.25]));
