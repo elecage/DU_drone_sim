@@ -75,7 +75,7 @@ export interface CityData {
   /** 신호등 [x, y, 바라보는 방향(도)] */
   signals: [number, number, number][];
 }
-export type CityMap = ReconMap & { city: CityData; vehicles: Vehicle[] };
+export type CityMap = ReconMap & { city: CityData; vehicles: Vehicle[]; district?: District };
 
 /** 작은 결정적 난수(mulberry32) */
 function rng(seed: number) {
@@ -1252,6 +1252,7 @@ export function generateCity(
     ...base,
     id: `city-${seed}`,
     title: `정찰 시가지 · ${DISTRICT_NAME[district]} · 경찰 상황`,
+    district,
     start,
     pilot: [-6, -8],
     waypoints,

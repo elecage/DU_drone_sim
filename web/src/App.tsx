@@ -79,7 +79,7 @@ import {
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
 import { generateRecon } from "./scenario/reconGen";
-import { generateCity } from "./scenario/cityGen";
+import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -280,6 +280,7 @@ const RECON_BASE = reconMapJson as unknown as ReconMap;
 const RECON_FIXED_CITY = 7;
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
+const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
 
 /** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
 const weekKey = (id: ScenarioId) =>
@@ -588,6 +589,13 @@ export default function App() {
   const reconCityRef = useRef(true);
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
+  /** 정찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
+  const [reconDistrict, setReconDistrictState] = useState<District | "mix">(() => {
+    const v = localStorage.getItem(RECON_DISTRICT_KEY);
+    return v === "mix" || (DISTRICTS as string[]).includes(v ?? "") ? (v as District | "mix") : "downtown";
+  });
+  const reconDistrictRef = useRef(reconDistrict);
+  reconDistrictRef.current = reconDistrict;
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
@@ -3945,7 +3953,14 @@ export default function App() {
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, { must: reconMustRef.current })
+      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, {
+          must: reconMustRef.current,
+          // 섞기면 임무(seed)마다 유형을 고른다
+          district:
+            reconDistrictRef.current === "mix"
+              ? DISTRICTS[(seed || RECON_FIXED_CITY) % DISTRICTS.length]
+              : reconDistrictRef.current,
+        })
       : seed
         ? generateRecon(RECON_BASE, seed)
         : RECON_BASE;
@@ -5006,6 +5021,19 @@ export default function App() {
                   title="새 임무: 무작위면 건물·차량·경로점·문제 정답이 바뀝니다"
                 >
                   🔄 새 임무
+                </button>
+                <button
+                  onClick={() => {
+                    const all: (District | "mix")[] = [...DISTRICTS, "mix"];
+                    const next = all[(all.indexOf(reconDistrict) + 1) % all.length];
+                    localStorage.setItem(RECON_DISTRICT_KEY, next);
+                    reconDistrictRef.current = next;
+                    setReconDistrictState(next);
+                    newReconMission();
+                  }}
+                  title="정찰 지역: 도심 번화가 → 아파트 주거 단지 → 공업 단지 → 구도심·전통시장 → 섞기(새 임무마다)"
+                >
+                  🏙 {reconDistrict === "mix" ? "지역 섞기" : DISTRICT_NAME[reconDistrict]}
                 </button>
                 <button
                   className={reconRandom ? "on" : ""}
