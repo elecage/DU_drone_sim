@@ -25,6 +25,8 @@ export interface Say {
   text: string;
   mode: SpeakMode;
   keep?: boolean;
+  /** 같은 묶음의 새 말이 오면 아직 못 한 앞 말을 버린다 */
+  group?: string;
 }
 
 export interface GuideView {
@@ -180,7 +182,9 @@ export class GuideRun {
     const detail = this.effectiveDetail;
     // 구호 듣기를 켜면 구호는 학생이 외치도록 읽어 주지 않는다(스피커 소리를 학생 구호로 잘못 듣지 않게)
     const call = s.call && !this.listenCalls ? `구호: ${s.call}.` : s.call ? "구호를 외치세요." : "";
-    if (detail === "calls") return s.call && !this.listenCalls ? [{ text: s.call, mode: "next", keep: true }] : [];
+    // 단계 안내는 한 묶음: 학생이 먼저 다음 단계로 가면 지난 단계의 남은 설명은 버리고 지금 단계를 말한다
+    if (detail === "calls")
+      return s.call && !this.listenCalls ? [{ text: s.call, mode: "next", keep: true, group: "step" }] : [];
     const intro = withIntro && s.first ? `다음은 ${maneuverIntro(s.maneuver, this.variant)} ` : "";
     const how = t.how ? (/[.!?]$/.test(t.how) ? t.how : `${t.how}.`) : "";
     // 정지·상승·기수 돌리기처럼 바람에 밀리기 쉬운 단계에 들어가면 바람 버티는 법(25초에 한 번)
@@ -191,7 +195,7 @@ export class GuideRun {
     if (w) this.lastWindAt = now;
     const wind = w ? (detail === "full" && w.how ? `${w.text} ${w.how}.` : w.text) : "";
     const text = detail === "full" ? `${intro}${t.what} ${how} ${wind} ${call}` : `${intro}${t.what} ${wind} ${call}`;
-    return [{ text: text.replace(/\s+/g, " ").trim(), mode: "next", keep: true }];
+    return [{ text: text.replace(/\s+/g, " ").trim(), mode: "next", keep: true, group: "step" }];
   }
 
   start(now: number): Say[] {

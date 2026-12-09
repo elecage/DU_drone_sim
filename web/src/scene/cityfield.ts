@@ -214,9 +214,9 @@ export class CityField {
     const roof = this.mat("cRoof", new Color3(0.38, 0.39, 0.4));
     map.buildings.forEach(([x, y, w, d, h], i) => {
       const st = c.bstyle[i] ?? { color: 0, kind: "shop" };
-      const fh = st.kind === "villa" || st.kind === "apt" ? 2.9 : 3.4;
+      const fh = st.kind === "villa" || st.kind === "apt" ? 2.9 : st.kind === "factory" ? 5 : 3.4;
       const floors = Math.max(1, h / fh);
-      const bay = st.kind === "office" ? 2.2 : 3.2;
+      const bay = st.kind === "office" ? 2.2 : st.kind === "factory" ? 6 : 3.2;
       const m = this.wallMat(st.kind, st.color);
       const faceUV = [
         new Vector4(0, 0, w / bay, floors),
@@ -428,6 +428,12 @@ export class CityField {
     } else if (kind === "villa") {
       g.fillStyle = "rgb(55,70,85)";
       g.fillRect(16, 16, 32, 26);
+    } else if (kind === "factory") {
+      // 공장·창고: 골강판(세로 골) + 위쪽 좁은 띠 창
+      g.fillStyle = css(wall.scale(0.82));
+      for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 3, 64);
+      g.fillStyle = "rgb(70,90,105)";
+      g.fillRect(0, 6, 64, 8);
     } else {
       // 상가·지구대: 가로로 긴 창
       g.fillStyle = "rgb(60,78,95)";

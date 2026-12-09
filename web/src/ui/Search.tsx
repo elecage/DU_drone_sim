@@ -1,5 +1,5 @@
 // 수색·구조 화면 조각: 짐벌 카메라 보조 화면 틀(조준선·줌·각도), 수색 상태 줄, 수색 결과.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SEARCH, type SearchStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
 
@@ -126,15 +126,59 @@ export function SearchBar({
 }
 
 /** 수색 결과 */
+/** 실종자 자세(sim-core search.rs Target.pose) → 현장지휘소에 보고할 상태 */
+export const POSE_STATUS = ["누워 있음(움직임 없음)", "앉아 있음", "서서 손을 흔듦", "걷고 있음"];
+
+/**
+ * 발견 보고 뒤 현장지휘소 보고(재난현장 표준작전절차 SOP 325: 위치·상태를 지휘소·구조대에 전달).
+ * 위치는 조준점으로 이미 보고했고, 상태는 짐벌 화면을 보고 고른다. 숫자키 1~4
+ */
+export function SearchStatusCard({ target, onAnswer }: { target: number; onAnswer: (pose: number) => void }) {
+  // 답하는 함수는 렌더마다 새로 오므로 ref로 붙잡아 키 처리기를 한 번만 단다
+  const answer = useRef(onAnswer);
+  answer.current = onAnswer;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      // 입력칸에 쓰는 중·키를 누르고 있음·Ctrl/Alt 조합은 보고로 치지 않는다
+      const el = e.target as HTMLElement | null;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      const k = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
+      if (k >= 0) {
+        e.preventDefault();
+        answer.current(k);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  return (
+    <div className="panel search-status" role="dialog" aria-label="현장지휘소 보고">
+      <strong>📻 현장지휘소 보고 — 구조대상자 {target + 1}</strong>
+      <div className="muted small">위치는 보고했습니다. 짐벌 화면을 보고 상태를 고르세요(숫자키 1~4).</div>
+      <div className="row wrap">
+        {POSE_STATUS.map((t, k) => (
+          <button key={t} onClick={() => onAnswer(k)}>
+            {k + 1}. {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SearchResult({
   s,
   revealed,
+  status,
   onReveal,
   onNew,
   onClose,
 }: {
   s: SearchStats;
   revealed: boolean;
+  /** 현장지휘소에 보고한 상태(실종자 번호 → 고른 자세) */
+  status?: Record<number, number>;
   /** 없으면(리플레이) 정답 보기·새 수색 버튼을 숨긴다 */
   onReveal?: () => void;
   onNew?: () => void;
@@ -191,7 +235,15 @@ export function SearchResult({
               <td>실종자 {i + 1}</td>
               <td className={g.found_at !== null ? "num ok" : "num"}>
                 {g.found_at !== null
-                  ? `발견 ${g.found_at.toFixed(0)}초 · 위치 오차 ${g.error_m?.toFixed(1)}m`
+                  ? `발견 ${g.found_at.toFixed(0)}초 · 위치 오차 ${g.error_m?.toFixed(1)}m${
+                      status && status[i] !== undefined
+                        ? status[i] === g.pose
+                          ? ` · 상태 보고 ✓(${POSE_STATUS[g.pose]})`
+                          : ` · 상태 보고 ✗(${POSE_STATUS[status[i]]} → 실제 ${POSE_STATUS[g.pose]})`
+                        : status
+                          ? " · 상태 보고 안 함"
+                          : ""
+                    }`
                   : g.seen
                     ? "화면에 잡혔으나 놓침"
                     : "찾지 못함"}

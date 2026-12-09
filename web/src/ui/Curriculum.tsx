@@ -212,8 +212,8 @@ export function describeWindHold(hold: { pitch: number; roll: number }): string 
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** 지금 스틱 입력을 말로(가장 큰 조작 두 가지) */
-export function describeSticks(k: StickValues): string {
+/** 지금 스틱 입력을 말로(가장 큰 조작 두 가지). `gps`: GPS 모드로 나는지(모르면 생략) — 중립일 때 뜻이 다르다 */
+export function describeSticks(k: StickValues, gps?: boolean): string {
   // 두 스틱을 아래 안쪽(또는 바깥쪽)으로 모은 시동 조작(CSC): 오르내림이 아니다
   if (k.throttle < -0.8 && Math.abs(k.yaw) > 0.8 && k.pitch < -0.8 && Math.abs(k.roll) > 0.8)
     return "시동 조작(CSC): 두 스틱을 아래 안쪽으로 모음";
@@ -229,7 +229,11 @@ export function describeSticks(k: StickValues): string {
         .slice(0, 2)
         .map(([, t]) => t)
         .join(" + ")
-    : "스틱 중립(제자리 유지)";
+    : gps === false
+      ? "스틱 중립(자세모드: 수평만 유지 — 제자리에 서지 않고 흐르거나 바람에 밀림)"
+      : gps === true
+        ? "스틱 중립(GPS: 제자리 유지)"
+        : "스틱 중립";
 }
 
 /** 회차 준비의 비행 모드: FPV는 앵글·아크로, 그 밖은 GPS·자세모드 */
@@ -428,6 +432,7 @@ export function LessonCoach({
   hold,
   sticks,
   mode,
+  gpsActive,
   onRepeat,
   onSkip,
   onRestart,
@@ -441,6 +446,8 @@ export function LessonCoach({
   hold: number;
   sticks: StickValues | null;
   mode: StickMode;
+  /** GPS 모드로 나는지(스틱 중립의 뜻) */
+  gpsActive?: boolean;
   onRepeat: () => void;
   onSkip: () => void;
   onRestart: () => void;
@@ -498,7 +505,7 @@ export function LessonCoach({
       {sticks && (
         <div className="coach-sticks">
           <LiveSticks sticks={sticks} mode={mode} />
-          <span className="muted small">{describeSticks(sticks)}</span>
+          <span className="muted small">{describeSticks(sticks, gpsActive)}</span>
         </div>
       )}
       <div className="row">

@@ -64,7 +64,7 @@ test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다
   const judge = page.getByRole("dialog", { name: "작업 판단 시나리오" });
   const pick = (n: number, text: RegExp) =>
     judge
-      .getByRole("group", { name: new RegExp(`시나리오 ${n}`) })
+      .getByRole("group", { name: new RegExp(`시나리오 ${n}:`) })
       .getByRole("radio", { name: text })
       .check();
   await pick(1, /그대로 작업한다/);
@@ -75,8 +75,13 @@ test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다
   await pick(5, /작업 지도를 그려/);
   await pick(6, /입제\(알갱이\)/);
   await pick(7, /^작업한다/);
+  // 농촌진흥청 안전사용 매뉴얼: 안개·비, 두 대 200m, 추락·조종 불능 대처
+  await pick(8, /안개가 걷히고/);
+  await pick(9, /200m 넘게/);
+  await pick(10, /모터 정지\)/);
+  await pick(11, /사람이 없는 곳 위에서/);
   await judge.getByRole("button", { name: "채점" }).click();
-  await expect(judge.getByRole("group", { name: /시나리오 1/ })).toContainText("✗");
+  await expect(judge.getByRole("group", { name: /시나리오 1:/ })).toContainText("✗");
   await expect(judge).not.toContainText("모두 맞혔습니다");
   await pick(1, /3m\/s 이하로 약해질 때까지/);
   await judge.getByRole("button", { name: "채점" }).click();
@@ -136,4 +141,32 @@ test("방제 17회차: 다랑이 연습장으로 바뀌고, 전선 아래 살포
   await expect(coach).toContainText("첫 줄 시작점", { timeout: 20_000 });
   await page.getByRole("button", { name: "📊 살포 결과" }).click();
   await expect(page.getByRole("dialog", { name: "살포 결과" })).not.toContainText("전선 3m");
+});
+
+test("방제 점검표: 살포 전 항목을 모두 확인해야 완료되고, 살포 후에는 방제 기록부가 자동으로 채워진다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await open(page);
+  await toSpray(page);
+  await page.getByRole("button", { name: "📋 방제 점검표" }).click();
+  const dlg = page.getByRole("dialog", { name: "방제 안전점검" });
+  await expect(dlg).toContainText("살포 전");
+  const done = dlg.getByRole("button", { name: "살포 전 점검 완료" });
+  await expect(done).toBeDisabled();
+  // 느린 CI에서는 '움직이지 않음' 확인이 끝나지 않아 DOM에서 바로 누른다
+  const boxes = dlg.locator('input[type="checkbox"]');
+  const n = await boxes.count();
+  for (let i = 0; i < n; i++) {
+    // 한 번에 하나씩(앞 클릭이 상태에 반영된 뒤 다음 것을)
+    await boxes.nth(i).evaluate((el) => (el as HTMLInputElement).click());
+    await expect(boxes.nth(i)).toBeChecked();
+  }
+  await expect(dlg.getByRole("checkbox", { checked: false })).toHaveCount(0);
+  await done.click();
+  await expect(dlg).toContainText("완료 ✓");
+  await dlg.getByRole("tab", { name: /살포 후/ }).click();
+  await expect(dlg).toContainText("방제 기록부");
+  await expect(dlg).toContainText("목표 8L/ha");
 });

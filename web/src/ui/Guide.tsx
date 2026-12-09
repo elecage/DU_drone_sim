@@ -101,6 +101,7 @@ export function GuidePanel({
   listen,
   sticks,
   mode,
+  gpsActive,
   onRepeat,
   onRetry,
   onSkip,
@@ -114,6 +115,8 @@ export function GuidePanel({
   listen?: ListenState | null;
   sticks: StickValues | null;
   mode: StickMode;
+  /** GPS 모드로 나는지(스틱 중립의 뜻) */
+  gpsActive?: boolean;
   onRepeat: () => void;
   onRetry: () => void;
   onSkip: () => void;
@@ -184,7 +187,7 @@ export function GuidePanel({
       {sticks && !view.done && (
         <div className="coach-sticks">
           <LiveSticks sticks={sticks} mode={mode} />
-          <span className="muted small">{describeSticks(sticks)}</span>
+          <span className="muted small">{describeSticks(sticks, gpsActive)}</span>
         </div>
       )}
       <div className="row">

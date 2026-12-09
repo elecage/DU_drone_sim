@@ -73,6 +73,24 @@ function groundColor(kind: string, z: number, slope: number, wl: number, n: numb
       const dike = [0.42, 0.48, 0.3];
       return vary(mix(mud, dike, (z - (wl > -Infinity ? 0 : 0) + 1.5) / 1.5));
     }
+    case "valley": {
+      // 계곡: 물가는 자갈·너덜(밝은 회색), 바닥 풀, 비탈은 숲 바닥, 가파르면 바위
+      const gravel = [0.58, 0.56, 0.52];
+      const grass = [0.36, 0.45, 0.24];
+      const floor = [0.27, 0.33, 0.17];
+      const rock = [0.45, 0.43, 0.4];
+      if (z < wl + 0.5) return vary(gravel);
+      if (slope > 0.75) return vary(rock);
+      return vary(mix(grass, floor, (z - wl - 1.5) / 3));
+    }
+    case "reservoir": {
+      // 저수지: 물가 진흙·모래, 둘레 풀밭, 산은 숲 바닥
+      const mud = [0.55, 0.5, 0.4];
+      const grass = [0.38, 0.48, 0.25];
+      const floor = [0.27, 0.33, 0.17];
+      if (z < wl + 0.35) return vary(mud);
+      return vary(mix(grass, floor, (z - wl - 2.5) / 6));
+    }
     case "river": {
       const sand = [0.75, 0.7, 0.55];
       const reed = [0.5, 0.55, 0.3];

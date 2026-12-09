@@ -120,7 +120,7 @@ test("가이드 비행 2차: 자세모드 바람 대응 안내, 마이크로 구
     w.webkitSpeechRecognition = FakeRec;
   });
   await open(page);
-  // 바람 5m/s (자세모드가 기본)
+  // 바람 5m/s
   await page.getByRole("button", { name: /바람 없음/ }).click();
   await page.locator(".wind-panel input[type=range]").first().fill("5");
   await page.keyboard.press("Escape");
@@ -132,6 +132,9 @@ test("가이드 비행 2차: 자세모드 바람 대응 안내, 마이크로 구
   await dlg.getByRole("button", { name: "시작" }).click();
   const panel = page.getByRole("region", { name: "가이드 비행" });
   await expect(panel).toContainText("🎤");
+  // 가이드는 GPS 모드로 시작한다: 자세모드 바람 대응을 보려고 자세모드로 바꾼다
+  await page.keyboard.press("KeyG");
+  await expect(page.locator(".state-chip.atti")).toHaveText("ATTI");
 
   await page.keyboard.press("KeyE");
   await expect(panel).toContainText("4미터 높이까지 수직으로 상승", { timeout: 10_000 });
@@ -170,4 +173,30 @@ test("가이드 비행 2차: 자세모드 바람 대응 안내, 마이크로 구
     )
     .toContain("✓ 들었어요");
   await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("구호 좋습니다"));
+});
+
+test("가이드 비행은 GPS 모드로 시작하고, 측풍접근 전에는 GPS 모드로 되돌리는 단계를 안내한다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "🧑‍🏫 가이드 비행" }).click();
+  const dlg = page.getByRole("dialog", { name: "가이드 비행 시작" });
+  await dlg.getByRole("combobox", { name: "비행할 기동" }).selectOption({ label: "측풍접근 및 착륙만" });
+  await dlg.getByRole("button", { name: "시작" }).click();
+  const panel = page.getByRole("region", { name: "가이드 비행" });
+  await expect(panel).toContainText("시동을 거세요");
+  const chip = page.locator(".state-chip.gps");
+  await expect(chip).toHaveText("GPS");
+  // 일부러 자세모드로 바꾸고 시동: 다음 단계가 GPS 모드로 되돌리라고 하고, 바꿀 때까지 기다린다
+  await page.keyboard.press("KeyG");
+  await expect(page.locator(".state-chip.atti")).toHaveText("ATTI");
+  await page.keyboard.press("KeyE");
+  await expect(panel).toContainText("GPS 모드로 되돌리세요", { timeout: 10_000 });
+  await expect(panel).toContainText("G 키");
+  await page.waitForTimeout(1500);
+  await expect(panel).toContainText("GPS 모드로 되돌리세요");
+  await page.keyboard.press("KeyG");
+  await expect(panel).toContainText("수직으로 상승", { timeout: 10_000 });
 });

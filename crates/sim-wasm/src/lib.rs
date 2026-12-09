@@ -298,10 +298,20 @@ impl WasmSim {
         }
     }
 
-    /// 수색 결과(JSON): 커버리지·찾은 수·오보·대상(위치·발견 시각·오차)·보고 목록
+    /// 수색 결과(JSON): 커버리지·찾은 수·오보·대상(위치·발견 시각·오차)·보고 목록.
+    /// `visible`: 지금 짐벌 카메라로 알아볼 수 있는 못 찾은 실종자 번호(데모 조종사가 '보일 때만' 보고하게)
     pub fn search_stats(&self) -> Result<String, JsError> {
         match &self.sim.search {
-            Some(r) => Ok(serde_json::to_string(&r.stats())?),
+            Some(r) => {
+                let mut v = serde_json::to_value(r.stats())?;
+                let seen = if self.sim.state.on_ground {
+                    vec![]
+                } else {
+                    r.visible(self.sim.state.position, self.sim.state.heading_rad())
+                };
+                v["visible"] = serde_json::json!(seen);
+                Ok(serde_json::to_string(&v)?)
+            }
             None => Ok("null".into()),
         }
     }

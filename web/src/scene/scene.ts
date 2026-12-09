@@ -472,7 +472,11 @@ export class SimScene {
         kind: "city",
         rect: [-120, -27, 120, 203],
         edgeZ: 0,
-        city: { xs: uniq(c.junctions.map((j) => j[0])), ys: uniq(c.junctions.map((j) => j[1])) },
+        city: {
+          xs: uniq(c.junctions.map((j) => j[0])),
+          ys: uniq(c.junctions.map((j) => j[1])),
+          district: (map as CityMap).district,
+        },
       });
     } else this.examBackdrop();
     // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다

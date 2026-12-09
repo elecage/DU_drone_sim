@@ -317,8 +317,27 @@ impl Terrain {
         let r_off = pick(38.0, 48.0, 35.0);
         let r_amp = pick(8.0, 16.0, 18.0);
         let r_wl = pick(50.0, 90.0, 70.0);
+        // 산악 계곡: 물길이 굽는 폭·주기, 비탈 기울기. 저수지: 호수 가운데(출발점 북쪽)·반지름
+        let v_amp = pick(6.0, 16.0, 10.0);
+        let v_wl = pick(45.0, 80.0, 60.0);
+        let v_slope = pick(0.38, 0.55, 0.45);
+        let l_dist = pick(95.0, 125.0, 110.0);
+        let l_rad = pick(48.0, 62.0, 55.0);
         // 해안 절벽·갯벌 둘째 갯골·강이 출발점 어느 쪽인지(side): 동쪽(+1) 또는 서쪽(-1)
         let mx = move |x: f64| sx + side * (x - sx);
+        // 계곡 물길 가운데 x(출발점에서 북쪽으로 굽이치며 거슬러 오른다)
+        let valley_x = move |y: f64| {
+            sx - side * 20.0
+                + v_amp * ((y - sy) / v_wl).sin()
+                + 3.0 * noise(seed + 11, 0.0, y, 35.0)
+        };
+        // 저수지: 가운데에서 본 물가까지 거리(방위에 따라 들쭉날쭉)
+        let (lcx, lcy) = (sx, sy + l_dist);
+        let lake_r = move |x: f64, y: f64| {
+            let a = (y - lcy).atan2(x - lcx);
+            l_rad * (1.0 + 0.18 * (3.0 * a + 1.3).sin() + 0.1 * (5.0 * a).cos())
+                + 6.0 * noise(seed + 13, a * 40.0, 0.0, 30.0)
+        };
         // 강 물길 가운데 x(y에 따라 굽이침)
         // 강은 출발점 동쪽(또는 서쪽) 35m쯤을 굽이쳐 흐른다(출발점은 둔치)
         let river_x = move |y: f64| {
@@ -395,6 +414,35 @@ impl Terrain {
                     let south = -0.4 * smoothstep(sy - 6.0, sy - 12.0, y);
                     up + (tilt + small + hills + valley) * k + south
                 }
+                "valley" => {
+                    // 산악 계곡: 물길(폭 약 6m, 깊이 -1.2m, 출발점 옆 20m)과 바닥(양쪽 23m 평평한 너덜·풀),
+                    // 그 밖으로 가파른 비탈(최고 약 50m)이 양쪽에서 솟는다. 북쪽 끝은 계곡 머리(오르막)
+                    let d = (x - valley_x(y)).abs();
+                    let channel = -1.2 * (1.0 - smoothstep(2.0, 4.0, d));
+                    let floor = 0.4 + 0.25 * noise(seed, x, y, 12.0);
+                    let slope = (v_slope * (d - 23.0).max(0.0)).powf(1.15).min(50.0);
+                    let gully = 4.0 * noise(seed + 2, x, y, 30.0) * smoothstep(14.0, 40.0, d);
+                    let head = 0.25 * (y - (sy + 175.0)).max(0.0);
+                    if d < 4.0 {
+                        channel + floor * smoothstep(2.0, 4.0, d)
+                    } else {
+                        floor + slope + gully + head
+                    }
+                }
+                "reservoir" => {
+                    // 저수지: 출발점 북쪽 호수(깊이 최대 -5m), 물가 모래·풀(+0.6m), 둘레 낮은 산(최고 약 25m)
+                    let d = (x - lcx).hypot(y - lcy) - lake_r(x, y);
+                    if d < 0.0 {
+                        (d * 0.25).max(-5.0)
+                    } else {
+                        let shore = 0.6 + 0.3 * noise(seed, x, y, 15.0);
+                        let hill = (25.0 * smoothstep(12.0, 70.0, d))
+                            * (0.75 + 0.25 * noise(seed + 4, x, y, 50.0));
+                        // 출발점 쪽(남쪽 주차장·제방)은 평평하게
+                        let flat = 1.0 - (1.0 - smoothstep(15.0, 45.0, (x - sx).hypot(y - sy)));
+                        shore * smoothstep(0.0, 3.0, d) + hill * flat
+                    }
+                }
                 "river" => {
                     // 굽이치는 강(폭 약 24m, 깊이 -2m), 둔치 +0.6m, 제방 +4m(물길에서 60m 밖)
                     let d = (x - river_x(y)).abs();
@@ -418,7 +466,7 @@ impl Terrain {
             }
         }
         let water = match kind {
-            "coast" | "river" => Some(Water {
+            "coast" | "river" | "valley" | "reservoir" => Some(Water {
                 level0: -h0 + 0.0,
                 rise_mps: 0.0,
                 max_level: -h0,
@@ -449,8 +497,26 @@ impl Terrain {
         if kind == "forest" {
             t.trails = forest_trails(spec);
         }
+        // 계곡 등산로: 물길 옆 바닥(물길에서 7~9m)을 따라 계곡 머리까지
+        if kind == "valley" {
+            let [_, _, _, y1] = spec.bounds;
+            let mut trail = vec![];
+            let mut y = sy + 12.0;
+            while y < y1 - 15.0 {
+                trail.push([valley_x(y) + 8.0, y]);
+                y += 6.0;
+            }
+            t.trails = vec![trail];
+        }
+        // 계곡·저수지는 물길·호수 자리를 강의 물길 함수처럼 넘긴다(나무·실종자 자리)
+        let lake_d = move |x: f64, y: f64| (x - lcx).hypot(y - lcy) - lake_r(x, y);
         t.plant(spec, &river_x, &mx);
         t.place_candidates(spec, &river_x, &mx);
+        if kind == "valley" || kind == "reservoir" {
+            t.trees.clear();
+            t.plant_extra(spec, &valley_x, &lake_d);
+            t.place_extra(spec, &valley_x, &lake_d);
+        }
         t.index_trees();
         t
     }
@@ -718,6 +784,130 @@ impl Terrain {
         }
     }
 
+    /// 산악 계곡·저수지 숲: 계곡은 양쪽 비탈(물길에서 14m 밖, 등산로 위 제외), 저수지는 물가에서 10m 넘게 떨어진 둘레 산
+    fn plant_extra(
+        &mut self,
+        spec: &TerrainSpec,
+        valley_x: &dyn Fn(f64) -> f64,
+        lake_d: &dyn Fn(f64, f64) -> f64,
+    ) {
+        let mut rng = Rng::new(spec.seed ^ 0x7EE6);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let (sx, sy) = (spec.start[0], spec.start[1]);
+        let valley = spec.kind == "valley";
+        let want = if spec.trees > 0 {
+            spec.trees
+        } else if valley {
+            3600
+        } else {
+            1800
+        };
+        let cell = 4.0;
+        let mut near: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        let key = |x: f64, y: f64| ((x / cell).floor() as i64, (y / cell).floor() as i64);
+        let mut tries = 0;
+        while self.trees.len() < want && tries < want * 20 {
+            tries += 1;
+            let (x, y) = (rng.range(x0 + 2.0, x1 - 2.0), rng.range(y0 + 2.0, y1 - 2.0));
+            if (x - sx).hypot(y - sy) < 18.0 {
+                continue;
+            }
+            let g = self.height(x, y);
+            if self.water.is_some_and(|w| g < w.max_level + 0.3) {
+                continue;
+            }
+            let ok = if valley {
+                (x - valley_x(y)).abs() > 24.0 && self.trail_dist(x, y) > 2.6
+            } else {
+                // 둘레 산(지면 2.5m 넘게)에만: 출발점에서 물가까지 풀밭은 트여 있다
+                lake_d(x, y) > 10.0 && g > 2.5 && rng.f() < 0.8
+            };
+            if !ok {
+                continue;
+            }
+            let (kx, ky) = key(x, y);
+            let crowded = (-1..=1).any(|dx| {
+                (-1..=1).any(|dy| {
+                    near.get(&(kx + dx, ky + dy)).is_some_and(|v| {
+                        v.iter()
+                            .any(|&k| (self.trees[k].x - x).hypot(self.trees[k].y - y) < 2.4)
+                    })
+                })
+            });
+            if crowded {
+                continue;
+            }
+            let pine = rng.f() < if valley { 0.4 } else { 0.6 };
+            let height = if pine {
+                rng.range(9.0, 16.0)
+            } else {
+                rng.range(8.0, 14.0)
+            };
+            self.trees.push(Tree {
+                x,
+                y,
+                base: g,
+                trunk_r: rng.range(0.12, 0.25),
+                height,
+                crown_r: if pine {
+                    rng.range(1.6, 2.6)
+                } else {
+                    rng.range(2.4, 3.8)
+                },
+                crown_bottom: height * rng.range(0.3, 0.5),
+                kind: if pine { 0 } else { 1 },
+            });
+            near.entry((kx, ky)).or_default().push(self.trees.len() - 1);
+        }
+    }
+
+    /// 실종자 후보 자리 — 계곡: 절반은 등산로에서 20m 안(길 잃은 등산객), 나머지는 물가·비탈(추락·조난).
+    /// 저수지: 물가(낚시터) 또는 물 위(빠진 사람), 일부는 둘레 산
+    fn place_extra(
+        &mut self,
+        spec: &TerrainSpec,
+        valley_x: &dyn Fn(f64) -> f64,
+        lake_d: &dyn Fn(f64, f64) -> f64,
+    ) {
+        let mut rng = Rng::new(spec.seed ^ 0xCA5F);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let (sx, sy) = (spec.start[0], spec.start[1]);
+        let mut out: Vec<[f64; 2]> = vec![];
+        let mut tries = 0;
+        while out.len() < 18 && tries < 20000 {
+            tries += 1;
+            let (x, y) = (
+                rng.range(x0 + 10.0, x1 - 10.0),
+                rng.range(y0 + 10.0, y1 - 10.0),
+            );
+            if (x - sx).hypot(y - sy) < 40.0
+                || out.iter().any(|p| (p[0] - x).hypot(p[1] - y) < 25.0)
+            {
+                continue;
+            }
+            let g = self.height(x, y);
+            let w = self.water.map_or(0.0, |w| w.max_level);
+            let ok = if spec.kind == "valley" {
+                if out.len().is_multiple_of(2) {
+                    (3.0..20.0).contains(&self.trail_dist(x, y))
+                } else {
+                    (x - valley_x(y)).abs() < 45.0 && g > w
+                }
+            } else {
+                let d = lake_d(x, y);
+                match out.len() % 3 {
+                    0 => (0.5..8.0).contains(&d),
+                    1 => (-6.0..-1.0).contains(&d),
+                    _ => d > 15.0 && d < 60.0,
+                }
+            };
+            if ok {
+                out.push([x, y]);
+            }
+        }
+        self.candidates = out;
+    }
+
     fn place_candidates(
         &mut self,
         spec: &TerrainSpec,
@@ -910,7 +1100,7 @@ mod tests {
 
     #[test]
     fn start_is_zero_and_shapes_make_sense() {
-        for k in ["forest", "coast", "tidal", "river"] {
+        for k in ["forest", "coast", "tidal", "river", "valley", "reservoir"] {
             let t = Terrain::generate(&spec(k));
             assert!(
                 t.height(0.0, -2.0).abs() < 0.05,
@@ -935,7 +1125,7 @@ mod tests {
             .count();
         assert!(wet > 5 && wet < 30, "강폭(칸) {wet}");
         // 모든 지형에서 출발점 둘레(10m)는 마른 땅
-        for k in ["forest", "coast", "tidal", "river"] {
+        for k in ["forest", "coast", "tidal", "river", "valley", "reservoir"] {
             let t = Terrain::generate(&spec(k));
             for (dx, dy) in [
                 (0.0, 0.0),
@@ -1055,7 +1245,7 @@ mod tests {
     /// 무작위 지형(vary): seed마다 생김새가 바뀌고, 출발점은 (대부분) 물·나무에서 떨어져 있다
     #[test]
     fn varied_terrain_changes_and_keeps_start_safe() {
-        for kind in ["forest", "coast", "tidal", "river"] {
+        for kind in ["forest", "coast", "tidal", "river", "valley", "reservoir"] {
             let mut safe = 0;
             let mut terr = vec![];
             for seed in 1..=10u64 {

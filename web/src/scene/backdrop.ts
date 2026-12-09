@@ -31,7 +31,7 @@ export interface BackdropSpec {
   /** 수면 높이(해안·갯벌·강) */
   waterLevel?: number;
   /** 시가지: 남북 길(x)·동서 길(y) 자리 — 연습장 밖으로 이어 간다 */
-  city?: { xs: number[]; ys: number[] };
+  city?: { xs: number[]; ys: number[]; district?: string };
   seed?: number;
 }
 
@@ -304,7 +304,11 @@ export class Backdrop {
   }
 
   /** 시가지: 연습장 밖으로 같은 길 줄을 이어 가며 블록마다 건물(가까이는 상가·사무실, 멀리 아파트 단지) */
-  private buildCity(c: { xs: number[]; ys: number[] }) {
+  private buildCity(c: { xs: number[]; ys: number[]; district?: string }) {
+    // 지역 유형: 공업 단지·구도심은 낮게(공장·저층 상가), 주거 단지는 아파트가 많게
+    const low = c.district === "industrial" || c.district === "oldtown";
+    const hMul = c.district === "industrial" ? 0.35 : c.district === "oldtown" ? 0.45 : 1;
+    const aptShare = c.district === "residential" ? 0.25 : low ? 1.01 : 0.55;
     const [x0, y0, x1, y1] = this.spec.rect;
     const extend = (vals: number[], lo: number, hi: number, pitch: number) => {
       const out = vals.slice().sort((a, b) => a - b);
@@ -348,10 +352,10 @@ export class Backdrop {
         if (r < 0.06) continue; // 공원·주차장
         // 멀리(500m 밖)는 블록마다 큰 건물 하나(그려야 할 상자를 줄인다)
         if (d > 500) {
-          const h = 12 + hash(a, b, s + 41) * (r > 0.55 ? 60 : 30);
+          const h = Math.max(7, (12 + hash(a, b, s + 41) * (r > aptShare ? 60 : 30)) * hMul);
           this.boxB(
             put,
-            styles[r > 0.55 ? 4 : Math.floor(hash(a, b, s + 43) * 4)],
+            styles[r > aptShare ? 4 : Math.floor(hash(a, b, s + 43) * 4)],
             null,
             cx,
             cy,
@@ -361,7 +365,7 @@ export class Backdrop {
           );
           continue;
         }
-        const apt = d > 250 && r > 0.55;
+        const apt = d > 250 && r > aptShare;
         if (apt) {
           // 아파트 단지: 긴 판상 동 2~3개(15~25층)
           const n = 2 + Math.floor(hash(a, b, s + 9) * 2);
@@ -379,12 +383,15 @@ export class Backdrop {
         let k = 0;
         while (x < bx1 - 4) {
           const w = Math.min(bx1 - x, 8 + hash(a * 7 + k, b, s + 17) * 16);
-          const tall = d < 200 ? 12 + hash(k, a + b, s + 19) * 30 : 9 + hash(k, a + b, s + 19) * 45;
+          const tall = Math.max(
+            6,
+            (d < 200 ? 12 + hash(k, a + b, s + 19) * 30 : 9 + hash(k, a + b, s + 19) * 45) * hMul,
+          );
           const dd = (by1 - by0) * (0.45 + 0.4 * hash(k, a, s + 23));
           const st = styles[Math.floor(hash(k, b, s + 29) * 4)];
           this.boxB(put, st, roof, x + w / 2, by0 + dd / 2, w - 0.6, dd, tall);
           if (by1 - by0 > 30) {
-            const t2 = 9 + hash(k + 3, a + b, s + 31) * 30;
+            const t2 = Math.max(6, (9 + hash(k + 3, a + b, s + 31) * 30) * hMul);
             this.boxB(put, st, roof, x + w / 2, by1 - dd / 2, w - 0.6, dd, t2);
           }
           x += w;

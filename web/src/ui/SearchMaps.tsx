@@ -1,4 +1,4 @@
-// 수색 지형 고르기: 강·해안가·갯벌·산림(우리나라에서 수색이 많은 곳). 지형마다 설명과 주의할 점.
+// 수색 지형 고르기: 강·해안가·갯벌·산림·산악 계곡·저수지(우리나라에서 수색이 많은 곳). 지형마다 설명과 주의할 점.
 import type { SearchMap } from "../scene/searchfield";
 
 const ICON: Record<string, string> = { forest: "🌲", coast: "🌊", tidal: "🦀", river: "🏞" };

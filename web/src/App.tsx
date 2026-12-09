@@ -17,7 +17,16 @@ import {
   type WindSetting,
 } from "./sim/protocol";
 import rules from "../../rules/ts-1jong.json";
-import { inSiteField, insidePoly, planSwath, setSpraySite, site, type SprayGoal, type SpraySiteId } from "./spray/site";
+import {
+  CROP_SITES,
+  inSiteField,
+  insidePoly,
+  planSwath,
+  setSpraySite,
+  site,
+  type SprayGoal,
+  type SpraySiteId,
+} from "./spray/site";
 import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
@@ -45,6 +54,8 @@ import { MissionEndBanner } from "./ui/MissionEnd";
 import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { MissionRecorder, finalFor, missionAt, missionTrail, type MissionLog } from "./replay/mission";
 import { missionSummary } from "./replay/courseScore";
+import { paperSites, readPapers } from "./spray/papers";
+import { loadSprayCheck, resetSprayCheckDone, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -56,12 +67,22 @@ import searchForest from "../../maps/search-forest.json";
 import searchCoast from "../../maps/search-coast.json";
 import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
+import searchValley from "../../maps/search-valley.json";
+import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
 import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
-import { GimbalFrame, pipAvoiding, SearchBar, SearchResult, type PipRect } from "./ui/Search";
+import {
+  GimbalFrame,
+  pipAvoiding,
+  POSE_STATUS,
+  SearchBar,
+  SearchResult,
+  SearchStatusCard,
+  type PipRect,
+} from "./ui/Search";
 import { HideBtn } from "./ui/Fold";
 import { PATTERN_NAME, PATTERN_REACH_M, patternPoints, patternSpacing, type PatternKind } from "./search/pattern";
 import reconMapJson from "../../maps/recon-site.json";
@@ -78,8 +99,9 @@ import {
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
+import { SearchPilot, type SearchPilotOptions } from "./scenario/searchPilot";
 import { generateRecon } from "./scenario/reconGen";
-import { generateCity } from "./scenario/cityGen";
+import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -163,6 +185,7 @@ import {
   voiceSupported,
   sprayGoalOf,
   objParticle,
+  HELI_YIELD_S,
   type CheckItem,
   type Week,
 } from "./curriculum/curriculum";
@@ -280,13 +303,21 @@ const RECON_BASE = reconMapJson as unknown as ReconMap;
 const RECON_FIXED_CITY = 7;
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
+const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
 
 /** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
 const weekKey = (id: ScenarioId) =>
   id === "exam1" ? "du-drone-sim.curriculum.week" : `du-drone-sim.curriculum.${id}.week`;
 
-// 수색 지형 4가지(우리나라 수색 현장): 강·해안가·갯벌·산림
-const SEARCH_MAPS = [searchRiver, searchCoast, searchTidal, searchForest] as unknown as SearchMap[];
+// 수색 지형 6가지(우리나라 수색 현장): 강·해안가·갯벌·산림·산악 계곡·저수지
+const SEARCH_MAPS = [
+  searchRiver,
+  searchCoast,
+  searchTidal,
+  searchForest,
+  searchValley,
+  searchReservoir,
+] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
 /** 무작위 지형 켬/끔("0"이면 끔) */
 const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
@@ -588,9 +619,39 @@ export default function App() {
   const reconCityRef = useRef(true);
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
+  /** 정찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
+  const [reconDistrict, setReconDistrictState] = useState<District | "mix">(() => {
+    const v = localStorage.getItem(RECON_DISTRICT_KEY);
+    return v === "mix" || (DISTRICTS as string[]).includes(v ?? "") ? (v as District | "mix") : "downtown";
+  });
+  const reconDistrictRef = useRef(reconDistrict);
+  reconDistrictRef.current = reconDistrict;
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
+  // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
+  const [statusAsk, setStatusAsk] = useState<number | null>(null);
+  const statusQueue = useRef<number[]>([]);
+  const statusTimer = useRef(0);
+  // 방제 안전점검 체크리스트(매뉴얼 부록 1)·방제 기록부
+  const [sprayCheckOpen, setSprayCheckOpen] = useState(false);
+  const [sprayCheck, setSprayCheck] = useState<SprayCheckState>(loadSprayCheck);
+  // 수색: 소방헬기 진입(SOP 325 — 즉시 착륙해 비켜 준다). since: 이륙한 시각, at: 알림 시각, landedAt: 내린 시각(s, 벽시계)
+  const [heli, setHeli] = useState<"none" | "pending" | "ok" | "late">("none");
+  const heliRef = useRef({
+    phase: "none" as "none" | "pending" | "ok" | "late",
+    since: -1,
+    at: 0,
+    landedAt: -1,
+    clear: false,
+  });
+  /** 데모(회차 수업이 아닐 때)에서 헬기가 들어오는 시각 */
+  const heliDemoAfter = useRef<number | undefined>(undefined);
+  const resetHeli = () => {
+    heliRef.current = { phase: "none", since: -1, at: 0, landedAt: -1, clear: false };
+    setHeli("none");
+  };
+  const [searchStatus, setSearchStatus] = useState<Record<number, number>>({});
   const reconCardRef = useRef<number | null>(null);
   reconCardRef.current = reconCard;
   const batteryWarned = useRef(0);
@@ -808,10 +869,22 @@ export default function App() {
   // ── 정찰 데모 조종사: 대본이 아니라 짐벌 카메라에 실제로 보이는 것으로 판단해 날고 보고한다 ──
   const reconPilotRef = useRef<{ pilot: ReconPilot; timer: number } | null>(null);
   const [pilotCaption, setPilotCaption] = useState<string | null>(null);
+  // 수색 데모 조종사도 같은 방식(보이는 실종자만 보고)
+  const searchPilotRef = useRef<{ pilot: SearchPilot; timer: number } | null>(null);
   const stopReconPilot = () => {
-    const p = reconPilotRef.current;
+    // 데모가 띄운 소방헬기 알림도 함께 끝낸다(회차 연습의 헬기는 회차 준비가 정한다)
+    if (heliDemoAfter.current !== undefined) {
+      heliDemoAfter.current = undefined;
+      resetHeli();
+    }
+    if (statusTimer.current) {
+      clearTimeout(statusTimer.current);
+      statusTimer.current = 0;
+    }
+    const p = reconPilotRef.current ?? searchPilotRef.current;
     if (!p) return;
     reconPilotRef.current = null;
+    searchPilotRef.current = null;
     clearInterval(p.timer);
     setPilotCaption(null);
   };
@@ -876,7 +949,7 @@ export default function App() {
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
       // 정찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
-      if (!on && reconPilotRef.current?.pilot.flying) stopReconPilot();
+      if (!on && (reconPilotRef.current?.pilot.flying || searchPilotRef.current?.pilot.flying)) stopReconPilot();
       setDemo(on);
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
@@ -928,6 +1001,10 @@ export default function App() {
       if (key !== searchTargetsKey.current) {
         searchTargetsKey.current = key;
         f.setTargets(g.stats.targets);
+        // 새 수색(실종자 자리가 바뀜): 상태 보고도 새로
+        setStatusAsk(null);
+        statusQueue.current = [];
+        setSearchStatus({});
       }
       setSearchStats(g.stats);
     };
@@ -994,8 +1071,18 @@ export default function App() {
     sim.onSearchReport = (r) => {
       sim.searchGrid();
       if (r >= 0) {
-        toastRef.current(`실종자 발견! 위치를 보고했습니다`, "ok");
-        speak("실종자 발견. 위치를 보고했습니다.", { mode: "interrupt" });
+        toastRef.current(`실종자 발견! 위치를 보고했습니다 — 이어서 상태를 보고하세요(1~4)`, "ok");
+        speak("실종자 발견. 위치를 보고했습니다. 상태를 보고하세요.", { mode: "interrupt" });
+        // 앞 실종자 상태를 아직 보고하지 않았으면 그 뒤로 줄을 세운다
+        setStatusAsk((a) => (a === null ? r : a));
+        statusQueue.current = statusQueue.current.includes(r) ? statusQueue.current : [...statusQueue.current, r];
+        // 데모 조종사는 짐벌 화면을 보고 상태를 고른다(카메라에 보인 자세)
+        if (searchPilotRef.current)
+          statusTimer.current = window.setTimeout(() => {
+            statusTimer.current = 0;
+            const pose = searchStatsRef.current?.targets[r]?.pose;
+            if (pose !== undefined && searchPilotRef.current) answerStatus(r, pose);
+          }, 1500);
       } else if (r === -1) {
         toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
         speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
@@ -1547,6 +1634,118 @@ export default function App() {
     reconPilotRef.current = { pilot, timer };
   };
 
+  /** 현장지휘소에 상태를 보고한다(맞았는지는 결과·회차 확인에서) */
+  const answerStatus = (target: number, pose: number) => {
+    setSearchStatus((m) => ({ ...m, [target]: pose }));
+    // 다음 묻는 실종자(줄 선 차례)
+    statusQueue.current = statusQueue.current.filter((k) => k !== target);
+    setStatusAsk(statusQueue.current[0] ?? null);
+    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
+    toastRef.current(`📻 ${t}`, "info");
+    speak(t, { mode: "queue" });
+  };
+  /** 수색 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 탐색 → 카메라에 보이는 실종자만 다가가 보고(·투하) → 귀환) */
+  const startSearchPilot = (title: string, o: SearchPilotOptions) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    stopReconPilot();
+    if (demoRef.current) sim.demo(false);
+    const map = searchMapRef.current;
+    sim.reset(map.start);
+    setDemoTitle(title);
+    if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    const pilot = new SearchPilot(
+      map,
+      {
+        fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        caption: (t, sp) => {
+          setPilotCaption(t);
+          if (sp) speak(t, { mode: "queue" });
+        },
+        finish: (t) => {
+          stopReconPilot();
+          simRef.current?.demo(false);
+          toastRef.current(t, "ok");
+          speak(t, { mode: "queue" });
+          simRef.current?.searchGrid();
+        },
+      },
+      o,
+    );
+    let lastStats = -1;
+    const t0 = performance.now();
+    const timer = window.setInterval(() => {
+      const h = hudRef.current;
+      const now = (performance.now() - t0) / 1000;
+      // 지금 보이는 실종자(visible)를 자주 받는다
+      if (now - lastStats > 0.4) {
+        lastStats = now;
+        simRef.current?.searchGrid();
+      }
+      if (!h || now < 0.8) return;
+      const segs = demoSegsRef.current;
+      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      pilot.tick({
+        pos: [h.x, h.y, h.alt],
+        heading: h.heading,
+        onGround: h.onGround,
+        crashed: h.crashed,
+        seg,
+        segs,
+        stats: searchStatsRef.current,
+        now,
+        time: simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
+        heli: heliRef.current.phase === "pending" ? "pending" : heliRef.current.clear ? "clear" : null,
+      });
+    }, 200);
+    searchPilotRef.current = { pilot, timer };
+  };
+
+  // ── 수색: 이륙해 정해진 시간을 날면 소방헬기가 들어온다 → 제한 시간 안에 착륙(피양), 내린 뒤 20초면 지나간다 ──
+  useEffect(() => {
+    if (!hud || !searchMode || rp) return;
+    const after = lesson?.week.setup.heli_after_s ?? (searchPilotRef.current ? heliDemoAfter.current : undefined);
+    if (after === undefined) return;
+    const h = heliRef.current;
+    const now = performance.now() / 1000;
+    if (h.phase === "none") {
+      if (hud.onGround) return;
+      if (h.since < 0) h.since = now;
+      if (now - h.since >= after) {
+        h.phase = "pending";
+        h.at = now;
+        setHeli("pending");
+        toastRef.current(
+          `🚁 소방헬기 진입! 수색을 멈추고 ${HELI_YIELD_S}초 안에 안전한 곳에 착륙해 비켜 주세요`,
+          "bad",
+        );
+        speak("소방헬기 진입. 즉시 착륙해 비켜 주세요.", { mode: "interrupt", force: true });
+      }
+      return;
+    }
+    if (h.phase === "pending") {
+      if (hud.onGround) {
+        h.phase = "ok";
+        h.landedAt = now;
+        setHeli("ok");
+        toastRef.current("피양 완료 — 헬기가 지나갈 때까지 내린 채로 기다리세요", "ok");
+        speak("피양 완료. 헬기가 지나갈 때까지 기다리세요.", { mode: "interrupt" });
+      } else if (now - h.at > HELI_YIELD_S) {
+        h.phase = "late";
+        setHeli("late");
+        toastRef.current("피양이 늦었습니다 — 헬기가 들어오면 하던 일을 멈추고 바로 내립니다", "bad");
+      }
+      return;
+    }
+    if (h.landedAt < 0 && hud.onGround) h.landedAt = now;
+    if (!h.clear && h.landedAt >= 0 && now - h.landedAt > 20) {
+      h.clear = true;
+      toastRef.current("🚁 헬기가 지나갔습니다 — 다시 이륙해 수색을 이어 가세요", "info");
+      speak("헬기가 지나갔습니다. 다시 이륙해 수색을 이어 가세요.", { mode: "queue" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.t]);
+
   // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
   useEffect(() => {
     if (!sprayMode) return;
@@ -1968,6 +2167,7 @@ export default function App() {
               nearWireS: sprayStats?.log.near_wire_s ?? 0,
               calcPassed: sprayQuiz.calc,
               judgePassed: sprayQuiz.judge,
+              checklist: { pre: !!sprayCheck.done.pre, during: !!sprayCheck.done.during, post: !!sprayCheck.done.post },
               auto: { ...autoInfo, swaps: batterySwaps },
             }
           : undefined,
@@ -1980,6 +2180,9 @@ export default function App() {
               pattern: searchPattern?.kind,
               patternDone: searchPattern ? searchPattern.next / Math.max(1, searchPattern.points.length) : 0,
               dropsOk: searchStats?.drops?.filter((d) => d.ok).length ?? 0,
+              heli,
+              statusOk: Object.entries(searchStatus).filter(([k, v]) => searchStats?.targets[Number(k)]?.pose === v)
+                .length,
             }
           : undefined,
         recon: reconHud
@@ -2050,6 +2253,8 @@ export default function App() {
     const seg = demoSegList[demoSegIdx];
     // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
     if (autoRef.current) return;
+    // 수색·정찰 데모 조종사는 자기 해설(판단·할 일)을 따로 말한다: 짧게 나눈 구간 이름("탐색 3/8" 조각마다)을 되풀이해 읽지 않게
+    if (reconPilotRef.current || searchPilotRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
     // 1종 실기시험이 아닌 과정의 데모는 시험 기동 이름("이륙비행" 등)을 외치지 않는다
     const call =
@@ -2070,6 +2275,9 @@ export default function App() {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
     if (!seg || !(searchModeRef.current || reconModeRef.current)) return;
+    // 데모 조종사가 새 구간 목록을 보내면 잠깐 새 목록에 지난 구간 번호가 짝지어진다: 지금 시각이 그 구간 안일 때만
+    const tNow = hudRef.current?.demoT ?? -1;
+    if (tNow >= 0 && (tNow < seg.t0 - 0.1 || tNow > seg.t0 + seg.duration + 0.3)) return;
     if (seg.camera) {
       const [pitch, zoom, th] = seg.camera;
       const g = gimbalRef.current;
@@ -2613,12 +2821,16 @@ export default function App() {
   /** 회차 설정을 맞춘다. fresh: 수색이면 실종자 자리를 새로(연습 시작). 데모는 지금 자리를 그대로 쓴다 */
   const applySetup = (w: Week, opts: { fresh?: boolean } = {}) => {
     endIncidentDemo();
+    resetHeli();
+    heliDemoAfter.current = undefined;
     // GPS 끊김 회차가 끊어 둔 신호는 새 회차에서 되돌린다(끊김은 회차가 다시 정함)
     setGpsSignal(true);
     setGps(w.setup.gps);
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
     if (sprayModeRef.current) {
+      // 점검표 완료는 회차마다 새로(같은 날 앞 수업·다른 학생의 완료로 통과하지 않게)
+      setSprayCheck(resetSprayCheckDone());
       // 회차가 정한 연습장(다랑이 등)으로, 없으면 과정의 기본 연습장으로
       const want: SpraySiteId = w.setup.site ?? spraySiteOf(scenarioRef.current);
       if (want !== site().id) loadSpraySite(want);
@@ -2807,6 +3019,49 @@ export default function App() {
           });
           return;
         }
+        // 수색 데모(탐색·보고)는 데모 조종사가 '카메라에 보이는 실종자'만 보고 판단해 난다
+        const sop = (
+          w.demo as {
+            op?: string;
+            legs?: number;
+            reports?: number;
+            thermal?: boolean;
+            pattern?: "square" | "sector";
+            drop?: boolean;
+          }[]
+        ).find((op) => op.op === "search_demo");
+        if (searchModeRef.current && sop) {
+          const tr = searchTerrainRef.current;
+          // 신고받은 '마지막으로 본 자리': 보이는 곳(수관 밖)에 있는 첫 실종자 근처(정확한 자리는 모른다)
+          const trees = tr?.info.trees ?? [];
+          const ts = [...(searchStatsRef.current?.targets ?? [])].sort(
+            (a, b) =>
+              Number(trees.some(([x, y, , , r]) => Math.hypot(x - a.pos[0], y - a.pos[1]) < r + 0.8)) -
+              Number(trees.some(([x, y, , , r]) => Math.hypot(x - b.pos[0], y - b.pos[1]) < r + 0.8)),
+          );
+          heliDemoAfter.current = w.setup.heli_after_s;
+          startSearchPilot(title, {
+            legs: sop.legs ?? 0,
+            reports: sop.reports ?? 0,
+            thermal: !!sop.thermal,
+            pattern: sop.pattern,
+            drop: !!sop.drop,
+            lastSeen: ts[0] ? [ts[0].pos[0] + 15, ts[0].pos[1] - 10] : undefined,
+            ...(tr
+              ? {
+                  top: topSampler(tr.info, tr.heights),
+                  // 물 위면 수면(호수·물길 바닥이 아니라)
+                  ground: (x: number, y: number) =>
+                    Math.max(heightAt(tr.info, tr.heights, x, y), tr.info.water?.max_level ?? -Infinity),
+                }
+              : {}),
+            wind: [
+              -Math.sin((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+              -Math.cos((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+            ],
+          });
+          return;
+        }
         // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
         const wantReports = (w.demo as { op?: string; reports?: number }[]).reduce(
           (n, op) => (op.op === "search_demo" ? Math.max(n, op.reports ?? 0) : n),
@@ -2864,7 +3119,7 @@ export default function App() {
   };
   // ── 가이드 비행 ──
   const sayAll = (items: Say[]) => {
-    for (const x of items) speak(x.text, { mode: x.mode, keep: x.keep });
+    for (const x of items) speak(x.text, { mode: x.mode, keep: x.keep, group: x.group });
   };
   /** 가이드를 끝낸다. 시험 코스 전체를 날던 중 그만두면 기록은 버린다 */
   const stopGuide = (opts: { discard?: boolean } = {}) => {
@@ -2900,6 +3155,8 @@ export default function App() {
     finishRecordingFirst(false);
     sim.rth(false);
     sim.reset(coursePoint("H"));
+    // 1종 실기는 GPS 모드로 시작한다(비상착륙 뒤 정상접근만 자세모드 — 가이드가 바꾸는 때를 알려 준다)
+    setGps(true);
     sceneRef.current?.overlay?.clearTrails();
     setRecorded(null);
     const { segments, refPath } = await sim.guideCourse(maneuver, variant);
@@ -3157,8 +3414,12 @@ export default function App() {
         { mode: "interrupt" },
       );
     } else {
-      toastRef.current("방제 연습장 — 약액을 채우고, 시동 후 논 위 2~3m로 날며 F 키로 살포를 켜세요", "ok");
-      speak("방제 연습장입니다. 약액을 채우고 시동을 건 뒤, 벼 위 2에서 3미터 높이로 날며 살포를 켜세요.", {
+      const crop = site().map.fields[0]?.crop ?? "작물";
+      toastRef.current(
+        `방제 연습장(${crop}) — 약액을 채우고, 시동 후 작물 위 2~3m로 날며 F 키로 살포를 켜세요. 목표 ${site().q.target_rate_lpha}L/ha`,
+        "ok",
+      );
+      speak(`방제 연습장입니다. 약액을 채우고 시동을 건 뒤, ${crop} 위 2에서 3미터 높이로 날며 살포를 켜세요.`, {
         mode: "interrupt",
       });
     }
@@ -3788,6 +4049,7 @@ export default function App() {
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
   };
   const newSearch = () => {
+    resetHeli();
     searchBelowRef.current = false;
     searchBattWarned.current = 0;
     rollSearch();
@@ -3814,7 +4076,7 @@ export default function App() {
     setSearchResult(on);
   };
   // 수색 키: F 발견 보고, I/K 짐벌 위·아래, Z 줌
-  /** 탐색 패턴 안내(수색): 끔 → 평행 → 확장 사각형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
+  /** 탐색 패턴 안내(수색): 끔 → 평행(ㄹ자) → 확대 정방형 → 섹터. 시작점은 지금 기체 자리(날고 있지 않으면 출발점) */
   const cyclePattern = () => {
     const order: (PatternKind | null)[] = [null, "parallel", "square", "sector"];
     const cur = searchPatternRef.current?.kind ?? null;
@@ -3945,7 +4207,14 @@ export default function App() {
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, { must: reconMustRef.current })
+      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, {
+          must: reconMustRef.current,
+          // 섞기면 임무(seed)마다 유형을 고른다
+          district:
+            reconDistrictRef.current === "mix"
+              ? DISTRICTS[(seed || RECON_FIXED_CITY) % DISTRICTS.length]
+              : reconDistrictRef.current,
+        })
       : seed
         ? generateRecon(RECON_BASE, seed)
         : RECON_BASE;
@@ -4317,6 +4586,18 @@ export default function App() {
   const sprayCfg = (
     airframeInfoRef.current as { spray?: { swath_m: number; max_flow_lpm: number; ref_height_m: number } } | null
   )?.spray;
+  /** 산림 방제 감수지 평가: 살포량 격자를 감수지 자리에서 읽는다(산림 연습장만) */
+  const forestPapers = () => {
+    const g = sprayGridRef.current;
+    const stand = site().map.fields[0]?.polygon;
+    if (site().id !== "forest" || !g || !stand) return null;
+    const flow: [number, number] = [
+      -Math.sin((wind.fromDeg * Math.PI) / 180) * wind.speed,
+      -Math.cos((wind.fromDeg * Math.PI) / 180) * wind.speed,
+    ];
+    const um = (airframeInfoRef.current as { spray?: { droplet_um?: number } } | null)?.spray?.droplet_um ?? 200;
+    return readPapers(paperSites(stand, flow), g.grid, g.info, um);
+  };
   /** 유량·줄 간격을 정할 살포폭(산림은 수관 위 계획 높이의 살포폭) */
   const sprayPlanSwath = sprayCfg ? Number(planSwath(site(), sprayCfg.swath_m, sprayCfg.ref_height_m).toFixed(1)) : 5;
   const keySensGroup = (
@@ -5008,6 +5289,19 @@ export default function App() {
                   🔄 새 임무
                 </button>
                 <button
+                  onClick={() => {
+                    const all: (District | "mix")[] = [...DISTRICTS, "mix"];
+                    const next = all[(all.indexOf(reconDistrict) + 1) % all.length];
+                    localStorage.setItem(RECON_DISTRICT_KEY, next);
+                    reconDistrictRef.current = next;
+                    setReconDistrictState(next);
+                    newReconMission();
+                  }}
+                  title="정찰 지역: 도심 번화가 → 아파트 주거 단지 → 공업 단지 → 구도심·전통시장 → 섞기(새 임무마다)"
+                >
+                  🏙 {reconDistrict === "mix" ? "지역 섞기" : DISTRICT_NAME[reconDistrict]}
+                </button>
+                <button
                   className={reconRandom ? "on" : ""}
                   onClick={() => {
                     const on = !reconRandom;
@@ -5051,7 +5345,7 @@ export default function App() {
                 <button
                   className={searchPattern ? "on" : ""}
                   onClick={() => cyclePattern()}
-                  title="탐색 패턴 안내: 끔 → 평행 → 확장 사각형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
+                  title="탐색 패턴 안내: 끔 → 평행(ㄹ자) → 확대 정방형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
                 >
                   🧭 {searchPattern ? PATTERN_NAME[searchPattern.kind] : "패턴"}
                 </button>
@@ -5192,8 +5486,35 @@ export default function App() {
                 >
                   🧭 작업 계획
                 </button>
+                {scenario === "spray" && (
+                  <button
+                    onClick={() => {
+                      if (demo || autoState) {
+                        toastRef.current("데모·자동 비행 중에는 연습장을 바꿀 수 없습니다", "warn");
+                        return;
+                      }
+                      const i = CROP_SITES.findIndex((c) => c.id === site().id);
+                      const next = CROP_SITES[(i + 1) % CROP_SITES.length];
+                      loadSpraySite(next.id);
+                      toastRef.current(
+                        `연습장: ${next.name} — 작물마다 10a당 살포량이 다릅니다(약제 표시사항). 방제 설정에서 유량을 맞추세요`,
+                        "info",
+                      );
+                    }}
+                    title="농작물 연습장 바꾸기: 평지 논(벼) → 다랑이 논(벼) → 콩밭. 작물마다 목표 살포량이 다르다"
+                  >
+                    🌾 {CROP_SITES.find((c) => c.id === site().id)?.name ?? "연습장"}
+                  </button>
+                )}
                 <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
                   🛢 방제 설정
+                </button>
+                <button
+                  className={sprayCheckOpen ? "on" : ""}
+                  onClick={() => setSprayCheckOpen((v) => !v)}
+                  title="무인항공방제 안전점검 체크리스트(살포 전·살포 단계·살포 후)와 방제 기록부 — 농촌진흥청 안전사용 매뉴얼 부록 1"
+                >
+                  📋 방제 점검표
                 </button>
                 <button className={sprayResult ? "on" : ""} onClick={() => showSprayResult(!sprayResult)}>
                   📊 살포 결과
@@ -5443,6 +5764,7 @@ export default function App() {
       {openPanel === "spray" && sprayMode && !rp && (
         <div className="panel wind-panel">
           <SprayPanel
+            key={site().id}
             swath={sprayPlanSwath}
             maxFlow={sprayCfg?.max_flow_lpm ?? 2}
             flowNow={sprayHud?.[SPRAY.flowLpm] ?? 0}
@@ -5615,10 +5937,29 @@ export default function App() {
           onClose={() => setSearchMapsOpen(false)}
         />
       )}
+      {sprayCheckOpen && sprayMode && !rp && (
+        <SprayChecklist
+          record={{
+            site: CROP_SITES.find((c) => c.id === site().id)?.name ?? site().map.title,
+            crop: site().map.fields[0]?.crop ?? "",
+            areaM2: sprayStats?.field_area_m2 ?? 0,
+            sprayedL: sprayStats?.sprayed_l ?? 0,
+            rateLpha: sprayStats?.field_area_m2 ? (sprayStats.sprayed_l / sprayStats.field_area_m2) * 10000 : null,
+            targetLpha: site().q.target_rate_lpha,
+            windText: wind.speed > 0 ? `${wind.speed}m/s(${wind.fromDeg}° 쪽에서, 돌풍 ${wind.gust}m/s)` : "바람 없음",
+          }}
+          onChange={setSprayCheck}
+          onClose={() => setSprayCheckOpen(false)}
+        />
+      )}
+      {statusAsk !== null && searchMode && !rp && (
+        <SearchStatusCard target={statusAsk} onAnswer={(p) => answerStatus(statusAsk, p)} />
+      )}
       {searchResult && searchMode && searchStats && !rp && (
         <SearchResult
           s={searchStats}
           revealed={revealed}
+          status={searchStatus}
           onReveal={() => {
             const on = !revealed;
             setRevealed(on);
@@ -5661,6 +6002,7 @@ export default function App() {
         <SprayResult
           s={sprayStats}
           goal={sprayGoal}
+          papers={forestPapers()}
           onClose={() => setSprayResult(false)}
           onAnalyze={() => {
             setSprayResult(false);
@@ -5764,7 +6106,7 @@ export default function App() {
             <LiveSticks sticks={hud.sticks} mode={stickMode} hold={hud.gps.active ? undefined : hud.windHold} />
             <div className="db-text">
               <div className="muted small">조종기 조작</div>
-              <div className="db-action">{describeSticks(hud.sticks)}</div>
+              <div className="db-action">{describeSticks(hud.sticks, fpvMode ? undefined : hud.gps.active)}</div>
               <div className="db-wind">
                 {hud.gps.active
                   ? Math.hypot(hud.windX, hud.windY) > 0.3 && (
@@ -5811,6 +6153,7 @@ export default function App() {
           listen={listenState}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
+          gpsActive={fpvMode ? undefined : hud?.gps.active}
           onRepeat={() => sayAll(guideRef.current?.run.repeat(performance.now() / 1000) ?? [])}
           onRetry={() => sayAll(guideRef.current?.run.retryManeuver(performance.now() / 1000) ?? [])}
           onSkip={() => sayAll(guideRef.current?.run.skip(performance.now() / 1000) ?? [])}
@@ -5838,6 +6181,7 @@ export default function App() {
           hold={coachView.hold}
           sticks={hud?.sticks ?? null}
           mode={stickMode}
+          gpsActive={fpvMode ? undefined : hud?.gps.active}
           onRepeat={() => speak(lesson.week.steps[lesson.step]?.say ?? "", { force: true, mode: "interrupt" })}
           onSkip={() => lessonGoto(lesson.step + 1)}
           onRestart={() => startLesson(allWeeks().find((x) => x.id === lesson.week.id) ?? lesson.week)}
@@ -6004,6 +6348,11 @@ export default function App() {
               refPath={course.refPath}
             />
           )}
+        </div>
+      )}
+      {heli === "pending" && searchMode && !rp && (
+        <div className="panel heli-alert" role="alert">
+          🚁 소방헬기 진입 — 수색을 멈추고 {HELI_YIELD_S}초 안에 안전한 곳에 착륙(피양)
         </div>
       )}
       {!rp &&

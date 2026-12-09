@@ -60,6 +60,8 @@ export interface StepCheck {
   /** 약량 계산 문제·작업 판단 시나리오를 모두 맞혔다 */
   calc?: boolean;
   judge?: boolean;
+  /** 방제: 안전점검 체크리스트의 이 단계(살포 전·살포 단계·살포 후)를 마침 */
+  spray_checklist?: "pre" | "during" | "post";
   // ── 방제 심화(자동 비행) ──
   /** 이 종류의 자동 비행(필지 자동 경로·A-B)을 시작했다 */
   auto_started?: "auto" | "ab";
@@ -100,6 +102,10 @@ export interface StepCheck {
   coverage_min?: number;
   found_min?: number;
   false_max?: number;
+  /** 수색: 현장지휘소에 상태(누움·앉음·손짓·걷기)를 맞게 보고한 수 이상 */
+  status_ok_min?: number;
+  /** 수색: 소방헬기가 들어오면 제한 시간 안에 착륙(피양) */
+  heli_yield?: boolean;
   /** 수색: 탐색 패턴(종류)을 켜고 꺾는 점의 이 비율(0~1) 이상 지나기, 구조 물품을 실종자 5m 안에 떨어뜨린 횟수 */
   pattern?: "parallel" | "square" | "sector";
   pattern_min?: number;
@@ -158,6 +164,8 @@ export interface SprayLive {
   nearWireS?: number;
   calcPassed: boolean;
   judgePassed: boolean;
+  /** 안전점검 체크리스트에서 마친 단계 */
+  checklist?: { pre?: boolean; during?: boolean; post?: boolean };
   /** 방제 심화: 이번 연습의 자동 비행(시작한 종류·끝까지 마침·사람 접근 대응) */
   auto?: AutoLive;
 }
@@ -183,6 +191,9 @@ export interface CameraLive {
   zoom: number;
   thermal: boolean;
 }
+/** 소방헬기 진입 뒤 착륙(피양)까지 허용 시간(s) — SOP 325는 "즉시"라고만 해 교육용으로 정한 값(교수 검수) */
+export const HELI_YIELD_S = 60;
+
 export interface SearchLive {
   coverage: number;
   found: number;
@@ -191,6 +202,10 @@ export interface SearchLive {
   pattern?: string;
   patternDone?: number;
   dropsOk?: number;
+  /** 현장지휘소에 상태를 맞게 보고한 수 */
+  statusOk?: number;
+  /** 소방헬기 진입: 없음·알림(아직 안 내림)·제때 피양·늦음 */
+  heli?: "none" | "pending" | "ok" | "late";
 }
 export interface ReconLive {
   wp: number;
@@ -243,6 +258,8 @@ export interface Week {
     battery?: number;
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
+    /** 수색: 이륙해 이 시간(s)을 날면 소방헬기가 비행 공역에 들어온다 → 즉시 착륙(피양) */
+    heli_after_s?: number;
     /** 수색·정찰: 밤, 날씨 */
     night?: boolean;
     /** 정찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
@@ -410,6 +427,11 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
   const sp = s.spray;
   if (c.calc) out.push({ label: "약량 계산 문제 모두 정답", ok: !!sp?.calcPassed });
   if (c.judge) out.push({ label: "작업 판단 시나리오 모두 정답", ok: !!sp?.judgePassed });
+  if (c.spray_checklist)
+    out.push({
+      label: `📋 방제 점검표 ${{ pre: "살포 전", during: "살포 단계", post: "살포 후" }[c.spray_checklist]} 점검 완료`,
+      ok: !!sp?.checklist?.[c.spray_checklist],
+    });
   const au = sp?.auto;
   if (c.auto_started)
     out.push({
@@ -558,13 +580,25 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       ok: (se?.found ?? 0) >= c.found_min,
     });
   if (c.pattern !== undefined || c.pattern_min !== undefined) {
-    const name = { parallel: "평행", square: "확장 사각형", sector: "섹터" }[c.pattern ?? "parallel"];
+    const name = { parallel: "평행(ㄹ자)", square: "확대 정방형", sector: "섹터" }[c.pattern ?? "parallel"];
     const want = c.pattern_min ?? 1;
     out.push({
       label: `🧭 ${name} 패턴 꺾는 점 ${Math.round(want * 100)}% 지나기 (지금 ${Math.round((se?.pattern === (c.pattern ?? se?.pattern) ? (se?.patternDone ?? 0) : 0) * 100)}%)`,
       ok: (!c.pattern || se?.pattern === c.pattern) && (se?.patternDone ?? 0) >= want,
     });
   }
+  if (c.heli_yield)
+    out.push({
+      label: `소방헬기 진입 시 ${HELI_YIELD_S}초 안에 착륙(피양) (지금 ${
+        { none: "헬기 아직 없음", pending: "헬기 진입 — 착륙하세요", ok: "피양 완료", late: "늦음" }[se?.heli ?? "none"]
+      })`,
+      ok: se?.heli === "ok",
+    });
+  if (c.status_ok_min !== undefined)
+    out.push({
+      label: `현장지휘소에 상태 ${c.status_ok_min}명 맞게 보고 (지금 ${se?.statusOk ?? 0}명)`,
+      ok: (se?.statusOk ?? 0) >= c.status_ok_min,
+    });
   if (c.drop_ok_min !== undefined)
     out.push({
       label: `구조 물품을 실종자 5m 안에 ${c.drop_ok_min}번 떨어뜨리기(P) (지금 ${se?.dropsOk ?? 0}번)`,
@@ -701,7 +735,8 @@ export type SpeakMode = "interrupt" | "next" | "queue" | "idle" | "count";
 
 /** 브라우저에 한 번에 한 문장씩만 넘긴다. 긴 글을 한 번에 넘기면 크롬은 15초쯤에서 끊는다 */
 /** sticky: 뒤에 온 자동 안내(`next`)가 버리지 못하는 문장(버튼으로 들은 설명, 긴급 안내) */
-const pending: { text: string; sticky: boolean; count?: boolean }[] = [];
+/** group: 같은 묶음의 새 말이 오면 아직 못 한 앞 말을 버린다(가이드 단계 안내: 학생이 이미 다음 단계로 갔으면 지난 단계 설명은 늦은 말) */
+const pending: { text: string; sticky: boolean; count?: boolean; group?: string }[] = [];
 let current: SpeechSynthesisUtterance | null = null;
 let generation = 0;
 let watchdog = 0;
@@ -912,7 +947,7 @@ function pump() {
 
 /** 읽어 준다. 기본(`next`)은 지금 말하는 문장을 끊지 않는다 */
 /** `keep`: 뒤에 오는 `next` 안내가 이 말을 버리지 않는다 */
-export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; keep?: boolean } = {}) {
+export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; keep?: boolean; group?: string } = {}) {
   if (!voiceSupported || (!voiceOn && !opts.force)) return;
   const mode = opts.mode ?? "next";
   if (mode === "idle" && (current || pending.length)) return;
@@ -927,12 +962,12 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
     // 아직 말하지 못한 초 세기(많아야 둘)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
-    const keep = pending.filter((p) => p.sticky || p.count);
+    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || p.count);
     pending.length = 0;
     pending.push(...keep);
   }
   const sticky = mode === "interrupt" || !!opts.keep;
-  pending.push(...splitSentences(text).map((t) => ({ text: t, sticky })));
+  pending.push(...splitSentences(text).map((t) => ({ text: t, sticky, group: opts.group })));
   pump();
 }
 
