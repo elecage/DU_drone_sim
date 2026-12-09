@@ -694,6 +694,7 @@ mod tests {
             include_str!("../../../rules/curriculum-fpv.json"),
             include_str!("../../../rules/curriculum-search.json"),
             include_str!("../../../rules/curriculum-recon.json"),
+            include_str!("../../../rules/curriculum-inspect.json"),
         ] {
             let cur: serde_json::Value = serde_json::from_str(src).unwrap();
             for w in cur["weeks"].as_array().unwrap() {

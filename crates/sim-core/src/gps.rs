@@ -66,6 +66,8 @@ pub struct Gps {
     pub config: GpsConfig,
     /// 하늘이 보이는가(교관이 끄면 false)
     pub signal: bool,
+    /// 구조물 그늘(교량 바닥판 아래 등): 잠시 위성이 가려진다. 교관 스위치(`signal`)와 따로
+    pub shadow: bool,
     /// 신호가 잡혀 있던 연속 시간(s)
     locked_s: f64,
     since_update: f64,
@@ -84,6 +86,7 @@ impl Gps {
         Self {
             config,
             signal: true,
+            shadow: false,
             locked_s: 0.0,
             since_update: f64::INFINITY,
             err: DVec2::ZERO,
@@ -117,7 +120,8 @@ impl Gps {
 
     pub fn step(&mut self, true_pos: DVec3, true_vel: DVec3, dt: f64) {
         let c = self.config;
-        if self.signal {
+        let sky = self.signal && !self.shadow;
+        if sky {
             self.locked_s += dt;
         } else {
             // 끊기면 다시 잡을 때 reacquire_s 만큼 걸리도록 되돌린다
@@ -132,12 +136,12 @@ impl Gps {
 
         // 위성 수: 시간이 지날수록 늘어난다. 신호가 없으면 0~3개
         let u = (self.locked_s / c.acquire_s).min(1.0);
-        self.sats = if self.signal {
+        self.sats = if sky {
             (c.sats_max as f64 * u).round() as u32
         } else {
             (self.uniform() * 3.0) as u32
         };
-        let ok = self.signal && self.locked_s >= c.acquire_s && self.sats >= MIN_SATS;
+        let ok = sky && self.locked_s >= c.acquire_s && self.sats >= MIN_SATS;
         self.fix = if !ok {
             FixType::None
         } else if c.rtk && self.locked_s >= c.acquire_s + c.rtk_extra_s {

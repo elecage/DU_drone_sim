@@ -1,0 +1,293 @@
+// 시설물 점검 장면: 교량(바닥판·거더·교각·교대, 아래 하천) 또는 고층건물(창문 격자 외벽), 결함 자국(균열·박리·철근 노출·백태·누수),
+// 찾은 결함 표시, 조준점. 지도는 maps/inspect-*.json, 결함 자리·종류는 sim-core inspect.rs가 고른 것을 받는다.
+import type { Scene } from "@babylonjs/core/scene";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { enu } from "./course";
+import { makePad } from "./pad";
+import { OVERLAY_LAYER } from "./searchfield";
+
+export interface InspectDefect {
+  id: string;
+  kind: string;
+  pos: [number, number, number];
+  normal: [number, number, number];
+  width_mm: number;
+  member: string;
+}
+
+export interface InspectMap {
+  id: string;
+  title: string;
+  kind: "bridge" | "tower";
+  notes?: string[];
+  pilot: [number, number];
+  start: [number, number];
+  /** [x, y, 가로, 세로, 아래 z, 위 z] */
+  structures: [number, number, number, number, number, number][];
+  defects: InspectDefect[];
+  count?: number;
+  members: string[];
+  battery_wh: number;
+  reserve_pct?: number;
+  min_standoff_m?: number;
+}
+
+/** 결함 자국 크기(m): 가로, 세로 */
+const DECAL_SIZE: Record<string, [number, number]> = {
+  crack: [0.9, 0.5],
+  spall: [0.6, 0.45],
+  rebar: [0.8, 0.4],
+  efflor: [1.0, 0.8],
+  leak: [0.6, 1.4],
+};
+
+/** 결함 자국 그림(투명 바탕). 균열은 폭에 따라 선 굵기가 달라진다 */
+function decalTexture(scene: Scene, kind: string, widthMm: number, seed: number): DynamicTexture {
+  const S = 256;
+  const tex = new DynamicTexture(`defect-${kind}`, { width: S, height: S }, scene, true);
+  tex.hasAlpha = true;
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.clearRect(0, 0, S, S);
+  let s = seed * 9301 + 49297;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  if (kind === "crack") {
+    g.strokeStyle = "rgba(20,18,16,0.95)";
+    g.lineWidth = Math.max(1, Math.min(7, widthMm * 5));
+    g.lineCap = "round";
+    g.beginPath();
+    let x = 10;
+    let y = S / 2 + (rnd() - 0.5) * 40;
+    g.moveTo(x, y);
+    while (x < S - 10) {
+      x += 10 + rnd() * 14;
+      y += (rnd() - 0.5) * 34;
+      g.lineTo(x, Math.min(S - 10, Math.max(10, y)));
+    }
+    g.stroke();
+    // 가지 균열
+    g.lineWidth = Math.max(1, g.lineWidth * 0.5);
+    g.beginPath();
+    g.moveTo(S * 0.45, S / 2);
+    g.lineTo(S * 0.55, S * 0.2 + rnd() * 30);
+    g.stroke();
+  } else if (kind === "spall") {
+    // 떨어져 나간 자리: 거친 회색 구멍과 짙은 가장자리
+    g.fillStyle = "rgba(95,92,88,0.95)";
+    g.beginPath();
+    for (let k = 0; k <= 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const r = S * (0.32 + rnd() * 0.12);
+      g.lineTo(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r * 0.8);
+    }
+    g.fill();
+    g.strokeStyle = "rgba(40,38,36,0.9)";
+    g.lineWidth = 5;
+    g.stroke();
+    for (let k = 0; k < 40; k++) {
+      g.fillStyle = `rgba(${60 + rnd() * 60},${60 + rnd() * 55},${55 + rnd() * 50},0.9)`;
+      g.fillRect(S * 0.25 + rnd() * S * 0.5, S * 0.3 + rnd() * S * 0.4, 6, 6);
+    }
+  } else if (kind === "rebar") {
+    // 철근 노출: 녹슨 철근 두 줄과 녹물 자국
+    g.fillStyle = "rgba(100,95,90,0.9)";
+    g.fillRect(S * 0.08, S * 0.3, S * 0.84, S * 0.4);
+    g.strokeStyle = "rgba(140,60,20,1)";
+    g.lineWidth = 12;
+    for (const y of [0.42, 0.58]) {
+      g.beginPath();
+      g.moveTo(S * 0.1, S * y);
+      g.lineTo(S * 0.9, S * y);
+      g.stroke();
+    }
+    g.fillStyle = "rgba(150,70,25,0.45)";
+    for (let k = 0; k < 6; k++) g.fillRect(S * (0.15 + k * 0.13), S * 0.68, 8, S * 0.25 * rnd() + 10);
+  } else if (kind === "efflor") {
+    // 백태(백화): 균열을 따라 흘러내린 흰 결정
+    for (let k = 0; k < 90; k++) {
+      g.fillStyle = `rgba(245,245,240,${0.35 + rnd() * 0.5})`;
+      const x = S * 0.2 + rnd() * S * 0.6;
+      g.fillRect(x, S * 0.2 + rnd() * S * 0.2, 5 + rnd() * 6, 10 + rnd() * S * 0.5);
+    }
+  } else {
+    // 누수 흔적: 위에서 아래로 번진 짙은 얼룩
+    const grd = g.createLinearGradient(0, 0, 0, S);
+    grd.addColorStop(0, "rgba(45,50,48,0.85)");
+    grd.addColorStop(1, "rgba(45,50,48,0)");
+    g.fillStyle = grd;
+    g.beginPath();
+    g.ellipse(S / 2, S * 0.45, S * 0.3, S * 0.45, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  tex.update();
+  return tex;
+}
+
+function concreteTexture(scene: Scene, name: string, windows: boolean): DynamicTexture {
+  const W = 512;
+  const tex = new DynamicTexture(name, { width: W, height: W }, scene, true);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = "#b9b5ac";
+  g.fillRect(0, 0, W, W);
+  for (let k = 0; k < 1600; k++) {
+    const v = 160 + Math.random() * 40;
+    g.fillStyle = `rgba(${v},${v - 4},${v - 10},0.25)`;
+    g.fillRect(Math.random() * W, Math.random() * W, 3, 3);
+  }
+  if (windows) {
+    // 한 칸 = 한 층(3m) × 3m: 창과 발코니 난간
+    const n = 8;
+    const c = W / n;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = "#3d4f5e";
+        g.fillRect(i * c + c * 0.18, j * c + c * 0.2, c * 0.64, c * 0.5);
+        g.fillStyle = "#d8d5cf";
+        g.fillRect(i * c + c * 0.1, j * c + c * 0.72, c * 0.8, c * 0.06);
+      }
+  } else {
+    // 거푸집 이음 줄
+    g.strokeStyle = "rgba(120,116,108,0.6)";
+    for (let k = 1; k < 4; k++) {
+      g.beginPath();
+      g.moveTo((k * W) / 4, 0);
+      g.lineTo((k * W) / 4, W);
+      g.stroke();
+    }
+  }
+  tex.update();
+  return tex;
+}
+
+export class InspectField {
+  readonly root: TransformNode;
+  private decals: Mesh[] = [];
+  private found: Mesh[] = [];
+  private aimMark: Mesh;
+  private concrete: StandardMaterial;
+
+  constructor(
+    private scene: Scene,
+    readonly map: InspectMap,
+    shadows: ShadowGenerator | null,
+  ) {
+    this.root = new TransformNode(`inspect-${map.id}`, scene);
+    this.concrete = new StandardMaterial("inspectConcrete", scene);
+    const ct = concreteTexture(scene, "concreteTex", false);
+    ct.uScale = 2;
+    ct.vScale = 1;
+    this.concrete.diffuseTexture = ct;
+    this.concrete.specularColor = new Color3(0.05, 0.05, 0.05);
+
+    // 하천(교량 아래, 남북으로 흐름) — 물리는 없는 그림(땅 높이 0 그대로)
+    if (map.kind === "bridge") {
+      const water = CreateGround("inspectRiver", { width: 64, height: 400 }, scene);
+      water.position = enu(0, 40, 0.02);
+      const wm = new StandardMaterial("inspectRiverMat", scene);
+      wm.diffuseColor = new Color3(0.2, 0.33, 0.38);
+      wm.specularColor = new Color3(0.3, 0.3, 0.3);
+      water.material = wm;
+      water.parent = this.root;
+    }
+    for (const [x, y, w, d, z0, z1] of map.structures) {
+      const b = CreateBox("inspectPart", { width: w, depth: d, height: z1 - z0 }, scene);
+      b.position = enu(x, y, (z0 + z1) / 2);
+      // 고층건물 외벽은 층마다 창문(한 칸 3m)
+      if (map.kind === "tower") {
+        const m = new StandardMaterial("inspectFacadeBox", scene);
+        const t = concreteTexture(scene, "facadeTex", true);
+        // 한 칸 = 3m(한 층): 8칸 그림이 24m를 덮는다
+        t.uScale = Math.max(w, d) / 24;
+        t.vScale = (z1 - z0) / 24;
+        m.diffuseTexture = t;
+        m.specularColor = new Color3(0.08, 0.08, 0.08);
+        b.material = m;
+      } else b.material = this.concrete;
+      b.parent = this.root;
+      b.receiveShadows = true;
+      shadows?.addShadowCaster(b);
+    }
+    makePad(scene, this.root, map.start[0], map.start[1]);
+
+    this.aimMark = CreateSphere("inspectAim", { diameter: 0.25, segments: 8 }, scene);
+    const am = new StandardMaterial("inspectAimMat", scene);
+    am.emissiveColor = new Color3(1, 0.85, 0.1);
+    am.disableLighting = true;
+    this.aimMark.material = am;
+    this.aimMark.layerMask = OVERLAY_LAYER;
+    this.aimMark.isVisible = false;
+    this.aimMark.parent = this.root;
+  }
+
+  /** 이번 점검에 고른 결함 자국을 그린다(점검마다 바뀜) */
+  setDefects(defects: InspectDefect[]) {
+    for (const m of this.decals) m.dispose(false, true);
+    this.decals = [];
+    defects.forEach((d, k) => {
+      const [w, h] = DECAL_SIZE[d.kind] ?? [0.6, 0.6];
+      const p = CreatePlane(`defect-${d.id}`, { width: w, height: h, sideOrientation: Mesh.DOUBLESIDE }, this.scene);
+      const n = enu(d.normal[0], d.normal[1], d.normal[2]);
+      p.position = enu(d.pos[0], d.pos[1], d.pos[2]).add(n.scale(0.015));
+      // 평면의 앞(-Z)이 면 바깥을 보게
+      p.lookAt(p.position.subtract(n));
+      const m = new StandardMaterial(`defectMat-${d.id}`, this.scene);
+      m.diffuseTexture = decalTexture(this.scene, d.kind, d.width_mm, k + 1);
+      m.useAlphaFromDiffuseTexture = true;
+      m.specularColor = new Color3(0, 0, 0);
+      m.zOffset = -2;
+      p.material = m;
+      p.parent = this.root;
+      this.decals.push(p);
+    });
+  }
+
+  /** 찾은 결함에 초록 고리(조종 화면에만) */
+  private foundKey = "";
+  setFound(defects: InspectDefect[], found: boolean[]) {
+    // 찾은 목록이 바뀔 때만 다시 그린다(0.3초마다 오는 결과마다 만들지 않게)
+    const key = defects.map((d, k) => `${d.id}:${found[k] ? 1 : 0}`).join(",");
+    if (key === this.foundKey) return;
+    this.foundKey = key;
+    for (const m of this.found) m.dispose(false, true);
+    this.found = [];
+    defects.forEach((d, k) => {
+      if (!found[k]) return;
+      const r = CreateTorus("inspectFound", { diameter: 1.1, thickness: 0.06, tessellation: 24 }, this.scene);
+      const n = enu(d.normal[0], d.normal[1], d.normal[2]);
+      r.position = enu(d.pos[0], d.pos[1], d.pos[2]).add(n.scale(0.05));
+      // 고리 축(Y)이 면의 법선과 같게
+      const up = new Vector3(0, 1, 0);
+      const axis = Vector3.Cross(up, n);
+      const ang = Math.acos(Math.min(1, Math.max(-1, Vector3.Dot(up, n))));
+      if (axis.length() > 1e-6) r.rotate(axis.normalize(), ang);
+      else if (ang > 1) r.rotation.x = Math.PI;
+      const m = new StandardMaterial("inspectFoundMat", this.scene);
+      m.emissiveColor = new Color3(0.2, 0.95, 0.4);
+      m.disableLighting = true;
+      r.material = m;
+      r.layerMask = OVERLAY_LAYER;
+      r.parent = this.root;
+      this.found.push(r);
+    });
+  }
+
+  /** 짐벌 조준점(구조물 면에 닿은 곳). 없으면 숨김 */
+  setAim(p: [number, number, number] | null | undefined) {
+    this.aimMark.isVisible = !!p;
+    if (p) this.aimMark.position = enu(p[0], p[1], p[2]);
+  }
+
+  dispose() {
+    this.root.dispose(false, true);
+  }
+}

@@ -46,6 +46,17 @@ export interface MissionState {
     pass: boolean;
     landedHome: boolean;
   };
+  inspect?: {
+    found: number;
+    total: number;
+    correct: number;
+    questions: number;
+    falseReports: number;
+    tooCloseS: number;
+    battery: number;
+    belowReserve: boolean;
+    landedHome: boolean;
+  };
 }
 
 /** 이착륙장으로 친다(m) */
@@ -115,6 +126,19 @@ export function missionEnd(s: MissionState): MissionEnd | null {
       return r.pass
         ? { outcome: "done", reason: "정찰 완료 — 귀환해 착륙했습니다", detail }
         : { outcome: "partial", reason: "귀환했지만 정찰 기준에 못 미칩니다", detail };
+    }
+    case "inspect": {
+      const r = s.inspect;
+      if (!r) return null;
+      const detail = `결함 ${r.found} / ${r.total}곳 · 보고 문항 ${r.correct} / ${r.questions} · 오보 ${r.falseReports} · 너무 가까이 ${r.tooCloseS.toFixed(1)}초 · 배터리 ${Math.round(r.battery)}%`;
+      if (!s.justShutDown || !s.flew) return null;
+      if (!r.landedHome) return { outcome: "partial", reason: "출발 지점이 아닌 곳에 내렸습니다", detail };
+      if (r.belowReserve)
+        return { outcome: "partial", reason: "배터리 귀환 기준 아래로 날았습니다 — 기준 전에 돌아와야 합니다", detail };
+      const ok = r.found >= r.total && r.total > 0 && r.correct >= r.questions * 0.8 && r.tooCloseS < 1;
+      return ok
+        ? { outcome: "done", reason: "점검 완료 — 결함을 모두 찾아 보고하고 귀환했습니다", detail }
+        : { outcome: "partial", reason: "귀환했지만 점검 기준(모두 발견·문항 80%·이격 거리)에 못 미칩니다", detail };
     }
   }
 }

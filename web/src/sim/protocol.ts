@@ -135,6 +135,11 @@ export type ToWorker =
   | { type: "searchReport" }
   | { type: "searchDrop" }
   | { type: "reconReport" }
+  | { type: "inspect"; on: boolean; mapJson?: string; seed?: number; start: [number, number] }
+  | { type: "inspectCamera"; pitch: number; zoom: number }
+  | { type: "inspectReport" }
+  | { type: "inspectAnswer"; k: number; q: number; choice: number }
+  | { type: "inspectStats" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
@@ -211,6 +216,8 @@ export type FromWorker =
   | { type: "searchDrop"; drop: SearchDrop | null }
   /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
   | { type: "reconReport"; result: number }
+  | { type: "inspectReport"; result: number }
+  | { type: "inspectStats"; stats: InspectStats | null }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }
   | {
       type: "searchTerrain";
@@ -439,6 +446,42 @@ export const RECON = {
   night: 18,
 } as const;
 
+/** crates/sim-core/src/inspect.rs 의 InspectStats(+ 문항·지금 보이는 결함·조준점·GPS 음영) */
+export interface InspectStats {
+  defects: {
+    id: string;
+    kind: string;
+    pos: [number, number, number];
+    normal: [number, number, number];
+    width_mm: number;
+    member: string;
+    found: boolean;
+    found_t: number | null;
+    dist_m: number | null;
+    oblique_deg: number | null;
+    answers: (number | null)[];
+    correct_n: number;
+    questions_n: number;
+  }[];
+  found_n: number;
+  total: number;
+  false_reports: number;
+  correct_n: number;
+  questions_n: number;
+  frontal_n: number;
+  too_close_s: number;
+  shadow_s: number;
+  battery_pct: number;
+  used_wh: number;
+  below_reserve: boolean;
+  landed_home: boolean;
+  elapsed: number;
+  questions?: { text: string; options: string[]; answer: number }[][];
+  visible?: number[];
+  aim?: [number, number, number] | null;
+  shadow?: boolean;
+}
+
 /** crates/sim-core/src/recon.rs 의 ReconStats */
 export interface ReconStats {
   /** 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모 조종사가 '보일 때만' 보고하게) */
@@ -638,5 +681,6 @@ export interface CourseFinal {
   spray?: SprayStats;
   search?: SearchStats;
   recon?: ReconStats;
+  inspect?: InspectStats;
   fpv?: FpvLaps;
 }

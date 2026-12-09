@@ -47,6 +47,10 @@ pub struct Sim {
     pub search: Option<crate::search::SearchRun>,
     /// 정찰·감시: 경로점·관심 지점 관찰·배터리
     pub recon: Option<crate::recon::ReconRun>,
+    /// 시설물 점검(교량·고층건물): 결함 발견·이격 거리·GPS 음영
+    pub inspect: Option<crate::inspect::InspectRun>,
+    /// 공중에 뜬 상자 장애물(교량 바닥판·거더 [x, y, 가로, 세로, 아래 z, 위 z]): 로터가 닿으면 추락, 그 아래는 GPS 음영
+    pub slabs: Vec<[f64; 6]>,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -84,6 +88,8 @@ impl Sim {
             fpv: None,
             search: None,
             recon: None,
+            inspect: None,
+            slabs: Vec::new(),
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -180,6 +186,11 @@ impl Sim {
 
     pub fn step(&mut self) {
         self.wind.step(DT);
+        // 교량 바닥판 아래: 위성이 가려 GPS 위치를 잃는다(벗어나면 다시 잡을 때까지 시간이 걸린다)
+        self.gps.shadow = self
+            .slabs
+            .iter()
+            .any(|b| crate::inspect::under_slab(self.state.position, b));
         self.gps.step(self.state.position, self.state.velocity, DT);
         let nav = self.gps.has_fix().then_some(Nav {
             pos: self.gps.pos,
@@ -286,6 +297,23 @@ impl Sim {
                 .boxes
                 .iter()
                 .any(|b| skid < b[4] - 0.05 && crate::recon::box_distance(p, b) < reach)
+            {
+                self.damage.hit_building(&mut self.state, t_now);
+            }
+        }
+        // 공중에 뜬 구조물(교량 바닥판·거더): 로터가 닿으면 추락
+        if !self.slabs.is_empty() && !self.state.crashed && !self.state.on_ground {
+            let reach = self
+                .layout
+                .iter()
+                .map(|m| m.x.hypot(m.y))
+                .fold(0.0, f64::max)
+                + self.airframe.rotors.prop_diameter_m * 0.5;
+            let p = self.state.position;
+            if self
+                .slabs
+                .iter()
+                .any(|b| crate::inspect::slab_distance(p, b) < reach)
             {
                 self.damage.hit_building(&mut self.state, t_now);
             }
@@ -419,6 +447,28 @@ impl Sim {
                 } else {
                     run.map.electronics_w
                 },
+                DT,
+            );
+        }
+        // 시설물 점검: 추력으로 배터리 소모, 이격 거리·GPS 음영
+        if let Some(run) = self.inspect.as_mut() {
+            let kt = self.airframe.k_thrust();
+            let n = self.layout.len();
+            let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
+            let p = if self.controller.armed {
+                crate::recon::power_w(
+                    &thrusts,
+                    self.airframe.rotors.prop_diameter_m,
+                    run.map.electronics_w,
+                )
+            } else {
+                run.map.electronics_w
+            };
+            run.step(
+                self.state.position,
+                !self.state.on_ground,
+                self.state.crashed,
+                p,
                 DT,
             );
         }

@@ -30,6 +30,7 @@ function courseFinal(s: WasmSim): CourseFinal {
     spray: get(() => s.spray_stats()),
     search: get(() => s.search_stats()),
     recon: get(() => s.recon_stats()),
+    inspect: get(() => s.inspect_stats()),
     fpv: get(() => s.fpv_laps()),
   };
 }
@@ -225,6 +226,31 @@ async function handle(msg: ToWorker) {
         sim.reset(msg.start[0], msg.start[1], 0);
         break;
       }
+      case "inspect": {
+        if (!sim) break;
+        if (sim.is_recording()) post({ type: "recording", on: false });
+        if (msg.on) {
+          sim.inspect_setup(msg.mapJson ?? "", msg.seed ?? 0);
+        } else {
+          sim.inspect_off();
+          sim.set_field(rulesJson);
+        }
+        sim.reset(msg.start[0], msg.start[1], 0);
+        break;
+      }
+      case "inspectCamera":
+        sim?.inspect_camera(msg.pitch, msg.zoom);
+        break;
+      case "inspectReport":
+        if (sim) post({ type: "inspectReport", result: sim.inspect_report() });
+        break;
+      case "inspectAnswer":
+        sim?.inspect_answer(msg.k, msg.q, msg.choice);
+        if (sim) post({ type: "inspectStats", stats: JSON.parse(sim.inspect_stats()) });
+        break;
+      case "inspectStats":
+        if (sim) post({ type: "inspectStats", stats: JSON.parse(sim.inspect_stats()) });
+        break;
       case "reconCamera":
         sim?.recon_camera(msg.pitch, msg.zoom, msg.thermal);
         break;

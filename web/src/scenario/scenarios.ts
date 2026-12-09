@@ -2,7 +2,7 @@
 // 새 시나리오를 더하는 방법은 docs/scenarios.md.
 
 /** "sprayauto"(예전 방제 심화)는 방제 실무에 합쳐졌다: 예전 기록·저장된 선택을 읽을 때만 쓰고 고르기 목록에는 없다 */
-export type ScenarioId = "exam1" | "spray" | "sprayauto" | "forest" | "fpv" | "search" | "recon";
+export type ScenarioId = "exam1" | "spray" | "sprayauto" | "forest" | "fpv" | "search" | "recon" | "inspect";
 /** 예전 과정 id를 지금 과정으로 */
 export const normScenario = (id: ScenarioId): ScenarioId => (id === "sprayauto" ? "spray" : id);
 
@@ -109,6 +109,21 @@ export const SCENARIOS: Scenario[] = [
       "추력으로 계산한 배터리·귀환 기준, 임무 완수 판정",
     ],
     field: "정찰 시가지(도로·건물·교차로)",
+    status: "ready",
+  },
+  {
+    id: "inspect",
+    icon: "🏗",
+    name: "시설물 점검",
+    summary:
+      "교량 아래·고층건물 외벽에 가까이 붙어 짐벌 카메라(위·아래)로 균열·박리·철근 노출·백태·누수를 찾고, 폭 등급·부재를 보고합니다(8회차).",
+    features: [
+      "교량(바닥판·거더·교각·교대)과 20층 건물 외벽",
+      "위로도 보는 짐벌, 이격 거리(1.5m)·정면 촬영(15°) 채점",
+      "교량 아래 GPS 음영(자세모드로 버티기), 빌딩풍",
+      "균열 폭 등급(A~E)·부재·층 보고 카드, 점검마다 다른 결함",
+    ],
+    field: "점검 현장 2곳(교량·고층건물)",
     status: "ready",
   },
 ];
