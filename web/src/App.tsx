@@ -67,6 +67,8 @@ import searchForest from "../../maps/search-forest.json";
 import searchCoast from "../../maps/search-coast.json";
 import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
+import searchValley from "../../maps/search-valley.json";
+import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
@@ -307,8 +309,15 @@ const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
 const weekKey = (id: ScenarioId) =>
   id === "exam1" ? "du-drone-sim.curriculum.week" : `du-drone-sim.curriculum.${id}.week`;
 
-// 수색 지형 4가지(우리나라 수색 현장): 강·해안가·갯벌·산림
-const SEARCH_MAPS = [searchRiver, searchCoast, searchTidal, searchForest] as unknown as SearchMap[];
+// 수색 지형 6가지(우리나라 수색 현장): 강·해안가·갯벌·산림·산악 계곡·저수지
+const SEARCH_MAPS = [
+  searchRiver,
+  searchCoast,
+  searchTidal,
+  searchForest,
+  searchValley,
+  searchReservoir,
+] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
 /** 무작위 지형 켬/끔("0"이면 끔) */
 const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
