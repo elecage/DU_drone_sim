@@ -1,7 +1,7 @@
 // 프로그램 이름·만든 사람·주의사항(타이틀 화면과 프로그램 정보 창에서 함께 쓴다)
 
-export const APP_NAME = "DU 스카이랩";
-export const APP_NAME_EN = "DU SkyLab";
+export const APP_NAME = "DU 에어로캠퍼스";
+export const APP_NAME_EN = "DU AeroCampus";
 export const APP_TAGLINE = "드론 비행 교육 시뮬레이터";
 export const APP_MAKER = "동서울대학교 심현민";
 export const APP_BUILT_WITH = "이 프로그램은 클로드 코드(Claude Code)를 활용하여 개발되었습니다.";
