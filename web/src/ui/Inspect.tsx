@@ -26,6 +26,16 @@ export function inspectWhere(d: InspectStats["defects"][number] | undefined): st
   return `${d.member} · ${faceName(d.normal)} · 높이 ${d.pos[2].toFixed(1)}m`;
 }
 
+/** 구조물 주변 바람 구역(sim-core structwind.rs WindZone 순서) */
+export const WIND_ZONE_NAME = ["", "모서리 가속 바람", "바람 그늘·소용돌이", "바닥판 아래 통로 바람", "옥상 위 떠오르는 바람"];
+const WIND_ZONE_TIP = [
+  "",
+  "건물 옆면을 돌아 나가는 바람이 빨라집니다. 모서리 가까이에서는 기체가 옆으로 밀리니 거리를 더 둡니다.",
+  "건물·교각 뒤쪽은 바람이 약하지만 좌우로 번갈아 흔드는 소용돌이가 생깁니다. 갑자기 밀릴 수 있습니다.",
+  "바닥판 아래로 바람이 몰려 빨라지고 거칩니다. GPS도 없으니 천천히 버팁니다.",
+  "옥상 앞 모서리에서 바람이 떠오릅니다. 고도가 갑자기 오를 수 있습니다.",
+];
+
 /** 구조물에 이 거리(m)보다 가까우면 상태 줄에 경고 */
 export const STANDOFF_WARN_M = 1.5;
 
@@ -52,6 +62,11 @@ export function InspectBar({
         </span>
       )}
       {s?.shadow && <span className="bad">📡 GPS 음영(교량 아래) — 자세모드로 버티기</span>}
+      {s && (s.wind_zone ?? 0) > 0 && (
+        <span className="warn" title={WIND_ZONE_TIP[s.wind_zone ?? 0]}>
+          🌀 {WIND_ZONE_NAME[s.wind_zone ?? 0]} · 초속 {(s.wind_speed ?? 0).toFixed(1)}m
+        </span>
+      )}
       {s && <span className={s.battery_pct < 30 ? "warn" : ""}>🔋 {Math.round(s.battery_pct)}%</span>}
     </div>
   );
