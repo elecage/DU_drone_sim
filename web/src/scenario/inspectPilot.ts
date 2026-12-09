@@ -7,6 +7,14 @@ import { inspectNearest } from "./inspectSites";
 import type { InspectStats } from "../sim/protocol";
 
 type Op = Record<string, unknown>;
+
+/** 구조물 바람 구역마다 데모가 보여 주는 대처(structwind.rs WindZone 순서) */
+const ZONE_CAPTION: Record<number, string> = {
+  1: "🌀 모서리 가속 바람 — 옆으로 밀리니 속도를 줄이고 바람 쪽으로 버팁니다",
+  2: "🌀 바람 그늘의 소용돌이 — 좌우로 흔들리니 거리를 넉넉히 둡니다",
+  3: "🌀 바닥판 아래 통로 바람 — 빨라지고 거칩니다, 천천히 움직입니다",
+  4: "🌀 옥상 위 떠오르는 바람 — 고도가 오를 수 있어 높이를 지켜봅니다",
+};
 type XYZ = [number, number, number];
 
 export const INSPECT_PILOT_WAIT = "다음 할 일을 정하는 중";
@@ -83,6 +91,9 @@ export class InspectPilot {
   private legIdx = 0;
   /** 지난 틱에 GPS로 위치를 잡고 있었는지(음영 들어감·나옴을 알린다) */
   private gpsWas: boolean | undefined;
+  /** 지난번 알린 구조물 바람 구역(같은 구역을 되풀이해 말하지 않게) */
+  private zoneSaid = 0;
+  private zoneAt = -1e9;
 
   constructor(
     private map: InspectMap,
@@ -305,6 +316,13 @@ export class InspectPilot {
       else if (this.gpsWas === false && inp.gps) this.io.caption("GPS를 다시 잡았습니다 — 위치를 붙잡아 둡니다");
     }
     if (inp.gps !== undefined) this.gpsWas = inp.gps;
+    // 구조물 주변 바람: 새 구역에 들어서면 무엇을 조심하는지 알린다(같은 구역은 30초에 한 번)
+    const zone = st?.wind_zone ?? 0;
+    if (zone > 0 && !inp.onGround && (zone !== this.zoneSaid || inp.now - this.zoneAt > 30)) {
+      this.zoneSaid = zone;
+      this.zoneAt = inp.now;
+      this.io.caption(ZONE_CAPTION[zone] ?? "", false);
+    } else if (zone === 0) this.zoneSaid = 0;
     if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8)
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 점검을 멈추고 돌아갑니다");
     switch (s.k) {
