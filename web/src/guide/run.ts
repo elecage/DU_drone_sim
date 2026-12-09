@@ -204,7 +204,8 @@ export class GuideRun {
     const norm = (x: string) => x.replace(/\s+/g, " ").trim();
     return [
       { text: norm(main), mode: "next", keep: true, group: "step" },
-      ...(tail ? [{ text: norm(tail), mode: "next" as const, keep: true, group: "step" }] : []),
+      // 설명은 할 일 뒤에 이어서(앞 문장을 지우지 않게 queue), 다음 단계 안내가 오면 함께 버려진다(group step-…)
+      ...(tail ? [{ text: norm(tail), mode: "queue" as const, keep: true, group: "step-tail" }] : []),
     ];
   }
 
@@ -214,7 +215,7 @@ export class GuideRun {
 
   /** 지금 단계를 다시 듣기 */
   repeat(now: number): Say[] {
-    return this.announce(now, true).map((x) => ({ ...x, mode: "interrupt" as const }));
+    return this.announce(now, true).map((x, k) => (k === 0 ? { ...x, mode: "interrupt" as const } : x));
   }
 
   /** 이 기동을 처음부터 다시 */
@@ -224,7 +225,7 @@ export class GuideRun {
     let k = this.i;
     while (k > 0 && this.steps[k - 1].maneuver === s.maneuver) k--;
     this.i = k;
-    return this.announce(now, true).map((x) => ({ ...x, mode: "interrupt" as const }));
+    return this.announce(now, true).map((x, k) => (k === 0 ? { ...x, mode: "interrupt" as const } : x));
   }
 
   /** 이 단계를 건너뛴다(결과에 건너뜀으로 남김) */
@@ -287,7 +288,8 @@ export class GuideRun {
       ];
     }
     const out = [...judged, ...this.announce(now, true)];
-    return mode === "next" ? out : out.map((x) => ({ ...x, mode }));
+    // 첫 말만 끊고 들어가고, 뒤따르는 설명은 차례대로
+    return mode === "next" ? out : out.map((x, k) => (k === 0 || x.mode === "next" ? { ...x, mode } : x));
   }
 
   /** 상태가 바뀔 때마다(약 10Hz) 부른다. 할 말을 돌려준다. `quiet`: 지금 아무 말도 하고 있지 않은지(교정은 조용할 때만) */

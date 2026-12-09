@@ -2016,16 +2016,22 @@ export default function App() {
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
   // 늦게 일어나는 정찰 상황: 일어나는 순간 112 신고가 들어온다(실제 경찰 드론처럼). 위치는 출발점에서 본 대략의 방향·거리만
-  const reconLateSaid = useRef<{ map: string; ids: Set<string> }>({ map: "", ids: new Set() });
+  const reconLateSaid = useRef<{ map: string; ids: Set<string>; lastT: number }>({
+    map: "",
+    ids: new Set(),
+    lastT: 0,
+  });
   const reconElapsed = reconHud && reconHud.length > RECON.elapsed ? reconHud[RECON.elapsed] : -1;
   useEffect(() => {
     if (!reconMode || rp || reconElapsed < 0) return;
     const m = reconMapRef.current;
     const said = reconLateSaid.current;
-    if (said.map !== m.id) {
+    // 새 지도이거나 임무 시간이 되돌아갔으면(리셋·같은 지도로 다시) 처음부터 다시 알린다
+    if (said.map !== m.id || reconElapsed < said.lastT - 1) {
       said.map = m.id;
       said.ids = new Set();
     }
+    said.lastT = reconElapsed;
     for (const p of m.pois) {
       if (!(p.t_start && p.t_start > 0) || reconElapsed < p.t_start || said.ids.has(p.id)) continue;
       said.ids.add(p.id);
@@ -3209,6 +3215,7 @@ export default function App() {
         setReconStats(null);
         reconStatsRef.current = null;
         setReconPanel(null);
+        if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
         setReconCard(null);
       }
     }
@@ -3678,6 +3685,7 @@ export default function App() {
       setReconStats(null);
       reconStatsRef.current = null;
       setReconPanel(null);
+      if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
       setReconCard(null);
     }
     // 가이드 비행 중이면 가이드를 끝낸다(기록이 끝났으므로 이어 가면 단계·채점이 맞지 않음)
@@ -4522,6 +4530,7 @@ export default function App() {
     setReconStats(null);
     reconStatsRef.current = null;
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
     batteryWarned.current = 0;
     setView("chase");
@@ -4591,6 +4600,7 @@ export default function App() {
     setReconStats(null);
     reconStatsRef.current = null;
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
   };
   /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
@@ -4620,6 +4630,7 @@ export default function App() {
     setScenario("exam1");
     setReconHud(null);
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
     setOpenPanel(null);
     setView("pilot");

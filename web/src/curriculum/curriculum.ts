@@ -861,7 +861,10 @@ export function speechSymbols(t: string): string {
     (x) => x.replace(/([가-힣])\s*~\s*([가-힣])/g, "$1에서 $2"),
     (x) => x.replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, ""),
     // 속도·유량: "12.6 m/s" → "초속 12.6미터", "1.5 L/min" → "분당 1.5리터"
-    (x) => x.replace(/(\d+(?:\.\d+)?)\s?m\/s/g, "초속 $1미터"),
+    (x) =>
+      x.replace(/(\d+(?:\.\d+)?)(?:\s*~\s*(\d+(?:\.\d+)?))?\s?m\/s/g, (_, a: string, b?: string) =>
+        b ? `초속 ${a}에서 ${b}미터` : `초속 ${a}미터`,
+      ),
     (x) => x.replace(/(\d+(?:\.\d+)?)\s?L\/min/g, "분당 $1리터"),
     // 배율·오차: "줌 2×" → "줌 2배", "높이 ±6미터" → "높이 위아래 6미터"
     (x) => x.replace(/(\d)\s?[×x](?![A-Za-z0-9])/g, "$1배"),
@@ -1058,7 +1061,9 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
     // 새 단계 안내(group "step")가 오면 밀린 초 세기는 마지막 숫자 하나만 남긴다(새 단계 뒤까지 숫자가 이어지지 않게)
     const counts = pending.filter((p) => p.count);
     const keepCounts = opts.group === "step" ? counts.slice(-1) : counts;
-    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || keepCounts.includes(p));
+    // 같은 묶음(group)과 그 딸린 묶음(group-…, 예: 단계 안내 뒤 설명)은 버린다
+    const sameGroup = (g?: string) => !!opts.group && !!g && (g === opts.group || g.startsWith(`${opts.group}-`));
+    const keep = pending.filter((p) => (p.sticky && !sameGroup(p.group)) || keepCounts.includes(p));
     pending.length = 0;
     pending.push(...keep);
   }

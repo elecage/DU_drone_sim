@@ -468,9 +468,10 @@ export function generateCity(
       });
     if (j >= 0)
       props.push({ kind: "sign", sign: "name", text: ewName(j), x: x - w / 2 - 1.4, y: y - d / 2 - 1.4, heading: 90 });
-    // 횡단보도 표지: 남동·북서 모퉁이(신호등 반대편)
-    props.push({ kind: "sign", sign: "crosswalk", x: x - w / 2 - 1.4, y: y + d / 2 + 1.4, heading: 180 });
-    props.push({ kind: "sign", sign: "crosswalk", x: x + w / 2 + 1.4, y: y - d / 2 - 1.4, heading: 0 });
+    // 횡단보도 표지: 북서·남동 모퉁이
+    // (신호등 기둥이 서는 모퉁이라 보도를 따라 3m 비켜 세운다)
+    props.push({ kind: "sign", sign: "crosswalk", x: x - w / 2 - 1.4, y: y + d / 2 + 4.6, heading: 180 });
+    props.push({ kind: "sign", sign: "crosswalk", x: x + w / 2 + 1.4, y: y - d / 2 - 4.6, heading: 0 });
   });
   const free = (x: number, y: number, d: number) => !occupied.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < d);
   const laneAt = (s: CityStreet, k: number, side: 1 | -1) => {
