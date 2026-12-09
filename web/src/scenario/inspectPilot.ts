@@ -34,6 +34,8 @@ export interface InspectPilotInput {
 
 export interface InspectPilotIO {
   fly(ops: Op[]): void;
+  /** 지금 조준점으로 결함 보고(F) */
+  report(): void;
   answer(k: number, q: number, choice: number): void;
   caption(text: string, speak?: boolean): void;
   finish(text: string): void;
@@ -50,7 +52,7 @@ type State =
   | { k: "takeoff" }
   | { k: "leg"; i: number }
   | { k: "hold" }
-  | { k: "aim"; d: number; tries: number; at: number }
+  | { k: "aim"; d: number; tries: number; at: number; ready?: number; reported?: number }
   | { k: "answer"; d: number; next: number }
   | { k: "return" }
   | { k: "done" };
@@ -120,7 +122,10 @@ export class InspectPilot {
       );
       from = l.from.map((v, k) => v + d[k] * u) as XYZ;
     }
-    this.io.caption(`점검 계획 ${i + 1}/${this.legs.length}: ${l.name} — 이격 거리를 지키며 훑습니다`, !fromHere);
+    this.io.caption(
+      `점검 줄 ${i + 1}번째(모두 ${this.legs.length}줄): ${l.name} — 이격 거리를 지키며 훑습니다`,
+      !fromHere,
+    );
     const ops: Op[] = [{ op: "camera", pitch: l.pitch, zoom: 1, thermal: false }];
     if (!fromHere)
       for (const v of l.via) ops.push({ op: "fly", to: v, speed: 3, label: "돌아가는 길(구조물에서 떨어져)" });
@@ -216,10 +221,28 @@ export class InspectPilot {
     const [x, y, z] = inp.pos;
     const [tx, ty, tz] = def.pos;
     const [nx, ny, nz] = def.normal;
-    // 지금 면까지 거리(2.5~3.5m로), 다시 시도하면 조금 더 가까이
+    // 지금 면까지 거리(2.5~3.5m로). 다른 부재(거더·교각)와도 1.6m 넘게 떨어진 곳까지 물러선다.
+    // 다시 시도할 때는 가까이 가지 않고 줌을 올린다(이격 거리를 지키며)
     const dist = Math.hypot(tx - x, ty - y, tz - z);
-    const stand = Math.min(3.5, Math.max(2.5, dist)) - (tries > 0 ? 0.6 : 0);
-    const spot: XYZ = [tx + nx * stand, ty + ny * stand, tz + nz * stand];
+    let stand = Math.min(3.5, Math.max(2.5, dist));
+    const at = (st: number): XYZ => [tx + nx * st, ty + ny * st, tz + nz * st];
+    while (stand < 5.5 && !this.segmentClear(at(stand), at(stand))) stand += 0.1;
+    const spot = at(stand);
+    // 가는 길이 부재에 걸리면 수평 먼저/수직 먼저 중 비어 있는 쪽으로, 둘 다 막히면 이 결함은 건너뛴다
+    const viaH: XYZ = [spot[0], spot[1], z];
+    const viaV: XYZ = [x, y, spot[2]];
+    const via = this.segmentClear(inp.pos, spot)
+      ? null
+      : this.segmentClear(inp.pos, viaH) && this.segmentClear(viaH, spot)
+        ? viaH
+        : this.segmentClear(inp.pos, viaV) && this.segmentClear(viaV, spot)
+          ? viaV
+          : undefined;
+    if (via === undefined || !this.segmentClear(spot, spot)) {
+      this.skip.add(d);
+      this.io.caption("결함으로 보이지만 부재에 너무 가까워 다가가지 않고 점검을 이어 갑니다");
+      return this.resume(inp);
+    }
     const vertical = Math.abs(nz) > 0.7;
     // 바닥판 아래면(법선 아래)은 바로 위로, 윗면은 바로 아래로, 벽은 수평으로 법선 반대쪽을 본다
     const pitch = vertical ? (nz < 0 ? -90 : 90) : 0;
@@ -231,11 +254,12 @@ export class InspectPilot {
     );
     this.send(inp, [
       { op: "hover", s: 1, label: "멈춤 — 결함으로 보이는 것 확인" },
+      ...(via ? [{ op: "fly" as const, to: via, speed: 1, label: "부재를 피해 돌아서", face: false }] : []),
       { op: "fly", to: spot, speed: 1, label: "결함 정면으로(이격 거리 유지)", face: false },
       { op: "yaw", deg: Math.round(heading), label: "기수를 면과 직각으로" },
-      { op: "camera", pitch, zoom: tries > 0 ? 2 : 1, thermal: false },
-      { op: "hover", s: 1.5, label: "조준선을 결함에 맞춤" },
-      { op: "report", label: "📍 결함 보고(F)" },
+      { op: "camera", pitch, zoom: [1, 2, 4][Math.min(tries, 2)], thermal: false },
+      // GPS 음영(자세모드)에서는 밀림이 잦아들 때까지 조금 더 버틴다
+      { op: "hover", s: vertical ? 2.5 : 1.5, label: "조준선을 결함에 맞춤" },
       this.wait(),
     ]);
   }
@@ -289,13 +313,26 @@ export class InspectPilot {
         if (!st) return;
         if (st.defects[s.d]?.found) {
           this.st = { k: "answer", d: s.d, next: inp.now + 1.2 };
-          this.io.caption("결함 보고 — 짐벌 화면을 보고 보고 카드에 차례로 답합니다", true);
+          this.io.caption("결함 보고 — 짐벌 화면을 확인하며 보고 카드에 차례로 답합니다", true);
           return;
         }
-        if (this.legDone(inp) && inp.now - s.at > 3) {
-          if (s.tries < 1 && (st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
+        if (!this.legDone(inp)) return;
+        s.ready ??= inp.now;
+        const def = st.defects[s.d];
+        // 조준점이 결함에 맞았을 때만 보고한다(밀려서 빗나간 채 보고하면 오보)
+        const onTarget = !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.6;
+        if (s.reported === undefined && onTarget && (st.visible ?? []).includes(s.d)) {
+          s.reported = inp.now;
+          this.io.caption("📍 조준선이 결함에 맞았습니다 — 결함 보고(F)");
+          this.io.report();
+          return;
+        }
+        // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
+        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 4;
+        if (late) {
+          if (s.tries < 2 && (st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
           this.skip.add(s.d);
-          this.io.caption("알아볼 수 없어 보고하지 않고 점검을 이어 갑니다");
+          this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다");
           return this.resume(inp);
         }
         return;
@@ -314,7 +351,7 @@ export class InspectPilot {
       case "return":
         if (this.legDone(inp) && inp.onGround) {
           this.st = { k: "done" };
-          this.io.finish(`착륙했습니다 — 데모를 마칩니다(찾은 결함 ${st?.found_n ?? 0}/${st?.total ?? 0}곳)`);
+          this.io.finish(`착륙했습니다 — 데모를 마칩니다(결함 ${st?.total ?? 0}곳 중 ${st?.found_n ?? 0}곳 찾음)`);
         }
         return;
       case "done":

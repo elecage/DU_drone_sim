@@ -3,6 +3,7 @@
 // 부딪힘·가림 판정은 sim-core가 structures 상자로만 하므로, 부속은 상자 밖으로 크게 나오지 않게 둔다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -147,8 +148,21 @@ function mat(scene: Scene, name: string, tex: DynamicTexture | null, color?: Col
   return m;
 }
 
-function box(scene: Scene, [x, y, w, d, z0, z1]: Box): Mesh {
-  const b = CreateBox("bridgePart", { width: w, depth: d, height: z1 - z0 }, scene);
+/** 상자. tile(m)을 주면 면마다 크기에 맞춰 무늬를 되풀이한다(긴 거더·옹벽에서 무늬가 늘어나 흐려지지 않게) */
+function box(scene: Scene, [x, y, w, d, z0, z1]: Box, tile = 0): Mesh {
+  const h = z1 - z0;
+  const uv = (a: number, b: number) => new Vector4(0, 0, tile ? a / tile : 1, tile ? b / tile : 1);
+  const b = CreateBox(
+    "bridgePart",
+    {
+      width: w,
+      depth: d,
+      height: h,
+      // 면 순서: 앞·뒤(가로×높이), 오른쪽·왼쪽(세로×높이), 위·아래(가로×세로)
+      faceUV: [uv(w, h), uv(w, h), uv(d, h), uv(d, h), uv(w, d), uv(w, d)],
+    },
+    scene,
+  );
   b.position = enu(x, y, (z0 + z1) / 2);
   return b;
 }
@@ -193,6 +207,7 @@ export function buildBridge(
   lampMat.diffuseColor = new Color3(0.9, 0.9, 0.85);
   lampMat.emissiveColor = new Color3(0.35, 0.35, 0.3);
   const pipeMat = mat(scene, "brPipe", null, new Color3(0.35, 0.37, 0.4), 0.2);
+  const asphalt = mat(scene, "brAsphalt", null, new Color3(0.24, 0.25, 0.26));
   // 바닥판 밑은 그늘이 짙다: 콘크리트에 약한 자체 밝기(하늘·물 반사광)를 줘 결함이 보이게
   for (const m of [concrete, girderMat, pierMat]) m.emissiveColor = new Color3(0.16, 0.16, 0.15);
   const batch = new Batch();
@@ -203,27 +218,30 @@ export function buildBridge(
   const copings: Box[] = [];
   const abuts: Box[] = [];
   const parapets: Box[] = [];
+  const retainings: Box[] = [];
+  const fills: Box[] = [];
+  const lamps: Box[] = [];
   structures.forEach((b, i) => {
     const role = parts[i] ?? "deck";
     const [x, y, w, d, z0, z1] = b;
     switch (role) {
       case "deck":
         deck = b;
-        batch.add(concrete, box(scene, b));
+        batch.add(concrete, box(scene, b, 6));
         break;
       case "parapet":
         parapets.push(b);
         // 방호벽: 아래가 넓은 단면(아래 1/3은 조금 더 넓게)
-        batch.add(parapetMat, box(scene, [x, y, w, d, z0 + (z1 - z0) * 0.3, z1]));
-        batch.add(parapetMat, box(scene, [x, y, w, d + 0.12, z0, z0 + (z1 - z0) * 0.3]));
+        batch.add(parapetMat, box(scene, [x, y, w, d, z0 + (z1 - z0) * 0.3, z1], 6));
+        batch.add(parapetMat, box(scene, [x, y, w, d + 0.12, z0, z0 + (z1 - z0) * 0.3], 6));
         break;
       case "girder":
         girderY.push(y);
-        batch.add(girderMat, box(scene, b));
+        batch.add(girderMat, box(scene, b, 6));
         break;
       case "girder_flange":
       case "crossbeam":
-        batch.add(girderMat, box(scene, b));
+        batch.add(girderMat, box(scene, b, 6));
         break;
       case "pier": {
         // 벽식 교각: 물 흐름 방향(남북)으로 긴 벽, 양끝은 둥근 머리
@@ -243,25 +261,45 @@ export function buildBridge(
       }
       case "coping":
         copings.push(b);
-        batch.add(concrete, box(scene, b));
+        batch.add(concrete, box(scene, b, 6));
         break;
       case "abutment":
         abuts.push(b);
-        batch.add(pierMat, box(scene, b));
+        batch.add(concrete, box(scene, b, 6));
         break;
       case "backwall":
-        batch.add(concrete, box(scene, b));
+        batch.add(concrete, box(scene, b, 6));
         break;
       case "retaining":
-        batch.add(blockMat, box(scene, b));
+        retainings.push(b);
+        batch.add(blockMat, box(scene, b, 2.4));
         // 옹벽 위 갓돌
-        batch.add(concrete, box(scene, [x, y, w, d + 0.1, z1, z1 + 0.15]));
+        batch.add(concrete, box(scene, [x, y, w, d + 0.1, z1, z1 + 0.15], 6));
         break;
-      case "fill":
+      case "fill": {
+        fills.push(b);
         batch.add(earth, box(scene, [x, y, w, d, z0, z1 - 0.02]));
+        // 접속 도로 끝: 땅으로 내려가는 비탈(흙)과 그 위 길 — 10m 낭떠러지로 끝나지 않게
+        const out = x > 0 ? x + w / 2 : x - w / 2;
+        const runL = 26;
+        const hyp = Math.hypot(runL, z1);
+        const ang = Math.atan2(z1, runL);
+        const sgn = x > 0 ? 1 : -1;
+        const ramp = CreateBox("approachRamp", { width: hyp, depth: d + 3, height: 0.8 }, scene);
+        ramp.position = enu(out + (sgn * runL) / 2, y, z1 / 2 - 0.4);
+        ramp.rotation.z = sgn * ang;
+        batch.add(earth, ramp);
+        const lane = CreateBox("approachRoad", { width: hyp, depth: d - 1, height: 0.05 }, scene);
+        lane.position = enu(out + (sgn * runL) / 2, y, z1 / 2 + 0.02);
+        lane.rotation.z = sgn * ang;
+        batch.add(asphalt, lane);
+        break;
+      }
+      case "lamp":
+        lamps.push(b);
         break;
       default:
-        batch.add(concrete, box(scene, b));
+        batch.add(concrete, box(scene, b, 6));
     }
   });
 
@@ -271,10 +309,14 @@ export function buildBridge(
     const inner0 = ys[0] + parapets[0][3] / 2;
     const inner1 = ys[ys.length - 1] - parapets[0][3] / 2;
     const roadW = inner1 - inner0;
-    const len = Math.max(...parapets.map((p) => p[2]));
+    // 바닥판과 접속 도로(성토) 끝까지
+    const spans = [...parapets, ...fills, ...retainings];
+    const xmin = Math.min(...spans.map((p) => p[0] - p[2] / 2));
+    const xmax = Math.max(...spans.map((p) => p[0] + p[2] / 2));
+    const len = xmax - xmin;
     const top = parapets[0][4];
     const road = CreateGround("bridgeRoad", { width: len, height: roadW }, scene);
-    road.position = enu(parapets[0][0], (inner0 + inner1) / 2, top + 0.02);
+    road.position = enu((xmin + xmax) / 2, (inner0 + inner1) / 2, top + 0.02);
     const rt = roadTex(scene, roadW);
     rt.uScale = len / 10;
     const rm = mat(scene, "brRoad", rt);
@@ -282,7 +324,7 @@ export function buildBridge(
     road.parent = root;
     road.receiveShadows = true;
     // 난간(방호벽 위 강관 2줄 + 2m 간격 지주)
-    for (const p of parapets) {
+    for (const p of [...parapets, ...retainings]) {
       const [px, py, pw, , , pz1] = p;
       for (let x = px - pw / 2 + 1; x <= px + pw / 2 - 1; x += 2)
         batch.add(steel, box(scene, [x, py, 0.08, 0.08, pz1, pz1 + 0.45]));
@@ -293,22 +335,19 @@ export function buildBridge(
         batch.add(steel, r);
       }
     }
-    // 가로등: 25m마다 양쪽 엇갈려
-    const [south, north] = [parapets.find((p) => p[1] === ys[0])!, parapets.find((p) => p[1] === ys[ys.length - 1])!];
-    let k = 0;
-    for (let x = -len / 2 + 12; x <= len / 2 - 12; x += 25, k++) {
-      const p = k % 2 ? north : south;
-      const dir = p === south ? 1 : -1;
-      const z = p[5];
+    // 가로등: 지도의 lamp 상자(부딪힘 판정과 같은 자리), 팔은 도로 쪽으로
+    for (const [lx, ly, , , lz0, lz1] of lamps) {
+      const dir = ly < (inner0 + inner1) / 2 ? 1 : -1;
+      const h = lz1 - lz0;
       const pole = CreateCylinder(
         "lampPole",
-        { diameterTop: 0.12, diameterBottom: 0.2, height: 8, tessellation: 10 },
+        { diameterTop: 0.12, diameterBottom: 0.2, height: h, tessellation: 10 },
         scene,
       );
-      pole.position = enu(x, p[1], z + 4);
+      pole.position = enu(lx, ly, lz0 + h / 2);
       batch.add(steel, pole);
-      batch.add(steel, box(scene, [x, p[1] + dir * 0.9, 0.1, 1.8, z + 7.85, z + 7.95]));
-      batch.add(lampMat as StandardMaterial, box(scene, [x, p[1] + dir * 1.8, 0.35, 0.7, z + 7.75, z + 7.92]));
+      batch.add(steel, box(scene, [lx, ly + dir * 0.9, 0.1, 1.8, lz1 - 0.15, lz1 - 0.05]));
+      batch.add(lampMat as StandardMaterial, box(scene, [lx, ly + dir * 1.8, 0.35, 0.7, lz1 - 0.25, lz1 - 0.08]));
     }
     // 신축이음(교량 끝): 노면 위 강재 띠
     if (deck) {

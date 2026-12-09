@@ -172,7 +172,7 @@ import {
 import { ExamView } from "./ui/Exam";
 import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
-import { crashCause, damageToast } from "./ui/damageText";
+import { crashCause, damageToast, setBuildingWord } from "./ui/damageText";
 import { DisplayPanel, EXAM_LIKE, PathToggles, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
@@ -477,6 +477,18 @@ export default function App() {
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
   const demoSegsRef = useRef(demoSegs);
   demoSegsRef.current = demoSegs;
+  /**
+   * 데모 조종사가 볼 지금 구간 이름: 시뮬레이터 최신 값(화면 그리기와 상관없이)으로, 구간 시각 안일 때만.
+   * 새 비행의 구간 목록에 앞 비행의 구간 번호가 붙어 '다 날았음'으로 잘못 읽히지 않게(줄을 건너뛰고 교각을 뚫고 가던 일)
+   */
+  const demoSegLabel = (segs: CourseSegment[] | null): string | null => {
+    const st = simRef.current?.latest;
+    if (!demoRef.current || !st || !segs) return null;
+    const t = st[STATE.demoT];
+    const sg = segs[st[STATE.demoSegment]];
+    if (t < 0 || !sg || t < sg.t0 - 0.1 || t > sg.t0 + sg.duration + 0.3) return null;
+    return sg.label;
+  };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   /** 기체 소리(모터·프로펠러) */
@@ -621,6 +633,7 @@ export default function App() {
   const reconMode = scenario === "recon";
   // 시설물 점검: 현장(교량·건물), 결함 고르는 seed, 결과·보고 카드
   const inspectMode = scenario === "inspect";
+  setBuildingWord(inspectMode ? "구조물" : "건물");
   const inspectModeRef = useRef(false);
   const [inspectSite, setInspectSite] = useState<InspectSiteId>(() =>
     localStorage.getItem(INSPECT_SITE_KEY) === "bridge" ? "bridge" : "tower",
@@ -1033,8 +1046,11 @@ export default function App() {
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
       else if (!refPath) scene.overlay?.clearLesson();
-      if (on) setDemoSegs(segments ?? null);
-      else {
+      // 데모 조종사가 바로 읽도록 그 자리에서도 바꾼다(화면이 늦게 그려지면 옛 구간 목록이 남는다)
+      if (on) {
+        demoSegsRef.current = segments ?? null;
+        setDemoSegs(segments ?? null);
+      } else {
         setDemoSegs(null);
         setDemoTitle(null);
         if (autoRef.current && returningRef.current) {
@@ -1744,7 +1760,7 @@ export default function App() {
       // 리셋한 자리(옥상)가 화면 값에 들어올 때까지 잠깐 기다린다
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       const rsr = simRef.current?.latestRecon;
       pilot.tick({
         pos: [h.x, h.y, h.alt],
@@ -1787,6 +1803,7 @@ export default function App() {
       map,
       {
         fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        report: () => simRef.current?.inspectReport(),
         answer: (k, q, c) => simRef.current?.inspectAnswer(k, q, c),
         caption: (t, sp) => {
           setPilotCaption(t);
@@ -1809,7 +1826,7 @@ export default function App() {
       const now = (performance.now() - t0) / 1000;
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       pilot.tick({
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
@@ -1863,7 +1880,7 @@ export default function App() {
       }
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       pilot.tick({
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
