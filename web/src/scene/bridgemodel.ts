@@ -1,0 +1,358 @@
+// 교량(PSC I형 거더교) 화면 모델: 지도 structures 상자를 부재 종류(parts)에 맞는 모양·재질로 그리고,
+// 시뮬레이션에 없는 작은 부속(포장·차선·난간·가로등·교량받침·신축이음·배수관·기초·호안)을 더한다.
+// 부딪힘·가림 판정은 sim-core가 structures 상자로만 하므로, 부속은 상자 밖으로 크게 나오지 않게 둔다.
+import type { Scene } from "@babylonjs/core/scene";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { enu } from "./course";
+
+type Box = [number, number, number, number, number, number];
+
+/** 콘크리트 면: 바탕 얼룩 + 거푸집 이음(가로 줄 간격 ~1.2m 기준) + 아래쪽 물때(옵션) */
+function concreteTex(scene: Scene, name: string, base: string, opts: { stain?: boolean; joints?: boolean } = {}) {
+  const W = 512;
+  const tex = new DynamicTexture(name, { width: W, height: W }, scene, true);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = base;
+  g.fillRect(0, 0, W, W);
+  let s = name.length * 7919 + 13;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let k = 0; k < 2200; k++) {
+    const v = 150 + rnd() * 60;
+    g.fillStyle = `rgba(${v},${v - 3},${v - 8},0.22)`;
+    g.fillRect(rnd() * W, rnd() * W, 2 + rnd() * 3, 2 + rnd() * 3);
+  }
+  // 빗물 자국(위에서 아래로 흐른 옅은 줄)
+  for (let k = 0; k < 14; k++) {
+    const x = rnd() * W;
+    const grd = g.createLinearGradient(0, 0, 0, W * (0.3 + rnd() * 0.5));
+    grd.addColorStop(0, "rgba(70,72,70,0.18)");
+    grd.addColorStop(1, "rgba(70,72,70,0)");
+    g.fillStyle = grd;
+    g.fillRect(x, 0, 3 + rnd() * 8, W);
+  }
+  if (opts.joints !== false) {
+    g.strokeStyle = "rgba(110,106,98,0.55)";
+    g.lineWidth = 2;
+    for (let k = 1; k < 4; k++) {
+      g.beginPath();
+      g.moveTo((k * W) / 4, 0);
+      g.lineTo((k * W) / 4, W);
+      g.stroke();
+    }
+    g.strokeStyle = "rgba(110,106,98,0.35)";
+    g.beginPath();
+    g.moveTo(0, W / 2);
+    g.lineTo(W, W / 2);
+    g.stroke();
+  }
+  if (opts.stain) {
+    // 물에 잠겼던 아래쪽: 짙고 푸르스름한 물때
+    const grd = g.createLinearGradient(0, W, 0, W * 0.55);
+    grd.addColorStop(0, "rgba(55,68,60,0.75)");
+    grd.addColorStop(1, "rgba(55,68,60,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, W * 0.55, W, W * 0.45);
+  }
+  tex.update();
+  return tex;
+}
+
+/** 아스팔트 노면 한 칸(길이 10m × 폭 roadW): 가운데 황색 2줄, 가장자리 흰 실선 */
+function roadTex(scene: Scene, roadW: number) {
+  const W = 512;
+  const H = Math.round((W * roadW) / 10);
+  const tex = new DynamicTexture("bridgeRoadTex", { width: W, height: H }, scene, true);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = "#3b3d40";
+  g.fillRect(0, 0, W, H);
+  let s = 77;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let k = 0; k < 3000; k++) {
+    const v = 45 + rnd() * 40;
+    g.fillStyle = `rgba(${v},${v},${v + 3},0.5)`;
+    g.fillRect(rnd() * W, rnd() * H, 2, 2);
+  }
+  const px = H / roadW;
+  g.fillStyle = "#e8b83a";
+  g.fillRect(0, H / 2 - 0.2 * px, W, 0.12 * px);
+  g.fillRect(0, H / 2 + 0.08 * px, W, 0.12 * px);
+  g.fillStyle = "#e9e9e4";
+  g.fillRect(0, 0.45 * px, W, 0.15 * px);
+  g.fillRect(0, H - 0.6 * px, W, 0.15 * px);
+  tex.update();
+  return tex;
+}
+
+/** 보강토 옹벽 블록 */
+function blockTex(scene: Scene) {
+  const W = 256;
+  const tex = new DynamicTexture("bridgeBlockTex", { width: W, height: W }, scene, true);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = "#a49d90";
+  g.fillRect(0, 0, W, W);
+  g.strokeStyle = "rgba(70,66,60,0.8)";
+  g.lineWidth = 3;
+  const rows = 6;
+  const h = W / rows;
+  for (let r = 0; r < rows; r++) {
+    g.beginPath();
+    g.moveTo(0, r * h);
+    g.lineTo(W, r * h);
+    g.stroke();
+    const off = r % 2 ? h : 0;
+    for (let x = off; x < W; x += 2 * h) {
+      g.beginPath();
+      g.moveTo(x, r * h);
+      g.lineTo(x, (r + 1) * h);
+      g.stroke();
+    }
+  }
+  tex.update();
+  return tex;
+}
+
+/** 호안 사석(둥근 돌) */
+function ripTex(scene: Scene) {
+  const W = 256;
+  const tex = new DynamicTexture("bridgeRipTex", { width: W, height: W }, scene, true);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = "#6f6c64";
+  g.fillRect(0, 0, W, W);
+  let s = 5;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let k = 0; k < 160; k++) {
+    const v = 110 + rnd() * 70;
+    g.fillStyle = `rgb(${v},${v - 4},${v - 12})`;
+    g.beginPath();
+    g.ellipse(rnd() * W, rnd() * W, 6 + rnd() * 10, 5 + rnd() * 7, rnd() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  tex.update();
+  return tex;
+}
+
+function mat(scene: Scene, name: string, tex: DynamicTexture | null, color?: Color3, spec = 0.05) {
+  const m = new StandardMaterial(name, scene);
+  if (tex) m.diffuseTexture = tex;
+  if (color) m.diffuseColor = color;
+  m.specularColor = new Color3(spec, spec, spec);
+  return m;
+}
+
+function box(scene: Scene, [x, y, w, d, z0, z1]: Box): Mesh {
+  const b = CreateBox("bridgePart", { width: w, depth: d, height: z1 - z0 }, scene);
+  b.position = enu(x, y, (z0 + z1) / 2);
+  return b;
+}
+
+/** 재질별로 모은 조각을 하나로 합쳐 그린다(그리기 횟수 줄이기) */
+class Batch {
+  private lists = new Map<StandardMaterial, Mesh[]>();
+  add(m: StandardMaterial, mesh: Mesh) {
+    const l = this.lists.get(m) ?? [];
+    l.push(mesh);
+    this.lists.set(m, l);
+  }
+  flush(root: TransformNode, shadows: ShadowGenerator | null, noShadow: Set<StandardMaterial>) {
+    for (const [m, list] of this.lists) {
+      const merged = Mesh.MergeMeshes(list, true, true, undefined, false, false);
+      if (!merged) continue;
+      merged.material = m;
+      merged.parent = root;
+      merged.receiveShadows = true;
+      if (!noShadow.has(m)) shadows?.addShadowCaster(merged);
+    }
+    this.lists.clear();
+  }
+}
+
+export function buildBridge(
+  scene: Scene,
+  root: TransformNode,
+  structures: Box[],
+  parts: string[],
+  shadows: ShadowGenerator | null,
+) {
+  const concrete = mat(scene, "brConcrete", concreteTex(scene, "brConcreteTex", "#bdb9b0"));
+  const girderMat = mat(scene, "brGirder", concreteTex(scene, "brGirderTex", "#c3c0b8", { joints: false }));
+  const pierMat = mat(scene, "brPier", concreteTex(scene, "brPierTex", "#b3afa6", { stain: true }));
+  const parapetMat = mat(scene, "brParapet", concreteTex(scene, "brParapetTex", "#cfccc4", { joints: false }));
+  const blockMat = mat(scene, "brBlock", blockTex(scene));
+  const earth = mat(scene, "brEarth", null, new Color3(0.42, 0.38, 0.3));
+  const steel = mat(scene, "brSteel", null, new Color3(0.62, 0.65, 0.68), 0.35);
+  const rubber = mat(scene, "brRubber", null, new Color3(0.12, 0.12, 0.13));
+  const lampMat = new StandardMaterial("brLamp", scene);
+  lampMat.diffuseColor = new Color3(0.9, 0.9, 0.85);
+  lampMat.emissiveColor = new Color3(0.35, 0.35, 0.3);
+  const pipeMat = mat(scene, "brPipe", null, new Color3(0.35, 0.37, 0.4), 0.2);
+  // 바닥판 밑은 그늘이 짙다: 콘크리트에 약한 자체 밝기(하늘·물 반사광)를 줘 결함이 보이게
+  for (const m of [concrete, girderMat, pierMat]) m.emissiveColor = new Color3(0.16, 0.16, 0.15);
+  const batch = new Batch();
+
+  let deck: Box | null = null;
+  const girderY: number[] = [];
+  const piers: Box[] = [];
+  const copings: Box[] = [];
+  const abuts: Box[] = [];
+  const parapets: Box[] = [];
+  structures.forEach((b, i) => {
+    const role = parts[i] ?? "deck";
+    const [x, y, w, d, z0, z1] = b;
+    switch (role) {
+      case "deck":
+        deck = b;
+        batch.add(concrete, box(scene, b));
+        break;
+      case "parapet":
+        parapets.push(b);
+        // 방호벽: 아래가 넓은 단면(아래 1/3은 조금 더 넓게)
+        batch.add(parapetMat, box(scene, [x, y, w, d, z0 + (z1 - z0) * 0.3, z1]));
+        batch.add(parapetMat, box(scene, [x, y, w, d + 0.12, z0, z0 + (z1 - z0) * 0.3]));
+        break;
+      case "girder":
+        girderY.push(y);
+        batch.add(girderMat, box(scene, b));
+        break;
+      case "girder_flange":
+      case "crossbeam":
+        batch.add(girderMat, box(scene, b));
+        break;
+      case "pier": {
+        // 벽식 교각: 물 흐름 방향(남북)으로 긴 벽, 양끝은 둥근 머리
+        piers.push(b);
+        const long = d >= w;
+        const core = long ? d - w : w - d;
+        const dia = long ? w : d;
+        batch.add(pierMat, box(scene, long ? [x, y, w, core, z0, z1] : [x, y, core, d, z0, z1]));
+        for (const s of [-1, 1]) {
+          const c = CreateCylinder("pierNose", { diameter: dia, height: z1 - z0, tessellation: 20 }, scene);
+          c.position = long ? enu(x, y + (s * core) / 2, (z0 + z1) / 2) : enu(x + (s * core) / 2, y, (z0 + z1) / 2);
+          batch.add(pierMat, c);
+        }
+        // 기초(물속·하상)
+        batch.add(pierMat, box(scene, [x, y, w + 1.8, d + 1.6, -0.8, 0.25]));
+        break;
+      }
+      case "coping":
+        copings.push(b);
+        batch.add(concrete, box(scene, b));
+        break;
+      case "abutment":
+        abuts.push(b);
+        batch.add(pierMat, box(scene, b));
+        break;
+      case "backwall":
+        batch.add(concrete, box(scene, b));
+        break;
+      case "retaining":
+        batch.add(blockMat, box(scene, b));
+        // 옹벽 위 갓돌
+        batch.add(concrete, box(scene, [x, y, w, d + 0.1, z1, z1 + 0.15]));
+        break;
+      case "fill":
+        batch.add(earth, box(scene, [x, y, w, d, z0, z1 - 0.02]));
+        break;
+      default:
+        batch.add(concrete, box(scene, b));
+    }
+  });
+
+  // 노면: 방호벽 사이 아스팔트·차선(교량과 접속 도로 전체)
+  if (parapets.length >= 2) {
+    const ys = parapets.map((p) => p[1]).sort((a, b) => a - b);
+    const inner0 = ys[0] + parapets[0][3] / 2;
+    const inner1 = ys[ys.length - 1] - parapets[0][3] / 2;
+    const roadW = inner1 - inner0;
+    const len = Math.max(...parapets.map((p) => p[2]));
+    const top = parapets[0][4];
+    const road = CreateGround("bridgeRoad", { width: len, height: roadW }, scene);
+    road.position = enu(parapets[0][0], (inner0 + inner1) / 2, top + 0.02);
+    const rt = roadTex(scene, roadW);
+    rt.uScale = len / 10;
+    const rm = mat(scene, "brRoad", rt);
+    road.material = rm;
+    road.parent = root;
+    road.receiveShadows = true;
+    // 난간(방호벽 위 강관 2줄 + 2m 간격 지주)
+    for (const p of parapets) {
+      const [px, py, pw, , , pz1] = p;
+      for (let x = px - pw / 2 + 1; x <= px + pw / 2 - 1; x += 2)
+        batch.add(steel, box(scene, [x, py, 0.08, 0.08, pz1, pz1 + 0.45]));
+      for (const h of [0.25, 0.45]) {
+        const r = CreateCylinder("rail", { diameter: 0.08, height: pw - 1, tessellation: 8 }, scene);
+        r.rotation.z = Math.PI / 2;
+        r.position = enu(px, py, pz1 + h);
+        batch.add(steel, r);
+      }
+    }
+    // 가로등: 25m마다 양쪽 엇갈려
+    const [south, north] = [parapets.find((p) => p[1] === ys[0])!, parapets.find((p) => p[1] === ys[ys.length - 1])!];
+    let k = 0;
+    for (let x = -len / 2 + 12; x <= len / 2 - 12; x += 25, k++) {
+      const p = k % 2 ? north : south;
+      const dir = p === south ? 1 : -1;
+      const z = p[5];
+      const pole = CreateCylinder(
+        "lampPole",
+        { diameterTop: 0.12, diameterBottom: 0.2, height: 8, tessellation: 10 },
+        scene,
+      );
+      pole.position = enu(x, p[1], z + 4);
+      batch.add(steel, pole);
+      batch.add(steel, box(scene, [x, p[1] + dir * 0.9, 0.1, 1.8, z + 7.85, z + 7.95]));
+      batch.add(lampMat as StandardMaterial, box(scene, [x, p[1] + dir * 1.8, 0.35, 0.7, z + 7.75, z + 7.92]));
+    }
+    // 신축이음(교량 끝): 노면 위 강재 띠
+    if (deck) {
+      const [dx, , dw] = deck as Box;
+      for (const s of [-1, 1])
+        batch.add(steel, box(scene, [dx + (s * dw) / 2, (inner0 + inner1) / 2, 0.25, roadW, top, top + 0.03]));
+    }
+  }
+
+  // 교량받침: 거더마다 교대 받침 자리와 교각 코핑 위
+  const bearingAt = (x: number, zTop: number, y: number) =>
+    batch.add(rubber, box(scene, [x, y, 0.5, 0.55, zTop, zTop + 0.25]));
+  for (const c of copings)
+    for (const y of girderY) {
+      bearingAt(c[0] - 0.55, c[5], y);
+      bearingAt(c[0] + 0.55, c[5], y);
+    }
+  for (const a of abuts) {
+    const face = a[0] > 0 ? a[0] - a[2] / 2 : a[0] + a[2] / 2;
+    for (const y of girderY) bearingAt(face + (a[0] > 0 ? 0.35 : -0.35), a[5], y);
+  }
+
+  // 배수관: 바닥판 바깥 끝 아래로 내려온 관
+  if (deck) {
+    const [dx, dy, dw, dd, dz0] = deck as Box;
+    for (const y of [dy - dd / 2 + 0.25, dy + dd / 2 - 0.25])
+      for (let x = dx - dw / 2 + 6; x < dx + dw / 2 - 4; x += 15) {
+        const pipe = CreateCylinder("drain", { diameter: 0.15, height: 1.6, tessellation: 8 }, scene);
+        pipe.position = enu(x + 2, y, dz0 - 0.8);
+        batch.add(pipeMat, pipe);
+      }
+  }
+
+  batch.flush(root, shadows, new Set([lampMat as StandardMaterial]));
+
+  // 호안(하천 가장자리 사석)과 둔치
+  const rip = mat(scene, "brRip", ripTex(scene));
+  (rip.diffuseTexture as DynamicTexture).uScale = 2;
+  (rip.diffuseTexture as DynamicTexture).vScale = 60;
+  for (const s of [-1, 1]) {
+    const g = CreateGround("bridgeRiprap", { width: 4, height: 400 }, scene);
+    g.position = enu(s * 34, 40, 0.03);
+    g.material = rip;
+    g.parent = root;
+    g.receiveShadows = true;
+  }
+}

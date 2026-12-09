@@ -16,6 +16,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import { enu } from "./course";
 import { makePad } from "./pad";
 import { OVERLAY_LAYER } from "./searchfield";
+import { buildBridge } from "./bridgemodel";
 
 export interface InspectDefect {
   id: string;
@@ -35,6 +36,8 @@ export interface InspectMap {
   start: [number, number];
   /** [x, y, 가로, 세로, 아래 z, 위 z] */
   structures: [number, number, number, number, number, number][];
+  /** structures 상자마다 부재 종류(교량 화면 모양·재질용: deck·parapet·girder·pier·coping·abutment …) */
+  parts?: string[];
   defects: InspectDefect[];
   count?: number;
   members: string[];
@@ -199,24 +202,27 @@ export class InspectField {
       water.material = wm;
       water.parent = this.root;
     }
-    for (const [x, y, w, d, z0, z1] of map.structures) {
-      const b = CreateBox("inspectPart", { width: w, depth: d, height: z1 - z0 }, scene);
-      b.position = enu(x, y, (z0 + z1) / 2);
-      // 고층건물 외벽은 층마다 창문(한 칸 3m)
-      if (map.kind === "tower") {
-        const m = new StandardMaterial("inspectFacadeBox", scene);
-        const t = concreteTexture(scene, "facadeTex", true);
-        // 한 칸 = 3m(한 층): 8칸 그림이 24m를 덮는다
-        t.uScale = Math.max(w, d) / 24;
-        t.vScale = (z1 - z0) / 24;
-        m.diffuseTexture = t;
-        m.specularColor = new Color3(0.08, 0.08, 0.08);
-        b.material = m;
-      } else b.material = this.concrete;
-      b.parent = this.root;
-      b.receiveShadows = true;
-      shadows?.addShadowCaster(b);
-    }
+    // 교량: 부재별 모양(I형 거더·둥근 머리 교각·방호벽·포장·받침 …)으로
+    if (map.kind === "bridge" && map.parts) buildBridge(scene, this.root, map.structures, map.parts, shadows);
+    else
+      for (const [x, y, w, d, z0, z1] of map.structures) {
+        const b = CreateBox("inspectPart", { width: w, depth: d, height: z1 - z0 }, scene);
+        b.position = enu(x, y, (z0 + z1) / 2);
+        // 고층건물 외벽은 층마다 창문(한 칸 3m)
+        if (map.kind === "tower") {
+          const m = new StandardMaterial("inspectFacadeBox", scene);
+          const t = concreteTexture(scene, "facadeTex", true);
+          // 한 칸 = 3m(한 층): 8칸 그림이 24m를 덮는다
+          t.uScale = Math.max(w, d) / 24;
+          t.vScale = (z1 - z0) / 24;
+          m.diffuseTexture = t;
+          m.specularColor = new Color3(0.08, 0.08, 0.08);
+          b.material = m;
+        } else b.material = this.concrete;
+        b.parent = this.root;
+        b.receiveShadows = true;
+        shadows?.addShadowCaster(b);
+      }
     makePad(scene, this.root, map.start[0], map.start[1]);
 
     this.aimMark = CreateSphere("inspectAim", { diameter: 0.25, segments: 8 }, scene);
