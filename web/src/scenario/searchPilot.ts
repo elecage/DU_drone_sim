@@ -278,7 +278,7 @@ export class SearchPilot {
     const pitch = Math.round(Math.min(90, (Math.atan2(zSpot + 0.2 - tz, Math.max(dist, 0.01)) * 180) / Math.PI));
     const zoom = tries > 0 ? 4 : 2;
     this.st = { k: "aim", target, tries, at: inp.now };
-    this.io.caption(`카메라에 사람이 보입니다 — 멈추고 다가가 조준선을 맞춥니다(짐벌 ${pitch}°·줌 ${zoom}×)`, true);
+    this.io.caption(`카메라에 사람이 보입니다 — 멈추고 다가가 조준선을 맞춥니다(짐벌 ${pitch}°·줌 ${zoom}배)`, true);
     this.send(inp, [
       { op: "hover", s: 1, label: "멈춤 — 사람으로 보이는 것 확인" },
       ...ops,
@@ -318,7 +318,16 @@ export class SearchPilot {
 
   /** 보고·투하를 마친 뒤: 목표를 채웠으면 귀환, 아니면 하던 탐색 다리를 이어서 */
   private resume(inp: SearchPilotInput) {
-    if (this.enough(inp.stats)) return this.startReturn(inp, "찾을 실종자를 모두 찾았습니다 — 출발점으로 귀환");
+    if (this.enough(inp.stats)) {
+      const goal = this.o.reports;
+      const total = inp.stats?.total ?? goal;
+      return this.startReturn(
+        inp,
+        goal < total
+          ? `이번 회차 목표(${goal}명)를 찾았습니다 — 출발점으로 귀환`
+          : "찾을 실종자를 모두 찾았습니다 — 출발점으로 귀환",
+      );
+    }
     if (this.legIdx < this.legs.length) return this.startLeg(inp, this.legIdx, true);
     return this.startReturn(inp, "탐색 구역을 모두 돌았습니다 — 출발점으로 귀환");
   }
@@ -364,7 +373,7 @@ export class SearchPilot {
       case "aim": {
         if (!stats) return;
         if (stats.targets[s.target]?.found_at != null) {
-          this.io.caption(`📍 발견 보고 — ${stats.found}/${stats.total}명`, true);
+          this.io.caption(`📍 발견 보고 — 지금까지 ${stats.found}명 찾음`, true);
           if (this.o.drop && !this.dropped.has(s.target) && (stats.kits_left ?? 0) > 0)
             return this.startDrop(inp, s.target);
           return this.resume(inp);

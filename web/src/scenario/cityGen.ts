@@ -138,6 +138,19 @@ const SITUATION: Record<string, string> = {
   roadPerson: "차도 위 사람(교통 위험)",
   rooftop: "옥상 끝의 사람(투신 우려)",
 };
+/** 112 신고 내용(임무 결과에서 못 찾은 상황을 알려 줄 때): 시민이 전화로 알린 말 */
+const REPORT_112: Record<string, string> = {
+  accident: "교차로에서 차끼리 부딪혔고 다친 사람이 있는 것 같다",
+  suspicious: "건물 앞을 오래 서성이며 안을 엿보는 사람이 있다",
+  fight: "보도에서 사람들이 소리치며 몸싸움을 하고 있다",
+  terror: "역 앞에 주인 없는 가방이 한참 놓여 있다",
+  congestion: "큰길에 차가 멈춰 서서 길이 꽉 막혔다",
+  parking: "차가 길을 막고 서 있어 다른 차가 지나가기 어렵다",
+  pursuit: "사고를 내고 달아나는 차가 있다",
+  collapse: "길에 사람이 쓰러져 움직이지 않는다",
+  roadPerson: "차도 한가운데로 사람이 걸어 다닌다",
+  rooftop: "건물 옥상 끝에 사람이 서 있다",
+};
 const COLOR_NAME: Record<string, string> = {
   white: "흰색",
   black: "검정",
@@ -1245,6 +1258,7 @@ export function generateCity(
       ...poi,
       name: `상황 ${i + 1}`,
       t_start: tStart[i],
+      report: poi.report ?? REPORT_112[poi.id],
       questions: [{ text: "현장 상황은 무엇인가요?", ...sit }, ...(poi.questions ?? [])],
     };
   });

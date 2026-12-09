@@ -2474,3 +2474,24 @@ button.mini {
 .fpv-framed .hud {
   max-width: var(--fpv-side, 420px);
 }
+/* FPV 조종기 화면이 가운데 있으면: 데모 안내는 화면 아래, 알림은 OSD 윗줄 아래, 메뉴 숨기기 탭은 오른쪽 끝 */
+.fpv-framed .demo-banner {
+  top: var(--fpv-bottom, auto);
+  bottom: auto;
+  width: var(--fpv-w, 620px);
+}
+.fpv-framed .toasts {
+  top: calc(var(--fpv-top, 28%) + 44px);
+}
+.fpv-framed .controls .menu-fold.tab {
+  left: auto;
+  right: 10px;
+  transform: none;
+}
+/* 전압 경고는 '다음 게이트' 줄 아래(겹치지 않게) */
+.fpv-osd .osd-next.osd-volt {
+  top: 256px;
+}
+.fpv-osd.framed .osd-next.osd-volt {
+  top: 66px;
+}

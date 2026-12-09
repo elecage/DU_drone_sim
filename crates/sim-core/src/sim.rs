@@ -373,7 +373,12 @@ impl Sim {
         }
         // FPV: 게이트 통과·랩 시간, 배터리(추력 전력 + 영상·비행제어기). 다 쓰면 모터가 멈춘다
         if let Some(run) = self.fpv.as_mut() {
-            run.step(self.tick as f64 * DT, self.state.position);
+            if self.state.crashed {
+                // 추락: 랩 시간을 멈춘다(리셋하면 다시 처음부터)
+                run.stopped.get_or_insert(self.tick as f64 * DT);
+            } else {
+                run.step(self.tick as f64 * DT, self.state.position);
+            }
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
             let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();

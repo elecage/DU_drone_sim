@@ -670,6 +670,9 @@ export default function App() {
   const [reconCard, setReconCard] = useState<number | null>(null);
   // 정찰 결과에서 고른 상황 현장을 3D로 둘러보는 중(상황 번호)
   const [spotPoi, setSpotPoi] = useState<number | null>(null);
+  /** 현장 보기 중: 조종 키(시동·이동)를 받지 않는다 — 임무가 끝나 비행이 채점되지 않으므로 */
+  const spotRef = useRef(false);
+  const keyboardRef = useRef<KeyboardSticks | null>(null);
   // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
   const [statusAsk, setStatusAsk] = useState<number | null>(null);
   const statusQueue = useRef<number[]>([]);
@@ -726,6 +729,8 @@ export default function App() {
   const [miniRect, setMiniRect] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   // FPV 시점: 실제 FPV처럼 고글·7인치 조종기 화면 크기(16:9) 창에만 영상과 OSD를 그리고, 다른 창은 그 밖에 둔다
   const [fpvScreen, setFpvScreen] = useState<ScreenRect | null>(null);
+  /** 시동을 건 자리의 높이: 조종기 OSD의 H는 실제 기체처럼 이륙 지점 기준(옥상·비탈에서 떠도 0부터) */
+  const takeoffAltRef = useRef(0);
   const [fpvAspect, setFpvAspectState] = useState<FpvAspect>(() =>
     localStorage.getItem("du-drone-sim.fpvAspect") === "4:3" ? "4:3" : "16:9",
   );
@@ -988,6 +993,7 @@ export default function App() {
     const scene = new SimScene(canvas);
     const sim = new SimClient();
     const keyboard = new KeyboardSticks();
+    keyboardRef.current = keyboard;
     sceneRef.current = scene;
     simRef.current = sim;
 
@@ -1183,13 +1189,13 @@ export default function App() {
           }, 1500);
       } else if (r === -3) {
         toastRef.current(
-          "조금 전 본 사람이 지금 나무에 가려 확인할 수 없습니다 — 다시 보이게 한 뒤 보고하세요(오보 아님)",
+          "조금 전 본 사람이 지금은 가려 있거나 멀어서 확인할 수 없습니다 — 다시 잘 보이게(가까이) 한 뒤 보고하세요(오보 아님)",
           "info",
         );
-        speak("나무에 가려 확인할 수 없습니다. 다시 보이게 하고 보고하세요.", { mode: "interrupt" });
+        speak("지금은 확인할 수 없습니다. 다시 잘 보이게 하고 보고하세요.", { mode: "interrupt" });
       } else if (r === -1) {
-        toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
-        speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
+        toastRef.current("조준점 근처에서 실종자를 확인하지 못했습니다(오보)", "warn");
+        speak("조준한 곳에서 사람을 확인하지 못했습니다. 오보로 기록합니다.", { mode: "interrupt" });
       } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSprayGrid = (g) => {
@@ -1612,6 +1618,7 @@ export default function App() {
         else if (e.code === "Period") seekBy(1 / 50);
       }
       const typing = isTyping(e.target);
+      if (spotRef.current && !typing && e.code !== "KeyM" && e.code !== "Escape") return;
       if (
         !live.session &&
         !typing &&
@@ -1750,7 +1757,8 @@ export default function App() {
     setStatusAsk(statusQueue.current[0] ?? null);
     const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
     toastRef.current(`📻 ${t}`, "info");
-    speak(t, { mode: "queue" });
+    // 무전 보고는 지금 말하는 것 바로 다음에(뒤에 쌓인 데모 안내보다 먼저)
+    speak(t, { mode: "next" });
   };
   /** 점검 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 점검 계획대로 훑기 → 보이는 결함만 보고·답 → 귀환) */
   const startInspectPilot = (title: string, o: InspectPilotOptions) => {
@@ -2329,6 +2337,12 @@ export default function App() {
     if (incidentDemoRef.current) incidentStepRef.current("intruder");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
+
+  // 시동을 걸 때(땅 위) 높이를 이륙 지점 높이로 기억한다(조종기 OSD의 H 기준)
+  useEffect(() => {
+    if (hud?.armed && hud.onGround) takeoffAltRef.current = hud.alt;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed]);
 
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
@@ -4458,6 +4472,8 @@ export default function App() {
   /** 정찰 결과: 상황 현장을 둘러보는 카메라로(null이면 원래 시점) */
   const showReconSpot = (poi: number | null) => {
     setSpotPoi(poi);
+    spotRef.current = poi !== null;
+    keyboardRef.current?.pause(poi !== null);
     if (poi === null) {
       sceneRef.current?.showSpot(null);
       return;
@@ -5391,7 +5407,17 @@ export default function App() {
   return (
     <div
       className={fpvScreen ? "app fpv-framed" : "app"}
-      style={fpvScreen ? ({ "--fpv-side": `${fpvScreen.left - 2 * FPV_GAP}px` } as React.CSSProperties) : undefined}
+      style={
+        fpvScreen
+          ? ({
+              "--fpv-side": `${fpvScreen.left - 2 * FPV_GAP}px`,
+              "--fpv-top": `${fpvScreen.top}px`,
+              // 아래 비율 버튼(약 24px) 밑
+              "--fpv-bottom": `${fpvScreen.top + fpvScreen.height + 30}px`,
+              "--fpv-w": `${fpvScreen.width}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
     >
       <canvas ref={canvasRef} className="view" />
       {fpvScreen && (
@@ -6307,7 +6333,13 @@ export default function App() {
           gpsMode={hud.gps.active}
           sats={hud.gps.sats}
           signal={hud.gps.signal}
-          battery={searchMode ? searchBattery : reconMode ? reconBattery : Math.floor(inspectStats?.battery_pct ?? 100)}
+          battery={
+            searchMode
+              ? (searchHud?.[SEARCH.battery] ?? 100)
+              : reconMode
+                ? (reconHud?.[RECON.battery] ?? 100)
+                : (inspectStats?.battery_pct ?? 100)
+          }
           reserve={
             searchMode
               ? searchReserve
@@ -6315,7 +6347,7 @@ export default function App() {
                 ? reconMapRef.current.reserve_pct
                 : (INSPECT_SITES[inspectSite].reserve_pct ?? 25)
           }
-          alt={hud.alt}
+          alt={hud.alt - takeoffAltRef.current}
           speed={hud.speed}
           heading={hud.heading}
           homeDist={Math.hypot(hud.gps.homeX - hud.x, hud.gps.homeY - hud.y)}
@@ -6382,7 +6414,7 @@ export default function App() {
             reconMapRef.current.pois[spotPoi]?.pos[0] ?? 0,
             reconMapRef.current.pois[spotPoi]?.pos[1] ?? 0,
           )}{" "}
-          <span className="muted small">(끌어서 돌리기·휠로 거리)</span>
+          <span className="muted small">(끌어서 돌리기·휠로 거리 · 보는 동안 기체 조종은 멈춤)</span>
           <button
             onClick={() => {
               showReconSpot(null);

@@ -13,7 +13,8 @@ export const isFound = (p: PoiStat) => p.found ?? p.observed;
  * 예전 기록(발견 필드 없음)은 모두 맞혀야 */
 export function reconCoreOk(s: ReconStats): boolean {
   if (s.found_n === undefined) return s.pois.every((q) => q.correct);
-  const n = s.pois.length;
+  // 일찍 끝낸 임무에서 아직 안 일어난 상황은 분모에 넣지 않는다
+  const n = s.happened_n ?? s.pois.length;
   const qn = s.questions_n ?? 0;
   const cn = s.correct_n ?? 0;
   return s.found_n > 0 && s.found_n * 4 >= n * 3 && cn * 5 >= qn * 4 && (s.false_reports ?? 0) <= 3;
@@ -208,7 +209,7 @@ export function ReconResult({
   const cn = s.correct_n ?? s.pois.filter((p) => p.correct).length;
   const order = foundOrder(s);
   const foundN = s.found_n ?? order.filter((n) => n > 0).length;
-  const total = s.pois.length;
+  const total = s.happened_n ?? s.pois.length;
   const rows = s.pois
     .map((p, i) => ({ p, i, n: order[i] }))
     .filter((r) => r.n > 0 || reveal)
@@ -255,6 +256,16 @@ export function ReconResult({
             const answers = p.answers ?? [p.answered];
             const nAns = answers.filter((a) => a != null).length;
             const kind = mp.questions?.length ? qs[0].options[qs[0].answer] : mp.name;
+            // 임무를 일찍 끝내 아직 일어나지 않은 상황: 셈에 넣지 않고 언제 일어날지만 알려 준다
+            if (p.happened === false)
+              return (
+                <tr key={p.id}>
+                  <td className="muted">
+                    · 아직 안 일어남 <span className="small">({kind})</span>
+                  </td>
+                  <td className="num muted">{Math.round(p.t_start ?? 0)}초에 일어날 상황 · 셈 안 함</td>
+                </tr>
+              );
             return (
               <tr key={p.id}>
                 <td>
@@ -263,7 +274,7 @@ export function ReconResult({
                   {reveal && (
                     <div className="muted small">
                       📍 {describeWhere(map, mp.pos[0], mp.pos[1])}
-                      {mp.report ? ` — 신고: ${mp.report}` : ""}
+                      {mp.report ? ` — 112 신고: “${mp.report}”` : ""}
                       {onSpot && (
                         <button className="mini" onClick={() => onSpot(i)} title="3D 화면에서 그 현장을 둘러봅니다">
                           👁 현장 보기

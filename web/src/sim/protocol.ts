@@ -506,6 +506,8 @@ export interface ReconStats {
     found?: boolean;
     found_t?: number | null;
     t_start?: number;
+    /** 임무가 끝날 때까지 일어났는지(아니면 셈에 넣지 않는다) */
+    happened?: boolean;
     /** 찾은 뒤 화면에 담아 둔(추적한) 시간(s) */
     track_s?: number;
   }[];
@@ -514,6 +516,8 @@ export interface ReconStats {
   questions_n?: number;
   /** 발견한 상황 수, 오보 수 */
   found_n?: number;
+  /** 임무가 끝날 때까지 일어난 상황 수(발견 비율의 분모) */
+  happened_n?: number;
   false_reports?: number;
   /** 선회(오빗)로 난 시간(s), 야간 */
   orbit_s?: number;
