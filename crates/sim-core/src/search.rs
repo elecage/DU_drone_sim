@@ -506,6 +506,23 @@ impl SearchRun {
         }
     }
 
+    /// 지금 짐벌 카메라로 알아볼 수 있는(화면 안·식별 거리 안·나무 수관에 가리지 않은) 아직 못 찾은 실종자 번호들
+    pub fn visible(&self, pos: DVec3, heading_rad: f64) -> Vec<usize> {
+        let range = self.detect_range();
+        (0..self.targets.len())
+            .filter(|&k| {
+                self.targets[k].found_at.is_none()
+                    && self.in_view_h(
+                        pos,
+                        heading_rad,
+                        self.target_pos(k),
+                        range,
+                        self.targets[k].body_h(),
+                    )
+            })
+            .collect()
+    }
+
     /// 매 스텝: 날고 있으면 10Hz로 카메라 시야 안의 칸을 "봄"으로 표시한다
     pub fn step(&mut self, pos: DVec3, heading_rad: f64, airborne: bool) {
         self.step_at(self.t + 0.001, pos, heading_rad, airborne);

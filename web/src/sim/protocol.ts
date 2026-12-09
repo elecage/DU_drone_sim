@@ -537,6 +537,8 @@ export interface SearchStats {
   used_wh?: number;
   below_reserve?: boolean;
   flight_s?: number;
+  /** 지금 짐벌 카메라로 알아볼 수 있는 못 찾은 실종자 번호(데모 조종사용, 기록에는 없음) */
+  visible?: number[];
 }
 
 /** crates/sim-core/src/search.rs 의 Drop */
@@ -622,6 +624,9 @@ export interface SprayStats {
     /** 살포 제외 구역(전선 아래) 위에서 뿌린 시간, 전선 3m 안으로 날았던 시간(s) */
     nospray_s?: number;
     near_wire_s?: number;
+    /** 살포하며 상승한 시간, 민감 시설 위를 난 시간 — 이 기능 전 기록에는 없음 */
+    climb_s?: number;
+    overfly_s?: number;
   };
   pass: boolean;
 }

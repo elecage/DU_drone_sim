@@ -87,6 +87,7 @@ import {
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
+import { SearchPilot, type SearchPilotOptions } from "./scenario/searchPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
@@ -825,10 +826,13 @@ export default function App() {
   // ── 정찰 데모 조종사: 대본이 아니라 짐벌 카메라에 실제로 보이는 것으로 판단해 날고 보고한다 ──
   const reconPilotRef = useRef<{ pilot: ReconPilot; timer: number } | null>(null);
   const [pilotCaption, setPilotCaption] = useState<string | null>(null);
+  // 수색 데모 조종사도 같은 방식(보이는 실종자만 보고)
+  const searchPilotRef = useRef<{ pilot: SearchPilot; timer: number } | null>(null);
   const stopReconPilot = () => {
-    const p = reconPilotRef.current;
+    const p = reconPilotRef.current ?? searchPilotRef.current;
     if (!p) return;
     reconPilotRef.current = null;
+    searchPilotRef.current = null;
     clearInterval(p.timer);
     setPilotCaption(null);
   };
@@ -893,7 +897,7 @@ export default function App() {
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
       // 정찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
-      if (!on && reconPilotRef.current?.pilot.flying) stopReconPilot();
+      if (!on && (reconPilotRef.current?.pilot.flying || searchPilotRef.current?.pilot.flying)) stopReconPilot();
       setDemo(on);
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
@@ -1562,6 +1566,61 @@ export default function App() {
       });
     }, 200);
     reconPilotRef.current = { pilot, timer };
+  };
+
+  /** 수색 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 탐색 → 카메라에 보이는 실종자만 다가가 보고(·투하) → 귀환) */
+  const startSearchPilot = (title: string, o: SearchPilotOptions) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    stopReconPilot();
+    if (demoRef.current) sim.demo(false);
+    const map = searchMapRef.current;
+    sim.reset(map.start);
+    setDemoTitle(title);
+    if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    const pilot = new SearchPilot(
+      map,
+      {
+        fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        caption: (t, sp) => {
+          setPilotCaption(t);
+          if (sp) speak(t, { mode: "queue" });
+        },
+        finish: (t) => {
+          stopReconPilot();
+          simRef.current?.demo(false);
+          toastRef.current(t, "ok");
+          speak(t, { mode: "queue" });
+          simRef.current?.searchGrid();
+        },
+      },
+      o,
+    );
+    let lastStats = -1;
+    const t0 = performance.now();
+    const timer = window.setInterval(() => {
+      const h = hudRef.current;
+      const now = (performance.now() - t0) / 1000;
+      // 지금 보이는 실종자(visible)를 자주 받는다
+      if (now - lastStats > 0.4) {
+        lastStats = now;
+        simRef.current?.searchGrid();
+      }
+      if (!h || now < 0.8) return;
+      const segs = demoSegsRef.current;
+      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      pilot.tick({
+        pos: [h.x, h.y, h.alt],
+        heading: h.heading,
+        onGround: h.onGround,
+        crashed: h.crashed,
+        seg,
+        segs,
+        stats: searchStatsRef.current,
+        now,
+      });
+    }, 200);
+    searchPilotRef.current = { pilot, timer };
   };
 
   // ── 방제: 살포량 지도는 0.5초마다 받아 그리고, 운용 기준을 벗어나면 화면·음성으로 알린다 ──
@@ -2821,6 +2880,46 @@ export default function App() {
             observe: rop.observe !== false,
             thermal: !!rop.thermal,
             night: reconNightRef.current,
+          });
+          return;
+        }
+        // 수색 데모(탐색·보고)는 데모 조종사가 '카메라에 보이는 실종자'만 보고 판단해 난다
+        const sop = (
+          w.demo as {
+            op?: string;
+            legs?: number;
+            reports?: number;
+            thermal?: boolean;
+            pattern?: "square" | "sector";
+            drop?: boolean;
+          }[]
+        ).find((op) => op.op === "search_demo");
+        if (searchModeRef.current && sop) {
+          const tr = searchTerrainRef.current;
+          // 신고받은 '마지막으로 본 자리': 보이는 곳(수관 밖)에 있는 첫 실종자 근처(정확한 자리는 모른다)
+          const trees = tr?.info.trees ?? [];
+          const ts = [...(searchStatsRef.current?.targets ?? [])].sort(
+            (a, b) =>
+              Number(trees.some(([x, y, , , r]) => Math.hypot(x - a.pos[0], y - a.pos[1]) < r + 0.8)) -
+              Number(trees.some(([x, y, , , r]) => Math.hypot(x - b.pos[0], y - b.pos[1]) < r + 0.8)),
+          );
+          startSearchPilot(title, {
+            legs: sop.legs ?? 0,
+            reports: sop.reports ?? 0,
+            thermal: !!sop.thermal,
+            pattern: sop.pattern,
+            drop: !!sop.drop,
+            lastSeen: ts[0] ? [ts[0].pos[0] + 15, ts[0].pos[1] - 10] : undefined,
+            ...(tr
+              ? {
+                  top: topSampler(tr.info, tr.heights),
+                  ground: (x: number, y: number) => heightAt(tr.info, tr.heights, x, y),
+                }
+              : {}),
+            wind: [
+              -Math.sin((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+              -Math.cos((w.setup.wind.fromDeg * Math.PI) / 180) * w.setup.wind.speed,
+            ],
           });
           return;
         }
