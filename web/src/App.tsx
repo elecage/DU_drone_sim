@@ -1181,6 +1181,12 @@ export default function App() {
             const pose = searchStatsRef.current?.targets[r]?.pose;
             if (pose !== undefined && searchPilotRef.current) answerStatus(r, pose);
           }, 1500);
+      } else if (r === -3) {
+        toastRef.current(
+          "조금 전 본 사람이 지금 나무에 가려 확인할 수 없습니다 — 다시 보이게 한 뒤 보고하세요(오보 아님)",
+          "info",
+        );
+        speak("나무에 가려 확인할 수 없습니다. 다시 보이게 하고 보고하세요.", { mode: "interrupt" });
       } else if (r === -1) {
         toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
         speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
