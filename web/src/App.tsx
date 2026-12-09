@@ -1976,7 +1976,7 @@ export default function App() {
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
   // FPV 시점(수색·정찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
-  const framedFpv = view === "fpv" && (fpvMode || searchMode || reconMode) && !rp && spotPoi === null;
+  const framedFpv = view === "fpv" && (fpvMode || searchMode || reconMode || inspectMode) && !rp && spotPoi === null;
   useEffect(() => {
     if (!framedFpv) {
       setFpvScreen(null);
@@ -6301,14 +6301,20 @@ export default function App() {
           frame={fpvScreen}
         />
       )}
-      {fpvScreen && (searchMode || reconMode) && hud && (
+      {fpvScreen && (searchMode || reconMode || inspectMode) && hud && (
         <CamOsd
           frame={fpvScreen}
           gpsMode={hud.gps.active}
           sats={hud.gps.sats}
           signal={hud.gps.signal}
-          battery={searchMode ? searchBattery : reconBattery}
-          reserve={searchMode ? searchReserve : reconMapRef.current.reserve_pct}
+          battery={searchMode ? searchBattery : reconMode ? reconBattery : Math.floor(inspectStats?.battery_pct ?? 100)}
+          reserve={
+            searchMode
+              ? searchReserve
+              : reconMode
+                ? reconMapRef.current.reserve_pct
+                : (INSPECT_SITES[inspectSite].reserve_pct ?? 25)
+          }
           alt={hud.alt}
           speed={hud.speed}
           heading={hud.heading}

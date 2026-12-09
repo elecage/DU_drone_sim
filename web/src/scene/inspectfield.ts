@@ -17,6 +17,7 @@ import { enu } from "./course";
 import { makePad } from "./pad";
 import { OVERLAY_LAYER } from "./searchfield";
 import { buildBridge } from "./bridgemodel";
+import { buildTower } from "./towermodel";
 
 export interface InspectDefect {
   id: string;
@@ -204,6 +205,8 @@ export class InspectField {
     }
     // 교량: 부재별 모양(I형 거더·둥근 머리 교각·방호벽·포장·받침 …)으로
     if (map.kind === "bridge" && map.parts) buildBridge(scene, this.root, map.structures, map.parts, shadows);
+    // 고층건물: 아파트 외벽(층 띠·창·실외기실·측벽 동 번호·옥상 옥탑)
+    else if (map.kind === "tower" && map.parts) buildTower(scene, this.root, map.structures, map.parts, shadows);
     else
       for (const [x, y, w, d, z0, z1] of map.structures) {
         const b = CreateBox("inspectPart", { width: w, depth: d, height: z1 - z0 }, scene);
