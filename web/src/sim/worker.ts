@@ -2,6 +2,7 @@
 // 비행 물리를 화면과 분리된 스레드에서 1kHz로 돌린다. 화면 프레임이 떨어져도 물리는 일정하다.
 import init, {
   WasmSim,
+  assess_build,
   compare_log,
   compare_log_samples,
   course_segments,
@@ -164,7 +165,7 @@ async function handle(msg: ToWorker) {
       case "airframe": {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });
-        const json = await (await fetch(msg.url)).text();
+        const json = msg.json ?? (await (await fetch(msg.url)).text());
         const meta = JSON.parse(json) as AirframeInfo;
         sim.set_airframe(json);
         sprayOn = false;
@@ -461,6 +462,9 @@ async function handle(msg: ToWorker) {
         );
         break;
       }
+      case "assessBuild":
+        post({ type: "buildAssessed", id: msg.id, json: assess_build(msg.catalog, msg.spec, msg.template) });
+        break;
       case "pause":
         paused = msg.paused;
         break;

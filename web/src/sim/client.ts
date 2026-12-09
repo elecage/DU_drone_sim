@@ -62,7 +62,10 @@ export class SimClient {
       else if (m.type === "searchDrop") this.onSearchDrop?.(m.drop);
       else if (m.type === "reconAnswer") this.onReconAnswer?.(m.poi, m.result);
       else if (m.type === "reconReport") this.onReconReport?.(m.result);
-      else if (m.type === "inspectReport") this.onInspectReport?.(m.result);
+      else if (m.type === "buildAssessed") {
+        this.buildWaiters.get(m.id)?.resolve(m.json);
+        this.buildWaiters.delete(m.id);
+      } else if (m.type === "inspectReport") this.onInspectReport?.(m.result);
       else if (m.type === "inspectStats") this.onInspectStats?.(m.stats);
       else if (m.type === "reconStats") this.onReconStats?.(m.stats);
       else if (m.type === "searchGrid") this.onSearchGrid?.(m);
@@ -72,6 +75,8 @@ export class SimClient {
         // 분석 중 오류면 기다리던 요청을 끝낸다
         for (const p of this.pending.values()) p.reject(new Error(m.message));
         this.pending.clear();
+        for (const p of this.buildWaiters.values()) p.reject(new Error(m.message));
+        this.buildWaiters.clear();
         this.onError?.(m.message);
       } else if (m.type === "recording") this.onRecording?.(m.on);
       else if (m.type === "recorded") this.onRecorded?.(m);
@@ -130,10 +135,19 @@ export class SimClient {
   sprayLiquid(liters: number) {
     this.send({ type: "sprayLiquid", liters });
   }
-  /** 기체를 바꾼다(airframes/*.json 주소). 끝나면 onAirframe */
-  setAirframe(url: string) {
-    this.send({ type: "airframe", url });
+  /** 기체를 바꾼다(airframes/*.json 주소, 또는 조립한 기체의 JSON). 끝나면 onAirframe */
+  setAirframe(url: string, json?: string) {
+    this.send({ type: "airframe", url, json });
   }
+  /** 드론 조립: 부품 조합 판정(JSON 문자열로 돌려준다) */
+  assessBuild(catalog: string, spec: string, template: string): Promise<string> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.buildWaiters.set(id, { resolve, reject });
+      this.send({ type: "assessBuild", id, catalog, spec, template });
+    });
+  }
+  private buildWaiters = new Map<number, { resolve: (json: string) => void; reject: (e: Error) => void }>();
   acro(on: boolean) {
     this.send({ type: "acro", on });
   }
