@@ -33,6 +33,8 @@ pub struct WasmSim {
     terrain_cache: Option<(String, std::sync::Arc<sim_core::terrain::Terrain>)>,
     /// 키보드 보조(FPV 앵글 모드에서도 스로틀 가운데 = 고도 유지). 데모가 나는 동안은 쓰지 않는다
     alt_assist: bool,
+    /// 데모가 비행 모드(아크로 ↔ 앵글)를 바꿨으면 그 전 모드: 데모가 끝나거나 멈추면 되돌린다
+    mode_before_demo: Option<FlightMode>,
 }
 
 /// `variant_json`: 코스 방향 `{"triangle_right_first", "circle_ccw", "emergency_left"}`. 빈 문자열이면 기본 방향
@@ -74,6 +76,7 @@ impl WasmSim {
             obstacles: Vec::new(),
             terrain_cache: None,
             alt_assist: false,
+            mode_before_demo: None,
         })
     }
 
@@ -511,9 +514,14 @@ impl WasmSim {
     pub fn reset(&mut self, start_x: f64, start_y: f64, heading_deg: f64) {
         self.recorder = None;
         self.demo = None;
+        self.restore_demo_mode();
         let mode = self.sim.mode;
         // 방제 교육: 살포 장치·약액·필지 살포량은 그대로 둔다(이착륙장으로 옮겨 놓는 것일 뿐)
-        let spray = self.sim.spray.take();
+        // 평균 바람(풍속 판정)은 처음부터: 앞 회차의 센 바람이 남아 위반으로 세지 않게
+        let spray = self.sim.spray.take().map(|mut sp| {
+            sp.wind_avg = sim_core::glam::DVec2::ZERO;
+            sp
+        });
         // FPV: 코스는 그대로, 기록은 처음부터
         let fpv = self.sim.fpv.take().map(|mut r| {
             r.restart();
@@ -636,6 +644,14 @@ impl WasmSim {
         if self.demo.take().is_some() {
             self.sim.set_sticks(Sticks::default());
         }
+        self.restore_demo_mode();
+    }
+
+    /// 데모가 바꾼 비행 모드를 되돌린다(화면의 앵글/아크로 표시와 맞게)
+    fn restore_demo_mode(&mut self) {
+        if let Some(m) = self.mode_before_demo.take() {
+            self.sim.mode = m;
+        }
     }
 
     /// 자동 비행 시작(방제 A-B·필지 자동 경로): 지금 자리에서 리셋 없이 동작 목록을 날린다.
@@ -711,10 +727,14 @@ impl WasmSim {
                 if pilot.finished() {
                     self.demo = None;
                     self.sim.set_sticks(Sticks::default());
+                    if let Some(m) = self.mode_before_demo.take() {
+                        self.sim.mode = m;
+                    }
                 } else {
                     let k = pilot.step(&self.sim, DT);
                     // FPV 데모: 데모가 아크로 ↔ 앵글을 바꾼다
                     if let Some(on) = pilot.take_mode_switch() {
+                        self.mode_before_demo.get_or_insert(self.sim.mode);
                         self.sim.mode = if on {
                             FlightMode::Acro
                         } else {

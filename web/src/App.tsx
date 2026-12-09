@@ -489,6 +489,8 @@ export default function App() {
     results: Record<string, StepResult>;
   } | null>(null);
   const examFlownRef = useRef(false);
+  /** 평가를 시작한 때(performance.now): 시작 직후의 앞 화면 상태(공중 등)로 비행 후 점검을 열지 않게 */
+  const examStartedAtRef = useRef(0);
   /** 평가를 끝낸 순간 기체가 떠 있었는지·시동이 켜져 있었는지(착륙·시동 정지 전에 끝내면 감점) */
   const examEndStateRef = useRef<{ airborne: boolean; armed: boolean } | null>(null);
   // 모의 평가 비행 전 점검 기록(평가가 끝나면 채점 결과에 붙인다)
@@ -1554,7 +1556,7 @@ export default function App() {
   const searchBattWarned = useRef(0);
   /** 이번 수색에서 귀환 기준 아래로 날았는지(새 수색에서 지움) */
   const searchBelowRef = useRef(false);
-  if (searchMode && searchHud && searchHud.length > SEARCH.battery && hud && !hud.onGround)
+  if (searchMode && !rp && !demo && searchHud && searchHud.length > SEARCH.battery && hud && !hud.onGround)
     if (searchHud[SEARCH.battery] < (searchHud[SEARCH.reservePct] ?? 25)) searchBelowRef.current = true;
   useEffect(() => {
     if (!searchMode || rp || !searchHud || searchHud.length <= SEARCH.battery) return;
@@ -2112,9 +2114,16 @@ export default function App() {
   }, [hud?.armed, demo, exam, rp, hud?.crashed]);
   // 모의 평가: 떠 본 뒤 착륙해 시동을 끄면 비행 후 점검을 시작한다(실제 시험처럼 프로펠러 정지 확인 → 배터리 분리 → 기체 → 기록)
   useEffect(() => {
-    if (!exam || !hud || rp) return;
+    // 평가를 막 시작했으면(이착륙장으로 옮기는 중) 앞 화면의 상태는 보지 않는다
+    if (!exam || !hud || rp || performance.now() - examStartedAtRef.current < 1500) return;
     if (!hud.onGround) {
       examFlownRef.current = true;
+      return;
+    }
+    // 다시 시동을 걸면(코스 중간 착륙 뒤 이어서 남) 하던 비행 후 점검은 버리고, 다음에 내려 끄면 새로
+    if (hud.armed && examPostRef.current) {
+      examPostRef.current = null;
+      setInspect((v) => (v?.post ? null : v));
       return;
     }
     const sc = sceneRef.current;
@@ -2122,8 +2131,11 @@ export default function App() {
     const steps = walkSteps(sc.rotorCount, (i) => sc.rotorClockwise(i), "post");
     examPostRef.current = { startedAt: performance.now(), steps, results: {} };
     setInspect({ steps, i: 0, results: {}, exam: true, post: true });
-    toastRef.current("착륙·시동 정지 — 비행 후 점검을 하세요(부위를 가리키며 구호)", "info");
-    speak("착륙했습니다. 비행 후 점검을 하세요.", { mode: "interrupt" });
+    toastRef.current(
+      "시동 정지 — 비행을 마쳤으면 비행 후 점검을 하세요(부위를 가리키며 구호). 이어서 날 거면 다시 시동을 거세요",
+      "info",
+    );
+    speak("시동을 껐습니다. 비행을 마쳤으면 비행 후 점검을 하세요.", { mode: "interrupt" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.onGround, hud?.armed, exam]);
   useEffect(() => {
@@ -2254,7 +2266,10 @@ export default function App() {
         post.doneAt = performance.now();
         toastRef.current("비행 후 점검을 마쳤습니다 — 곧 채점합니다", "ok");
         setTimeout(() => {
-          if (examRef.current && examPostRef.current === post) endExamRef.current(false);
+          // 그사이 다시 시동을 걸었거나 떴으면 끝내지 않는다
+          const s = simRef.current?.latest;
+          const landedOff = !!s && s[STATE.onGround] > 0.5 && s[STATE.armed] < 0.5;
+          if (examRef.current && examPostRef.current === post && landedOff) endExamRef.current(false);
         }, 2500);
       }
     }
@@ -2364,6 +2379,7 @@ export default function App() {
       examPostRef.current = null;
       examFlownRef.current = false;
       examEndStateRef.current = null;
+      examStartedAtRef.current = performance.now();
       setShowChecklist(false);
       setInspect({ steps, i: 0, results: {}, exam: true });
     }
@@ -2663,8 +2679,11 @@ export default function App() {
         setDemoTitle(title);
         if (incident && autoOp) {
           // 앞 데모가 공중에 남겨 둔 자리에서 시작하지 않게 이착륙장에서(새 위치가 올 때까지 잠깐 기다림)
+          const gen0 = briefingGen.current;
           simRef.current?.reset(site().map.pad);
           await new Promise((r) => setTimeout(r, 400));
+          // 그사이 다른 연습·과정으로 옮겼으면 시작하지 않는다
+          if (gen0 !== briefingGen.current || !sprayModeRef.current) return;
           const a = autoDemoCtx();
           const lines = autoDemoLines(autoOp, a);
           incidentDemoRef.current = {
@@ -5895,7 +5914,12 @@ export default function App() {
               <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
             )}
             {sprayHud && (
-              <SprayHud sp={sprayHud} speed={hud.speed} wind={Math.hypot(hud.windX, hud.windY)} warn={sprayWarn} />
+              <SprayHud
+                sp={sprayHud}
+                speed={hud.speed}
+                wind={Math.hypot(windAvgRef.current.x, windAvgRef.current.y)}
+                warn={sprayWarn}
+              />
             )}
             {hud.armed && scenario === "exam1" && !demo && !phaseStatus(check, "pre").done && (
               <div className="warn">비행 전 점검을 마치지 않고 시동했습니다</div>

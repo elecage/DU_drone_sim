@@ -731,6 +731,11 @@ export function objParticle(word: string): "을" | "를" {
   return "를";
 }
 
+/** 앞 글자 받침에 맞춘 "은"/"는"(숫자는 읽는 소리로 어림) */
+function topicParticle(ch: string): "은" | "는" {
+  return objParticle(ch) === "을" ? "은" : "는";
+}
+
 /** "1번째" → "첫째"처럼 열째까지는 순우리말 서수로(TTS가 "일번째"로 읽지 않게) */
 const ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째", "아홉째", "열째"];
 
@@ -745,7 +750,8 @@ export function speechSymbols(t: string): string {
     (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
     // 괄호 속 키 글자("(F)", "(P)")는 읽지 않는다, "=" "≈"는 말로
     (x) => x.replace(/\s*\(([A-Z0-9])\)/g, ""),
-    (x) => x.replace(/\s*=\s*/g, "는 ").replace(/\s*≈\s*/g, " 약 "),
+    // "A = B" → "A는 B"(받침이 있으면 "은")
+    (x) => x.replace(/([^\s=])\s*=\s*/g, (_, ch: string) => `${ch}${topicParticle(ch)} `).replace(/\s*≈\s*/g, " 약 "),
     (x) => x.replace(/(?<!\d)(10|[1-9])\s?번째/g, (_, n: string) => ORDINAL[Number(n) - 1]),
     // 낱말 사이 물결표("임도~임분")는 "에서"로
     (x) => x.replace(/([가-힣])\s*~\s*([가-힣])/g, "$1에서 $2"),

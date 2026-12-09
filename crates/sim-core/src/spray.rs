@@ -542,6 +542,7 @@ impl Spray {
         self.lost_l = 0.0;
         self.log = SprayLog::default();
         self.landing_smooth.clear();
+        self.wind_avg = DVec2::ZERO; // 새 작업: 평균 바람도 처음부터(다음 스텝의 바람으로)
         self.pending_l = 0.0;
         self.pending_ticks = 0;
     }
