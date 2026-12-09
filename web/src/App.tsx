@@ -209,6 +209,8 @@ import {
 import { Replay } from "./replay/replay";
 import { pushDone, syncProgress } from "./data/progress";
 import { SPLIT_VIEWS } from "./scene/scene";
+import { APP_NAME, SPLASH_KEY } from "./appInfo";
+import { Splash } from "./ui/Splash";
 
 interface Hud {
   t: number;
@@ -623,6 +625,10 @@ export default function App() {
   const scenarioRef = useRef(scenario);
   scenarioRef.current = scenario;
   /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
+  // 타이틀 화면: 이 탭에서 처음 열 때(start), 프로그램 정보로 다시 볼 때(info)
+  const [splash, setSplash] = useState<"start" | "info" | null>(() =>
+    sessionStorage.getItem(SPLASH_KEY) === "1" ? null : "start",
+  );
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
   // ── 정찰·감시 ──
@@ -5549,7 +5555,9 @@ export default function App() {
         </div>
       )}
       <div className="panel top">
-        <strong>동서울대학교 드론 시뮬레이터</strong>
+        <button className="app-info" onClick={() => setSplash("info")} title="프로그램 정보·주의사항">
+          {APP_NAME} ⓘ
+        </button>
         <button
           className="scenario-chip"
           disabled={!!exam || !!rp}
@@ -7187,6 +7195,15 @@ export default function App() {
         )}
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
+      {splash && (
+        <Splash
+          again={splash === "info"}
+          onStart={() => {
+            sessionStorage.setItem(SPLASH_KEY, "1");
+            setSplash(null);
+          }}
+        />
+      )}
     </div>
   );
 }

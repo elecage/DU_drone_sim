@@ -7,7 +7,15 @@ declare global {
   }
 }
 
-export const test = base.extend<{ errors: string[] }>({
+export const test = base.extend<{ errors: string[]; skipSplash: void }>({
+  // 타이틀 화면은 건너뛴다(모든 테스트에: 그 화면을 보는 테스트만 sessionStorage를 지운다)
+  skipSplash: [
+    async ({ page }, use) => {
+      await page.addInitScript(() => sessionStorage.setItem("du-drone-sim.splash", "1"));
+      await use();
+    },
+    { auto: true },
+  ],
   errors: async ({ page }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
