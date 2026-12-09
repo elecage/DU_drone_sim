@@ -5316,6 +5316,14 @@ export default function App() {
       }
       legend={
         <>
+          {sprayHeat && (
+            <span className="muted">
+              색 = 이 밭 목표 {site().q.target_rate_lpha}L/ha 대비(
+              <span style={{ color: "#3cc850" }}>초록 75~125%</span> ·{" "}
+              <span style={{ color: "#50c8e6" }}>하늘·파랑 적게</span> ·{" "}
+              <span style={{ color: "#f0c832" }}>노랑·빨강 많이</span>) ·{" "}
+            </span>
+          )}
           <span className="muted">흰 실선 살포 · 점선 이동 · </span>
           <span style={{ color: "#ff8cf7" }}>분홍 기준 위반</span>
         </>
