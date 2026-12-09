@@ -187,10 +187,11 @@ export const KEY_SENSITIVITY: Record<KeySensitivity, { label: string; throttle: 
   high: { label: "높음", throttle: 0.6, yaw: 0.6, move: 0.6 }, // 약 4.2m/s(예전 값)
 };
 /** FPV(앵글 모드, 기울기 최대 약 55°·빠른 회전): 같은 감도라도 더 크게 — 방제기 값으로는 게이트를 지날 만큼 기울일 수 없다 */
+// 스로틀은 곧 추력이라(가운데 = 제자리 추력) 크게 주면 순식간에 솟구친다: 0.2 ≈ 무게의 약 1.9배 추력
 export const KEY_SENSITIVITY_FPV: Record<KeySensitivity, { throttle: number; yaw: number; move: number }> = {
-  low: { throttle: 0.4, yaw: 0.4, move: 0.35 },
-  mid: { throttle: 0.55, yaw: 0.6, move: 0.55 },
-  high: { throttle: 0.8, yaw: 0.85, move: 0.85 },
+  low: { throttle: 0.16, yaw: 0.4, move: 0.35 },
+  mid: { throttle: 0.2, yaw: 0.6, move: 0.55 },
+  high: { throttle: 0.35, yaw: 0.85, move: 0.85 },
 };
 export const loadKeySensitivity = (): KeySensitivity => {
   const v = localStorage.getItem("keySensitivity");

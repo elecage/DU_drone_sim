@@ -526,21 +526,45 @@ mod tests {
         }
     }
 
-    /// FPV 기체: 앵글(자세) 모드로 뜨고 제자리에 머물며, 끝까지 밀면 빠르게 난다
+    /// 사람이 스로틀로 상승 속도를 0에 맞추듯(앵글·아크로 모드는 고도 유지가 없다) 잠깐 바로잡는다
+    fn settle_vz(s: &mut crate::sim::Sim, steps: usize) {
+        for _ in 0..steps {
+            let t = (-s.state.velocity.z * 0.4).clamp(-0.3, 0.3);
+            s.set_sticks(sticks(t, 0.0));
+            s.step();
+        }
+        s.set_sticks(sticks(0.0, 0.0));
+    }
+
+    /// FPV 기체: 앵글 모드는 스로틀이 곧 추력(가운데 ≈ 제자리 비행 추력, 고도 유지 없음), 스틱을 놓으면 수평으로
+    /// 돌아오고, 끝까지 밀면 빠르게 난다
     #[test]
     fn fpv_airframe_hovers_and_flies_fast_in_angle_mode() {
         let mut s = fpv_sim();
+        assert!(s.airframe.limits.angle_raw_throttle);
         s.set_sticks(sticks(0.6, 0.0));
         while s.skid_altitude_m() < 2.0 {
             s.step();
         }
-        s.set_sticks(sticks(0.0, 0.0));
-        s.step_n(1500);
+        settle_vz(&mut s, 3000);
         let z0 = s.skid_altitude_m();
-        s.step_n(3000);
+        s.step_n(2000);
         let z1 = s.skid_altitude_m();
-        assert!((z1 - z0).abs() < 0.3, "고도 유지 {z0:.2} → {z1:.2}");
+        // 가운데 스로틀: 거의 제자리(고도 유지 기능이 없어 조금씩 흐를 수는 있음)
+        assert!(
+            (z1 - z0).abs() < 0.6,
+            "가운데 스로틀 ≈ 제자리 추력 {z0:.2} → {z1:.2}"
+        );
         assert!(s.state.tilt_rad().to_degrees() < 3.0, "수평 유지");
+        // 스로틀을 올리면 상승 속도가 계속 붙는다(상승 속도 명령이 아니라 추력)
+        s.set_sticks(sticks(0.2, 0.0));
+        s.step_n(1000);
+        assert!(
+            s.state.velocity.z > 2.0,
+            "추력 → 상승 {:.1}m/s",
+            s.state.velocity.z
+        );
+        settle_vz(&mut s, 3000);
         s.set_sticks(sticks(0.1, 1.0));
         s.step_n(4000);
         let v = s.state.velocity.truncate().length();
@@ -556,8 +580,7 @@ mod tests {
         while s.skid_altitude_m() < 3.0 {
             s.step();
         }
-        s.set_sticks(sticks(0.0, 0.0));
-        s.step_n(1000);
+        settle_vz(&mut s, 3000);
         s.mode = crate::input::FlightMode::Acro;
         let z0 = s.skid_altitude_m();
         s.step_n(500);
@@ -759,5 +782,61 @@ mod tests {
         assert_eq!(run.laps.len(), 1);
         assert!((run.laps[0] - (t - start)).abs() < 1e-9);
         assert_eq!(run.state(t)[2], 1.0);
+    }
+}
+
+#[cfg(test)]
+mod acro_demo_tests {
+    /// 6회차 아크로 데모: 앵글로 떠서 아크로로 바꾸고, 숙였다 세우며 옮긴 뒤 앵글로 돌아와 내린다(부딪히지 않고 경로를 따른다)
+    #[test]
+    fn acro_lesson_demo_switches_modes_and_follows_the_path() {
+        use crate::course::{lesson_course, CourseOptions, DemoOp};
+        use crate::input::FlightMode;
+        use crate::pilot::DemoPilot;
+        let rules = crate::rules::test_rules();
+        let cur: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/curriculum-fpv.json")).unwrap();
+        let w = cur["weeks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == "f06")
+            .unwrap();
+        let ops: Vec<DemoOp> = serde_json::from_value(w["demo"].clone()).unwrap();
+        let course = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let a = crate::airframe::AirframeConfig::from_json(include_str!(
+            "../../../web/public/airframes/fpv-220mm.json"
+        ))
+        .unwrap();
+        let mut sim = crate::sim::Sim::new(a, [0.0, -4.0], 0.0);
+        sim.mode = FlightMode::Atti;
+        let mut pilot = DemoPilot::new(course);
+        let (mut acro_s, mut worst) = (0.0, 0.0f64);
+        while !pilot.finished() {
+            let k = pilot.step(&sim, crate::sim::DT);
+            if let Some(on) = pilot.take_mode_switch() {
+                sim.mode = if on {
+                    FlightMode::Acro
+                } else {
+                    FlightMode::Atti
+                };
+            }
+            sim.set_sticks(k);
+            sim.step();
+            if sim.mode == FlightMode::Acro {
+                acro_s += crate::sim::DT;
+                let r = pilot.reference();
+                let e = ((r.pos[0] - sim.state.position.x).powi(2)
+                    + (r.pos[1] - sim.state.position.y).powi(2))
+                .sqrt();
+                worst = worst.max(e);
+            }
+        }
+        assert!(acro_s > 10.0, "아크로로 난 시간 {acro_s:.1}s");
+        assert!(worst < 1.5, "아크로 중 경로에서 벗어난 거리 {worst:.2}m");
+        assert_eq!(sim.mode, FlightMode::Atti, "앵글로 돌아옴");
+        assert!(sim.state.on_ground && !sim.state.crashed && sim.damage.events.is_empty());
+        let d = (sim.state.position.x.powi(2) + (sim.state.position.y + 4.0).powi(2)).sqrt();
+        assert!(d < 1.0, "출발 패드에 착륙 {d:.2}m");
     }
 }

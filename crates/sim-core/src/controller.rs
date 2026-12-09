@@ -75,6 +75,29 @@ pub struct Controller {
     armed_ground_s: f64,
 }
 
+/// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N): 가운데 = 제자리 비행 추력,
+/// 끝까지 올리면 최대, 끝까지 내리면 거의 0
+pub fn raw_collective(a: &AirframeConfig, n_rotors: usize, throttle: f64) -> f64 {
+    let hover = a.mass_kg * GRAVITY;
+    let max_total = a.rotors.max_thrust_n * n_rotors as f64;
+    if throttle >= 0.0 {
+        hover + (max_total - hover) * throttle
+    } else {
+        hover * (1.0 + 0.95 * throttle)
+    }
+}
+
+/// `raw_collective`의 거꾸로: 원하는 전체 추력(N) → 스로틀 스틱(-1~1)
+pub fn raw_throttle_for(a: &AirframeConfig, n_rotors: usize, collective: f64) -> f64 {
+    let hover = a.mass_kg * GRAVITY;
+    let max_total = a.rotors.max_thrust_n * n_rotors as f64;
+    if collective >= hover {
+        ((collective - hover) / (max_total - hover).max(1e-6)).min(1.0)
+    } else {
+        ((collective / hover - 1.0) / 0.95).max(-1.0)
+    }
+}
+
 /// 제어기 출력: 모터별 회전수 명령과 참고용 내부 값
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Output {
@@ -220,6 +243,24 @@ impl Controller {
         let torque =
             inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
 
+        // FPV 앵글 모드: 스로틀이 곧 추력(아크로와 같은 곡선). 고도 유지·기울기 보정이 없어
+        // 앞으로 숙이면 그만큼 스로틀을 더 올려야 높이가 유지된다
+        if mode == FlightMode::Atti && lim.angle_raw_throttle {
+            self.hold_z = None;
+            self.climb_integral = 0.0;
+            let collective = raw_collective(a, n, sticks.throttle);
+            let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
+            let mut out = Output {
+                collective_n: collective,
+                torque_nm: torque,
+                ..Default::default()
+            };
+            for (w, t) in out.w_cmd.iter_mut().zip(&thrusts).take(n) {
+                *w = (t / kt).sqrt();
+            }
+            return out;
+        }
+
         // ── 고도: 스로틀 = 상승률 명령, 중립이면 고도 유지 ──
         let vz_des = if sticks.throttle.abs() < STICK_DEADBAND {
             // 스로틀 중립: 현재 고도를 잡아 유지(멈출 때 넘침을 줄이려 제동 거리만큼 앞을 잡는다)
@@ -288,13 +329,7 @@ impl Controller {
         let alpha = rate_err * g.rate_p + self.rate_integral * g.rate_i;
         let torque =
             inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
-        let hover = a.mass_kg * GRAVITY;
-        let max_total = a.rotors.max_thrust_n * n as f64;
-        let collective = if sticks.throttle >= 0.0 {
-            hover + (max_total - hover) * sticks.throttle
-        } else {
-            hover * (1.0 + 0.95 * sticks.throttle)
-        };
+        let collective = raw_collective(a, n, sticks.throttle);
         let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
         let mut out = Output {
             collective_n: collective,

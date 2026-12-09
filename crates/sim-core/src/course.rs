@@ -108,6 +108,9 @@ pub struct Segment {
     /// 속도 연동 살포면 이 범위에서는 빨라지거나 느려지는 동안에도 뿌린다(없으면 일정한 속도일 때만)
     #[serde(default)]
     pub spray_span: Option<[f64; 2]>,
+    /// FPV 데모: 이 구간을 시작할 때 아크로(true) ↔ 앵글(false)로 바꾼다
+    #[serde(default)]
+    pub acro: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +189,8 @@ struct Builder {
     drop: bool,
     /// 다음 구간의 살포 거리 범위(방제 자동 비행)
     spray_span: Option<[f64; 2]>,
+    /// 다음 구간을 시작할 때 바꿀 비행 모드(FPV 아크로)
+    acro: Option<bool>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -288,6 +293,7 @@ impl Builder {
             report: std::mem::take(&mut self.report),
             drop: std::mem::take(&mut self.drop),
             spray_span: self.spray_span.take(),
+            acro: self.acro.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -684,6 +690,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         report: false,
         drop: false,
         spray_span: None,
+        acro: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -714,6 +721,8 @@ pub enum DemoOp {
     },
     /// 방제 데모: 살포 스위치를 켜고 끈다(다음 구간부터)
     Spray { on: bool },
+    /// FPV 데모: 아크로 ↔ 앵글 모드로 바꾼다(다음 구간을 시작할 때)
+    Acro { on: bool },
     /// 시동 → 고도까지 상승 → 잠시 호버링
     Takeoff {
         alt: f64,
@@ -860,13 +869,17 @@ pub fn lesson_course(
         report: false,
         drop: false,
         spray_span: None,
+        acro: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
     let first = ops.iter().find(|op| {
         !matches!(
             op,
-            DemoOp::Start { .. } | DemoOp::Spray { .. } | DemoOp::Camera { .. }
+            DemoOp::Start { .. }
+                | DemoOp::Spray { .. }
+                | DemoOp::Acro { .. }
+                | DemoOp::Camera { .. }
         )
     });
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
@@ -895,6 +908,7 @@ pub fn lesson_course(
         match op {
             DemoOp::Start { .. } => {}
             DemoOp::Spray { on } => bd.spray = *on,
+            DemoOp::Acro { on } => bd.acro = Some(*on),
             DemoOp::Camera {
                 pitch,
                 zoom,

@@ -701,6 +701,14 @@ impl WasmSim {
                     self.sim.set_sticks(Sticks::default());
                 } else {
                     let k = pilot.step(&self.sim, DT);
+                    // FPV 데모: 데모가 아크로 ↔ 앵글을 바꾼다
+                    if let Some(on) = pilot.take_mode_switch() {
+                        self.sim.mode = if on {
+                            FlightMode::Acro
+                        } else {
+                            FlightMode::Atti
+                        };
+                    }
                     self.sim.set_sticks(k);
                     // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {
