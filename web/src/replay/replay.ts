@@ -18,6 +18,9 @@ const WHAT_NO = {
   battery: 10,
   wire: 11,
   power_pole: 12,
+  esc: 13,
+  motor_burn: 14,
+  brownout: 15,
 } as const;
 
 /** 기록 칸 번호(crates/sim-core/src/record.rs FIELDS) */
@@ -193,6 +196,7 @@ export class Replay {
     s[STATE.lastDamageWhat] = last ? WHAT_NO[last.what] : 0;
     s[STATE.lastDamageSpeed] = last?.speed ?? 0;
     s[STATE.lastDamageMotor] = last?.motor ?? -1;
+    s[STATE.supply] = 1;
   }
 }
 

@@ -56,6 +56,12 @@ pub enum ObstacleKind {
     Wire = 11,
     /// 전봇대
     PowerPole = 12,
+    /// 변속기(ESC) 과열·과전류로 타서 그 모터가 멈춤(드론 조립)
+    Esc = 13,
+    /// 모터 과열로 권선이 타서 멈춤
+    MotorBurn = 14,
+    /// 배터리 전압이 크게 떨어져 비행제어기가 꺼짐(브라운아웃)
+    Brownout = 15,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -201,6 +207,20 @@ impl Damage {
     pub fn wire_strike(&mut self, s: &mut BodyState, t: f64) {
         let speed = s.velocity.length();
         self.crash(s, t, ObstacleKind::Wire, speed);
+    }
+
+    /// 전기 부품이 타서 그 모터가 멈춤(변속기·모터). 이미 멈췄으면 그대로
+    pub fn motor_stop(&mut self, s: &mut BodyState, t: f64, i: usize, what: ObstacleKind) {
+        if s.prop_health[i] < 0.5 {
+            return;
+        }
+        s.prop_health[i] = 0.0;
+        self.push(t, DamageKind::PropStrike, what, 0.0, i as i32);
+    }
+
+    /// 전압 강하로 비행제어기가 꺼짐: 모든 모터가 멈춰 추락
+    pub fn brownout(&mut self, s: &mut BodyState, t: f64) {
+        self.crash(s, t, ObstacleKind::Brownout, 0.0);
     }
 
     /// 날고 있는데 배터리가 다 됨: 모터가 멈춰 추락

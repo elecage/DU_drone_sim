@@ -14,6 +14,7 @@ pub mod controller;
 pub mod course;
 pub mod damage;
 pub mod droplet;
+pub mod electrical;
 pub mod fpv;
 pub mod gps;
 pub mod input;

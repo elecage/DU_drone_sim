@@ -238,6 +238,10 @@ interface Hud {
   windHold: { pitch: number; roll: number };
   /** 부러진 프로펠러 번호(0부터) */
   brokenProps: number[];
+  /** 조립 기체 전기 계통: 배터리 전압 비율, 가장 뜨거운 변속기·모터(0~1), 전체 전류(A) */
+  supply: number;
+  elecHeat: number;
+  currentA: number;
 }
 
 interface ReplaySession {
@@ -295,6 +299,9 @@ function hudFrom(s: Float64Array): Hud {
     crashed: s[STATE.crashed] > 0.5,
     windHold: { pitch: s[STATE.windHoldPitch], roll: s[STATE.windHoldRoll] },
     brokenProps: Array.from({ length: MAX_MOTORS }, (_, i) => i).filter((i) => s[STATE.propHealth0 + i] < 0.5),
+    supply: s[STATE.supply] || 1,
+    elecHeat: s[STATE.elecHeat] ?? 0,
+    currentA: s[STATE.currentA] ?? 0,
     sticks: {
       throttle: s[STATE.stickThrottle],
       yaw: s[STATE.stickYaw],
@@ -7119,9 +7126,25 @@ export default function App() {
               {hud.crashed
                 ? "추락(파손)"
                 : hud.brokenProps.length
-                  ? `프로펠러 ${hud.brokenProps.map((i) => i + 1).join("·")}번 파손`
+                  ? `${hud.brokenProps.map((i) => i + 1).join("·")}번 로터 멈춤(프로펠러 파손·모터 고장)`
                   : "정상"}
             </div>
+            {/* 조립 기체: 전류·전압·발열(타기 전에 알린다) */}
+            {hud.currentA > 0 && (
+              <div
+                className={
+                  hud.elecHeat > 0.7 || hud.supply < 0.85
+                    ? "bad"
+                    : hud.elecHeat > 0.35 || hud.supply < 0.92
+                      ? "warn"
+                      : ""
+                }
+              >
+                전류 {hud.currentA.toFixed(0)} A · 전압 {(hud.supply * 100).toFixed(0)}%
+                {hud.elecHeat > 0.35 && ` · 변속기/모터 과열 ${(hud.elecHeat * 100).toFixed(0)}% — 스로틀을 줄이세요`}
+                {hud.supply < 0.92 && " · 배터리 전압 떨어짐"}
+              </div>
+            )}
             <WindIndicator wx={hud.windX} wy={hud.windY} />
             {fpvMode ? (
               <div>

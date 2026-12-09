@@ -61,9 +61,13 @@ export const STATE = {
   /** 데모 조종사 스틱 중 바람을 버티는 몫(엘리베이터, 에일러론). 데모가 아니면 0 */
   windHoldPitch: 58,
   windHoldRoll: 59,
+  /** 조립 기체: 배터리 전압 비율(1 = 공칭), 가장 뜨거운 변속기·모터(0~1, 1이면 탐), 전체 전류(A) */
+  supply: 60,
+  elecHeat: 61,
+  currentA: 62,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 60;
+export const STATE_LEN = 63;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =
@@ -79,7 +83,11 @@ export type ObstacleKind =
   | "water"
   | "battery"
   | "wire"
-  | "power_pole";
+  | "power_pole"
+  /** 드론 조립 기체: 변속기가 타서 모터 정지, 모터 과열, 전압 강하로 비행제어기 꺼짐 */
+  | "esc"
+  | "motor_burn"
+  | "brownout";
 export interface DamageEvent {
   t: number;
   kind: DamageKind;

@@ -1004,6 +1004,9 @@ impl WasmSim {
         v.extend(s.prop_health.iter().copied());
         let hold = self.demo.as_ref().map_or((0.0, 0.0), |p| p.wind_hold);
         v.extend([hold.0, hold.1]);
+        // 조립 기체 전기 계통: 배터리 전압 비율, 가장 뜨거운 변속기·모터(0~1), 전체 전류(A)
+        let n = self.sim.layout.len();
+        v.extend([s.supply, self.sim.elec.hottest(n), self.sim.elec.current_a]);
         v
     }
 

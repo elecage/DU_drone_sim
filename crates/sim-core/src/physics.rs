@@ -29,6 +29,8 @@ pub struct BodyState {
     pub prop_health: [f64; MAX_MOTORS],
     /// 추락: 모터가 멈추고 땅에 닿으면 넘어진 채로 멈춘다
     pub crashed: bool,
+    /// 배터리 전압 비율(1 = 공칭, 전압이 떨어지면 모터 최대 회전수가 그만큼 준다)
+    pub supply: f64,
     /// 이번 스텝에 땅에 닿았으면 그 순간의 충격(파손 판정용, 읽으면 비운다)
     pub impact: Option<Impact>,
 }
@@ -62,6 +64,7 @@ impl BodyState {
             wind: DVec3::ZERO,
             prop_health: [1.0; MAX_MOTORS],
             crashed: false,
+            supply: 1.0,
             impact: None,
         }
     }
@@ -122,7 +125,7 @@ pub fn step(
     let mut torque = DVec3::ZERO;
     let mut thrust = 0.0;
     for i in 0..n {
-        let target = w_cmd[i].clamp(0.0, w_max);
+        let target = w_cmd[i].clamp(0.0, w_max * s.supply);
         let tau = if target > s.motor_w[i] {
             a.rotors.spin_up_tau_s
         } else {
