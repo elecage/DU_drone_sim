@@ -93,8 +93,8 @@ import {
 import { HideBtn } from "./ui/Fold";
 import { PATTERN_NAME, PATTERN_REACH_M, patternPoints, patternSpacing, type PatternKind } from "./search/pattern";
 import reconMapJson from "../../maps/recon-site.json";
-import { poiQuestions, type ReconMap } from "./scene/reconfield";
-import { foundOrder, isFound, ReconBar, ReconCard, reconCoreOk, ReconResult } from "./ui/Recon";
+import { pathPos, poiQuestions, type ReconMap } from "./scene/reconfield";
+import { describeWhere, foundOrder, isFound, ReconBar, ReconCard, reconCoreOk, ReconResult } from "./ui/Recon";
 import {
   isSprayScenario,
   loadScenario,
@@ -667,6 +667,8 @@ export default function App() {
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
+  // 정찰 결과에서 고른 상황 현장을 3D로 둘러보는 중(상황 번호)
+  const [spotPoi, setSpotPoi] = useState<number | null>(null);
   // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
   const [statusAsk, setStatusAsk] = useState<number | null>(null);
   const statusQueue = useRef<number[]>([]);
@@ -4397,8 +4399,30 @@ export default function App() {
     );
     return true;
   };
+  /** 상황 이름: 첫 문항의 정답(무슨 상황인지), 없으면 지도 이름 */
+  const spotName = (poi: number) => {
+    const p = reconMapRef.current.pois[poi];
+    if (!p) return "상황";
+    const q = poiQuestions(p)[0];
+    return p.questions?.length && q ? q.options[q.answer] : p.name;
+  };
+  /** 정찰 결과: 상황 현장을 둘러보는 카메라로(null이면 원래 시점) */
+  const showReconSpot = (poi: number | null) => {
+    setSpotPoi(poi);
+    if (poi === null) {
+      sceneRef.current?.showSpot(null);
+      return;
+    }
+    const p = reconMapRef.current.pois[poi];
+    if (!p) return;
+    const rsr = simRef.current?.latestRecon;
+    const t = rsr && rsr.length > RECON.elapsed ? rsr[RECON.elapsed] : 0;
+    const at = p.path?.length ? pathPos(p.path, p.speed ?? 0, Math.max(0, t - (p.t_start ?? 0))) : null;
+    sceneRef.current?.showSpot([at?.x ?? p.pos[0], at?.y ?? p.pos[1], p.h ?? 1]);
+  };
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
+    showReconSpot(null);
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
     const map = city
@@ -4447,6 +4471,7 @@ export default function App() {
   };
   const exitRecon = () => {
     stopSpeaking();
+    showReconSpot(null);
     simRef.current?.reconOff(coursePoint("H"));
     simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
     simRef.current?.orbit(false);
@@ -4958,7 +4983,8 @@ export default function App() {
     const f = m.final;
     const close = () => setShowExam(false);
     if (!f) return null;
-    if (f.recon) return <ReconResult map={reconMapRef.current} s={f.recon} reveal onClose={close} />;
+    if (f.recon)
+      return <ReconResult map={reconMapRef.current} s={f.recon} reveal onSpot={showReconSpot} onClose={close} />;
     if (f.search) return <SearchResult s={f.search} revealed={false} onClose={close} />;
     if (f.fpv) {
       const last = missionAt(m, Infinity);
@@ -6254,11 +6280,31 @@ export default function App() {
           onClose={() => setReconCard(null)}
         />
       )}
-      {reconMode && reconPanel === "result" && reconStats && !rp && (
+      {spotPoi !== null && reconMode && (
+        <div className="panel spot-bar" role="status" aria-label="현장 보기">
+          👁 현장 보기: {spotName(spotPoi)} —{" "}
+          {describeWhere(
+            reconMapRef.current,
+            reconMapRef.current.pois[spotPoi]?.pos[0] ?? 0,
+            reconMapRef.current.pois[spotPoi]?.pos[1] ?? 0,
+          )}{" "}
+          <span className="muted small">(끌어서 돌리기·휠로 거리)</span>
+          <button
+            onClick={() => {
+              showReconSpot(null);
+              setReconPanel("result");
+            }}
+          >
+            결과로 돌아가기
+          </button>
+        </div>
+      )}
+      {reconMode && reconPanel === "result" && reconStats && !rp && spotPoi === null && (
         <ReconResult
           map={reconMapRef.current}
           s={reconStats}
           reveal={!!mission}
+          onSpot={showReconSpot}
           onRetry={() => resetToPad()}
           onClose={() => setReconPanel(null)}
         />
@@ -6388,7 +6434,7 @@ export default function App() {
       )}
       {courseAnalysis && !rp && (fpvMode || searchMode || reconMode) && renderCourseAnalysis()}
       {scenario !== "exam1" && !rp && !sprayAnalysis && !courseAnalysis && minimap}
-      {mission && scenario !== "exam1" && !rp && (
+      {mission && scenario !== "exam1" && !rp && spotPoi === null && (
         <MissionEndBanner
           end={mission}
           onResult={

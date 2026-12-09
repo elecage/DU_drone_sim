@@ -2387,3 +2387,19 @@ tr.comment-row td {
 .spray-checklist > .row[role="tablist"] {
   justify-content: flex-start;
 }
+
+/* 정찰 결과: 현장 둘러보기 중 안내 줄(가운데 위) */
+.spot-bar {
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+button.mini {
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 0.85em;
+}
