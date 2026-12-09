@@ -1,17 +1,8 @@
 // 드론 만들기(에디터): 시중 부품을 칸마다 골라 조합하면 조립·비행 가능 여부와 성능을 바로 따지고(sim-core build.rs),
 // 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·정찰·점검)에서 그 기체로 날 수 있다.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Engine } from "@babylonjs/core/Engines/engine";
-import { Scene } from "@babylonjs/core/scene";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
-import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
-import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
-import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
-import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { BuiltDroneModel, type BuildVisual } from "../scene/builtdrone";
-import type { AirframeInfo } from "../sim/protocol";
+import { useEffect, useMemo, useState } from "react";
+import { Preview } from "./BuildPreview";
+import { Workbench } from "./Workbench";
 import {
   CLASS_NAME,
   EXAMPLE,
@@ -32,90 +23,6 @@ import {
   type PartClass,
   type SavedBuild,
 } from "../build/builds";
-
-/** 모터 배치(오른쪽 x, 앞 z, 시계 방향 여부): 시뮬레이터 motor_layout과 같은 규칙 */
-function layoutOf(n: number, arm: number, firstAzDeg: number): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) {
-    // X형: 앞오른쪽부터 시계 방향으로, 회전 방향은 번갈아(첫 모터 시계)
-    const az = ((firstAzDeg + (i * 360) / n) * Math.PI) / 180;
-    out.push(Math.sin(az) * arm, Math.cos(az) * arm, i % 2 === 0 ? 1 : 0);
-  }
-  return out;
-}
-
-/** 3D 미리보기(자체 엔진): 천천히 돌고 끌어서 돌려 볼 수 있다 */
-function Preview({ visual, airframe }: { visual: BuildVisual | null; airframe: Record<string, unknown> | null }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const ctx = useRef<{ engine: Engine; scene: Scene; cam: ArcRotateCamera; model: BuiltDroneModel | null } | null>(
-    null,
-  );
-  useEffect(() => {
-    const c = canvas.current!;
-    const engine = new Engine(c, true, { preserveDrawingBuffer: true });
-    const scene = new Scene(engine);
-    scene.clearColor = new Color4(0.86, 0.9, 0.94, 1);
-    const cam = new ArcRotateCamera("buildCam", -Math.PI / 3, 1.05, 0.6, Vector3.Zero(), scene);
-    cam.attachControl(c, true);
-    cam.wheelPrecision = 300;
-    cam.minZ = 0.005;
-    cam.lowerRadiusLimit = 0.05;
-    cam.useAutoRotationBehavior = true;
-    if (cam.autoRotationBehavior) cam.autoRotationBehavior.idleRotationSpeed = 0.25;
-    const sky = new HemisphericLight("buildSky", new Vector3(0.2, 1, 0.1), scene);
-    sky.intensity = 0.75;
-    sky.groundColor = new Color3(0.35, 0.36, 0.4);
-    const sun = new DirectionalLight("buildSun", new Vector3(-0.5, -1, 0.6), scene);
-    sun.intensity = 0.8;
-    const g = CreateGround("buildGround", { width: 6, height: 6 }, scene);
-    const gm = new StandardMaterial("buildGroundMat", scene);
-    gm.diffuseColor = new Color3(0.78, 0.8, 0.83);
-    gm.specularColor = Color3.Black();
-    g.material = gm;
-    ctx.current = { engine, scene, cam, model: null };
-    engine.runRenderLoop(() => scene.render());
-    const onResize = () => engine.resize();
-    window.addEventListener("resize", onResize);
-    return () => {
-      window.removeEventListener("resize", onResize);
-      engine.dispose();
-      ctx.current = null;
-    };
-  }, []);
-  useEffect(() => {
-    const k = ctx.current;
-    if (!k) return;
-    k.model?.dispose();
-    k.model = null;
-    if (!visual) return;
-    const rot = (airframe?.rotors ?? {}) as Record<string, number>;
-    const arm = rot.arm_length_m ?? visual.wheelbaseMm / 2000;
-    const info: AirframeInfo = {
-      name: "",
-      provisional: true,
-      mass_kg: (airframe?.mass_kg as number) ?? 1,
-      skid_height_m:
-        (airframe?.skid_height_m as number) ?? (visual.class === "fpv5" ? 0.035 : visual.class === "agri" ? 0.5 : 0.18),
-      rotor_height_m: (airframe?.rotor_height_m as number) ?? 0.03,
-      rotors: {
-        count: rot.count ?? 4,
-        arm_length_m: arm,
-        prop_diameter_m: visual.propD * 0.0254,
-        blades: visual.propBlades,
-        max_thrust_n: 1,
-        max_rpm: 1,
-      },
-    };
-    const n = info.rotors.count;
-    const model = new BuiltDroneModel(k.scene, info, layoutOf(n, arm, 180 / n), visual);
-    model.root.position.y = info.skid_height_m + 0.01;
-    k.model = model;
-    const span = arm * 2 + visual.propD * 0.0254;
-    k.cam.radius = span * 1.35;
-    k.cam.target = new Vector3(0, info.skid_height_m * 0.6, 0);
-  }, [visual, airframe]);
-  return <canvas ref={canvas} className="builder-canvas" aria-label="조립한 기체 3D 미리보기" />;
-}
 
 const LEVEL_ICON = { error: "⛔", warn: "⚠️", info: "ℹ️" } as const;
 
@@ -140,6 +47,7 @@ export function DroneBuilder({
   const [saved, setSaved] = useState<SavedBuild[]>(listBuilds);
   const [active, setActive] = useState(activeBuilds);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [bench, setBench] = useState<SavedBuild | null>(null);
   useEffect(() => {
     void loadParts().then(setParts);
   }, []);
@@ -147,6 +55,8 @@ export function DroneBuilder({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      // 작업대가 열려 있으면 작업대가 키를 다룬다(스페이스 = 꾹 눌러 조이기·데우기)
+      if (document.querySelector('[aria-label="조립 작업대"]')) return;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
       if (e.code === "Escape" && !typing) {
         onClose();
@@ -366,6 +276,11 @@ export function DroneBuilder({
                   <strong>{b.name}</strong> <span className="muted">({CLASS_NAME[b.class]})</span>
                   {active[b.class] === b.id && <span className="ok"> · 사용 중</span>}
                   <div className="muted">{b.canFly ? b.summary : "날 수 없는 조합"}</div>
+                  {b.assembly && (
+                    <div className={b.assembly.faults.length ? "warn" : "ok"}>
+                      🔧 조립함({b.assembly.minutes.toFixed(0)}분) · 결함 {b.assembly.faults.length}곳
+                    </div>
+                  )}
                   <div className="row">
                     <button
                       onClick={() => {
@@ -389,6 +304,13 @@ export function DroneBuilder({
                       이 기체로 날기
                     </button>
                     <button
+                      disabled={b.class === "agri"}
+                      onClick={() => setBench(b)}
+                      title="실제 순서대로 공구를 골라 조립합니다"
+                    >
+                      🔧 조립하기
+                    </button>
+                    <button
                       onClick={() => {
                         deleteBuild(b.id);
                         setSaved(listBuilds());
@@ -409,6 +331,23 @@ export function DroneBuilder({
           </div>
         </div>
       </div>
+      {bench && (
+        <Workbench
+          build={bench}
+          onClose={() => setBench(null)}
+          onSave={(faults, minutes) => {
+            const b: SavedBuild = {
+              ...bench,
+              assembly: { faults, minutes, at: new Date().toISOString() },
+              // 결함은 비행 제원에도 담아 시험 비행에서 드러나게(다음 단계)
+              airframe: { ...bench.airframe, faults },
+            };
+            saveBuild(b);
+            setSaved(listBuilds());
+            setBench(null);
+          }}
+        />
+      )}
     </div>
   );
 }

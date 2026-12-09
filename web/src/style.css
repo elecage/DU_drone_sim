@@ -2764,3 +2764,74 @@ button.mini {
     min-height: 260px;
   }
 }
+
+/* ── 조립 작업대 ── */
+.builder.wb {
+  background: #10141a;
+  z-index: 41;
+}
+.wb-steps {
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wb-steps li.on {
+  font-weight: 700;
+  color: #ffd36b;
+}
+.wb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.wb-tools button {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.wb-task {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wb-task .col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-gauge {
+  width: 150px;
+  height: 105px;
+}
+.wb-fc {
+  width: 160px;
+  height: 160px;
+  align-self: center;
+}
+.wb-hold {
+  user-select: none;
+  touch-action: none;
+}
+.wb-meter {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.wb-meter span {
+  display: block;
+  height: 100%;
+}
+.wb-meter .heat {
+  background: linear-gradient(90deg, #f3c26b, #e8552b);
+}
+.wb-meter .feed {
+  background: #b9c4cf;
+}
+.wb-wire {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
