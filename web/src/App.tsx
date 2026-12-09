@@ -508,6 +508,18 @@ export default function App() {
   courseRef.current = course;
   const account = useAccount();
   const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
+  /** 지금 키보드 보조(FPV 앵글 모드 고도 유지)를 쓰는지 */
+  const kbAssistRef = useRef(false);
+  /** FPV OSD: 스로틀(-1~1, 0 = 제자리 추력) → 최대 추력 대비 %(sim-core controller raw_collective와 같은 곡선) */
+  const fpvThrust = (t: number) => {
+    const a = airframeInfoRef.current;
+    if (!a) return undefined;
+    const n = a.rotors.count;
+    const max = a.rotors.max_thrust_n * n;
+    const hover = a.mass_kg * 9.81;
+    const thrust = t >= 0 ? hover + (max - hover) * t : hover * (1 + 0.95 * t);
+    return { pct: (100 * thrust) / max, hoverPct: (100 * hover) / max };
+  };
   // 리플레이: 화면 루프가 읽는 값은 ref, 화면 표시는 state(10Hz로 갱신)
   const [rp, setRp] = useState<ReplaySession | null>(null);
   const rpLive = useRef<{ session: ReplaySession | null; t: number; playing: boolean; speed: number }>({
@@ -1137,6 +1149,10 @@ export default function App() {
       keyboard.mode = stickModeRef.current;
       keyboard.sensitivity = keySensRef.current;
       keyboard.fpv = fpvModeRef.current;
+      // FPV 앵글 모드는 스로틀이 곧 추력(고도 유지 없음). 키보드로는 추력을 섬세히 못 맞추므로 키보드일 때만
+      // 손을 떼면 높이를 유지하게 돕는다(조종기는 실제처럼)
+      sim.setAltAssist(useKb && fpvModeRef.current);
+      kbAssistRef.current = useKb && fpvModeRef.current;
       keyboard.onGround = !!sim.latest && sim.latest[STATE.onGround] > 0.5;
       // 기능 채널 조종기(Skydroid 등)는 송신기가 이미 모드를 적용했으므로 그대로 쓴다
       sticks = useKb
@@ -1144,7 +1160,12 @@ export default function App() {
         : (pad!.sticks ?? toFunctions(pad!.raw!, stickModeRef.current));
       // 방제 자동 비행 중 스틱을 움직이면 일시정지(수동 개입) — 멈춘 동안은 조종자 스틱으로 난다
       const au = autoRef.current;
-      if (au && !au.paused && Math.max(Math.abs(sticks.pitch), Math.abs(sticks.roll), Math.abs(sticks.yaw)) > 0.12) {
+      if (
+        au &&
+        !au.paused &&
+        !incidentDemoRef.current &&
+        Math.max(Math.abs(sticks.pitch), Math.abs(sticks.roll), Math.abs(sticks.yaw)) > 0.12
+      ) {
         sim.autoPause(true);
         autoRef.current = { paused: true };
         setAutoState({ paused: true });
@@ -1431,12 +1452,23 @@ export default function App() {
     return () => clearInterval(id);
   }, [sprayMode]);
   useEffect(() => sceneRef.current?.spray?.setHeatVisible(sprayHeat), [sprayHeat, sprayMode]);
+  // 풍속 경고는 순간 돌풍이 아니라 평균 바람(약 10초)으로 — sim-core 기록(wind_avg)과 같은 기준
+  const windAvgRef = useRef({ x: 0, y: 0, t: -1 });
+  if (hud) {
+    const wa = windAvgRef.current;
+    const dt = wa.t < 0 || hud.t < wa.t ? 1 : Math.min(1, (hud.t - wa.t) / 10);
+    if (wa.t !== hud.t) {
+      wa.x += (hud.windX - wa.x) * dt;
+      wa.y += (hud.windY - wa.y) * dt;
+      wa.t = hud.t;
+    }
+  }
   const sprayWarn =
     sprayHud && hud && !hud.crashed
       ? sprayWarnings(
           sprayHud,
           hud.speed,
-          Math.hypot(hud.windX, hud.windY),
+          Math.hypot(windAvgRef.current.x, windAvgRef.current.y),
           inSiteField(hud.x, hud.y),
           pilotDist(hud.x, hud.y),
           {
@@ -1451,6 +1483,8 @@ export default function App() {
     if (!sprayWarn || rp) return;
     // 약액이 떨어지면 펌프를 끈다(실기체처럼). 경고는 한 번만 나온다
     if (sprayWarn.key === "empty") simRef.current?.spraySwitch(false);
+    // 자동 비행이 약액 소진으로 돌아오는 중이면 따로 말하지 않는다(귀환 안내와 겹치지 않게)
+    if (sprayWarn.key === "empty" && (returningRef.current || autoInfoRef.current.broke === "liquid")) return;
     const now = performance.now();
     const r = sprayWarnRt.current;
     // 말이 겹치지 않게 4초에 하나, 같은 경고는 10초에 한 번
@@ -1481,6 +1515,28 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconBattery]);
+  // 방제: 배터리 경고(귀환 기준 +10%, 기준) — 자동 비행이 아니거나 일시정지 중이어도(직접 조종 중) 알린다
+  const sprayBattery = Math.floor(sprayHud?.[SPRAY.batteryPct] ?? -1);
+  const sprayReserve = sprayHud?.[SPRAY.reservePct] ?? 30;
+  const sprayBattWarned = useRef(0);
+  useEffect(() => {
+    if (!sprayMode || rp || sprayBattery < 0 || !hud || hud.onGround) {
+      if (sprayBattery >= sprayReserve + 10) sprayBattWarned.current = 0; // 새 배터리
+      return;
+    }
+    // 자동 비행 중(멈추지 않음)이면 귀환 기준에서 기체가 알아서 돌아오므로 따로 말하지 않는다
+    if (autoRef.current && !autoRef.current.paused) return;
+    if (sprayBattery < sprayReserve && sprayBattWarned.current < 2) {
+      sprayBattWarned.current = 2;
+      toastRef.current(`배터리 ${sprayReserve}% 아래 — 지금 바로 돌아와 착륙하세요`, "bad");
+      speak(`배터리 ${sprayReserve}퍼센트 아래입니다. 지금 바로 돌아와 착륙하세요.`, { mode: "interrupt" });
+    } else if (sprayBattery < sprayReserve + 10 && sprayBattWarned.current < 1) {
+      sprayBattWarned.current = 1;
+      toastRef.current(`배터리 ${sprayBattery}% — 귀환을 준비하세요`, "warn");
+      speak("배터리가 얼마 남지 않았습니다. 귀환을 준비하세요.", { mode: "next" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sprayBattery, hud?.onGround]);
   // 수색: 배터리 경고(귀환 기준 +10%, 기준) — 정찰과 같은 방식
   const searchBattery = Math.floor(searchHud?.[SEARCH.battery] ?? 100);
   const searchReserve = searchHud?.[SEARCH.reservePct] ?? 25;
@@ -1881,6 +1937,8 @@ export default function App() {
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
+    // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
+    if (autoRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
     const text = seg ? segmentSpeech(seg.call, seg.note, countSeconds(seg.label, seg.duration) > 0) : "";
     // 기동이 바뀌는 첫 구호(기동 이름 복창)는 앞 안내가 길어도 버리지 않고 이어서 읽는다
@@ -2577,10 +2635,14 @@ export default function App() {
         // 앞 데모가 끝나며 제목이 지워졌을 수 있다
         setDemoTitle(title);
         if (incident && autoOp) {
+          // 앞 데모가 공중에 남겨 둔 자리에서 시작하지 않게 이착륙장에서(새 위치가 올 때까지 잠깐 기다림)
+          simRef.current?.reset(site().map.pad);
+          await new Promise((r) => setTimeout(r, 400));
           const a = autoDemoCtx();
           const lines = autoDemoLines(autoOp, a);
           incidentDemoRef.current = {
-            gpsAfter: w.setup.gps_loss_after_s,
+            // 데모는 이륙·첫 줄까지 가는 시간을 더해 살포하는 도중에 끊기게
+            gpsAfter: w.setup.gps_loss_after_s === undefined ? undefined : w.setup.gps_loss_after_s + 25,
             intrusion: !!w.setup.intrusion,
             phase: "auto",
             title,
@@ -3048,7 +3110,7 @@ export default function App() {
     speak(
       opts.resume
         ? `중단점에서 이어 합니다. 남은 ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다.`
-        : `자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다. 스틱을 움직이면 멈춥니다.`,
+        : `자동 비행을 시작합니다. ${lines.length}줄을 뿌리고 이착륙장으로 돌아옵니다.${incidentDemoRef.current ? "" : " 스틱을 움직이면 멈춥니다."}`,
       { mode: "interrupt" },
     );
     return true;
@@ -3206,6 +3268,8 @@ export default function App() {
     );
     setTimeout(() => {
       sceneRef.current?.spray?.showIntruder(null);
+      // 그사이 자동 비행을 그만두었으면 재개하라고 하지 않는다
+      if (!autoRef.current?.paused) return;
       toastRef.current("사람이 논 밖으로 나갔습니다 — ▶ 재개하세요", "info");
       speak("사람이 나갔습니다. 재개하세요.", { mode: "interrupt" });
     }, 4000);
@@ -5260,7 +5324,14 @@ export default function App() {
         </div>
       )}
       {fpvMode && fpvHud && hud && (!rp || rp.mission) && (
-        <FpvOsd fp={fpvHud} speed={hud.speed} alt={hud.alt} acro={acro} />
+        <FpvOsd
+          fp={fpvHud}
+          speed={hud.speed}
+          alt={hud.alt}
+          acro={acro}
+          thrust={kbAssistRef.current && !acro && !demo ? undefined : fpvThrust(hud.sticks.throttle)}
+          assist={kbAssistRef.current && !acro && !demo}
+        />
       )}
       {(searchMode || reconMode) && !rp && (
         <GimbalFrame
@@ -5455,7 +5526,15 @@ export default function App() {
               }}
             />
           </div>
-          {autoState && (
+          {/* 실기시험은 도구 막대에 데모 중지가 있다. 다른 과정은 여기서 멈춘다(학생 자동 비행이면 아래 조작) */}
+          {(!autoState || incidentDemoRef.current) && scenario !== "exam1" && (
+            <div className="row auto-ctl">
+              <button onClick={toggleDemo} title="데모를 멈추고 직접 조종합니다">
+                ■ 데모 중지
+              </button>
+            </div>
+          )}
+          {autoState && !incidentDemoRef.current && (
             <div className="row auto-ctl">
               {autoState.paused ? (
                 <>

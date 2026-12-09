@@ -118,6 +118,7 @@ export type ToWorker =
   | { type: "airframe"; url: string }
   /** 아크로(레이트) 모드 */
   | { type: "acro"; on: boolean }
+  | { type: "altAssist"; on: boolean }
   /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
   | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
   /** FPV 코스 전체 데모: 코스에서 데모 동작을 만들어 수업 데모처럼 난다 */

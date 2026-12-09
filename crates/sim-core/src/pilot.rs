@@ -104,15 +104,34 @@ impl DemoPilot {
     /// 속도 연동 살포(`linked`)이고 구간에 살포 범위가 있으면, 그 범위(경계 안 줄)에서는 속도와 상관없이 켠다
     /// — 유량이 속도를 따르므로 느려져도 면적당 양이 같다(살포 제외 구역 앞 줄 끝까지 뿌림)
     pub fn spray_on(&self, linked: bool) -> bool {
+        self.spray_on_at(linked, None)
+    }
+
+    /// `spray_on`과 같되, 기체의 실제 위치(`at`, 수평 m)를 알면 그것으로 판단한다:
+    /// 기준에서 1.5m 넘게 벗어나 있으면(일시정지 뒤 따라잡는 중 등) 뿌리지 않고, 살포 범위도 실제 위치로 잰다
+    /// (기체가 기준보다 늦게 따라와 필지 밖에서 켜지지 않게)
+    pub fn spray_on_at(&self, linked: bool, at: Option<DVec2>) -> bool {
         let r = self.reference();
         let seg = &self.course.segments[r.segment];
         if !seg.spray || seg.speed <= 0.0 {
             return false;
         }
+        let refp = DVec2::new(r.pos[0], r.pos[1]);
+        if let Some(p) = at {
+            if (p - refp).length() > 1.5 {
+                return false;
+            }
+        }
         let v = r.vel[0].hypot(r.vel[1]);
         match seg.spray_span {
             Some([s0, s1]) if linked => {
-                let d = (r.pos[0] - seg.start[0]).hypot(r.pos[1] - seg.start[1]);
+                // 구간 방향으로 잰 거리(실제 위치가 있으면 그것으로)
+                let start = DVec2::new(seg.start[0], seg.start[1]);
+                let dir = (refp - start).try_normalize();
+                let d = match (at, dir) {
+                    (Some(p), Some(u)) => (p - start).dot(u),
+                    _ => (refp - start).length(),
+                };
                 d >= s0 && d <= s1 && v > 0.1
             }
             _ => v >= 0.97 * seg.speed,

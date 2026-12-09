@@ -31,6 +31,8 @@ pub struct WasmSim {
     obstacles: Vec<Obstacle>,
     /// 지형 캐시(같은 지형 설정이면 다시 만들지 않는다)
     terrain_cache: Option<(String, std::sync::Arc<sim_core::terrain::Terrain>)>,
+    /// 키보드 보조(FPV 앵글 모드에서도 스로틀 가운데 = 고도 유지). 데모가 나는 동안은 쓰지 않는다
+    alt_assist: bool,
 }
 
 /// `variant_json`: 코스 방향 `{"triangle_right_first", "circle_ccw", "emergency_left"}`. 빈 문자열이면 기본 방향
@@ -71,6 +73,7 @@ impl WasmSim {
             gps: GpsConfig::default(),
             obstacles: Vec::new(),
             terrain_cache: None,
+            alt_assist: false,
         })
     }
 
@@ -86,6 +89,11 @@ impl WasmSim {
     }
 
     /// 아크로(레이트) 모드 켜기·끄기(끄면 자세모드)
+    /// 키보드 보조 켜기·끄기(FPV 앵글 모드에서 스로틀 가운데 = 고도 유지)
+    pub fn set_alt_assist(&mut self, on: bool) {
+        self.alt_assist = on;
+    }
+
     pub fn set_acro(&mut self, on: bool) {
         // 끌 때는 아크로였을 때만 앵글(자세)로: GPS 모드를 덮어쓰지 않는다(기체를 바꿀 때마다 다시 보내므로)
         if on {
@@ -692,6 +700,9 @@ impl WasmSim {
 
     /// 1ms 스텝을 n번 진행
     pub fn step(&mut self, n: u32) {
+        // 데모 조종사는 스로틀을 추력으로 쓴다(키보드 보조는 사람이 키보드로 날 때만)
+        self.sim.controller.alt_assist =
+            self.alt_assist && (self.demo.is_none() || self.demo_paused);
         for _ in 0..n {
             if self.demo_paused {
                 // 자동 비행 일시정지: 기준 시각을 멈추고 조종자 스틱 그대로
@@ -713,7 +724,11 @@ impl WasmSim {
                     // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {
                         if pilot.course.segments.iter().any(|g| g.spray) {
-                            sp.on = pilot.spray_on(sp.speed_link);
+                            let at = sim_core::glam::DVec2::new(
+                                self.sim.state.position.x,
+                                self.sim.state.position.y,
+                            );
+                            sp.on = pilot.spray_on_at(sp.speed_link, Some(at));
                         }
                     }
                 }

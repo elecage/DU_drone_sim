@@ -4,7 +4,23 @@ import { FPV, type FpvLaps } from "../sim/protocol";
 const sec = (v: number) => (v < 0 ? "--.-" : v.toFixed(1));
 
 /** 화면 위 OSD. fp = fpv_state() */
-export function FpvOsd({ fp, speed, alt, acro }: { fp: number[]; speed: number; alt: number; acro: boolean }) {
+export function FpvOsd({
+  fp,
+  speed,
+  alt,
+  acro,
+  thrust,
+  assist,
+}: {
+  fp: number[];
+  speed: number;
+  alt: number;
+  acro: boolean;
+  /** 스로틀이 내는 추력(최대 대비 %)과 제자리 비행 추력(%) — 없으면 안 보임 */
+  thrust?: { pct: number; hoverPct: number };
+  /** 키보드 보조 중(손을 떼면 높이 유지 — 실제 FPV에는 없음) */
+  assist?: boolean;
+}) {
   const gates = fp[FPV.gates];
   const next = fp[FPV.next];
   const laps = fp[FPV.laps];
@@ -33,6 +49,12 @@ export function FpvOsd({ fp, speed, alt, acro }: { fp: number[]; speed: number; 
           </span>
         )}
         <span>{acro ? "ACRO" : "ANGLE"}</span>
+        {assist && (
+          <span title="키보드로 날 때만: 손을 떼면 높이를 유지합니다(조종기는 실제처럼 스로틀 = 추력)">ALT 보조</span>
+        )}
+        {thrust && (
+          <span title={`제자리 비행 추력 약 ${Math.round(thrust.hoverPct)}%`}>THR {Math.round(thrust.pct)}%</span>
+        )}
         <span>{(speed * 3.6).toFixed(0)} km/h</span>
         <span>{alt.toFixed(1)} m</span>
       </div>

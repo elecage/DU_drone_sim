@@ -415,9 +415,14 @@ pub struct Spray {
     last_heading: Option<f64>,
     /// 방울이 내려앉는 자리 계산 결과(입력을 반올림한 열쇠가 같으면 다시 쓴다)
     landing_cache: Option<(LandingKey, Vec<Landing>)>,
+    /// 풍속 판정용 평균 바람(m/s, 약 10초 지수 평균): 운용 기준은 순간 돌풍이 아니라 평균 풍속으로 본다
+    pub wind_avg: DVec2,
     /// 방울 무리마다 부드럽게 바꾼 내려앉는 자리(돌풍·반올림으로 자리가 툭툭 튀지 않게 — 난류가 섞어 주는 몫)
     landing_smooth: Vec<DVec2>,
 }
+
+/// 풍속 판정 평균 시간(s)
+const WIND_AVG_S: f64 = 10.0;
 
 /// 내려앉는 자리를 따라가는 시간 상수(s)
 const LANDING_SMOOTH_S: f64 = 1.0;
@@ -469,6 +474,7 @@ impl Spray {
             log: SprayLog::default(),
             landing_cache: None,
             landing_smooth: Vec::new(),
+            wind_avg: DVec2::ZERO,
             pending_l: 0.0,
             pending_ticks: 0,
             last_heading: None,
@@ -637,6 +643,11 @@ impl Spray {
         self.swath_now_m = Self::swath_at(&self.cfg, self.height_above_crop);
         let speed = DVec2::new(vel.x, vel.y).length();
         let ops = self.rules.operation;
+        let w2 = DVec2::new(wind.x, wind.y);
+        if self.wind_avg == DVec2::ZERO {
+            self.wind_avg = w2;
+        }
+        self.wind_avg += (w2 - self.wind_avg) * (dt / WIND_AVG_S).min(1.0);
         // 속도 연동이면 멈춘(정지 기준 미만) 동안은 나오지 않는다
         let linked_stop = self.speed_link && speed < ops.stop_speed_mps;
         self.flowing = self.on && armed && !on_ground && self.liquid_l > 0.0 && !linked_stop;
@@ -680,7 +691,7 @@ impl Spray {
             if speed > ops.speed_max_mps {
                 lg.fast_s += dt;
             }
-            if DVec2::new(wind.x, wind.y).length() > ops.wind_max_mps {
+            if self.wind_avg.length() > ops.wind_max_mps {
                 lg.wind_s += dt;
             }
             if speed < ops.stop_speed_mps {

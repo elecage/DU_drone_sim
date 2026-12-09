@@ -55,6 +55,9 @@ pub struct Nav {
 #[derive(Debug, Clone, Default)]
 pub struct Controller {
     pub armed: bool,
+    /// 키보드 보조: 스로틀이 곧 추력인 FPV 앵글 모드라도 스로틀 가운데 = 고도 유지(키보드로는 추력을 섬세히 못 맞춘다).
+    /// 조종기·데모에서는 끈다
+    pub alt_assist: bool,
     heading_target_rad: f64,
     climb_integral: f64,
     rate_integral: DVec3,
@@ -245,7 +248,7 @@ impl Controller {
 
         // FPV 앵글 모드: 스로틀이 곧 추력(아크로와 같은 곡선). 고도 유지·기울기 보정이 없어
         // 앞으로 숙이면 그만큼 스로틀을 더 올려야 높이가 유지된다
-        if mode == FlightMode::Atti && lim.angle_raw_throttle {
+        if mode == FlightMode::Atti && lim.angle_raw_throttle && !self.alt_assist {
             self.hold_z = None;
             self.climb_integral = 0.0;
             let collective = raw_collective(a, n, sticks.throttle);
