@@ -11,7 +11,8 @@ const pick = async (page: import("@playwright/test").Page, from: RegExp, name: s
 
 test("수색·구조 과정: 10회차, 4회차 데모가 실종자 1명을 찾아 보고한다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  // 빽빽한 솔숲 위로 돌아 실종자까지 가는 데모라 느린 CI에서는 2분 넘게 걸린다
+  test.setTimeout(330_000);
   await open(page);
   await pick(page, /교육 과정: 1종 실기시험/, "수색·구조");
   const bar = page.getByLabel("수색 상태");
@@ -21,7 +22,7 @@ test("수색·구조 과정: 10회차, 4회차 데모가 실종자 1명을 찾�
   await page.locator(".cur-weeks button", { hasText: "발견 보고" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   await expect(page.getByText("4회차 데모 · 발견 보고")).toBeVisible({ timeout: 20_000 });
-  await expect(bar).toContainText("찾음 1/3", { timeout: 100_000 });
+  await expect(bar).toContainText("찾음 1/3", { timeout: 240_000 });
   await expect(bar).toContainText("오보 0");
 });
 
