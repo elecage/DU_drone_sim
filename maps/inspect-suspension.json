@@ -639,7 +639,7 @@
     "행어"
   ],
   "count": 6,
-  "battery_wh": 75.0,
+  "battery_wh": 100.0,
   "reserve_pct": 25.0,
   "min_standoff_m": 1.5,
   "defects": [

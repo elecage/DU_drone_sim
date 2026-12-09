@@ -719,7 +719,8 @@ mod tests {
                 .cloned()
                 .collect();
             assert!(cable.len() >= 4, "{}: 케이블 결함 후보", m.id);
-            for d in cable {
+            let all = m.defects.clone();
+            for d in all.into_iter().chain(cable) {
                 m.defects = vec![d.clone()];
                 m.count = 1;
                 let mut r = InspectRun::new(m.clone(), 0);
