@@ -22,6 +22,10 @@ import { Person, type PersonLook } from "./person";
 import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
 import { pathPos } from "./reconfield";
 import type { CityMap, CityPerson, Vehicle } from "../scenario/cityGen";
+import { Traffic, signalLights, type Obstacle, type TrafficNet } from "./traffic";
+import { CarModels } from "./carmodel";
+import "@babylonjs/core/Meshes/instancedMesh";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 
 const PAINT: Record<string, Color3> = {
   red: new Color3(0.78, 0.1, 0.1),
@@ -73,34 +77,25 @@ export class CityField {
   /** 상황 표시(발견한 뒤에만 바깥 화면에): 바닥 원·이름표 */
   private poiMarks: { disc: Mesh; label: Mesh | null; n: number }[] = [];
   private poiMat!: StandardMaterial;
-  /** 다니는 차(차로별): 진행 거리 p(0~len), 속도, 차 길이 */
-  private lanes = new Map<
-    string,
-    {
-      axis: "x" | "y";
-      lat: number;
-      dir: 1 | -1;
-      lo: number;
-      len: number;
-      /** 신호 정지선(진행 거리)과 그 교차로 번호 */
-      stops: { p: number; j: number }[];
-      cars: { node: TransformNode; p: number; v: number; v0: number; half: number; until?: number }[];
-    }
-  >();
+  /** 다니는 차: 도로망 교통(traffic.ts)과 차마다 그린 인스턴스 */
+  private traffic: Traffic | null = null;
+  private carModels!: CarModels;
+  private carMeshes: InstancedMesh[] = [];
   private lastT = -1;
   /** 임무 시간(s): 늦게 일어난 상황 때문에 통제된 차로의 차를 없앤다 */
   private missionT = 0;
   /** 도주 차량(상황 번호) */
   private chasers: { node: TransformNode; inc: number }[] = [];
-  /** 신호등 등(교차로·방향마다 빨강·노랑·초록 재질) */
+  /** 신호등 등(교차로·축마다 적·황·좌회전 화살표·녹 재질) */
   private sigMats = new Map<string, StandardMaterial[]>();
-  private signalMats(j: number, axis: "x" | "y") {
-    const key = `${j}${axis}`;
+  private arrowTex: DynamicTexture | null = null;
+  private signalMats(j: number, nsAxis: boolean) {
+    const key = `${j}${nsAxis ? "n" : "e"}`;
     let m = this.sigMats.get(key);
     if (!m) {
-      m = [0, 1, 2].map((i) => {
+      m = [0, 1, 2, 3].map((i) => {
         const mm = new StandardMaterial(`sig-${key}-${i}`, this.scene);
-        mm.diffuseColor = new Color3(0.08, 0.08, 0.08);
+        mm.diffuseColor = new Color3(0.06, 0.06, 0.06);
         mm.specularColor = Color3.Black();
         return mm;
       });
@@ -108,20 +103,41 @@ export class CityField {
     }
     return m;
   }
-  /** 신호 단계: 0 초록, 1 노랑, 2 빨강(green()과 같은 주기) */
-  private signalState(axis: "x" | "y", j: number, t: number) {
-    const ph = (t + j * 7) % 40;
-    if (axis === "y") return ph < 17 ? 0 : ph < 20 ? 1 : 2;
-    return ph >= 20 && ph < 37 ? 0 : ph >= 37 ? 1 : 2;
+  /** 좌회전 화살표 무늬(초록 ←) */
+  private arrow() {
+    if (this.arrowTex) return this.arrowTex;
+    const t = new DynamicTexture("sigArrow", { width: 64, height: 64 }, this.scene, false);
+    const ctx = t.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = "#3dff7a";
+    ctx.beginPath();
+    ctx.moveTo(8, 32);
+    ctx.lineTo(30, 12);
+    ctx.lineTo(30, 24);
+    ctx.lineTo(56, 24);
+    ctx.lineTo(56, 40);
+    ctx.lineTo(30, 40);
+    ctx.lineTo(30, 52);
+    ctx.closePath();
+    ctx.fill();
+    t.update();
+    this.arrowTex = t;
+    return t;
   }
+  /** 신호등 등 켜기: 대한민국 가로형 4색등(왼쪽부터 적·황·좌회전 화살표·녹) */
   private updateSignals(t: number) {
-    const on = [new Color3(0.1, 1, 0.35), new Color3(1, 0.75, 0.05), new Color3(1, 0.1, 0.08)];
+    const red = new Color3(1, 0.12, 0.08);
+    const yellow = new Color3(1, 0.72, 0.05);
+    const green = new Color3(0.15, 1, 0.45);
     for (const [key, mats] of this.sigMats) {
       const j = Number(key.slice(0, -1));
-      const st = this.signalState(key.slice(-1) as "x" | "y", j, t);
-      // 등 순서: 빨강(0)·노랑(1)·초록(2)
-      const lit = [2, 1, 0][st];
-      mats.forEach((m, i) => (m.emissiveColor = i === lit ? on[st] : Color3.Black()));
+      const L = signalLights(j, key.endsWith("n"), t);
+      mats[0].emissiveColor = L.red ? red : Color3.Black();
+      mats[1].emissiveColor = L.yellow ? yellow : Color3.Black();
+      mats[2].emissiveTexture = L.arrow ? this.arrow() : null;
+      mats[2].emissiveColor = L.arrow ? Color3.White() : Color3.Black();
+      mats[3].emissiveColor = L.green ? green : Color3.Black();
     }
   }
 
@@ -160,12 +176,6 @@ export class CityField {
         for (let k = 1; k < s.lanes; k++)
           for (const sg of [-1, 1]) this.dashes(cx, cy, ns, len, sg * k * laneW, white, 3, 6);
       } else this.dashes(cx, cy, ns, len, 0, yellow, 2.5, 5);
-      // 정지선
-      for (const sg of [-1, 1]) {
-        const x = ns ? cx + (sg * width) / 4 : cx + sg * (len / 2 - 0.3);
-        const y = ns ? cy + sg * (len / 2 - 0.3) : cy - (sg * width) / 4;
-        this.box("stopLine", ns ? width / 2 : 0.4, 0.01, ns ? 0.4 : width / 2, x, y, 0.02, white);
-      }
     }
     // 횡단보도 줄무늬
     for (const [x, y, w, d, o] of c.crosswalks) {
@@ -226,32 +236,6 @@ export class CityField {
         this.bin(t, this.mat("cTank", new Color3(0.2, 0.42, 0.72)));
       }
     });
-    // 신호등: 교차로 모퉁이 기둥(교차로마다 2개)에 남북용·동서용 등 머리. 등 색은 다니는 차가 따르는 신호와 같은 주기
-    const pole = this.mat("cPole", new Color3(0.3, 0.31, 0.33));
-    const sigHead = this.mat("cSig", new Color3(0.1, 0.1, 0.1));
-    c.signals.forEach(([x, y], k) => {
-      const j = Math.floor(k / 2);
-      this.box("sigPole", 0.2, 6.2, 0.2, x, y, 3.1, pole);
-      for (const axis of ["y", "x"] as const) {
-        const z = axis === "y" ? 5.9 : 5.3;
-        // 남북 차가 보는 머리는 동서로 길게(앞뒤 양면에 등), 동서 차가 보는 머리는 남북으로 길게
-        const along = axis === "y";
-        this.box("sigHead", along ? 1.3 : 0.36, 0.42, along ? 0.36 : 1.3, x, y, z, sigHead);
-        const lamps = this.signalMats(j, axis);
-        lamps.forEach((m, i) => {
-          const o = (i - 1) * 0.4;
-          const l = CreateBox(
-            "sigLamp",
-            { width: along ? 0.26 : 0.44, height: 0.26, depth: along ? 0.44 : 0.26 },
-            scene,
-          );
-          l.position = enu(x + (along ? o : 0), y + (along ? 0 : o), z);
-          l.material = m;
-          l.parent = this.root;
-          l.isPickable = false;
-        });
-      }
-    });
     // 늦게 일어나는 상황의 물체는 상황마다 묶어 두었다가 그 시각에 켠다
     const lateGroups = new Map<number, TransformNode>();
     const groupFor = (inc?: number) => {
@@ -283,18 +267,64 @@ export class CityField {
       this.person(p, i);
     });
     this.group = null;
-    // 신호 정지선: 차로가 지나는 교차로마다(진입 4m 앞)
-    for (const lane of this.lanes.values())
-      c.junctions.forEach(([jx, jy, jw, jd], j) => {
-        const ns = lane.axis === "y";
-        if (Math.abs((ns ? jx : jy) - lane.lat) > (ns ? jw : jd) / 2) return;
-        const c0 = ns ? jy : jx;
-        const half = (ns ? jd : jw) / 2;
-        const entry = lane.dir > 0 ? c0 - half - lane.lo : lane.lo + lane.len - (c0 + half);
-        if (entry > 6 && entry < lane.len - 2) lane.stops.push({ p: entry - 4, j });
+    // 다니는 차: 교차로를 잇는 도로망을 따라(좌·우회전, 신호, 사고 현장 피하기). 사건 차량·잔해가 장애물
+    this.carModels = new CarModels(scene);
+    this.traffic = new Traffic(netOf(map), obstaclesOf(map), seedOf(map));
+    for (const car of this.traffic.cars) {
+      const inst = this.carModels.model(car.kind, car.color).createInstance(`car${car.id}`);
+      inst.parent = this.root;
+      inst.isPickable = false;
+      this.carMeshes.push(inst);
+      this.shadows?.addShadowCaster(inst, false);
+    }
+    this.placeCars();
+    // 정지선(횡단보도 바로 앞, 들어오는 차로 폭만큼)
+    for (const [x1, y1, x2, y2] of this.traffic.stopLines()) {
+      const ln = Math.hypot(x2 - x1, y2 - y1);
+      const b = CreateBox("stopLine", { width: 0.45, height: 0.01, depth: ln }, scene);
+      b.position = enu((x1 + x2) / 2, (y1 + y2) / 2, 0.025);
+      b.rotation.y = Math.atan2(x2 - x1, y2 - y1);
+      this.bin(b, white);
+    }
+    // 신호등: 교차로로 들어오는 길마다 건너편 오른쪽 모퉁이 기둥 + 차로 위로 뻗은 가로 팔 + 가로형 4색등
+    const pole = this.mat("cPole", new Color3(0.55, 0.56, 0.58));
+    const housing = this.mat("cSig", new Color3(0.08, 0.08, 0.08));
+    for (const h of this.traffic.signalHeads()) {
+      const [px, py] = h.pole;
+      const [hx, hy] = h.head;
+      const z = 5.6;
+      const pl = CreateCylinder("sigPole", { diameter: 0.28, height: z + 0.4, tessellation: 10 }, scene);
+      pl.position = enu(px, py, (z + 0.4) / 2);
+      this.bin(pl, pole);
+      const armL = Math.hypot(hx - px, hy - py) + 0.8;
+      const arm = CreateBox("sigArm", { width: 0.16, height: 0.16, depth: armL }, scene);
+      arm.position = enu((px + hx) / 2, (py + hy) / 2, z + 0.25);
+      arm.rotation.y = Math.atan2(hx - px, hy - py);
+      this.bin(arm, pole);
+      const face = (h.facing * Math.PI) / 180;
+      // 차가 바라보는 쪽(facing의 반대)으로 등이 보인다. 운전자 왼쪽부터 적·황·화살표·녹
+      const fx = Math.sin(face);
+      const fy = Math.cos(face);
+      const rx = -fy; // 운전자 기준 오른쪽(운전자는 -facing 방향을 본다)
+      const ry = fx;
+      const box = CreateBox("sigBox", { width: 1.62, height: 0.44, depth: 0.32 }, scene);
+      box.position = enu(hx, hy, z);
+      box.rotation.y = face;
+      this.bin(box, housing);
+      const lamps = this.signalMats(h.j, h.nsAxis);
+      lamps.forEach((m, i) => {
+        const o = (i - 1.5) * 0.38;
+        const l = CreateCylinder("sigLamp", { diameter: 0.3, height: 0.04, tessellation: 16 }, scene);
+        l.rotation.x = Math.PI / 2;
+        const lp = new TransformNode("sigLampN", scene);
+        lp.parent = this.root;
+        lp.position = enu(hx + rx * o + fx * 0.17, hy + ry * o + fy * 0.17, z);
+        lp.rotation.y = face;
+        l.parent = lp;
+        l.material = m;
+        l.isPickable = false;
       });
-    // 정지선은 진행 순서대로(남·서쪽으로 가는 차로는 교차로 순서가 거꾸로다)
-    for (const lane of this.lanes.values()) lane.stops.sort((a, b) => a.p - b.p);
+    }
     // 고정 물체 합치기
     for (const [m, list] of this.bins) {
       if (!list.length) continue;
@@ -589,39 +619,7 @@ export class CityField {
     const paint = this.mat(`cPaint-${v.color}`, PAINT[v.color] ?? PAINT.white);
     const glass = this.mat("cGlass", new Color3(0.12, 0.16, 0.22));
     const rot = (v.heading * Math.PI) / 180;
-    if (v.drive) {
-      // 다니는 차: 합치지 않고 차로를 따라 움직인다(차체 + 창)
-      const d = v.drive;
-      const node = new TransformNode("car", this.scene);
-      node.parent = this.root;
-      node.rotation.y = rot;
-      const body = CreateBox("cBody", { width: W, height: kind === "car" ? 0.8 : 2.4, depth: L }, this.scene);
-      body.position.y = kind === "car" ? 0.6 : 1.5;
-      body.material = paint;
-      body.parent = node;
-      if (kind === "car") {
-        const top = CreateBox("cTop", { width: W * 0.9, height: 0.55, depth: L * 0.5 }, this.scene);
-        top.position.y = 1.27;
-        top.material = glass;
-        top.parent = node;
-      } else {
-        const win = CreateBox("cWin", { width: W + 0.02, height: 0.7, depth: L * 0.8 }, this.scene);
-        win.position.y = 2.1;
-        win.material = glass;
-        win.parent = node;
-      }
-      const key = `${d.axis}:${d.lat.toFixed(1)}:${d.dir}`;
-      let lane = this.lanes.get(key);
-      if (!lane) {
-        lane = { axis: d.axis, lat: d.lat, dir: d.dir, lo: d.lo, len: d.hi - d.lo, stops: [], cars: [] };
-        this.lanes.set(key, lane);
-      }
-      const along = d.axis === "y" ? v.y : v.x;
-      const p = d.dir > 0 ? along - d.lo : d.hi - along;
-      lane.cars.push({ node, p, v: d.v, v0: d.v, half: L / 2, until: d.until });
-      this.placeCar(lane, lane.cars[lane.cars.length - 1]);
-      return;
-    }
+    if (v.drive) return; // 다니는 차는 도로망 교통(traffic.ts)이 따로 만든다
     if (v.simple && !v.tilt) {
       // 멀리 있는 차: 차체 + 창(지붕) 두 상자, 차 방향은 heading(북 0, 시계)
       const body = CreateBox("vBody", { width: W, height: kind === "car" ? 0.8 : 2.4, depth: L }, this.scene);
@@ -788,55 +786,25 @@ export class CityField {
     });
   }
 
-  private placeCar(
-    lane: { axis: "x" | "y"; lat: number; dir: 1 | -1; lo: number; len: number },
-    car: { node: TransformNode; p: number },
-  ) {
-    const a = lane.dir > 0 ? lane.lo + car.p : lane.lo + lane.len - car.p;
-    car.node.position = lane.axis === "y" ? enu(lane.lat, a, 0) : enu(a, lane.lat, 0);
-  }
-
-  /** 신호: 교차로마다 40초 주기(남북 초록 0~17초, 노랑 3초, 동서 초록 20~37초, 노랑 3초), 교차로마다 조금씩 어긋남 */
-  private green(axis: "x" | "y", j: number, t: number) {
-    return this.signalState(axis, j, t) === 0;
-  }
-
-  /** 다니는 차: 앞차·빨간불 정지선 앞에서 멈추고(부드럽게 감속), 차로 끝에 가면 처음으로 돌아온다 */
-  private stepTraffic(t: number, dt: number) {
-    for (const lane of this.lanes.values()) {
-      // 늦게 일어난 상황으로 통제된 차로: 그 시각부터 차가 없다(리셋하면 다시 나온다)
-      for (const c of lane.cars) c.node.setEnabled(!(c.until !== undefined && this.missionT >= c.until));
-      const cars = lane.cars.filter((c) => c.node.isEnabled()).sort((a, b) => b.p - a.p);
-      cars.forEach((c, i) => {
-        // 앞차(맨 앞 차는 차로 끝을 넘어 처음으로 돌아오므로 맨 뒤 차를 한 바퀴 앞에 있는 것으로 본다)
-        const lead = i > 0 ? cars[i - 1] : cars.length > 1 ? cars[cars.length - 1] : null;
-        const leadP = lead ? (i > 0 ? lead.p : lead.p + lane.len) : Infinity;
-        let limit = lead ? leadP - lead.half - c.half - 2.5 : Infinity;
-        for (const s of lane.stops) {
-          const ahead = s.p - (c.p + c.half);
-          if (ahead < -0.5) continue;
-          // 편하게 멈출 수 없을 만큼 가까우면(노란불에 이미 정지선 앞) 그냥 지난다. 서 있는 차는 기다린다
-          const brake = (c.v * c.v) / (2 * 3);
-          if (!this.green(lane.axis, s.j, t) && (ahead > brake * 0.8 || c.v < 1)) {
-            limit = Math.min(limit, s.p - c.half);
-            break;
-          }
-        }
-        const room = limit - c.p;
-        const want = room < 0.3 ? 0 : Math.min(c.v0, Math.sqrt(2 * 3 * room));
-        c.v = want > c.v ? Math.min(want, c.v + 2.5 * dt) : want;
-        c.p += c.v * dt;
-        if (c.p > lane.len) c.p -= lane.len;
-        this.placeCar(lane, c);
-      });
-    }
+  /** 다니는 차 인스턴스를 교통 계산 위치로 */
+  private placeCars() {
+    const tr = this.traffic;
+    if (!tr) return;
+    tr.cars.forEach((c, i) => {
+      const m = this.carMeshes[i];
+      m.position = enu(c.x, c.y, 0);
+      m.rotation.y = (c.heading * Math.PI) / 180;
+    });
   }
 
   /** 걷는 사람(보도를 오감)·다니는 차·비상등 깜빡임 */
   setTime(t: number) {
     const dt = this.lastT < 0 ? 0 : t - this.lastT;
     this.lastT = t;
-    if (dt > 0 && dt < 0.5) this.stepTraffic(t, dt);
+    if (dt > 0 && dt < 0.5 && this.traffic) {
+      this.traffic.step(t, dt, this.missionT);
+      this.placeCars();
+    }
     this.updateSignals(t);
     for (const w of this.walkers) {
       const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
@@ -870,4 +838,47 @@ export class CityField {
     this.walkers = [];
     this.idle = [];
   }
+}
+
+/** 시가지 도로망(교차로 줄·칸에서 남북·동서 길 위치·폭·차로 수) */
+function netOf(map: CityMap): TrafficNet {
+  const c = map.city;
+  const uniq = (vals: [number, number][]) =>
+    [...new Map(vals.map(([at, w]) => [Math.round(at * 10), { at, width: w }])).values()].sort((a, b) => a.at - b.at);
+  const ns = uniq(c.junctions.map(([x, , w]) => [x, w])).map((r) => ({ ...r, lanes: r.width > 12 ? 2 : 1 }));
+  const ew = uniq(c.junctions.map(([, y, , d]) => [y, d])).map((r) => ({ ...r, lanes: r.width > 15 ? 3 : 1 }));
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const st of c.streets) {
+    const [cx, cy, w, d] = st.rect;
+    if (st.dir === "ew") {
+      x0 = Math.min(x0, cx - w / 2);
+      x1 = Math.max(x1, cx + w / 2);
+    } else y1 = Math.max(y1, cy + d / 2);
+  }
+  return { ns, ew, x0, x1, y1 };
+}
+
+/** 차로를 막는 장애물: 사건 차량(사고·정차)·잔해·삼각대. 늦게 일어나는 상황이면 그 시각부터 */
+function obstaclesOf(map: CityMap): Obstacle[] {
+  const from = (inc?: number) => (inc === undefined ? 0 : (map.pois[inc]?.t_start ?? 0));
+  const out: Obstacle[] = [];
+  for (const v of map.vehicles) {
+    if (v.drive || v.chase) continue;
+    // 사건 차량만(가장자리에 세운 주차 차는 차로를 막지 않는다)
+    if (v.inc === undefined && !v.tilt && !v.hazard) continue;
+    const r = v.kind === "bus" ? 5.5 : v.kind === "truck" ? 3.5 : 2.4;
+    out.push({ x: v.x, y: v.y, r, from: from(v.inc) });
+  }
+  for (const p of map.city.props)
+    if (p.kind === "debris" || p.kind === "triangle") out.push({ x: p.x, y: p.y, r: 1.0, from: from(p.inc) });
+  return out;
+}
+
+/** 지도마다 같은 교통이 나오게(건물 배치로 만든 수) */
+function seedOf(map: CityMap) {
+  let h = 2166136261;
+  for (const [x, y] of map.buildings) h = Math.imul(h ^ Math.round(x * 10 + y * 7), 16777619);
+  return h >>> 0;
 }
