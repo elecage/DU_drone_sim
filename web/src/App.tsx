@@ -875,6 +875,8 @@ export default function App() {
     };
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
+      // 정찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
+      if (!on && reconPilotRef.current?.pilot.flying) stopReconPilot();
       setDemo(on);
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
@@ -1531,7 +1533,9 @@ export default function App() {
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
         onGround: h.onGround,
+        crashed: h.crashed,
         seg,
+        segs,
         stats: reconStatsRef.current,
         card: reconCardRef.current,
         missionT: rsr && rsr.length > RECON.elapsed ? rsr[RECON.elapsed] : 0,
@@ -2082,8 +2086,9 @@ export default function App() {
       if (reconPilotRef.current || reconStatsRef.current?.visible?.length) simRef.current?.reconReport();
       else toastRef.current("아직 카메라에 상황이 보이지 않아 보고하지 않습니다", "info");
     }
+    // 구간 목록이 바뀌면(데모 조종사가 새 다리를 보냄) 번호가 같아도 새 구간이다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demoSegIdx]);
+  }, [demoSegIdx, demoSegList]);
   // 데모 정지비행: 구간 시작부터 1초마다 "하나, 둘, 셋…"
   const countRef = useRef({ seg: -1, n: 0 });
   useEffect(() => {
@@ -3935,6 +3940,8 @@ export default function App() {
   };
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
+    // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
+    stopReconPilot();
     const map = city
       ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, { must: reconMustRef.current })
       : seed
@@ -4970,7 +4977,13 @@ export default function App() {
                 <button
                   className={pilotCaption ? "on" : ""}
                   onClick={() => {
-                    if (reconPilotRef.current || demo) {
+                    if (reconPilotRef.current) {
+                      endIncidentDemo();
+                      simRef.current?.demo(false);
+                      stopSpeaking();
+                      return;
+                    }
+                    if (demo) {
                       toggleDemo();
                       return;
                     }

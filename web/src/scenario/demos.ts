@@ -161,7 +161,10 @@ export interface ReconDemoOptions {
 /** 정찰 데모: 이륙 → 순찰 경로점 순서대로 → (관찰) 가까운 상황마다 바로 위로 가서 짐벌을 내리고 줌을 맞춰 조준점 보고
  * → 늦게 일어나는 상황은 순찰을 마친 뒤 가 본다 → 귀환·착륙(데모는 상황 자리를 알고 난다) */
 export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
-  const alt = map.waypoints[0][2];
+  // 선회·추적·귀환은 시가지를 가로질러 날므로 가장 높은 건물 + 10m(경로점 높이는 그 교차로 둘레만 본 것)
+  const tallest = Math.max(0, ...map.buildings.map((b) => b[4]));
+  const alt = Math.max(map.waypoints[0][2], Math.ceil(tallest + 10));
+  const zoomFor = (dist: number) => [1, 2, 4].find((z) => map.detect_range_m * z >= dist * 1.1) ?? 4;
   // 이착륙장 바닥(경찰서 옥상이면 옥상 높이)
   const floor = floorAt(map.buildings, map.start[0], map.start[1]);
   const ops: Op[] = [
@@ -176,7 +179,7 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     const R = 25;
     const pitch = Math.round((Math.atan2(alt - (p.h ?? 1), R) * 180) / Math.PI);
     ops.push({ op: "fly", to: [p.pos[0], p.pos[1] - R, alt], speed: 5, label: "상황에서 25m 떨어진 곳으로" });
-    ops.push({ op: "camera", pitch, zoom: 2, thermal: th });
+    ops.push({ op: "camera", pitch, zoom: zoomFor(Math.hypot(alt - (p.h ?? 1), R)), thermal: th });
     for (let k = 1; k <= 12; k++) {
       const a = -Math.PI / 2 + (k * Math.PI * 2) / 12;
       ops.push({
@@ -196,7 +199,7 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     if (p?.path) {
       const path = p.path;
       ops.push({ op: "fly", to: [path[0][0], path[0][1], alt], speed: 5, label: "도주 차량이 도는 길 모퉁이 위로" });
-      ops.push({ op: "camera", pitch: 80, zoom: 2, thermal: th });
+      ops.push({ op: "camera", pitch: 80, zoom: zoomFor(alt), thermal: th });
       ops.push({ op: "hover", s: 4, label: "지나가는 차를 찾음" });
       path.slice(1).forEach((c, i) =>
         ops.push({
@@ -234,7 +237,9 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     });
     return best;
   });
-  map.waypoints.forEach((w, i) => {
+  // 선회·추적 회차는 그 기술만 보여 준다(순찰 경로점은 다른 회차에서)
+  const patrol = o.orbit || o.chase ? [] : map.waypoints;
+  patrol.forEach((w, i) => {
     ops.push({ op: "fly", to: w, speed: 5, label: `순찰 경로점 ${i + 1}` });
     if (!o.observe) return;
     map.pois.forEach((p, k) => {
@@ -246,6 +251,8 @@ export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
     map.pois.forEach((p) => {
       if ((p.t_start ?? 0) && !p.path) visit(p, last, "순찰 중에 새로 일어난 상황을 확인하러");
     });
+  // 귀환: 제자리에서 시가지 건물보다 높이 올라간 뒤 곧장 출발점 상공으로
+  ops.push({ op: "alt", z: alt, label: "귀환 고도(가장 높은 건물 + 10m)" });
   ops.push({ op: "fly", to: [map.start[0], map.start[1], alt], speed: 5, label: "출발점 상공으로 귀환" });
   ops.push({ op: "land", label: "출발점에 착륙", z: floor });
   return ops;

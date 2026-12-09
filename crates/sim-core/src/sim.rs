@@ -116,6 +116,10 @@ impl Sim {
     /// 시가지 귀환 고도 하한: 지금 자리에서 홈까지 가는 길(양옆 15m) 위 가장 높은 건물·홈 옥상보다 10m 위
     pub fn rth_floor_m(&self) -> f64 {
         let Some(home) = self.home else { return 0.0 };
+        // 시가지(건물 상자)가 없으면 지형 높이와 상관없이 기본 귀환 고도
+        if self.boxes.is_empty() {
+            return 0.0;
+        }
         let p = glam::DVec2::new(self.state.position.x, self.state.position.y);
         let seg = home - p;
         let l2 = seg.length_squared().max(1e-9);

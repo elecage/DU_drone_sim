@@ -295,6 +295,8 @@ export class Traffic {
           let kind = pickKind();
           if (link.lanes < 2 && kind === "bus") kind = "sedan";
           const dim = CAR_DIM[kind];
+          // 차 앞(버스·트럭은 길다)이 정지선을 넘지 않게
+          if (s + dim.L / 2 > link.sStop - 1) continue;
           const p = this.lanePos(link, lane, s);
           if (this.blockedAt(p, dim.L / 2 + 2, 0)) continue;
           const car: Car = {
@@ -379,7 +381,8 @@ export class Traffic {
     if (turn === "S") for (let k = 0; k <= N; k++) pts.push(add(p0, mul(sub(p1, p0), k / N)));
     else {
       // 3차 베지어: 들어온 방향으로 나아가다 나갈 방향으로 돈다(유턴은 교차로 안쪽까지 나가서 돈다)
-      const reach = turn === "U" ? from.len - from.sStop - 2 : dist * 0.55;
+      // 좌회전은 덜 부풀린다: 마주 오는 좌회전 차(동시 좌회전 신호)와 교차로 가운데에서 겹치지 않게
+      const reach = turn === "U" ? from.len - from.sStop - 2 : dist * (turn === "L" ? 0.3 : 0.55);
       const c1 = add(p0, mul(from.d, reach));
       const c2 = sub(p1, mul(to.d, turn === "U" ? reach + (from.len - from.sStop - to.sIn) : reach));
       for (let k = 0; k <= N; k++) {
@@ -433,7 +436,7 @@ export class Traffic {
     this.markDead();
     for (const car of this.cars) {
       if (this.blockedAt([car.x, car.y], car.half * 0.8)) {
-        this.respawn(car);
+        for (let k = 0; k < 4 && !this.respawn(car); k++);
         this.place(car);
       } else if (!car.move && car.next && (this.moveBlocked(car.next) || this.dead.has(car.next.to)))
         car.next = this.chooseMove(car);
@@ -451,13 +454,19 @@ export class Traffic {
       for (let lane = 0; lane < l.lanes && all; lane++) if (!laneBlocked(l, lane)) all = false;
       if (all) this.dead.add(l);
     }
-    // 끝 교차로에서 (유턴 말고) 갈 수 있는 움직임이 하나도 없는 길
-    for (const l of this.links) {
-      if (l.jb < 0 || this.dead.has(l)) continue;
-      let any = false;
-      for (let lane = 0; lane < l.lanes && !any; lane++)
-        for (const m of this.movesAt(l, lane)) if (!this.moveBlocked(m) && !this.dead.has(m.to)) any = true;
-      if (!any) this.dead.add(l);
+    // 끝 교차로에서 (유턴 말고) 갈 수 있는 움직임이 하나도 없는 길(새로 막힌 길이 없을 때까지)
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const l of this.links) {
+        if (l.jb < 0 || this.dead.has(l)) continue;
+        let any = false;
+        for (let lane = 0; lane < l.lanes && !any; lane++)
+          for (const m of this.movesAt(l, lane)) if (!this.moveBlocked(m) && !this.dead.has(m.to)) any = true;
+        if (!any) {
+          this.dead.add(l);
+          changed = true;
+        }
+      }
     }
   }
 
@@ -504,6 +513,9 @@ export class Traffic {
       let os: number | null = null;
       if (!o.move && o.link === link && (o.lane === lane || (o.shift < 1 && o.fromLane === lane))) os = o.s;
       else if (o.move && o.move.to === link && o.move.outLane === lane) os = o.move.outS - (o.move.len - o.s);
+      // 정지선을 막 넘어 교차로로 들어간 앞차(같은 차로에서 나감)
+      else if (o.move && o.move.from === link && o.move.inLane === lane && o.move.outS === o.move.to.sIn)
+        os = link.sStop + o.s;
       if (os === null || os <= s) continue;
       best = Math.min(best, os - o.half - (s + car.half));
     }
@@ -594,11 +606,12 @@ export class Traffic {
     }
     room = Math.min(room, this.obstacleAhead(car, link, car.lane, car.s));
     // 정지선: 신호가 막거나, 나갈 차로가 막혀 있으면(꼬리물기 금지) 차 앞이 정지선을 넘지 않게 멈춘다
+    let hold = false;
     if (link.jb >= 0) {
       const m = car.next;
       const toStop = link.sStop - (car.s + car.half);
       const brake = (car.v * car.v) / (2 * 3.5);
-      let hold = !m;
+      hold = !m;
       if (m && !mayGo(m, t)) {
         // 비보호 좌회전은 정지선에서 멈췄다가 마주 오는 차가 없을 때만
         const unprot = mayGoUnprotected(m, t) && toStop < 1.5 && this.oppClear(m);
@@ -661,7 +674,7 @@ export class Traffic {
       }
     }
     // 정지선을 지나면 교차로로(시가지 끝이면 다시 들어온다)
-    if (car.s + car.half >= link.sStop && link.jb >= 0 && car.next) {
+    if (car.s + car.half >= link.sStop && link.jb >= 0 && car.next && !hold) {
       car.move = car.next;
       car.s = 0;
       car.shift = 1;
@@ -715,7 +728,13 @@ export class Traffic {
     // 같은 움직임 앞차
     let room = Infinity;
     for (const o of this.cars)
-      if (o !== car && o.move === m && o.s > car.s) room = Math.min(room, o.s - o.half - car.s - car.half - 2);
+      if (
+        o !== car &&
+        o.move &&
+        o.s > car.s &&
+        (o.move === m || (o.move.from === m.from && o.move.inLane === m.inLane && o.s < 10 && car.s < 10))
+      )
+        room = Math.min(room, o.s - o.half - car.s - car.half - 2);
     // 나갈 차로 끝
     room = Math.min(room, m.len - car.s + this.gapAhead(car, m.to, m.outLane, m.to.sIn - 0.01) - 2);
     const vmax = m.turn === "S" ? vmaxOf(m.to) : m.turn === "L" ? 6 : m.turn === "U" ? 3.5 : 4.5;

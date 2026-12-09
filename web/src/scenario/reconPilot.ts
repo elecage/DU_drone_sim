@@ -21,8 +21,10 @@ export interface ReconPilotInput {
   pos: XYZ;
   heading: number;
   onGround: boolean;
-  /** 자동 비행 중 지금 구간 이름(없으면 null) */
+  /** 자동 비행 중 지금 구간 이름(없으면 null)과 구간 목록(새 다리가 들어왔는지 알아보는 데만 쓴다) */
   seg: string | null;
+  segs: unknown;
+  crashed: boolean;
   stats: ReconStats | null;
   /** 열려 있는 보고 카드(상황 번호) */
   card: number | null;
@@ -62,9 +64,10 @@ type State =
 
 export class ReconPilot {
   private st: State = { k: "takeoff" };
-  /** 대기 구간에 들어선 적이 있는 다리(새 다리를 보낸 뒤 대기 구간이 다시 올 때까지 기다린다) */
+  /** 다리를 보냈는지, 보낸 시각, 보낼 때 화면에 있던 구간 목록(앞 다리의 대기 구간을 새 다리의 끝으로 보지 않게) */
   private sent = false;
   private sentAt = 0;
+  private oldSegs: unknown = null;
   /** 보고했지만 알아볼 수 없다고 나온 상황(같은 자리에서 다시 시도하지 않게) */
   private skip = new Set<number>();
   private floor: number;
@@ -85,6 +88,29 @@ export class ReconPilot {
     return this.st.k;
   }
 
+  /** 한 번이라도 자동 비행을 보냈는지(그 뒤에 데모가 꺼지면 데모가 끝난 것) */
+  get flying() {
+    return this.sent;
+  }
+
+  /** a → b 직선 위(양옆 15m) 가장 높은 옥상 + 10m: 건물 사이 대각선으로 날 때 부딪히지 않는 높이 */
+  private safeAlt(a: [number, number], b: [number, number]) {
+    const [ax, ay] = a;
+    const dx = b[0] - ax;
+    const dy = b[1] - ay;
+    const l2 = Math.max(1e-9, dx * dx + dy * dy);
+    let top = 0;
+    for (const [cx, cy, w, d, h] of this.map.buildings) {
+      const u = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2));
+      const qx = ax + dx * u;
+      const qy = ay + dy * u;
+      const ex = Math.max(0, Math.abs(qx - cx) - w / 2);
+      const ey = Math.max(0, Math.abs(qy - cy) - d / 2);
+      if (Math.hypot(ex, ey) < 15) top = Math.max(top, h);
+    }
+    return top > 0 ? Math.ceil(top + 10) : 0;
+  }
+
   /** 식별 거리(m): 줌만큼 늘고, 야간에 열화상이 아니면 반 */
   private range(zoom: number) {
     return this.map.detect_range_m * zoom * (this.o.night && !this.o.thermal ? 0.5 : 1);
@@ -95,11 +121,12 @@ export class ReconPilot {
     this.io.fly([{ op: "start", xy: [x, y], z: inp.onGround ? this.floor : z, heading: inp.heading }, ...ops]);
     this.sent = true;
     this.sentAt = inp.now;
+    this.oldSegs = inp.segs;
   }
 
   /** 보낸 다리의 끝(대기 구간)에 왔는지. 새 다리를 보낸 직후 앞 다리의 대기 구간을 끝으로 보지 않게 잠깐 기다린다 */
   private legDone(inp: ReconPilotInput) {
-    return this.sent && inp.now - this.sentAt > 0.8 && inp.seg === RECON_PILOT_WAIT;
+    return this.sent && inp.segs !== this.oldSegs && inp.now - this.sentAt > 0.5 && inp.seg === RECON_PILOT_WAIT;
   }
 
   private wait(): Op {
@@ -125,9 +152,19 @@ export class ReconPilot {
     this.st = { k: "leg", i };
     this.legIdx = i;
     this.io.caption(`순찰 경로점 ${i + 1}/${this.wps.length}로 — 가는 길에도 아래를 살핍니다`);
+    // 가는 길 위 건물보다 높이 날고(필요하면 먼저 제자리 상승), 경로점 위에서 관찰 높이로 내려간다
+    const [x, y, z] = inp.pos;
+    const cruise = Math.max(w[2], this.safeAlt([x, y], [w[0], w[1]]));
     this.send(inp, [
       { op: "camera", pitch: 35, zoom: 2, thermal: this.o.thermal },
-      { op: "fly", to: w, speed: 5, label: `순찰 경로점 ${i + 1}(교차로 상공 관찰 지점)으로` },
+      ...(cruise > z + 0.5 ? [{ op: "alt", z: cruise, label: "가는 길의 건물보다 높이 상승" }] : []),
+      {
+        op: "fly",
+        to: [w[0], w[1], Math.max(cruise, Math.min(z, cruise + 15))],
+        speed: 5,
+        label: `순찰 경로점 ${i + 1}(교차로 상공 관찰 지점)으로`,
+      },
+      { op: "alt", z: w[2], label: `관찰 높이 ${w[2]}m(둘레 옥상보다 8m 위)` },
       ...(this.o.observe ? this.scan(w[2]) : [{ op: "hover", s: 1, label: "경로점 통과" }]),
       this.wait(),
     ]);
@@ -137,8 +174,8 @@ export class ReconPilot {
     this.st = { k: "return" };
     this.legIdx = -1;
     const [x, y] = this.map.start;
-    // 귀환은 지금 높이 그대로(경로점 높이는 둘레 옥상보다 높다), 옥상 위 15m보다는 높게
-    const alt = Math.max(inp.pos[2], this.floor + 15);
+    // 귀환 높이: 지금 높이, 옥상 위 15m, 돌아가는 길 위 건물 + 10m 중 가장 높게
+    const alt = Math.max(inp.pos[2], this.floor + 15, this.safeAlt([inp.pos[0], inp.pos[1]], [x, y]));
     this.io.caption(why, true);
     this.send(inp, [
       { op: "camera", pitch: 0, zoom: 1, thermal: this.o.thermal },
@@ -190,6 +227,14 @@ export class ReconPilot {
   tick(inp: ReconPilotInput) {
     const s = this.st;
     const stats = inp.stats;
+    if (inp.crashed && s.k !== "done") {
+      this.st = { k: "done" };
+      this.io.finish("기체가 부딪혀 데모를 멈춥니다");
+      return;
+    }
+    // 배터리가 귀환 기준에 가까우면(관찰·조준 중이어도) 돌아간다
+    if ((s.k === "leg" || s.k === "aim") && stats && stats.battery_pct < this.map.reserve_pct + 8)
+      return this.startReturn(inp, "배터리가 귀환 기준에 가까워 순찰을 멈추고 돌아갑니다");
     switch (s.k) {
       case "takeoff":
         if (!this.sent) {
@@ -206,8 +251,6 @@ export class ReconPilot {
       case "leg": {
         const k = this.newlySeen(inp);
         if (k !== null) return this.aim(inp, k, 0);
-        if (stats && stats.battery_pct < this.map.reserve_pct + 8)
-          return this.startReturn(inp, "배터리가 귀환 기준에 가까워 순찰을 멈추고 돌아갑니다");
         if (this.legDone(inp)) {
           if (s.i + 1 < this.wps.length) this.startLeg(inp, s.i + 1);
           else this.startReturn(inp, "순찰 경로점을 모두 돌았습니다 — 출발점으로 귀환");
@@ -235,8 +278,8 @@ export class ReconPilot {
         const answers = stats.pois[s.poi]?.answers ?? [];
         const q = answers.findIndex((a) => a == null);
         if (q < 0) {
-          // 모두 답함: 카드가 닫히면 순찰을 이어 간다
-          if (inp.card === null) return this.resume(inp);
+          // 모두 답함: 이 상황의 카드가 닫히면(다른 카드를 열어 두었어도) 순찰을 이어 간다
+          if (inp.card !== s.poi) return this.resume(inp);
           return;
         }
         const qs = poiQuestions(this.map.pois[s.poi]);
