@@ -113,8 +113,7 @@
       "demo": [
         {
           "op": "inspect_demo",
-          "count": 0,
-          "standoff": 2.5
+          "count": 0
         }
       ],
       "steps": [
@@ -438,8 +437,7 @@
       "demo": [
         {
           "op": "inspect_demo",
-          "count": 2,
-          "standoff": 3.0
+          "count": 2
         }
       ],
       "steps": [
@@ -512,9 +510,9 @@
           }
         },
         {
-          "say": "보고 문항에 답하세요.",
+          "say": "보고 문항에 답하세요(10개 이상 정답).",
           "check": {
-            "insp_correct_min": 13
+            "insp_correct_min": 10
           }
         },
         {
@@ -531,7 +529,7 @@
           }
         }
       ],
-      "pass": "결함 6곳, 문항 13개 이상, 1.5m 안 1초 넘지 않게, 출발점 착륙"
+      "pass": "결함 6곳, 문항 10개 이상, 1.5m 안 1초 넘지 않게, 출발점 착륙"
     }
   ]
 }

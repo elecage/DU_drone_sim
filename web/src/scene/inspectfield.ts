@@ -252,8 +252,13 @@ export class InspectField {
   }
 
   /** 찾은 결함에 초록 고리(조종 화면에만) */
+  private foundKey = "";
   setFound(defects: InspectDefect[], found: boolean[]) {
-    for (const m of this.found) m.dispose();
+    // 찾은 목록이 바뀔 때만 다시 그린다(0.3초마다 오는 결과마다 만들지 않게)
+    const key = defects.map((d, k) => `${d.id}:${found[k] ? 1 : 0}`).join(",");
+    if (key === this.foundKey) return;
+    this.foundKey = key;
+    for (const m of this.found) m.dispose(false, true);
     this.found = [];
     defects.forEach((d, k) => {
       if (!found[k]) return;

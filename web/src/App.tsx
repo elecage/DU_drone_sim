@@ -2331,7 +2331,8 @@ export default function App() {
               auto: { ...autoInfo, swaps: batterySwaps },
             }
           : undefined,
-        camera: searchMode || reconMode ? { pitch: gimbal.pitch, zoom: gimbal.zoom, thermal } : undefined,
+        camera:
+          searchMode || reconMode || inspectMode ? { pitch: gimbal.pitch, zoom: gimbal.zoom, thermal } : undefined,
         search: searchHud
           ? {
               coverage: searchHud[SEARCH.coverage],
@@ -4519,6 +4520,8 @@ export default function App() {
     sceneRef.current?.exitInspect();
     sceneRef.current?.overlay?.clearTrails();
     inspectModeRef.current = false;
+    // 위로 든 짐벌(점검 전용)을 다른 과정으로 넘기지 않는다
+    setGimbal({ pitch: 45, zoom: 1 });
     setScenario("exam1");
     setInspectStats(null);
     setInspectCard(null);
@@ -5506,7 +5509,15 @@ export default function App() {
                 <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
                   🔄 새 점검
                 </button>
-                <button className="attn" onClick={() => simRef.current?.inspectReport()} title="F 키">
+                <button
+                  className="attn"
+                  onClick={() => {
+                    if (missionRef.current)
+                      toastRef.current("점검이 끝났습니다 — 🔄 새 점검이나 출발점으로 리셋", "warn");
+                    else simRef.current?.inspectReport();
+                  }}
+                  title="F 키"
+                >
                   📍 결함 보고
                 </button>
                 <button

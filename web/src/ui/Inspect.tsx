@@ -61,6 +61,10 @@ export function InspectCard({
   const q = d ? d.answers.findIndex((a) => a == null) : -1;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // 키를 누르고 있음·Ctrl/Alt 조합·입력칸은 답으로 치지 않는다
+      const el = e.target as HTMLElement | null;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
       if (n >= 0 && q >= 0 && n < (qs[q]?.options.length ?? 0)) {
         e.preventDefault();

@@ -128,8 +128,16 @@ export class InspectPilot {
     ops.push({ op: "yaw", deg: l.heading, label: "기수를 점검 면 쪽으로" });
     ops.push({ op: "hover", s: 1, label: "정지 — 면을 확인" });
     if (this.o.count <= 0) {
-      // 이격 거리 회차: 면 앞에서 10초 정지
+      // 이격 거리 회차: 면 쪽으로 1m 더 다가가(약 2.5m) 회차 높이에서 10초 정지
       this.st = { k: "hold" };
+      const h = (l.heading * Math.PI) / 180;
+      ops.push({
+        op: "fly",
+        to: [from[0] + Math.sin(h), from[1] + Math.cos(h), Math.max(from[2], 10)],
+        speed: 0.8,
+        label: "면 쪽으로 천천히 다가감(2.5m)",
+        face: false,
+      });
       ops.push({ op: "hover", s: 10, label: "외벽 앞 이격 거리를 지키며 10초 정지" });
     } else ops.push({ op: "fly", to: l.to, speed: l.speed, label: `${l.name} 훑기`, face: false });
     ops.push(this.wait());
@@ -141,6 +149,26 @@ export class InspectPilot {
     this.io.caption(why, true);
     let [x, y, z] = inp.pos;
     const ops: Op[] = [{ op: "camera", pitch: 30, zoom: 1, thermal: false }];
+    // 나가는 길의 첫 지점까지 곧장 가면 구조물에 닿으면(교량 북쪽 거더·교각 뒤) 먼저 내려가고 옆으로 비켜 간다
+    const first = this.exit[0];
+    if (first) {
+      const fz = first[2] === "z" ? z : (first[2] as number);
+      if (fz < z - 0.3) {
+        ops.push({ op: "alt", z: fz, label: "구조물 아래 높이로 내려감" });
+        z = fz;
+      }
+      const fy = first[1] as number;
+      const clear = (px: number) => this.segmentClear([px, y, z], [px, fy, z]);
+      if (first[0] === "x" && !clear(x)) {
+        const nx = [4, -4, 8, -8, 12, -12]
+          .map((d) => x + d)
+          .find((px) => clear(px) && this.segmentClear([x, y, z], [px, y, z]));
+        if (nx !== undefined) {
+          ops.push({ op: "fly", to: [nx, y, z], speed: 2, label: "구조물을 비켜 옆으로" });
+          x = nx;
+        }
+      }
+    }
     for (const p of this.exit) {
       x = p[0] === "x" ? x : (p[0] as number);
       y = p[1] as number;
@@ -158,9 +186,26 @@ export class InspectPilot {
     this.send(inp, ops);
   }
 
+  /** 두 점 사이가 구조물과 1.6m 넘게 떨어져 있는지 */
+  private segmentClear(a: XYZ, b: XYZ) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.25));
+    for (let k = 0; k <= n; k++) {
+      const p = a.map((v, i) => v + ((b[i] - v) * k) / n);
+      for (const [cx, cy, w, d, z0, z1] of this.map.structures) {
+        const dx = Math.max(0, Math.abs(p[0] - cx) - w / 2);
+        const dy = Math.max(0, Math.abs(p[1] - cy) - d / 2);
+        const dz = Math.max(0, z0 - p[2], p[2] - z1);
+        if (Math.hypot(dx, dy, dz) < 1.6) return false;
+      }
+    }
+    return true;
+  }
+
   private newlySeen(inp: InspectPilotInput): number | null {
     const st = inp.stats;
     if (!st || this.o.count <= 0) return null;
+    // 줄을 훑는 동안만(돌아가는 길·시작점으로 가는 중에는 보고하러 가지 않는다 — 우회로를 건너뛰지 않게)
+    if (!inp.seg?.endsWith("훑기")) return null;
     for (const k of st.visible ?? []) if (!st.defects[k]?.found && !this.skip.has(k)) return k;
     return null;
   }
