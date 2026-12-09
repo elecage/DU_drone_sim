@@ -60,6 +60,8 @@ pub struct Sim {
     pub wind_here: DVec3,
     /// 조립 기체의 전기 계통(전류·발열)
     pub elec: crate::electrical::ElecState,
+    /// 조립 실수가 남긴 결함
+    pub faults: crate::buildfaults::FaultRun,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -72,6 +74,7 @@ pub const DEFAULT_RTH_ALT_M: f64 = 6.0;
 impl Sim {
     /// `start_xy`: 시작 지점(m, ENU), `heading_rad`: 기수 방위(0 = 전방 E지점 방향)
     pub fn new(airframe: AirframeConfig, start_xy: [f64; 2], heading_rad: f64) -> Self {
+        let faults = airframe.faults.clone();
         let pos = DVec3::new(start_xy[0], start_xy[1], airframe.skid_height_m);
         let state = BodyState::at_rest(pos, heading_rad);
         let mut controller = Controller::default();
@@ -104,6 +107,7 @@ impl Sim {
             wind_zone: crate::structwind::WindZone::None,
             wind_here: DVec3::ZERO,
             elec: Default::default(),
+            faults: crate::buildfaults::FaultRun::new(faults),
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -186,7 +190,18 @@ impl Sim {
         if !self.state.on_ground || self.controller.armed == on || (on && self.state.crashed) {
             return false;
         }
+        // 조립 실수: 극성 반대·수신기 신호 없음이면 시동이 걸리지 않는다
+        if on && self.faults.arm_block().is_some() {
+            return false;
+        }
         self.controller.set_armed(on);
+        if on {
+            let t = self.tick as f64 * DT;
+            self.faults.on_arm(&mut self.state, &mut self.damage, t);
+            for i in 0..self.layout.len() {
+                self.state.rotor_eff[i] = self.faults.rotor_eff(i);
+            }
+        }
         true
     }
 
@@ -284,6 +299,18 @@ impl Sim {
             self.controller.set_armed(false);
             self.rth = None;
             out.w_cmd = [0.0; crate::physics::MAX_MOTORS];
+        }
+        if !self.faults.is_empty() {
+            let n = self.layout.len();
+            let t = self.tick as f64 * DT;
+            self.faults.apply(
+                &mut out.w_cmd[..n],
+                &mut self.state,
+                &mut self.damage,
+                self.controller.armed,
+                t,
+                DT,
+            );
         }
         let (gx, gy) = (self.state.position.x, self.state.position.y);
         let t_now = self.terrain_time();

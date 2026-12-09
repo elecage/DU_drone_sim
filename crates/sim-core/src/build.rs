@@ -1132,4 +1132,68 @@ mod tests {
         // 탄 변속기의 모터는 멈춘 채(쿼드는 로터 하나를 잃으면 버티지 못한다)
         assert!(s.state.prop_health[..4].iter().any(|h| *h < 0.5));
     }
+
+    /// 조립 실수가 시험 비행에서 드러난다: 수신기 배선 → 시동 불가, 비행제어기 방향·프롭 방향·합선 → 이륙 순간 뒤집힘,
+    /// 결함이 없으면 제자리 비행
+    #[test]
+    fn assembly_faults_show_up_in_the_test_flight() {
+        use crate::buildfaults::Fault;
+        use crate::input::{FlightMode, Sticks};
+        use crate::sim::Sim;
+        let base = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-holybro-x500-v2"),
+                ("motor", "motor-tmotor-air2216-ii-kv920"),
+                ("propeller", "prop-tmotor-t1045"),
+                ("esc", "esc-tmotor-air-40a"),
+                ("fc", "fc-holybro-pixhawk-6c"),
+                ("battery", "batt-tattu-5200-4s-35c"),
+                ("bec", "pm-holybro-pm02-v3"),
+            ]),
+            &tpl("mid"),
+        )
+        .airframe
+        .unwrap();
+        // 이륙해 5초 머문 뒤: (시동 걸림, 추락했나, 최대 기울기°)
+        let fly = |faults: Vec<Fault>| {
+            let mut af = base.clone();
+            af.faults = faults;
+            let mut s = Sim::new(af, [0.0, 0.0], 0.0);
+            s.mode = FlightMode::Atti;
+            if !s.arm(true) {
+                return (false, false, 0.0);
+            }
+            s.set_sticks(Sticks {
+                throttle: 0.5,
+                ..Default::default()
+            });
+            let mut tilt: f64 = 0.0;
+            for _ in 0..2500 {
+                s.step();
+                tilt = tilt.max(s.state.tilt_rad().to_degrees());
+            }
+            s.set_sticks(Sticks::default());
+            for _ in 0..5000 {
+                s.step();
+                tilt = tilt.max(s.state.tilt_rad().to_degrees());
+            }
+            (true, s.state.crashed, tilt)
+        };
+        let ok = fly(vec![]);
+        assert!(ok.0 && !ok.1 && ok.2 < 15.0, "결함 없으면 안정 {ok:?}");
+        assert!(
+            !fly(vec![Fault::RxSwap {}]).0,
+            "수신기 신호 없으면 시동 불가"
+        );
+        assert!(!fly(vec![Fault::Polarity {}]).0, "극성 반대면 시동 불가");
+        for f in [
+            Fault::FcYaw { deg: 90.0 },
+            Fault::PropWrong { motor: 0 },
+            Fault::Bridge { motor: 2 },
+        ] {
+            let r = fly(vec![f.clone()]);
+            assert!(r.0 && (r.1 || r.2 > 60.0), "{f:?}: 뒤집혀야 {r:?}");
+        }
+    }
 }

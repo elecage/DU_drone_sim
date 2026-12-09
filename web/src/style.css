@@ -2835,3 +2835,17 @@ button.mini {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+
+/* ── 비행제어기 설정 ── */
+.setup-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  max-width: 640px;
+}
+.setup-chart {
+  width: 100%;
+  max-width: 420px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+}

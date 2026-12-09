@@ -184,7 +184,9 @@ export type ToWorker =
   /** 저장된 비행 기록을 다시 분석(리플레이용) */
   | { type: "analyze"; id: number; data: Float32Array; variant?: import("./variant").ExamVariant }
   /** 드론 조립: 부품 조합을 따진다(결과 JSON은 sim-core build.rs Assessment) */
-  | { type: "assessBuild"; id: number; catalog: string; spec: string; template: string };
+  | { type: "assessBuild"; id: number; catalog: string; spec: string; template: string }
+  /** PID 조정: 롤 스텝 응답(결과 JSON은 sim-core tuning.rs StepResponse) */
+  | { type: "pidStep"; id: number; airframe: string };
 
 export type FromWorker =
   | {

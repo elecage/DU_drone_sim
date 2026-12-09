@@ -43,7 +43,9 @@ export type Fault =
   | { kind: "polarity" }
   | { kind: "fc_yaw"; deg: number }
   | { kind: "rx_swap" }
-  | { kind: "prop_wrong"; motor: number };
+  | { kind: "prop_wrong"; motor: number }
+  /** 모터선 순서로 정해진 회전 방향이 반대(실수 아님 — 설정의 모터 시험에서 역회전으로 바꾼다) */
+  | { kind: "motor_dir"; motor: number };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -56,6 +58,7 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   fc_yaw: "비행제어기 화살표가 앞을 보지 않습니다 — 설정에서 보정하지 않으면 이륙하자마자 뒤집힙니다",
   rx_swap: "수신기 TX·RX를 엇갈리지 않고 같은 것끼리 이었습니다 — 조종 신호가 들어가지 않습니다",
   prop_wrong: "모터 회전 방향과 다른 프롭을 달았습니다 — 그 로터가 힘을 못 내 이륙 순간 뒤집힙니다",
+  motor_dir: "모터가 거꾸로 돕니다 — 설정의 모터 시험에서 확인하고 역회전으로 바꾸세요",
 };
 
 export interface BoltSpec {
@@ -270,4 +273,16 @@ export function judgeSolder(
 /** 프롭 방향: 시뮬레이터와 같은 배치(앞오른쪽 1번부터 시계 방향, 1번이 시계 회전) */
 export function motorSpinsCw(i: number) {
   return i % 2 === 0;
+}
+
+/** 납땜한 모터선 순서로 정해지는 회전 방향(기체마다 다르게, 약 40%는 반대): 설정의 모터 시험에서 바로잡는다 */
+export function wiredDirections(id: string, rotors: number): Fault[] {
+  let h = 2166136261;
+  for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const out: Fault[] = [];
+  for (let i = 0; i < rotors; i++) {
+    h = Math.imul(h ^ (i + 1), 16777619);
+    if ((h >>> 0) % 10 < 4) out.push({ kind: "motor_dir", motor: i });
+  }
+  return out;
 }

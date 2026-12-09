@@ -1,0 +1,208 @@
+//! 조립 작업대에서 남긴 결함(조립 실수)이 비행에 주는 영향.
+//! - 비행제어기 방향 틀림(fc_yaw): 제어기가 생각하는 모터 자리와 실제 모터가 어긋나 이륙하자마자 뒤집힌다
+//! - 프롭 방향 틀림·모터 역회전: 그 로터가 힘을 거의 못 낸다 → 이륙 순간 뒤집힘
+//! - 냉납: 진동에 접촉이 끊겼다 붙었다 → 모터가 순간순간 멈춘다
+//! - 브릿지(합선)·패드 들뜸: 전원을 넣으면(시동) 그 채널 변속기가 탐 / 처음부터 죽은 채널
+//! - 극성 반대·수신기 TX/RX: 시동이 걸리지 않는다(탔거나 조종 신호 없음)
+//! - 긴 모터 나사: 권선에 닿아 비행 중 모터가 탐
+//! - 볼트 풀림·나사산 뭉개짐: 진동(자세 흔들림)이 커진다
+
+use serde::{Deserialize, Serialize};
+
+use crate::damage::{Damage, ObstacleKind};
+use crate::physics::{BodyState, MAX_MOTORS};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Fault {
+    LooseBolt {
+        #[serde(default)]
+        motor: Option<usize>,
+    },
+    Stripped {},
+    LongScrew {
+        motor: usize,
+    },
+    ColdJoint {
+        motor: usize,
+    },
+    Bridge {
+        motor: usize,
+    },
+    PadLift {
+        motor: usize,
+    },
+    Polarity {},
+    FcYaw {
+        deg: f64,
+    },
+    RxSwap {},
+    PropWrong {
+        motor: usize,
+    },
+    MotorDir {
+        motor: usize,
+    },
+}
+
+/// 비행 중 결함 상태
+#[derive(Debug, Clone, Default)]
+pub struct FaultRun {
+    faults: Vec<Fault>,
+    /// 냉납 모터: 다음 끊김까지·끊긴 채 남은 시간(s)
+    cold_next: [f64; MAX_MOTORS],
+    cold_left: [f64; MAX_MOTORS],
+    /// 긴 나사 모터: 돌아간 시간(s)
+    screw_s: [f64; MAX_MOTORS],
+    rng: u64,
+    noise: [f64; 3],
+}
+
+impl FaultRun {
+    pub fn new(faults: Vec<Fault>) -> Self {
+        let mut r = Self {
+            faults,
+            rng: 0x9E37_79B9_7F4A_7C15,
+            ..Default::default()
+        };
+        for i in 0..MAX_MOTORS {
+            r.cold_next[i] = 4.0 + 3.0 * i as f64;
+        }
+        r
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.faults.is_empty()
+    }
+
+    /// 시동이 걸리지 않는 까닭(없으면 None)
+    pub fn arm_block(&self) -> Option<&'static str> {
+        if self.faults.iter().any(|f| matches!(f, Fault::Polarity {})) {
+            return Some("배터리를 꽂는 순간 연기 — 극성이 반대라 변속기·비행제어기가 탔습니다");
+        }
+        if self.faults.iter().any(|f| matches!(f, Fault::RxSwap {})) {
+            return Some(
+                "수신기 신호가 없습니다 — TX·RX를 같은 것끼리 이어 조종 신호가 들어가지 않습니다",
+            );
+        }
+        None
+    }
+
+    /// 비행제어기 방향이 틀린 만큼 모터 번호가 밀린다(제어기가 보는 모터 i = 실제 모터 i + k)
+    pub fn motor_shift(&self, n: usize) -> usize {
+        self.faults
+            .iter()
+            .find_map(|f| match f {
+                Fault::FcYaw { deg } => {
+                    Some(((deg.rem_euclid(360.0) / (360.0 / n as f64)).round() as usize) % n)
+                }
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
+    /// 로터마다 낼 수 있는 힘의 비율(프롭 방향·모터 역회전이면 거의 못 냄)
+    pub fn rotor_eff(&self, i: usize) -> f64 {
+        if self.faults.iter().any(
+            |f| matches!(f, Fault::PropWrong { motor } | Fault::MotorDir { motor } if *motor == i),
+        ) {
+            0.15
+        } else {
+            1.0
+        }
+    }
+
+    /// 시동을 거는 순간: 합선 채널은 변속기가 타고, 들뜬 패드 채널은 처음부터 죽어 있다
+    pub fn on_arm(&self, s: &mut BodyState, damage: &mut Damage, t: f64) {
+        for f in &self.faults {
+            if let Fault::Bridge { motor } | Fault::PadLift { motor } = f {
+                damage.motor_stop(s, t, *motor, ObstacleKind::Esc);
+            }
+        }
+    }
+
+    fn rand(&mut self) -> f64 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// 모터 명령을 결함대로 바꾸고(밀림·냉납 끊김), 진동을 더하고, 긴 나사 모터를 태운다
+    pub fn apply(
+        &mut self,
+        w_cmd: &mut [f64],
+        s: &mut BodyState,
+        damage: &mut Damage,
+        armed: bool,
+        t: f64,
+        dt: f64,
+    ) {
+        let n = w_cmd.len();
+        let k = self.motor_shift(n);
+        if k != 0 {
+            let src: Vec<f64> = w_cmd.to_vec();
+            for j in 0..n {
+                w_cmd[j] = src[(j + k) % n];
+            }
+        }
+        if !armed {
+            return;
+        }
+        let faults = self.faults.clone();
+        let mut loose: f64 = 0.0;
+        for f in &faults {
+            match *f {
+                Fault::ColdJoint { motor } if motor < n => {
+                    if self.cold_left[motor] > 0.0 {
+                        self.cold_left[motor] -= dt;
+                        w_cmd[motor] = 0.0;
+                    } else {
+                        self.cold_next[motor] -= dt;
+                        if self.cold_next[motor] <= 0.0 {
+                            self.cold_left[motor] = 0.15 + 0.35 * self.rand();
+                            self.cold_next[motor] = 3.0 + 12.0 * self.rand();
+                        }
+                    }
+                }
+                Fault::LongScrew { motor } if motor < n => {
+                    if s.motor_w[motor] > 50.0 {
+                        self.screw_s[motor] += dt;
+                    }
+                    if self.screw_s[motor] > 25.0 {
+                        damage.motor_stop(s, t, motor, ObstacleKind::MotorBurn);
+                    }
+                }
+                Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
+                _ => {}
+            }
+        }
+        if loose > 0.0 && !s.on_ground {
+            // 풀린 볼트의 진동: 자세 각속도에 흔들림(저역 통과 잡음), 결함이 많을수록 크다
+            for a in 0..3 {
+                let r = self.rand() * 2.0 - 1.0;
+                self.noise[a] += (r * 6.0 * loose.min(3.0) - self.noise[a]) * (dt / 0.05).min(1.0);
+            }
+            s.angular_velocity.x += self.noise[0] * dt;
+            s.angular_velocity.y += self.noise[1] * dt;
+            s.angular_velocity.z += self.noise[2] * 0.3 * dt;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_web_fault_list() {
+        let v: Vec<Fault> = serde_json::from_str(
+            r#"[{"kind":"loose_bolt","where":"프레임 조립"},{"kind":"cold_joint","motor":2},{"kind":"fc_yaw","deg":90},{"kind":"rx_swap"}]"#,
+        )
+        .unwrap();
+        assert_eq!(v.len(), 4);
+        let r = FaultRun::new(v);
+        assert_eq!(r.motor_shift(4), 1);
+        assert!(r.arm_block().is_some());
+    }
+}

@@ -28,6 +28,9 @@ pub struct AirframeConfig {
     /// 전기 계통(드론 조립 기체): 있으면 변속기·모터 과열, 배터리 전압 강하를 따진다
     #[serde(default)]
     pub electrical: Option<Electrical>,
+    /// 조립 작업대에서 남긴 결함(조립 실수): 시험 비행에서 드러난다
+    #[serde(default)]
+    pub faults: Vec<crate::buildfaults::Fault>,
 }
 
 /// 조립 기체의 전기 한계(부품 사양에서). 전류는 모터 하나 기준(A)

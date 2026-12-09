@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Preview } from "./BuildPreview";
 import { Workbench } from "./Workbench";
+import { SetupPanel } from "./SetupPanel";
+import { wiredDirections } from "../build/assembly";
 import {
   CLASS_NAME,
   EXAMPLE,
@@ -28,12 +30,15 @@ const LEVEL_ICON = { error: "⛔", warn: "⚠️", info: "ℹ️" } as const;
 
 export function DroneBuilder({
   assess,
+  pidStep,
   onFly,
   onClose,
   startClass = "mid",
 }: {
   /** sim-core 판정(Worker) */
   assess: (catalog: string, spec: string, template: string) => Promise<string>;
+  /** PID 조정: 롤 스텝 응답(Worker) */
+  pidStep: (airframe: string) => Promise<string>;
   /** 저장한 기체를 그 급 과정의 기체로(지금 그 과정이면 바로 바꾼다) */
   onFly: (b: SavedBuild) => void;
   onClose: () => void;
@@ -48,6 +53,7 @@ export function DroneBuilder({
   const [active, setActive] = useState(activeBuilds);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [bench, setBench] = useState<SavedBuild | null>(null);
+  const [setup, setSetup] = useState<SavedBuild | null>(null);
   useEffect(() => {
     void loadParts().then(setParts);
   }, []);
@@ -311,6 +317,13 @@ export function DroneBuilder({
                       🔧 조립하기
                     </button>
                     <button
+                      disabled={!b.assembly}
+                      onClick={() => setSetup(b)}
+                      title="조립한 뒤: 보드 방향·수신기·모터 시험·PID"
+                    >
+                      ⚙ 설정·시험
+                    </button>
+                    <button
                       onClick={() => {
                         deleteBuild(b.id);
                         setSaved(listBuilds());
@@ -331,6 +344,18 @@ export function DroneBuilder({
           </div>
         </div>
       </div>
+      {setup && (
+        <SetupPanel
+          build={setup}
+          pidStep={pidStep}
+          onClose={() => setSetup(null)}
+          onSave={(b) => {
+            saveBuild(b);
+            setSaved(listBuilds());
+            setSetup(null);
+          }}
+        />
+      )}
       {bench && (
         <Workbench
           build={bench}
@@ -340,7 +365,17 @@ export function DroneBuilder({
               ...bench,
               assembly: { faults, minutes, at: new Date().toISOString() },
               // 결함은 비행 제원에도 담아 시험 비행에서 드러나게(다음 단계)
-              airframe: { ...bench.airframe, faults },
+              airframe: {
+                ...bench.airframe,
+                faults: [
+                  ...faults,
+                  // 모터선 순서로 정해진 회전 방향(설정의 모터 시험에서 바로잡는다)
+                  ...wiredDirections(
+                    bench.id,
+                    ((bench.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number,
+                  ),
+                ],
+              },
             };
             saveBuild(b);
             setSaved(listBuilds());
