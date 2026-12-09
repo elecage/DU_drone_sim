@@ -115,7 +115,8 @@ export type ToWorker =
   | { type: "sprayLink"; on: boolean; planSpeed: number }
   | { type: "sprayLiquid"; liters: number }
   /** 기체를 바꾼다(FPV 쿼드 ↔ 방제기) */
-  | { type: "airframe"; url: string }
+  /** 기체 바꾸기: 주소(airframes/*.json) 또는 JSON 그대로(조립한 기체) */
+  | { type: "airframe"; url: string; json?: string }
   /** 아크로(레이트) 모드 */
   | { type: "acro"; on: boolean }
   | { type: "altAssist"; on: boolean }
@@ -173,7 +174,9 @@ export type ToWorker =
   | { type: "pause"; paused: boolean }
   | { type: "record"; on: boolean }
   /** 저장된 비행 기록을 다시 분석(리플레이용) */
-  | { type: "analyze"; id: number; data: Float32Array; variant?: import("./variant").ExamVariant };
+  | { type: "analyze"; id: number; data: Float32Array; variant?: import("./variant").ExamVariant }
+  /** 드론 조립: 부품 조합을 따진다(결과 JSON은 sim-core build.rs Assessment) */
+  | { type: "assessBuild"; id: number; catalog: string; spec: string; template: string };
 
 export type FromWorker =
   | {
@@ -216,6 +219,7 @@ export type FromWorker =
   | { type: "searchDrop"; drop: SearchDrop | null }
   /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
   | { type: "reconReport"; result: number }
+  | { type: "buildAssessed"; id: number; json: string }
   | { type: "inspectReport"; result: number }
   | { type: "inspectStats"; stats: InspectStats | null }
   | { type: "searchGrid"; grid: Uint8Array; info: SearchGridInfo; stats: SearchStats }

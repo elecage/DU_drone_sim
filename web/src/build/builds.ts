@@ -1,0 +1,291 @@
+// 드론 조립: 부품 카탈로그(public/parts/catalog.json) 읽기, 고른 부품(BuildSpec), 판정 결과(sim-core build.rs Assessment),
+// 만든 기체 저장(브라우저)·과정마다 쓸 기체 고르기, 3D 모양 치수(BuildVisual) 뽑기.
+import type { BuildVisual } from "../scene/builtdrone";
+
+export type PartClass = "fpv5" | "mid" | "agri";
+
+export interface Part {
+  id: string;
+  category: string;
+  brand: string;
+  model: string;
+  class: PartClass;
+  mass_g: number | null;
+  dimensions_mm?: string | null;
+  notes?: string;
+  also_fits?: PartClass[];
+  [k: string]: unknown;
+}
+
+export interface BuildSpec {
+  frame?: string;
+  motor?: string;
+  propeller?: string;
+  esc?: string;
+  flight_controller?: string;
+  battery?: string;
+  gps?: string;
+  bec_pdb?: string;
+  gimbal_camera?: string;
+  fpv_camera?: string;
+  vtx?: string;
+  receiver?: string;
+  spray_system?: string;
+  payload_g?: number;
+}
+
+export interface Issue {
+  level: "error" | "warn" | "info";
+  code: string;
+  text: string;
+}
+
+export interface Assessment {
+  can_assemble: boolean;
+  can_fly: boolean;
+  issues: Issue[];
+  perf: {
+    auw_g: number;
+    mass_parts: [string, number][];
+    rotors: number;
+    voltage_v: number;
+    max_thrust_g: number;
+    max_current_a: number;
+    thrust_to_weight: number;
+    hover_throttle: number;
+    hover_current_a: number;
+    full_current_a: number;
+    battery_max_a: number;
+    hover_time_min: number;
+    thrust_source: string;
+  };
+  airframe: Record<string, unknown> | null;
+}
+
+export interface SavedBuild {
+  id: string;
+  name: string;
+  class: PartClass;
+  spec: BuildSpec;
+  /** 저장할 때의 판정(목록에 보여 줌) */
+  canFly: boolean;
+  summary: string;
+  /** 시뮬레이터 비행 제원 + 3D 모양 치수(build) */
+  airframe: Record<string, unknown>;
+  savedAt: string;
+}
+
+/** 부품 칸(에디터 왼쪽 목록 순서) */
+export const SLOTS: { key: keyof BuildSpec; category: string; label: string; required?: boolean }[] = [
+  { key: "frame", category: "frame", label: "프레임", required: true },
+  { key: "motor", category: "motor", label: "모터", required: true },
+  { key: "propeller", category: "propeller", label: "프로펠러", required: true },
+  { key: "esc", category: "esc", label: "변속기(ESC)", required: true },
+  { key: "flight_controller", category: "flight_controller", label: "비행제어기(FC)", required: true },
+  { key: "battery", category: "battery", label: "배터리", required: true },
+  { key: "bec_pdb", category: "bec_pdb", label: "전원 모듈·BEC" },
+  { key: "gps", category: "gps", label: "GPS" },
+  { key: "receiver", category: "receiver", label: "수신기" },
+  { key: "gimbal_camera", category: "gimbal_camera", label: "짐벌 카메라" },
+  { key: "fpv_camera", category: "fpv_camera", label: "FPV 카메라" },
+  { key: "vtx", category: "vtx", label: "영상 송신기(VTX)" },
+  { key: "spray_system", category: "spray_system", label: "살포 장치" },
+];
+
+export const CLASS_NAME: Record<PartClass, string> = {
+  fpv5: "FPV 5인치급",
+  mid: "촬영·점검 450~650mm급",
+  agri: "방제(농업용) 대형",
+};
+
+const BASE = import.meta.env.BASE_URL;
+export const TEMPLATE_URL: Record<PartClass, string> = {
+  fpv5: `${BASE}airframes/fpv-220mm.json`,
+  mid: `${BASE}airframes/quad-400mm.json`,
+  agri: `${BASE}airframes/generic-1jong.json`,
+};
+
+let catalogText: Promise<string> | null = null;
+/** 카탈로그(문자열 그대로, 한 번만 받는다) */
+export function catalogJson(): Promise<string> {
+  catalogText ??= fetch(`${BASE}parts/catalog.json`).then((r) => r.text());
+  return catalogText;
+}
+export async function loadParts(): Promise<Part[]> {
+  return (JSON.parse(await catalogJson()) as { parts: Part[] }).parts;
+}
+const templates = new Map<PartClass, Promise<string>>();
+export function templateJson(c: PartClass): Promise<string> {
+  if (!templates.has(c))
+    templates.set(
+      c,
+      fetch(TEMPLATE_URL[c]).then((r) => r.text()),
+    );
+  return templates.get(c)!;
+}
+
+/** 부품이 그 급에 맞는지(급이 같거나 also_fits에 있음) */
+export function fitsClass(p: Part, c: PartClass): boolean {
+  return p.class === c || (p.also_fits ?? []).includes(c);
+}
+
+/** 목록에 한 줄로 보여 줄 핵심 사양 */
+export function partBrief(p: Part): string {
+  const n = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : null);
+  const s = (k: string) => (typeof p[k] === "string" ? (p[k] as string) : null);
+  const bits: unknown[] = [];
+  switch (p.category) {
+    case "frame":
+      bits.push(n("wheelbase_mm") && `${n("wheelbase_mm")}mm`, n("max_prop_in") && `프롭 ≤${n("max_prop_in")}″`);
+      break;
+    case "motor":
+      bits.push(
+        s("stator"),
+        n("kv") && `${n("kv")}KV`,
+        Array.isArray(p.cell_range) ? `${(p.cell_range as number[]).join("~")}S` : null,
+      );
+      break;
+    case "propeller":
+      bits.push(`${n("diameter_in")}×${n("pitch_in")}″`, n("blades") && `${n("blades")}엽`);
+      break;
+    case "esc":
+      bits.push(s("type") === "4in1" ? "4in1" : "단일", n("continuous_a") && `${n("continuous_a")}A`);
+      break;
+    case "battery":
+      bits.push(
+        n("cells_s") && `${n("cells_s")}S`,
+        n("capacity_mah") && `${n("capacity_mah")}mAh`,
+        n("c_rating_continuous") && `${n("c_rating_continuous")}C`,
+      );
+      break;
+    case "flight_controller":
+      bits.push(s("mcu"), Array.isArray(p.firmware_support) ? (p.firmware_support as string[]).join("/") : null);
+      break;
+  }
+  if (p.mass_g) bits.push(`${p.mass_g}g`);
+  return bits.filter((b): b is string => typeof b === "string" && b.length > 0).join(" · ");
+}
+
+/** 3D 모양 치수: 고른 부품에서 뽑는다 */
+export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
+  const get = (id?: string) => parts.find((p) => p.id === id);
+  const frame = get(spec.frame);
+  if (!frame) return null;
+  const motor = get(spec.motor);
+  const prop = get(spec.propeller);
+  const batt = get(spec.battery);
+  const fc = get(spec.flight_controller);
+  const num = (p: Part | undefined, k: string) => (p && typeof p[k] === "number" ? (p[k] as number) : undefined);
+  const dims = (p?: Part) => {
+    const m = /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/.exec(String(p?.dimensions_mm ?? ""));
+    return m
+      ? ([Number(m[1]), Number(m[2]), Number(m[3])].sort((a, b) => b - a) as [number, number, number])
+      : undefined;
+  };
+  const fcName = `${fc?.model ?? ""}`.toLowerCase();
+  return {
+    class: frame.class,
+    frameName: frame.model,
+    wheelbaseMm: num(frame, "wheelbase_mm") ?? 450,
+    armMm: num(frame, "arm_thickness_mm"),
+    stator: typeof motor?.stator === "string" ? motor.stator : undefined,
+    propD: num(prop, "diameter_in") ?? 5,
+    propPitch: num(prop, "pitch_in") ?? 4,
+    propBlades: num(prop, "blades") ?? 2,
+    battMm: dims(batt),
+    battCells: num(batt, "cells_s") ?? 4,
+    battMah: num(batt, "capacity_mah") ?? 0,
+    fcBoard:
+      fcName.includes("pixhawk") || fcName.includes("cube") ? "pixhawk" : frame.class === "agri" ? "box" : "stack",
+    gps: !!spec.gps,
+    gimbal: !!spec.gimbal_camera,
+    fpvCam:
+      !!spec.fpv_camera ||
+      !!get(spec.vtx)
+        ?.model?.toString()
+        .match(/O3|O4|Avatar/),
+    vtx: !!spec.vtx,
+    tankL: num(get(spec.spray_system), "tank_l") ?? num(frame, "tank_l"),
+  };
+}
+
+// ── 저장(브라우저) ──
+const KEY = "du-drone-sim.builds";
+const ACTIVE_KEY = "du-drone-sim.build.active";
+
+export function listBuilds(): SavedBuild[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? "[]") as SavedBuild[];
+  } catch {
+    return [];
+  }
+}
+export function saveBuild(b: SavedBuild) {
+  const all = listBuilds().filter((x) => x.id !== b.id);
+  all.unshift(b);
+  localStorage.setItem(KEY, JSON.stringify(all.slice(0, 40)));
+}
+export function deleteBuild(id: string) {
+  localStorage.setItem(KEY, JSON.stringify(listBuilds().filter((x) => x.id !== id)));
+  const act = activeBuilds();
+  for (const c of Object.keys(act) as PartClass[]) if (act[c] === id) setActiveBuild(c, null);
+}
+/** 급마다 지금 쓰는 조립 기체(id). 없으면 기본 기체 */
+export function activeBuilds(): Partial<Record<PartClass, string>> {
+  try {
+    return JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}") as Partial<Record<PartClass, string>>;
+  } catch {
+    return {};
+  }
+}
+export function setActiveBuild(c: PartClass, id: string | null) {
+  const act = activeBuilds();
+  if (id) act[c] = id;
+  else delete act[c];
+  localStorage.setItem(ACTIVE_KEY, JSON.stringify(act));
+}
+/** 그 급에 지금 쓰는 조립 기체(날 수 있는 것만) */
+export function activeBuildFor(c: PartClass): SavedBuild | null {
+  const id = activeBuilds()[c];
+  const b = id ? listBuilds().find((x) => x.id === id) : undefined;
+  return b && b.canFly ? b : null;
+}
+
+/** 그 급 과정에서 쓸 조립 기체의 비행 제원(JSON). 고른 게 없으면 undefined(기본 기체) */
+export function activeAirframeJson(c: PartClass): string | undefined {
+  const b = activeBuildFor(c);
+  return b ? JSON.stringify(b.airframe) : undefined;
+}
+
+/** 급마다 예시 조합(처음 열 때·"예시 조합") */
+export const EXAMPLE: Record<PartClass, BuildSpec> = {
+  fpv5: {
+    frame: "frame-geprc-mark5",
+    motor: "motor-tmotor-f60-pro-v-1950kv",
+    propeller: "prop-tmotor-t5147",
+    esc: "esc-tmotor-f55a-pro-ii-4in1",
+    flight_controller: "fc-holybro-kakute-h7-v2",
+    battery: "batt-tattu-rline-v5-1200-6s",
+    receiver: "rx-betafpv-elrs-nano",
+    vtx: "vtx-dji-o3-air-unit",
+  },
+  mid: {
+    frame: "frame-holybro-x500-v2",
+    motor: "motor-holybro-2216-kv920",
+    propeller: "prop-holybro-1045",
+    esc: "esc-holybro-blheli-s-20a",
+    flight_controller: "fc-holybro-pixhawk-6c",
+    battery: "batt-tattu-5200-4s-35c",
+    gps: "gps-holybro-m10-standard",
+    bec_pdb: "pm-holybro-pm02-v3",
+    receiver: "rx-radiomaster-er6",
+    gimbal_camera: "gimbal-siyi-a8-mini",
+  },
+  agri: {
+    frame: "frame-eft-e416p",
+    motor: "motor-hobbywing-x9-plus",
+    flight_controller: "fc-jiyi-kpp-v2",
+    battery: "batt-tattu-3-14s-22000-25c",
+    spray_system: "spray-hobbywing-pump-5l",
+  },
+};

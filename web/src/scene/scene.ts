@@ -35,6 +35,7 @@ import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
+import { BuiltDroneModel, type BuildVisual } from "./builtdrone";
 import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { InspectField, type InspectMap } from "./inspectfield";
@@ -225,7 +226,7 @@ export class SimScene {
   readonly engine: Engine;
   readonly scene: Scene;
   private anchor: TransformNode;
-  private drone: DroneModel | FpvDroneModel | QuadDroneModel | null = null;
+  private drone: DroneModel | FpvDroneModel | QuadDroneModel | BuiltDroneModel | null = null;
   private course: Course;
   private paths: PathOverlay | null = null;
   private shadows: ShadowGenerator;
@@ -399,11 +400,15 @@ export class SimScene {
     this.airframe = airframe;
     const style = (airframe as { style?: string }).style;
     const fpv = style === "fpv";
-    this.drone = fpv
-      ? new FpvDroneModel(this.scene, airframe, motorLayout)
-      : style === "quad"
-        ? new QuadDroneModel(this.scene, airframe, motorLayout)
-        : new DroneModel(this.scene, airframe, motorLayout);
+    // 드론 조립으로 만든 기체: 고른 부품 치수로 짓는다
+    const build = (airframe as { build?: BuildVisual }).build;
+    this.drone = build
+      ? new BuiltDroneModel(this.scene, airframe, motorLayout, build)
+      : fpv
+        ? new FpvDroneModel(this.scene, airframe, motorLayout)
+        : style === "quad"
+          ? new QuadDroneModel(this.scene, airframe, motorLayout)
+          : new DroneModel(this.scene, airframe, motorLayout);
     this.drone.root.parent = this.anchor;
     this.drone.root.setEnabled(this.split || this.view !== "fpv");
     for (const m of this.drone.meshes) this.shadows.addShadowCaster(m, false);

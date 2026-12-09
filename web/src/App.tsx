@@ -211,6 +211,8 @@ import { pushDone, syncProgress } from "./data/progress";
 import { SPLIT_VIEWS } from "./scene/scene";
 import { APP_NAME, SPLASH_KEY } from "./appInfo";
 import { Splash } from "./ui/Splash";
+import { DroneBuilder } from "./ui/DroneBuilder";
+import { activeAirframeJson, setActiveBuild, CLASS_NAME, type PartClass, type SavedBuild } from "./build/builds";
 
 interface Hud {
   t: number;
@@ -626,6 +628,7 @@ export default function App() {
   scenarioRef.current = scenario;
   /** 과정 고르기 창: 처음 열 때("first")와 왼쪽 위 과정 이름을 누를 때 */
   // 타이틀 화면: 이 탭에서 처음 열 때(start), 프로그램 정보로 다시 볼 때(info)
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [splash, setSplash] = useState<"start" | "info" | null>(() =>
     sessionStorage.getItem(SPLASH_KEY) === "1" ? null : "start",
   );
@@ -4086,7 +4089,7 @@ export default function App() {
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
     const sim = simRef.current;
-    sim?.setAirframe(FPV_AIRFRAME_URL);
+    sim?.setAirframe(FPV_AIRFRAME_URL, activeAirframeJson("fpv5"));
     const course = fpvCourseRef.current;
     sim?.fpvOn(JSON.stringify(course), course.start, course.start_heading_deg ?? 0);
     sceneRef.current?.enterFpv(course);
@@ -4298,7 +4301,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     rollSearch();
     searchTargetsKey.current = "";
-    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL, activeAirframeJson("mid"));
     searchBelowRef.current = false; // 새 수색: 귀환 기준 기록도 처음부터
     simRef.current?.searchOn(
       JSON.stringify(searchMapRef.current),
@@ -4547,7 +4550,7 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
-    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL, activeAirframeJson("mid"));
     loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     reconModeRef.current = true;
@@ -4703,7 +4706,7 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
-    simRef.current?.setAirframe(QUAD_AIRFRAME_URL);
+    simRef.current?.setAirframe(QUAD_AIRFRAME_URL, activeAirframeJson("mid"));
     inspectModeRef.current = true;
     setGimbal({ pitch: 0, zoom: 1 });
     loadInspect(inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
@@ -5557,6 +5560,13 @@ export default function App() {
       <div className="panel top">
         <button className="app-info" onClick={() => setSplash("info")} title="프로그램 정보·주의사항">
           {APP_NAME} ⓘ
+        </button>
+        <button
+          disabled={!!exam || !!rp || demo}
+          onClick={() => setBuilderOpen(true)}
+          title="시중 부품을 골라 드론을 조립하고, 만든 기체로 FPV·수색·정찰·점검 과정을 날아 봅니다"
+        >
+          🛠 드론 만들기
         </button>
         <button
           className="scenario-chip"
@@ -7195,6 +7205,29 @@ export default function App() {
         )}
         {demo && " · 데모 중에는 조종 입력이 무시됩니다"}
       </div>
+      {builderOpen && (
+        <DroneBuilder
+          startClass={fpvMode ? "fpv5" : "mid"}
+          assess={(c, sp, t) => simRef.current!.assessBuild(c, sp, t)}
+          onClose={() => setBuilderOpen(false)}
+          onFly={(b: SavedBuild) => {
+            setActiveBuild(b.class, b.id);
+            // 지금 그 급의 과정이면 바로 기체를 바꾼다(아니면 그 과정에 들어갈 때)
+            const now: PartClass | null = fpvMode ? "fpv5" : searchMode || reconMode || inspectMode ? "mid" : null;
+            if (now === b.class) {
+              simRef.current?.setAirframe(
+                b.class === "fpv5" ? FPV_AIRFRAME_URL : QUAD_AIRFRAME_URL,
+                JSON.stringify(b.airframe),
+              );
+              toastRef.current(`「${b.name}」으로 바꿨습니다`, "ok");
+            } else
+              toastRef.current(
+                `「${b.name}」을 ${CLASS_NAME[b.class]} 기체로 정했습니다 — ${b.class === "fpv5" ? "FPV" : "수색·정찰·시설물 점검"} 과정에서 이 기체로 납니다`,
+                "ok",
+              );
+          }}
+        />
+      )}
       {splash && (
         <Splash
           again={splash === "info"}
