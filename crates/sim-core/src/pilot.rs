@@ -11,13 +11,25 @@ use std::collections::VecDeque;
 
 use glam::{DVec2, DVec3};
 
-use crate::controller::CSC_STICKS;
+use crate::controller::{raw_throttle_for, CSC_STICKS};
 use crate::course::{wrap_deg, Course, RefPoint};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{AIR_DENSITY, GRAVITY};
 use crate::sim::Sim;
 
 /// 위치 오차 → 가속도(1/s²), 속도 오차 → 가속도(1/s), 위치 적분(1/s³)
+/// 아크로 스틱 곡선(controller.rs `acro`의 0.4x + 0.6x³)의 거꾸로: 원하는 비율(−1~1) → 스틱
+fn inv_expo(y: f64) -> f64 {
+    let y = y.clamp(-1.0, 1.0);
+    let mut x = y;
+    for _ in 0..8 {
+        let f = 0.4 * x + 0.6 * x * x * x - y;
+        let d = 0.4 + 1.8 * x * x;
+        x -= f / d;
+    }
+    x.clamp(-1.0, 1.0)
+}
+
 const KP: f64 = 1.5;
 const KD: f64 = 2.4;
 const KI: f64 = 0.4;
@@ -50,6 +62,12 @@ pub struct DemoPilot {
     hand: (f64, f64),
     /// 지금 스틱 중 바람을 버티는 몫 (pitch, roll). 화면 안내용
     pub wind_hold: (f64, f64),
+    /// 스로틀이 곧 추력인 모드(아크로·FPV 앵글)에서 상승 속도 오차의 적분
+    vz_integral: f64,
+    /// 지난 스텝의 구간 번호, 구간이 바뀌며 생긴 비행 모드 전환(아크로 true / 앵글 false)
+    last_segment: Option<usize>,
+    mode_switch: Option<bool>,
+    gps_switch: Option<bool>,
 }
 
 impl DemoPilot {
@@ -63,7 +81,21 @@ impl DemoPilot {
             target: (0.0, 0.0),
             hand: (0.0, 0.0),
             wind_hold: (0.0, 0.0),
+            vz_integral: 0.0,
+            last_segment: None,
+            mode_switch: None,
+            gps_switch: None,
         }
+    }
+
+    /// 데모가 바꾸라고 한 비행 모드(아크로 true / 앵글 false). 한 번 가져가면 비운다 — 부르는 쪽이 `sim.mode`에 넣는다
+    pub fn take_mode_switch(&mut self) -> Option<bool> {
+        self.mode_switch.take()
+    }
+
+    /// 1종 데모: GPS(true) ↔ 자세모드(false)로 바꿀 때(정상접근 및 착륙 시작)
+    pub fn take_gps_switch(&mut self) -> Option<bool> {
+        self.gps_switch.take()
     }
 
     pub fn finished(&self) -> bool {
@@ -79,15 +111,34 @@ impl DemoPilot {
     /// 속도 연동 살포(`linked`)이고 구간에 살포 범위가 있으면, 그 범위(경계 안 줄)에서는 속도와 상관없이 켠다
     /// — 유량이 속도를 따르므로 느려져도 면적당 양이 같다(살포 제외 구역 앞 줄 끝까지 뿌림)
     pub fn spray_on(&self, linked: bool) -> bool {
+        self.spray_on_at(linked, None)
+    }
+
+    /// `spray_on`과 같되, 기체의 실제 위치(`at`, 수평 m)를 알면 그것으로 판단한다:
+    /// 기준에서 1.5m 넘게 벗어나 있으면(일시정지 뒤 따라잡는 중 등) 뿌리지 않고, 살포 범위도 실제 위치로 잰다
+    /// (기체가 기준보다 늦게 따라와 필지 밖에서 켜지지 않게)
+    pub fn spray_on_at(&self, linked: bool, at: Option<DVec2>) -> bool {
         let r = self.reference();
         let seg = &self.course.segments[r.segment];
         if !seg.spray || seg.speed <= 0.0 {
             return false;
         }
+        let refp = DVec2::new(r.pos[0], r.pos[1]);
+        if let Some(p) = at {
+            if (p - refp).length() > 1.5 {
+                return false;
+            }
+        }
         let v = r.vel[0].hypot(r.vel[1]);
         match seg.spray_span {
             Some([s0, s1]) if linked => {
-                let d = (r.pos[0] - seg.start[0]).hypot(r.pos[1] - seg.start[1]);
+                // 구간 방향으로 잰 거리(실제 위치가 있으면 그것으로)
+                let start = DVec2::new(seg.start[0], seg.start[1]);
+                let dir = (refp - start).try_normalize();
+                let d = match (at, dir) {
+                    (Some(p), Some(u)) => (p - start).dot(u),
+                    _ => (refp - start).length(),
+                };
                 d >= s0 && d <= s1 && v > 0.1
             }
             _ => v >= 0.97 * seg.speed,
@@ -97,6 +148,15 @@ impl DemoPilot {
     /// 한 스텝: 다음 스틱 입력을 정하고 기준 시각을 dt만큼 진행
     pub fn step(&mut self, sim: &Sim, dt: f64) -> Sticks {
         let r = self.course.sample(self.t);
+        if self.last_segment != Some(r.segment) {
+            self.last_segment = Some(r.segment);
+            if let Some(on) = self.course.segments[r.segment].acro {
+                self.mode_switch = Some(on);
+            }
+            if let Some(gps) = self.course.segments[r.segment].gps {
+                self.gps_switch = Some(gps);
+            }
+        }
         self.t += dt;
         let a = &sim.airframe;
         let s = &sim.state;
@@ -140,6 +200,28 @@ impl DemoPilot {
             throttle = -1.0; // 접지 직전: 끝까지 내려 착지
         }
 
+        // 스로틀이 곧 추력인 모드: 고도 유지 기능이 없으므로 손으로 더 바짝 맞춘다(높이 오차도 더 세게).
+        // 위아래 가속에 쓰는 추력이 바뀌면 같은 기울기로 낼 수 있는 옆 가속도 바뀐다 → 기울기에 반영
+        let mode = sim.effective_mode();
+        let raw =
+            mode == FlightMode::Acro || (mode == FlightMode::Atti && a.limits.angle_raw_throttle);
+        let raw_az = if raw && !s.on_ground {
+            let vz_cmd = r.vel[2] + 3.0 * (r.pos[2] - skid_alt);
+            let vz_err = vz_cmd - s.velocity.z;
+            self.vz_integral = (self.vz_integral + vz_err * dt).clamp(-2.0, 2.0);
+            // 기준 경로의 위아래 가속(급강하·급상승)을 미리 넣는다
+            let vz_at = |t: f64| self.course.sample(t.max(0.0)).vel[2];
+            let az_plan = (vz_at(r.t + 0.05) - vz_at(r.t - 0.05)) / 0.1;
+            Some(
+                (az_plan + vz_err * 6.0 + self.vz_integral * 2.0)
+                    .clamp(-0.7 * GRAVITY, 2.0 * GRAVITY),
+            )
+        } else {
+            self.vz_integral = 0.0;
+            None
+        };
+        let g_eff = GRAVITY + raw_az.unwrap_or(0.0);
+
         // 수평: 원하는 가속도 → 기울기 → 스틱
         let h = s.heading_rad();
         let fwd = DVec2::new(h.sin(), h.cos());
@@ -173,7 +255,12 @@ impl DemoPilot {
                 self.integral = DVec2::ZERO;
                 self.seen.clear();
                 let acc = (acc_plan + drag + e * 8.0 + ev * 5.0).clamp_length_max(1.2 * GRAVITY);
-                tilt_stick(acc)
+                // 위아래 가속에 쓰는 추력이 바뀌면(스로틀이 곧 추력인 모드) 같은 기울기로 낼 수 있는 옆 가속도 바뀐다
+                let g = g_eff.clamp(0.8 * GRAVITY, 2.0 * GRAVITY);
+                (
+                    (acc.dot(fwd) / g).atan() / max_tilt,
+                    (acc.dot(right) / g).atan() / max_tilt,
+                )
             }
             FlightMode::Atti | FlightMode::Acro => {
                 self.atti_hand(sim, &r, dt, skid_alt, tilt_stick)
@@ -192,7 +279,41 @@ impl DemoPilot {
 
         // 기수
         let herr = wrap_deg(r.heading_deg - h.to_degrees());
-        let yaw = (r.yaw_rate_dps + KYAW * herr) / a.limits.max_yaw_rate_dps;
+        let mut yaw = (r.yaw_rate_dps + KYAW * herr) / a.limits.max_yaw_rate_dps;
+        let (mut pitch, mut roll) = (pitch, roll);
+
+        // 스로틀이 곧 추력인 모드(아크로, FPV 앵글): 원하는 상승 가속 → 필요한 추력 → 스로틀(기울인 만큼 더 올림)
+        if let Some(az) = raw_az {
+            if !s.on_ground && throttle > -0.999 {
+                let cos_tilt = (s.attitude * DVec3::Z).z.max(0.4);
+                let n = sim.layout.len();
+                throttle = raw_throttle_for(a, n, a.mass_kg * (GRAVITY + az) / cos_tilt);
+            }
+        }
+        // 아크로: 스틱 = 회전 속도. 사람이 수평을 눈으로 맞추듯 원하는 기울기·기수와 지금 자세의 차이로 회전 속도를 준다
+        if mode == FlightMode::Acro && !s.on_ground {
+            let max_tilt = a.limits.max_tilt_deg.to_radians();
+            let hd = r.heading_deg.to_radians();
+            let q_des = glam::DQuat::from_rotation_z(-hd)
+                * glam::DQuat::from_rotation_x(-pitch.clamp(-1.0, 1.0) * max_tilt)
+                * glam::DQuat::from_rotation_y(roll.clamp(-1.0, 1.0) * max_tilt);
+            let mut q_err = s.attitude.inverse() * q_des;
+            if q_err.w < 0.0 {
+                q_err = -q_err;
+            }
+            let err = DVec3::new(q_err.x, q_err.y, q_err.z) * 2.0;
+            let kp = a.gains.angle_p;
+            let rate = a.limits.acro_rate_dps.to_radians();
+            let yaw_rate = a.limits.max_yaw_rate_dps.to_radians();
+            let rt = DVec3::new(
+                err.x * kp,
+                err.y * kp,
+                err.z * kp * 0.5 - r.yaw_rate_dps.to_radians(),
+            );
+            pitch = -inv_expo(rt.x / rate);
+            roll = inv_expo(rt.y / rate);
+            yaw = -inv_expo(rt.z / yaw_rate);
+        }
 
         Sticks {
             throttle,

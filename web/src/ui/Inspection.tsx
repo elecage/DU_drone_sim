@@ -21,12 +21,18 @@ interface RawDefect {
   text: string;
   fix: string;
 }
-const WALK = checklist.walkaround as unknown as {
+type Walk = {
   name: string;
   steps: RawStep[];
   done_callout: string;
   defects?: { chance: number; kinds: RawDefect[] };
 };
+const WALK = checklist.walkaround as unknown as Walk;
+/** 비행 후 점검(착륙해 시동을 끈 뒤) */
+const WALK_POST = (checklist as unknown as { walkaround_post: Walk }).walkaround_post;
+/** 비행 전(pre)·비행 후(post) 점검 */
+export type WalkPhase = "pre" | "post";
+const walkOf = (phase: WalkPhase) => (phase === "post" ? WALK_POST : WALK);
 
 /** 점검 연습용으로 기체에 심은 이상 하나 */
 export interface Defect {
@@ -94,10 +100,16 @@ export interface WalkStep {
 export type StepResult = "ok" | "bad" | "fixed";
 export const isOk = (r: StepResult | undefined) => r === "ok" || r === "fixed";
 
-/** 로터 수에 맞춰 점검 단계를 펼친다({n} = 로터 번호, {dir} = 회전 방향) */
-export function walkSteps(rotors: number, clockwise: (i: number) => boolean | null): WalkStep[] {
-  return WALK.steps.flatMap((s, k) => {
-    if (!s.per_rotor) return [{ ...s, key: `${k}` }];
+/** 로터 수에 맞춰 점검 단계를 펼친다({n} = 로터 번호, {dir} = 회전 방향). phase: 비행 전·비행 후 */
+export function walkSteps(
+  rotors: number,
+  clockwise: (i: number) => boolean | null,
+  phase: WalkPhase = "pre",
+): WalkStep[] {
+  // 비행 후 단계는 키 앞에 p를 붙인다(비행 전 결과와 섞이지 않게)
+  const pfx = phase === "post" ? "p" : "";
+  return walkOf(phase).steps.flatMap((s, k) => {
+    if (!s.per_rotor) return [{ ...s, key: `${pfx}${k}` }];
     return Array.from({ length: rotors }, (_, i) => {
       const cw = clockwise(i);
       const fill = (t: string) =>
@@ -106,7 +118,7 @@ export function walkSteps(rotors: number, clockwise: (i: number) => boolean | nu
           .replaceAll("{dir}", cw == null ? "CW/CCW" : cw ? "시계 방향(CW)" : "반시계 방향(CCW)");
       return {
         ...s,
-        key: `${k}-${i}`,
+        key: `${pfx}${k}-${i}`,
         rotor: i,
         text: fill(s.text),
         look: fill(s.look),
@@ -117,6 +129,9 @@ export function walkSteps(rotors: number, clockwise: (i: number) => boolean | nu
 }
 
 export const DONE_CALLOUT = WALK.done_callout;
+export const POST_DONE_CALLOUT = WALK_POST.done_callout;
+/** 점검 이름(화면 제목) */
+export const walkName = (phase: WalkPhase) => walkOf(phase).name;
 
 /** 모의 평가 결과에 남길 비행 전 점검 요약 */
 export function preflightScore(
@@ -202,7 +217,9 @@ export function applyToChecklist(
   }
   if (!changed) return r;
   const completed = { ...r.completed };
-  delete completed.pre; // 고치면 다시 완료 확인
+  // 고치면 다시 완료 확인(비행 후 점검 항목이면 비행 후 쪽만)
+  if (ids.every((id) => id.startsWith("post-"))) delete completed.post;
+  else delete completed.pre;
   return { ...r, marks, notes, completed };
 }
 
@@ -221,7 +238,10 @@ export function InspectionPanel({
   onGo,
   onOpenChecklist,
   onClose,
+  phase = "pre",
 }: {
+  /** 비행 전(pre)·비행 후(post) 점검 */
+  phase?: WalkPhase;
   steps: WalkStep[];
   /** steps.length 이면 끝(요약) */
   index: number;
@@ -267,9 +287,13 @@ export function InspectionPanel({
   const bad = steps.filter((s) => results[s.key] === "bad");
   const cur = step ? results[step.key] : undefined;
   return (
-    <div className="panel coach inspect-panel" role="dialog" aria-label="비행 전 기체 점검">
+    <div
+      className="panel coach inspect-panel"
+      role="dialog"
+      aria-label={phase === "post" ? "비행 후 점검" : "비행 전 기체 점검"}
+    >
       <div className="row">
-        <strong>🔍 {WALK.name}</strong>
+        <strong>🔍 {walkName(phase)}</strong>
         <span className="muted small">
           {Math.min(index + 1, steps.length)}/{steps.length}
         </span>
@@ -352,7 +376,9 @@ export function InspectionPanel({
           <div>
             {okN + bad.length < steps.length
               ? `아직 확인하지 않은 곳이 ${steps.length - okN - bad.length}곳 있습니다(평가에 반영). 위 점을 눌러 갈 수 있습니다.`
-              : `비행 전 점검을 마쳤습니다${bad.length ? ` (수리하지 않은 불량 ${bad.length}곳)` : ""}. 닫고 시동을 걸어 이륙하세요.`}
+              : phase === "post"
+                ? `비행 후 점검을 마쳤습니다${bad.length ? ` (불량 ${bad.length}곳 — 정비 요청)` : ""}. 곧 채점합니다.`
+                : `비행 전 점검을 마쳤습니다${bad.length ? ` (수리하지 않은 불량 ${bad.length}곳)` : ""}. 닫고 시동을 걸어 이륙하세요.`}
           </div>
           <div className="row">
             <button onClick={() => onGo(0)}>처음부터</button>
@@ -369,7 +395,7 @@ export function InspectionPanel({
               않습니다.
             </div>
           ) : okN === steps.length ? (
-            <div className="coach-say ok">✓ “{DONE_CALLOUT}”</div>
+            <div className="coach-say ok">✓ “{phase === "post" ? POST_DONE_CALLOUT : DONE_CALLOUT}”</div>
           ) : (
             <div>아직 확인하지 않은 곳이 {steps.length - okN}곳 있습니다. 위 점을 눌러 해당 부위로 갈 수 있습니다.</div>
           )}

@@ -133,6 +133,13 @@ export class SimClient {
   acro(on: boolean) {
     this.send({ type: "acro", on });
   }
+  /** 키보드 보조(FPV 앵글 모드에서 스로틀 가운데 = 고도 유지). 바뀔 때만 보낸다 */
+  private altAssist: boolean | null = null;
+  setAltAssist(on: boolean) {
+    if (this.altAssist === on) return;
+    this.altAssist = on;
+    this.send({ type: "altAssist", on });
+  }
   fpvOn(courseJson: string, start: [number, number], headingDeg = 0) {
     this.send({ type: "fpv", on: true, courseJson, start, headingDeg });
   }

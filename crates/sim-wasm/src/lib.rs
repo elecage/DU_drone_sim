@@ -31,6 +31,10 @@ pub struct WasmSim {
     obstacles: Vec<Obstacle>,
     /// 지형 캐시(같은 지형 설정이면 다시 만들지 않는다)
     terrain_cache: Option<(String, std::sync::Arc<sim_core::terrain::Terrain>)>,
+    /// 키보드 보조(FPV 앵글 모드에서도 스로틀 가운데 = 고도 유지). 데모가 나는 동안은 쓰지 않는다
+    alt_assist: bool,
+    /// 데모가 비행 모드(아크로 ↔ 앵글)를 바꿨으면 그 전 모드: 데모가 끝나거나 멈추면 되돌린다
+    mode_before_demo: Option<FlightMode>,
 }
 
 /// `variant_json`: 코스 방향 `{"triangle_right_first", "circle_ccw", "emergency_left"}`. 빈 문자열이면 기본 방향
@@ -71,6 +75,8 @@ impl WasmSim {
             gps: GpsConfig::default(),
             obstacles: Vec::new(),
             terrain_cache: None,
+            alt_assist: false,
+            mode_before_demo: None,
         })
     }
 
@@ -86,6 +92,11 @@ impl WasmSim {
     }
 
     /// 아크로(레이트) 모드 켜기·끄기(끄면 자세모드)
+    /// 키보드 보조 켜기·끄기(FPV 앵글 모드에서 스로틀 가운데 = 고도 유지)
+    pub fn set_alt_assist(&mut self, on: bool) {
+        self.alt_assist = on;
+    }
+
     pub fn set_acro(&mut self, on: bool) {
         // 끌 때는 아크로였을 때만 앵글(자세)로: GPS 모드를 덮어쓰지 않는다(기체를 바꿀 때마다 다시 보내므로)
         if on {
@@ -503,9 +514,14 @@ impl WasmSim {
     pub fn reset(&mut self, start_x: f64, start_y: f64, heading_deg: f64) {
         self.recorder = None;
         self.demo = None;
+        self.restore_demo_mode();
         let mode = self.sim.mode;
         // 방제 교육: 살포 장치·약액·필지 살포량은 그대로 둔다(이착륙장으로 옮겨 놓는 것일 뿐)
-        let spray = self.sim.spray.take();
+        // 평균 바람(풍속 판정)은 처음부터: 앞 회차의 센 바람이 남아 위반으로 세지 않게
+        let spray = self.sim.spray.take().map(|mut sp| {
+            sp.wind_avg = sim_core::glam::DVec2::ZERO;
+            sp
+        });
         // FPV: 코스는 그대로, 기록은 처음부터
         let fpv = self.sim.fpv.take().map(|mut r| {
             r.restart();
@@ -516,8 +532,9 @@ impl WasmSim {
         // 배터리도 새것으로(출발점에서 바꿔 끼운 것으로 본다)
         let search = self.sim.search.take().map(|mut r| {
             r.drops.clear();
+            // 귀환 기준 아래로 날았던 기록은 남긴다(리셋으로 지워지지 않게). 비행 시간은 새 배터리부터
             r.used_wh = 0.0;
-            r.below_reserve = false;
+            r.flight_s = 0.0;
             r
         });
         let terrain = self.sim.terrain.take();
@@ -627,6 +644,14 @@ impl WasmSim {
         if self.demo.take().is_some() {
             self.sim.set_sticks(Sticks::default());
         }
+        self.restore_demo_mode();
+    }
+
+    /// 데모가 바꾼 비행 모드를 되돌린다(화면의 앵글/아크로 표시와 맞게)
+    fn restore_demo_mode(&mut self) {
+        if let Some(m) = self.mode_before_demo.take() {
+            self.sim.mode = m;
+        }
     }
 
     /// 자동 비행 시작(방제 A-B·필지 자동 경로): 지금 자리에서 리셋 없이 동작 목록을 날린다.
@@ -692,6 +717,9 @@ impl WasmSim {
 
     /// 1ms 스텝을 n번 진행
     pub fn step(&mut self, n: u32) {
+        // 데모 조종사는 스로틀을 추력으로 쓴다(키보드 보조는 사람이 키보드로 날 때만)
+        self.sim.controller.alt_assist =
+            self.alt_assist && (self.demo.is_none() || self.demo_paused);
         for _ in 0..n {
             if self.demo_paused {
                 // 자동 비행 일시정지: 기준 시각을 멈추고 조종자 스틱 그대로
@@ -699,13 +727,38 @@ impl WasmSim {
                 if pilot.finished() {
                     self.demo = None;
                     self.sim.set_sticks(Sticks::default());
+                    if let Some(m) = self.mode_before_demo.take() {
+                        self.sim.mode = m;
+                    }
                 } else {
                     let k = pilot.step(&self.sim, DT);
+                    // FPV 데모: 데모가 아크로 ↔ 앵글을 바꾼다
+                    if let Some(on) = pilot.take_mode_switch() {
+                        self.mode_before_demo.get_or_insert(self.sim.mode);
+                        self.sim.mode = if on {
+                            FlightMode::Acro
+                        } else {
+                            FlightMode::Atti
+                        };
+                    }
+                    // 1종 데모: 정상접근 및 착륙은 자세모드(끝나면 원래 모드로 돌린다)
+                    if let Some(gps) = pilot.take_gps_switch() {
+                        self.mode_before_demo.get_or_insert(self.sim.mode);
+                        self.sim.mode = if gps {
+                            FlightMode::Gps
+                        } else {
+                            FlightMode::Atti
+                        };
+                    }
                     self.sim.set_sticks(k);
                     // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {
                         if pilot.course.segments.iter().any(|g| g.spray) {
-                            sp.on = pilot.spray_on(sp.speed_link);
+                            let at = sim_core::glam::DVec2::new(
+                                self.sim.state.position.x,
+                                self.sim.state.position.y,
+                            );
+                            sp.on = pilot.spray_on_at(sp.speed_link, Some(at));
                         }
                     }
                 }

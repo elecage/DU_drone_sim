@@ -25,6 +25,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       </div>
       {exam.variant && <div className="small">🧭 코스: {variantText(exam.variant)}</div>}
       {exam.preflight && <PreflightLine p={exam.preflight} />}
+      {exam.postflight && <PostflightLine p={exam.postflight} />}
       <div className="muted small">
         기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}
         {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중 {tol.stop_speed_mps}m/s 미만으로{" "}
@@ -106,6 +107,29 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
 }
 
 /** 모의 평가의 비행 전 기체 점검 결과 한 줄 */
+/** 비행 후 점검: 착륙·시동 정지 뒤 부위 확인, 기록 */
+export function PostflightLine({ p }: { p: PreflightScore }) {
+  const stopped = !p.ended_airborne && !p.ended_armed;
+  const good = stopped && p.done;
+  return (
+    <div className="exam-pre">
+      <span className={good ? "ok" : stopped && p.total - p.skipped.length > 0 ? "warn" : "bad"}>
+        {good ? "✓" : "✗"} 비행 후 점검 {p.total - p.skipped.length}/{p.total}곳 확인
+        {p.duration_s > 0 ? ` · ${p.duration_s}초` : ""}
+      </span>
+      {p.ended_airborne ? (
+        <span className="bad"> · 착륙하기 전에 평가 종료</span>
+      ) : p.ended_armed ? (
+        <span className="bad"> · 시동을 끄기 전에 평가 종료</span>
+      ) : null}
+      {p.bad.length > 0 && <span className="warn"> · 불량 표시: {p.bad.join(", ")}</span>}
+      {p.skipped.length > 0 && p.skipped.length < p.total && (
+        <div className="muted small">확인하지 않은 곳: {p.skipped.join(", ")}</div>
+      )}
+    </div>
+  );
+}
+
 export function PreflightLine({ p }: { p: PreflightScore }) {
   const missed = p.defect && !(p.defect.found && p.defect.repaired);
   const good = p.done && !p.armed_before_done && p.bad.length === 0 && !missed;

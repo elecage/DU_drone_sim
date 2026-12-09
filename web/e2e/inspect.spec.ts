@@ -1,5 +1,5 @@
 // 비행 전 기체 점검(구호·근접 보기), 경로 표시 빠른 켜기/끄기, 상태 정보 창 접기
-import { test, expect, open, said } from "./fixtures";
+import { test, expect, open, said, takeOff } from "./fixtures";
 
 test("기준 경로·허용 범위는 툴바 버튼과 R·T 키로 켜고 끈다", async ({ page, errors }) => {
   void errors;
@@ -454,4 +454,38 @@ test("음성은 '1번'을 '일번'으로 읽는다(윈도우 음성이 '한번'�
   }
   await expect.poll(() => said(page)).toContain("일번 암, 모터, 프로펠러 이상 무!");
   expect((await said(page)).some((t) => /\d번/.test(t))).toBe(false);
+});
+
+test("모의 평가: 착륙해 시동을 끄면 비행 후 점검이 이어지고, 마치면 채점에 남는다", async ({ page, errors }) => {
+  void errors;
+  // 비행 전·후 점검을 모두 누르고 이륙·착륙까지 한다(CI의 소프트웨어 렌더링에서는 3분을 넘기기도 함)
+  test.setTimeout(360_000);
+  await open(page);
+  await page.getByRole("button", { name: "📝 모의 평가" }).click();
+  await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
+  const pre = page.getByRole("dialog", { name: "비행 전 기체 점검" });
+  for (let i = 0; i < 30; i++) {
+    const ok = pre.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await pre.getByRole("button", { name: "닫기" }).click();
+  await takeOff(page);
+  // 내려와 착지한 뒤 스로틀을 끝까지 내리고 있으면 시동이 꺼진다
+  await page.keyboard.down("KeyS");
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
+  await page.keyboard.up("KeyS");
+  const post = page.getByRole("dialog", { name: "비행 후 점검" });
+  await expect(post).toContainText("시동 꺼짐·프로펠러 정지");
+  await expect(post).toContainText("구호를 직접 외치세요");
+  for (let i = 0; i < 20; i++) {
+    const ok = post.getByRole("button", { name: "✓ 이상 무" });
+    if (!(await ok.count())) break;
+    await ok.click();
+  }
+  await expect(post).toContainText("비행 후 점검을 마쳤습니다");
+  const result = page.locator(".panel.result");
+  await expect(result).toContainText("모의 평가 결과", { timeout: 15_000 });
+  await expect(result).toContainText(/✓ 비행 후 점검 (\d+)\/\1곳 확인/);
+  await expect(result).not.toContainText("전에 평가 종료");
 });

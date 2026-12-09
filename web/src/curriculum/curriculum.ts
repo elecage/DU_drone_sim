@@ -721,6 +721,24 @@ const sino = (n: number) =>
     : n >= 100
       ? String(n)
       : `${n >= 20 ? SINO[Math.floor(n / 10)] : ""}${n >= 10 ? "십" : ""}${SINO[n % 10]}`;
+/** 앞 낱말 끝 글자에 받침이 있으면 "을", 없으면 "를"(숫자·영문은 읽는 소리로 어림) */
+export function objParticle(word: string): "을" | "를" {
+  const ch = word.trim().slice(-1);
+  const code = ch.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 ? "을" : "를";
+  // 숫자: 영(0)·일·삼·육·칠·팔·십은 받침
+  if (/[013678]/.test(ch)) return "을";
+  return "를";
+}
+
+/** 앞 글자 받침에 맞춘 "은"/"는"(숫자는 읽는 소리로 어림) */
+function topicParticle(ch: string): "은" | "는" {
+  return objParticle(ch) === "을" ? "은" : "는";
+}
+
+/** "1번째" → "첫째"처럼 열째까지는 순우리말 서수로(TTS가 "일번째"로 읽지 않게) */
+const ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째", "아홉째", "열째"];
+
 /**
  * 기호·단위를 말로: 괄호·줄표·가운뎃점·화살표는 쉼으로, 그림 문자(✓·⚠·이모지)는 빼고,
  * 숫자 뒤 단위(m/s·m·L·mL·ha·kg·°)와 범위(2~3)는 읽는 말로 바꾼다(음성이 "괄호", "엠 슬래시 에스"로 읽지 않게)
@@ -730,6 +748,13 @@ export function speechSymbols(t: string): string {
   const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
   const steps: ((x: string) => string)[] = [
     (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    // 괄호 속 키 글자("(F)", "(P)")는 읽지 않는다, "=" "≈"는 말로
+    (x) => x.replace(/\s*\(([A-Z0-9])\)/g, ""),
+    // "A = B" → "A는 B"(받침이 있으면 "은")
+    (x) => x.replace(/([^\s=])\s*=\s*/g, (_, ch: string) => `${ch}${topicParticle(ch)} `).replace(/\s*≈\s*/g, " 약 "),
+    (x) => x.replace(/(?<!\d)(10|[1-9])\s?번째/g, (_, n: string) => ORDINAL[Number(n) - 1]),
+    // 낱말 사이 물결표("임도~임분")는 "에서"로
+    (x) => x.replace(/([가-힣])\s*~\s*([가-힣])/g, "$1에서 $2"),
     (x) => x.replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, ""),
     unit("\\s?m\\/s", "미터 매초"),
     unit("\\s?L\\/min", "리터 매분"),
@@ -741,13 +766,16 @@ export function speechSymbols(t: string): string {
     unit("m(?![A-Za-z/²])", "미터"),
     unit("L(?![A-Za-z/])", "리터"),
     unit("\\s?°", "도"),
+    // "1 / 10줄" → "10줄 중 1" (나누기 표시를 읽지 않게)
+    (x) => x.replace(/(\d+)\s*\/\s*(\d+)([가-힣]*)/g, "$2$3 중 $1"),
     // 범위: "2~3미터", "2미터 ~ 3미터"
     (x) => x.replace(/(\d[가-힣]*)\s*~\s*(\d)/g, "$1에서 $2"),
     // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
-    (x) => x.replace(/[)\]}」』](?=[가-힣])/g, " "),
+    (x) => x.replace(/[)\]}」』](?=[가-힣])/g, ""),
     (x) => x.replace(/[()[\]{}「」『』]/g, ", "),
     (x) => x.replace(/\s*[—–]\s*|\s*·\s*/g, ", "),
     (x) => x.replace(/\s*,(\s*,)+/g, ","),
+    (x) => x.replace(/\s+,/g, ","),
     (x) => x.replace(/,\s*([.!?])/g, "$1"),
     (x) => x.replace(/([.!?])\s*,\s*/g, "$1 "),
     (x) => x.replace(/^\s*,\s*/, "").replace(/\s*,\s*$/, ""),

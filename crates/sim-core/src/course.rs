@@ -108,6 +108,12 @@ pub struct Segment {
     /// 속도 연동 살포면 이 범위에서는 빨라지거나 느려지는 동안에도 뿌린다(없으면 일정한 속도일 때만)
     #[serde(default)]
     pub spray_span: Option<[f64; 2]>,
+    /// FPV 데모: 이 구간을 시작할 때 아크로(true) ↔ 앵글(false)로 바꾼다
+    #[serde(default)]
+    pub acro: Option<bool>,
+    /// 1종 데모: 이 구간을 시작할 때 GPS(true) ↔ 자세모드(false)로 바꾼다(정상접근 및 착륙은 자세모드)
+    #[serde(default)]
+    pub gps: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +192,10 @@ struct Builder {
     drop: bool,
     /// 다음 구간의 살포 거리 범위(방제 자동 비행)
     spray_span: Option<[f64; 2]>,
+    /// 다음 구간을 시작할 때 바꿀 비행 모드(FPV 아크로)
+    acro: Option<bool>,
+    /// 다음 구간을 시작할 때 바꿀 GPS ↔ 자세모드(1종 정상접근 및 착륙)
+    gps: Option<bool>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -288,6 +298,8 @@ impl Builder {
             report: std::mem::take(&mut self.report),
             drop: std::mem::take(&mut self.drop),
             spray_span: self.spray_span.take(),
+            acro: self.acro.take(),
+            gps: self.gps.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -407,6 +419,8 @@ struct Ctx {
     hs: f64,
     circle_mps: f64,
     variant: ExamVariant,
+    /// 자세모드로 해야 하는 기동(규정팩 maneuvers 중 mode = "atti")
+    atti: Vec<String>,
 }
 
 impl Ctx {
@@ -434,6 +448,12 @@ impl Ctx {
             hs: o.hover_s,
             circle_mps: o.circle_mps,
             variant: o.variant,
+            atti: rules
+                .maneuvers
+                .iter()
+                .filter(|m| m.mode == "atti")
+                .map(|m| m.id.clone())
+                .collect(),
         }
     }
 }
@@ -602,6 +622,12 @@ impl Builder {
         self.maneuver = "normal_landing".into();
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_ground_at(c, c.f, "비상착륙장으로 이동");
+        // 비상착륙장에서 GPS 이상을 가정해 자세모드(ATTI)로 바꾼 뒤 다시 이륙해 이착륙장으로 돌아온다
+        if c.atti.iter().any(|a| a == "normal_landing") {
+            self.gps = Some(false);
+            self.say("자세 모드 전환")
+                .hover(2.0, "GPS → 자세모드(ATTI) 전환 확인");
+        }
         self.up(h, "비상착륙장에서 이륙(자세모드)");
         self.hover(hs, "호버링 5초");
         self.say("정상 접근")
@@ -615,6 +641,12 @@ impl Builder {
         self.maneuver = "crosswind_landing".into();
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_ground_at(c, c.h_pt, "이륙지점으로 이동");
+        // 정상접근을 자세모드로 마쳤으면 이착륙장에서 GPS 모드로 되돌린 뒤 측풍접근
+        if c.atti.iter().any(|a| a == "normal_landing") {
+            self.gps = Some(true);
+            self.say("GPS 모드 전환")
+                .hover(2.0, "자세모드 → GPS 전환 확인(초록불)");
+        }
         self.face(0.0, "기수 전방");
         self.up(h, "이륙");
         // 바람이 불어오는 쪽 지점(오른쪽 D 또는 왼쪽 B)으로 가서 기수를 바람 쪽으로 돌린다
@@ -684,6 +716,8 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         report: false,
         drop: false,
         spray_span: None,
+        acro: None,
+        gps: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -714,6 +748,8 @@ pub enum DemoOp {
     },
     /// 방제 데모: 살포 스위치를 켜고 끈다(다음 구간부터)
     Spray { on: bool },
+    /// FPV 데모: 아크로 ↔ 앵글 모드로 바꾼다(다음 구간을 시작할 때)
+    Acro { on: bool },
     /// 시동 → 고도까지 상승 → 잠시 호버링
     Takeoff {
         alt: f64,
@@ -860,13 +896,18 @@ pub fn lesson_course(
         report: false,
         drop: false,
         spray_span: None,
+        acro: None,
+        gps: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
     let first = ops.iter().find(|op| {
         !matches!(
             op,
-            DemoOp::Start { .. } | DemoOp::Spray { .. } | DemoOp::Camera { .. }
+            DemoOp::Start { .. }
+                | DemoOp::Spray { .. }
+                | DemoOp::Acro { .. }
+                | DemoOp::Camera { .. }
         )
     });
     let has_takeoff = matches!(first, Some(DemoOp::Takeoff { .. }))
@@ -895,6 +936,7 @@ pub fn lesson_course(
         match op {
             DemoOp::Start { .. } => {}
             DemoOp::Spray { on } => bd.spray = *on,
+            DemoOp::Acro { on } => bd.acro = Some(*on),
             DemoOp::Camera {
                 pitch,
                 zoom,

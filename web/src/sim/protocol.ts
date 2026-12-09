@@ -118,6 +118,7 @@ export type ToWorker =
   | { type: "airframe"; url: string }
   /** 아크로(레이트) 모드 */
   | { type: "acro"; on: boolean }
+  | { type: "altAssist"; on: boolean }
   /** FPV 코스 켜기(게이트 기둥이 장애물)·끄기 */
   | { type: "fpv"; on: boolean; courseJson?: string; start: [number, number]; headingDeg?: number }
   /** FPV 코스 전체 데모: 코스에서 데모 동작을 만들어 수업 데모처럼 난다 */
@@ -305,6 +306,8 @@ export interface ExamScore {
   mode_faults?: number;
   /** 모의 평가의 비행 전 기체 점검(화면에서 기록, 시뮬레이터 채점과 별개) */
   preflight?: PreflightScore;
+  /** 모의 평가: 비행 후 점검(착륙해 시동을 끈 뒤) */
+  postflight?: PreflightScore;
 }
 
 export interface PreflightScore {
@@ -321,6 +324,9 @@ export interface PreflightScore {
   duration_s: number;
   /** 기체에 심은 이상과 찾았는지(이상이 없었으면 없음) */
   defect?: { text: string; found: boolean; repaired?: boolean };
+  /** 비행 후 점검: 평가를 끝낸 순간 기체가 떠 있었는지·시동이 켜져 있었는지 */
+  ended_airborne?: boolean;
+  ended_armed?: boolean;
 }
 
 export interface WindSetting {
@@ -524,6 +530,11 @@ export interface SearchStats {
   /** 구조 물품 투하, 남은 물품 수 */
   drops?: SearchDrop[];
   kits_left?: number;
+  /** 배터리 남은 양(%), 쓴 에너지(Wh), 귀환 기준 아래로 날았는지, 날아 있던 시간(s) — 이 기능 전 기록에는 없음 */
+  battery_pct?: number;
+  used_wh?: number;
+  below_reserve?: boolean;
+  flight_s?: number;
 }
 
 /** crates/sim-core/src/search.rs 의 Drop */

@@ -180,6 +180,9 @@ async function handle(msg: ToWorker) {
       case "acro":
         sim?.set_acro(msg.on);
         break;
+      case "altAssist":
+        sim?.set_alt_assist(msg.on);
+        break;
       case "fpv": {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });

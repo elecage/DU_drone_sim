@@ -140,6 +140,12 @@ test("가이드 비행 2차: 자세모드 바람 대응 안내, 마이크로 구
   await expect
     .poll(() => said(page), { timeout: 40_000 })
     .toContainEqual(expect.stringContaining("바람 쪽으로 살짝 기울여"));
+  // 안내를 기다리는 사이 이륙하지 않고 15초가 지나 시동이 꺼졌으면(가이드가 알려 줌) 다시 건다
+  if (await page.locator(".panel.hud").getByText("시동 꺼짐").count()) {
+    await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("시동이 꺼졌습니다"));
+    await page.keyboard.press("KeyE");
+    await expect(page.locator(".panel.hud")).toContainText("시동 켜짐");
+  }
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(1500);
   await page.keyboard.up("KeyW");

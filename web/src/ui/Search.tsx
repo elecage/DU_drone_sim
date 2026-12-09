@@ -111,7 +111,7 @@ export function SearchBar({
           className={
             ss[SEARCH.battery] < ss[SEARCH.reservePct]
               ? "bad"
-              : ss[SEARCH.battery] < ss[SEARCH.reservePct] + 15
+              : ss[SEARCH.battery] < ss[SEARCH.reservePct] + 10
                 ? "warn"
                 : ""
           }
@@ -159,6 +159,15 @@ export function SearchResult({
             <td>오보(사람이 없는 곳을 보고)</td>
             <td className={s.false_reports ? "num warn" : "num"}>{s.false_reports}번</td>
           </tr>
+          {s.battery_pct !== undefined && (
+            <tr>
+              <td>배터리 남음 · 쓴 에너지</td>
+              <td className={s.below_reserve ? "num bad" : "num"}>
+                {Math.round(s.battery_pct)}% · {(s.used_wh ?? 0).toFixed(0)}Wh
+                {s.below_reserve ? " · 귀환 기준 아래로 비행" : ""}
+              </td>
+            </tr>
+          )}
           <tr>
             <td>카메라에 잡혔지만 보고하지 않음</td>
             <td className={s.missed_seen ? "num bad" : "num"}>{s.missed_seen}명</td>

@@ -87,6 +87,10 @@ pub struct Limits {
     /// 아크로 모드에서 스틱 끝까지 밀었을 때 롤·피치 각속도(도/s)
     #[serde(default = "default_acro_rate")]
     pub acro_rate_dps: f64,
+    /// 앵글(자세) 모드 스로틀이 곧 추력인지(FPV 기체: 가운데 = 제자리 비행 추력, 고도 유지 없음).
+    /// 아니면 스로틀 = 상승·하강 속도, 가운데 = 고도 유지(방제기·촬영기 자세모드)
+    #[serde(default)]
+    pub angle_raw_throttle: bool,
 }
 
 fn default_acro_rate() -> f64 {

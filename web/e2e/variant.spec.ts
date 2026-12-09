@@ -134,6 +134,9 @@ test("회차 연습도 코스 방향을 따른다: 원주비행 반시계·측�
   await cur.getByRole("button", { name: /13회 측풍접근/ }).click();
   await expect(cur).toContainText("바람이 불어오는 쪽(왼쪽)");
   await cur.getByRole("button", { name: "✈ 단계별 연습 시작" }).click();
+  // 첫 단계: 자세모드에서 GPS 모드로 되돌린다(실기시험 측풍접근은 GPS 모드)
+  await expect(coach).toContainText("GPS 모드로 바꾸세요");
+  await page.keyboard.press("KeyG");
   await expect(coach).toContainText("B지점으로 이동하세요");
   await expect(page.locator(".panel.top .state-chip.wind")).toHaveAttribute("title", /왼쪽에서/, { timeout: 10_000 });
 

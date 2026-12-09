@@ -6,6 +6,7 @@
 //! - 기체 제원은 코드에 넣지 않고 [`airframe::AirframeConfig`](JSON)로 받는다.
 //!   (요구사항 D8: 학교 주력 기체 제원을 받으면 설정 파일만 교체)
 
+pub use glam;
 pub mod airframe;
 pub mod compare;
 pub mod controller;

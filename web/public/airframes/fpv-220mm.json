@@ -35,7 +35,8 @@
     "max_tilt_rate_dps": 720.0,
     "max_horizontal_mps": 18.0,
     "max_horizontal_accel_mps2": 10.0,
-    "acro_rate_dps": 600.0
+    "acro_rate_dps": 600.0,
+    "angle_raw_throttle": true
   },
   "gains": {
     "angle_p": 8.0,
