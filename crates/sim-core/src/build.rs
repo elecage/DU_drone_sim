@@ -541,7 +541,8 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         }
     }
     let fc_input = text(fc, "input_voltage_range").unwrap_or("");
-    let needs_pm = fc_input.contains('V') && !fc_input.contains('S');
+    // 셀 수(nS)로 적힌 입력 범위가 없고 전압(V)만 적혔으면 5V 전원 모듈로만 켜는 비행제어기
+    let needs_pm = cell_range(fc, "input_voltage_range").is_none() && fc_input.contains('V');
     if needs_pm {
         // 픽스호크류: 5V 전원 모듈(PM)로만 전원을 받는다
         if spec.bec_pdb.is_none() {

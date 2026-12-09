@@ -483,11 +483,9 @@
       "mass_g": 13.8,
       "dimensions_mm": "48x37x6",
       "price_krw_approx": null,
-      "notes": "M4 holes with M3 grommets; DShot150-1200. Current-sensor scale differs by hardware revision (168 vs 120) - calibrate.",
+      "notes": "F4 MCU @150 MHz, M4 holes with M3 grommets, DShot150-1200, ESC telemetry, no BEC. Current-sensor scale 120 (V1.9 hardware). 1000 uF 35 V capacitor included.",
       "sources": [
-        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/Holybro_Tekko32_F4_4in1_50A_ESC_spec_7f900ab6-7c29-483f-86a9-260c69b669fd.pdf",
-        "https://www.getfpv.com/electronics/electronic-speed-controllers-esc/holybro-tekko32-50a-4-6s-am32-4-in-1-esc-30-5x30-5-f4-mcu.html",
-        "https://openelab.io/products/holybro-tekko32-f4-50a"
+        "https://holybro.com/products/tekko32-f4-4in1-50a-esc"
       ],
       "type": "4in1",
       "continuous_a": 50,
@@ -550,18 +548,20 @@
       "mass_g": 8,
       "dimensions_mm": "35x35",
       "price_krw_approx": null,
-      "notes": "Baro BMP280, OSD AT7456E, 128 MB logging flash, no compass. M4 holes with M3 grommets.",
+      "notes": "Baro BMP280, OSD AT7456E, 128 MB logging flash, ESP32-C3 Bluetooth (uses UART2), 9 V VTX pit switch, 2x 8-pin 4in1 ESC ports (octo capable). M4 holes with M3 grommets.",
       "sources": [
-        "https://docs.px4.io/main/en/flight_controller/kakuteh7v2.html",
-        "https://ardupilot.org/copter/docs/common-holybro-kakuteh7-v2.html"
+        "https://holybro.com/products/kakute-h7-v2",
+        "https://docs.px4.io/main/en/flight_controller/kakuteh7v2.html"
       ],
       "mcu": "STM32H743 (480 MHz)",
       "mount_pattern_mm": "30.5x30.5",
       "firmware_support": [
+        "Betaflight",
+        "INAV",
         "ArduPilot",
         "PX4"
       ],
-      "input_voltage_range": "2-8S",
+      "input_voltage_range": "3-8S",
       "bec_outputs": [
         {
           "v": 5,
@@ -569,7 +569,7 @@
         },
         {
           "v": 9,
-          "a": 1.5
+          "a": 3
         }
       ],
       "uarts": 6,
@@ -925,10 +925,9 @@
       "mass_g": 610,
       "dimensions_mm": "body plates 144x144x2; landing gear height 215",
       "price_krw_approx": null,
-      "notes": "arm_thickness_mm is the 16 mm tube diameter. Holybro: ~18 min hover with 4S 5000 mAh, no payload. Recommended battery 4S 3000-5000 mAh 20C+ XT60. Kit motor: Holybro 2216 KV920 + 1045 props + 20A ESCs.",
+      "notes": "arm_thickness_mm is the 16 mm tube diameter. 28 mm between top and bottom plates. Payload 1500 g without battery at 70% throttle. ~18 min hover with 5000 mAh, no payload. Recommended battery 4S 3000-5000 mAh 20C+ XT60. ARF kit adds Holybro 2216 KV920 motors, BLHeli S 20A ESCs, 1045 props and a 60 A PDB (XT60/XT30). Holybro recommends PM02 V3 / PM02D / PM03D power modules.",
       "sources": [
         "https://holybro.com/products/x500-v2-kits",
-        "https://www.getfpv.com/holybro-x500-v2-frame-kit.html",
         "https://docs.px4.io/v1.15/en/frames_multicopter/holybro_x500V2_pixhawk5x"
       ],
       "wheelbase_mm": 500,
@@ -941,7 +940,8 @@
       "stack_mounts_mm": null,
       "arm_thickness_mm": 16,
       "material": "carbon fiber (twill plates, 16 mm CF tube arms)",
-      "max_takeoff_g": null
+      "max_takeoff_g": null,
+      "payload_g": 1500
     },
     {
       "id": "frame-holybro-s500-v2",
@@ -952,11 +952,10 @@
       "mass_g": 782,
       "dimensions_mm": "383x385x240",
       "price_krw_approx": null,
-      "notes": "782 g is the ARF kit weight (retailer). V2 uses 10\" (1045) props; motors listed as 2216 KV880 (PX4 docs) or KV920 (Holybro store).",
+      "notes": "1.5 mm top/bottom plates, PDB built into bottom plate. Payload 1500 g without battery at 70% throttle; ~18 min hover with 5000 mAh. Kit: 2216 KV920 motors, BLHeli S 20A ESCs, 1045 props. Recommended 4S 3000-5000 mAh 20C+ XT60.",
       "sources": [
-        "https://holybro.com/products/s500-v2-development-kit",
-        "https://docs.px4.io/v1.14/en/frames_multicopter/holybro_s500_v2_pixhawk4.html",
-        "https://www.mybotshop.de/Holybro-S500-V2-Kit-ARF_3"
+        "https://holybro.com/products/s500-v2-kit",
+        "https://docs.px4.io/v1.14/en/frames_multicopter/holybro_s500_v2_pixhawk4.html"
       ],
       "wheelbase_mm": 480,
       "max_prop_in": 10,
@@ -965,7 +964,8 @@
       "stack_mounts_mm": null,
       "arm_thickness_mm": null,
       "material": "high-strength plastic arms, mixed-material plates",
-      "max_takeoff_g": null
+      "max_takeoff_g": null,
+      "payload_g": 1500
     },
     {
       "id": "frame-holybro-x650",
@@ -976,11 +976,10 @@
       "mass_g": null,
       "dimensions_mm": "plates 160x160x2",
       "price_krw_approx": null,
-      "notes": "Dev kit uses T-Motor MN4014 KV330 + Gemfan 1555 CF props + Tekko32 F4 45A ESCs. Payload 4.3 kg w/o battery, 3.5 kg with 5200 mAh, 3.1 kg with 10000 mAh. Recommended 6S 5000-12000 mAh.",
+      "notes": "arm_thickness_mm is the 20 mm tube diameter. Takeoff weight limit 6300 g (70% throttle). Payload 4.3 kg w/o battery, 3.5 kg with 5200 mAh (750 g), 3.1 kg with 10000 mAh (1200 g). Full kit 2000 g without battery. 30 min hover with 6S 10000 mAh. Kit: T-Motor MN4014 KV330 + Gemfan 1555 CF props + Tekko32 F4 45A ESCs + PDB. Recommended 6S 5000-12000 mAh XT60.",
       "sources": [
-        "https://docs.holybro.com/drone-development-kit/x650-development-kit/overview",
-        "https://rcdrone.top/products/holybro-x650-development-drone-kit",
-        "https://www.unmannedtechshop.co.uk/products/holybro-x650-v2-quadcopter-frame-kit"
+        "https://holybro.com/products/x650-kits",
+        "https://docs.holybro.com/drone-development-kit/x650-development-kit/overview"
       ],
       "wheelbase_mm": 650,
       "max_prop_in": 15,
@@ -989,9 +988,10 @@
         "16-25 (slotted range)"
       ],
       "stack_mounts_mm": null,
-      "arm_thickness_mm": null,
-      "material": "carbon fiber, folding arms",
-      "max_takeoff_g": 6300
+      "arm_thickness_mm": 20,
+      "material": "carbon fiber, 20 mm CF tube arms, aluminium folding arm mounts",
+      "max_takeoff_g": 6300,
+      "payload_g": 4300
     },
     {
       "id": "frame-tarot-650-sport",
@@ -1072,11 +1072,8 @@
       "mass_g": 64,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "Max current 17 A / max power 272 W are 180 s ratings; rated voltage 4S; idle current at 10 V; Ri 115+/-10 mOhm. Sold as Air Gear 450 II combo (motor + AIR 20A ESC + T1045 prop). Drop-in 2216/920KV class for X500/S500/F450.",
+      "notes": "Max current 17 A / max power 272 W are 180 s ratings; rated voltage 4S (16 V); idle current at 10 V; Ri 115+/-10 mOhm; mass 64+/-2 g incl. cable. Sold as Air Gear 450 II combo (motor + AIR 20A ESC + T1045 prop). Drop-in 2216/920KV class for X500/S500/F450.",
       "sources": [
-        "https://store.tmotor.com/goods.php?id=1220",
-        "https://www.ligpower.com/cn/product/air-gear-450II-combo-set.html",
-        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-266/pdf/ligpower_airgear_450ii_combo_set_multi_rotor_uav_p_datasheet.pdf",
         "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
       ],
       "stator": "2216",
@@ -1123,11 +1120,101 @@
         {
           "prop": "T-Motor T1045",
           "voltage_v": 16.0,
+          "throttle_pct": 45,
+          "thrust_g": 373,
+          "current_a": 2.86,
+          "rpm": 5301,
+          "power_w": 46
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
           "throttle_pct": 50,
           "thrust_g": 447,
           "current_a": 3.6,
-          "rpm": null,
-          "power_w": null
+          "rpm": 5780,
+          "power_w": 58
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 55,
+          "thrust_g": 536,
+          "current_a": 4.53,
+          "rpm": 6298,
+          "power_w": 72
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 60,
+          "thrust_g": 628,
+          "current_a": 5.61,
+          "rpm": 6800,
+          "power_w": 90
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 65,
+          "thrust_g": 729,
+          "current_a": 6.78,
+          "rpm": 7281,
+          "power_w": 108
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 70,
+          "thrust_g": 814,
+          "current_a": 7.92,
+          "rpm": 7679,
+          "power_w": 126
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 75,
+          "thrust_g": 906,
+          "current_a": 9.2,
+          "rpm": 8096,
+          "power_w": 147
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 80,
+          "thrust_g": 993,
+          "current_a": 10.59,
+          "rpm": 8468,
+          "power_w": 169
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 85,
+          "thrust_g": 1087,
+          "current_a": 12.11,
+          "rpm": 8867,
+          "power_w": 193
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 90,
+          "thrust_g": 1191,
+          "current_a": 13.81,
+          "rpm": 9257,
+          "power_w": 219
+        },
+        {
+          "prop": "T-Motor T1045",
+          "voltage_v": 16.0,
+          "throttle_pct": 95,
+          "thrust_g": 1289,
+          "current_a": 15.68,
+          "rpm": 9675,
+          "power_w": 249
         },
         {
           "prop": "T-Motor T1045",
@@ -1149,10 +1236,11 @@
       "mass_g": null,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "Holybro does not publish electrical specs or a thrust table (retailer states 'Holybro don't provide that information'). Rated for 1.5-2 kg quadcopters. Pre-soldered MR30. For simulation, the T-Motor AIR2216 II KV920 table is the closest published equivalent (not the same motor).",
+      "notes": "Holybro publishes the motor spec only as an image (X500MotorSpec.png on cdn.shopify.com, which this session could not reach). Rated for 1.5-2 kg quadcopters; XT30 plug in the X500 V2 kit. For simulation, the T-Motor AIR2216 II KV920 table is the closest published equivalent (not the same motor).",
       "sources": [
-        "https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw/",
-        "https://holybro.com/products/x500-v2-kits"
+        "https://holybro.com/products/x500-v2-kits",
+        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632",
+        "https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw/"
       ],
       "stator": "2216",
       "kv": 920,
@@ -1178,12 +1266,10 @@
       "mass_g": 103,
       "dimensions_mm": "41.8 dia x 26.5",
       "price_krw_approx": null,
-      "notes": "12N14P, mass 103 g incl. cable (82 g without). Idle current at 10 V. 6S table at 22.2 V; T-Motor page also has a 14.8 V block (not reproduced). Typical for 650-class 6S quads with 15\" props.",
+      "notes": "12N14P, stator 35x8 mm, mass 103 g incl. cable (82 g without). Idle current at 10 V. Max current 14 A / max power 310 W are 180 s ratings. T-Motor page also lists 14x4.8, 16x5.4 (4S) and 12x4, 13x4.4, 14x4.8 (6S) tables. Typical for 650-class 6S quads with 15\" props.",
       "sources": [
         "https://store.tmotor.com/product/mn3508-motor-navigator-type.html",
-        "https://store.tmotor.com/goods.php?id=354",
-        "https://zbotic.in/product/t-motor-mn3508-kv380-brushless-motor-for-drone/",
-        "https://rcdrone.top/products/t-motor-mn3508-kv380-kv580-kv7"
+        "https://zbotic.in/product/t-motor-mn3508-kv380-brushless-motor-for-drone/"
       ],
       "stator": "3508",
       "kv": 380,
@@ -1194,11 +1280,56 @@
         6
       ],
       "max_current_a": 14,
-      "max_power_w": null,
+      "max_power_w": 310,
       "internal_resistance_mohm": 205,
       "no_load_current_a": 0.4,
       "max_thrust_g": 1880,
       "thrust_table": [
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 14.8,
+          "throttle_pct": 50,
+          "thrust_g": 430,
+          "current_a": 1.6,
+          "rpm": 2600,
+          "power_w": 23.68
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 14.8,
+          "throttle_pct": 65,
+          "thrust_g": 670,
+          "current_a": 3.4,
+          "rpm": 3400,
+          "power_w": 50.32
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 14.8,
+          "throttle_pct": 75,
+          "thrust_g": 820,
+          "current_a": 5.0,
+          "rpm": 3800,
+          "power_w": 74.0
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 14.8,
+          "throttle_pct": 85,
+          "thrust_g": 1000,
+          "current_a": 6.4,
+          "rpm": 4200,
+          "power_w": 94.72
+        },
+        {
+          "prop": "T-Motor 15x5 CF",
+          "voltage_v": 14.8,
+          "throttle_pct": 100,
+          "thrust_g": 1100,
+          "current_a": 7.5,
+          "rpm": 4500,
+          "power_w": 111.0
+        },
         {
           "prop": "T-Motor 15x5 CF",
           "voltage_v": 22.2,
@@ -1255,22 +1386,24 @@
       "mass_g": 171,
       "dimensions_mm": "44.7 dia x 34.5",
       "price_krw_approx": null,
-      "notes": "18N24P, stator 40x14 mm. Test report MN.00026. Holybro X650 kit motor. T-Motor recommends P17x5.8 prop (max thrust 2.6 kg quoted with it; another listing says 3.3 kg).",
+      "notes": "18N24P, stator 40x14 mm, 171 g incl. cable / 150 g without. Test report MN.00026. Idle current at 10 V. Max current 25 A / max power 750 W are 180 s ratings. T-Motor matching guide: P17x5.8 prop + AIR 40A ESC. Holybro X650 kit motor. Page also has a 16x5.4 table.",
       "sources": [
         "https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html",
-        "https://www.ligpower.com/jp/product/mn4014-kv330-motor-navigator-type.html",
         "https://www.flyingtech.co.uk/product/t-motor-mn4014-330kv-brushless-motor-for-holybro-x650-cw-ccw"
       ],
       "stator": "4014",
       "kv": 330,
       "mount_pattern_mm": null,
       "shaft_mm": 4,
-      "cell_range": null,
-      "max_current_a": null,
-      "max_power_w": null,
+      "cell_range": [
+        4,
+        8
+      ],
+      "max_current_a": 25,
+      "max_power_w": 750,
       "internal_resistance_mohm": 85,
-      "no_load_current_a": null,
-      "max_thrust_g": null,
+      "no_load_current_a": 1.1,
+      "max_thrust_g": 2600,
       "thrust_table": [
         {
           "prop": "T-Motor 15x5 CF",
@@ -1316,6 +1449,51 @@
           "current_a": 11.9,
           "rpm": 6000,
           "power_w": 264.18
+        },
+        {
+          "prop": "T-Motor P17x5.8 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 50,
+          "thrust_g": 1050,
+          "current_a": 4.7,
+          "rpm": 3400,
+          "power_w": 104.34
+        },
+        {
+          "prop": "T-Motor P17x5.8 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 65,
+          "thrust_g": 1580,
+          "current_a": 8.0,
+          "rpm": 4100,
+          "power_w": 177.6
+        },
+        {
+          "prop": "T-Motor P17x5.8 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 75,
+          "thrust_g": 1970,
+          "current_a": 10.7,
+          "rpm": 4600,
+          "power_w": 237.54
+        },
+        {
+          "prop": "T-Motor P17x5.8 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 85,
+          "thrust_g": 2300,
+          "current_a": 14.4,
+          "rpm": 5100,
+          "power_w": 319.68
+        },
+        {
+          "prop": "T-Motor P17x5.8 CF",
+          "voltage_v": 22.2,
+          "throttle_pct": 100,
+          "thrust_g": 2600,
+          "current_a": 17.0,
+          "rpm": 5400,
+          "power_w": 377.4
         }
       ]
     },
@@ -1348,18 +1526,18 @@
       "brand": "T-Motor",
       "model": "T1045 (Air Gear 450 II)",
       "class": "mid",
-      "mass_g": null,
+      "mass_g": 13,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "Thrust limit 1.2 kg; optimum 6000-7000 rpm (T-Motor).",
+      "notes": "Mass per propeller 13 g. Thrust limit 1.2 kg; optimum 6000-7000 rpm. 254x114.3 mm.",
       "sources": [
-        "https://store.tmotor.com/goods.php?id=1220"
+        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
       ],
       "diameter_in": 10,
       "pitch_in": 4.5,
       "blades": 2,
       "hub": null,
-      "material": null,
+      "material": "nylon + glass fiber",
       "recommended_motors": [
         "motor-tmotor-air2216-ii-kv920"
       ]
@@ -1373,10 +1551,9 @@
       "mass_g": 21,
       "dimensions_mm": "381 dia",
       "price_krw_approx": null,
-      "notes": "Mass per blade 21+/-1.5 g (official). Thrust limit 6 kg. Used in MN3508/MN4014 test tables.",
+      "notes": "Mass per blade 21+/-1.5 g. Thrust limit 6 kg; optimum 5200-7000 rpm; polished, 2 blades integrated. Used in MN3508/MN4014 test tables.",
       "sources": [
-        "https://store.tmotor.com/goods.php?id=381",
-        "https://uk.robotshop.com/products/t-motor-15-5-carbon-fiber-propeller-pair"
+        "https://store.tmotor.com/goods.php?id=381"
       ],
       "diameter_in": 15,
       "pitch_in": 5,
@@ -1387,6 +1564,31 @@
         "motor-tmotor-mn3508-kv380",
         "motor-tmotor-mn4014-kv330"
       ]
+    },
+    {
+      "id": "esc-tmotor-air-20a",
+      "category": "esc",
+      "brand": "T-Motor",
+      "model": "AIR 20A (Air Gear 450 II ESC)",
+      "class": "mid",
+      "mass_g": 21,
+      "dimensions_mm": "53x22x7",
+      "price_krw_approx": null,
+      "notes": "Peak 30 A for 10 s; no BEC; throttle signal 50-600 Hz; 3.5 mm banana plugs. Mass incl. cable.",
+      "sources": [
+        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
+      ],
+      "type": "single",
+      "continuous_a": 20,
+      "burst_a": 30,
+      "cell_range": [
+        3,
+        4
+      ],
+      "mount_pattern_mm": null,
+      "firmware": "T-Motor proprietary",
+      "has_current_sensor": false,
+      "bec_outputs": null
     },
     {
       "id": "esc-hobbywing-xrotor-40a",
@@ -1450,7 +1652,7 @@
       "mass_g": 73.5,
       "dimensions_mm": "66.5x38.5x17.7",
       "price_krw_approx": null,
-      "notes": "Waterproof heavy-lift ESC, no BEC. Burst 80 A for 10 s. Also rebadged as LIGPOWER FLAME 60A.",
+      "notes": "Heavy-lift ESC, no BEC. T-Motor page highlights 60 A continuous / 80 A peak (10 s) but its intro text says '30A continuous and 60A peak' - treat as 60/80 per highlights. Matching motors: P60 KV170, MN701-S KV280. Also rebadged as LIGPOWER FLAME 60A.",
       "sources": [
         "https://store.tmotor.com/product/flame-60a-12s-V2-esc.html",
         "https://www.worldronemarket.com/product/t-motor-flame-60a-12s/",
@@ -1480,8 +1682,9 @@
       "mass_g": null,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "Slim enough to fit in 16 mm arm tubes; pre-wired for X500. Holybro publishes no further specs.",
+      "notes": "Slim enough to fit in 16 mm arm tubes; pre-wired for X500 V2 / S500 V2 (XT30). Holybro product pages give only the name 'BLHeli S ESC 20A'.",
       "sources": [
+        "https://holybro.com/products/x500-v2-kits",
         "https://www.flyingtech.co.uk/product/holybro-blheli-s-esc-20a-2-4s-speed-controller/"
       ],
       "type": "single",
@@ -1505,9 +1708,9 @@
       "mass_g": 59.3,
       "dimensions_mm": "84.8x44x12.4",
       "price_krw_approx": null,
-      "notes": "Mass 59.3 g aluminium case / 34.6 g plastic case. Baro MS5611, mag IST8310. 16 PWM, 2 CAN. Powered via PM02/PM06-class module, not from battery directly.",
+      "notes": "Mass 59.3 g aluminium case / 34.6 g plastic case. Baro MS5611, mag IST8310. 16 PWM, 2 CAN. Needs an ANALOG power module (PM02 V3, PM06, PM07) - not the digital PM02D.",
       "sources": [
-        "https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification",
+        "https://holybro.com/products/pixhawk-6c",
         "https://docs.px4.io/v1.16/en/flight_controller/pixhawk6c.html"
       ],
       "mcu": "STM32H743 (480 MHz) + STM32F103 IO",
@@ -1516,7 +1719,7 @@
         "PX4",
         "ArduPilot"
       ],
-      "input_voltage_range": "4.9-5.5 V (POWER1/2 from power module)",
+      "input_voltage_range": "max 6 V on power ports (USB 4.75-5.25 V; servo rail 0-36 V)",
       "bec_outputs": null,
       "uarts": 5,
       "gyro": "ICM-42688-P + BMI088 (newer rev: DSK320X + BMI423)",
@@ -1529,21 +1732,21 @@
       "brand": "Holybro",
       "model": "Pixhawk 6X (Rev 8, standard baseboard)",
       "class": "mid",
-      "mass_g": 74,
-      "dimensions_mm": "FC module 38.8x31.8x14.6; baseboard 52.4x103.4x16.7",
+      "mass_g": 103.8,
+      "dimensions_mm": "FC module 38.8x31.8x16.8; standard baseboard 52.4x102x16.7",
       "price_krw_approx": null,
-      "notes": "Baro ICP20100 + BMP388, mag BMM150. Digital I2C battery monitoring (use PM02D-class); analog battery monitoring not supported. FC module 23 g + standard baseboard 51 g (mini baseboard 26.5 g).",
+      "notes": "Baro ICP20100 & BMP388/580/581, mag BMM150, temperature-controlled IMU board, Ethernet. Needs a DIGITAL power module (PM02D, shipped in the set). FC module 31.3 g + aluminium standard baseboard 72.5 g (mini baseboard 26.5 g, 43.4x72.8x14.2 mm).",
       "sources": [
-        "https://docs.px4.io/v1.16/en/flight_controller/pixhawk6x",
-        "https://docs.px4.io/v1.14/en/flight_controller/pixhawk6x.html"
+        "https://holybro.com/products/pixhawk-6x",
+        "https://docs.px4.io/v1.16/en/flight_controller/pixhawk6x"
       ],
-      "mcu": null,
+      "mcu": "STM32H753/H743 (480 MHz) + STM32F103 IO",
       "mount_pattern_mm": null,
       "firmware_support": [
         "PX4",
         "ArduPilot"
       ],
-      "input_voltage_range": "4.1-5.7 V (POWER1/2)",
+      "input_voltage_range": "max 6 V on power ports (USB 4.75-5.25 V; servo rail 0-36 V)",
       "bec_outputs": null,
       "uarts": 5,
       "gyro": "3x ICM-45686 (Rev 8)",
@@ -1653,11 +1856,10 @@
       "mass_g": 16,
       "dimensions_mm": "34x28x11",
       "price_krw_approx": null,
-      "notes": "Up to 4 concurrent GNSS. 14 g without case (32x26x9 mm). M9N version has the same size/mass.",
+      "notes": "Up to 4 concurrent GNSS; up to 25 Hz single GNSS / 10 Hz with 4. Compass IST8310 or IST8308 (SKU). 25x25x4 mm patch. Input 4.7-5.2 V, <200 mA @5 V (~1 W). 14 g without case (32x26x9 mm). 2.0 m CEP.",
       "sources": [
-        "https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/micro-m10-m9n-gps/overview",
-        "https://holybro.com/products/micro-m10-m9n-gps",
-        "https://www.readymaderc.com/products/details/87169-holybro-micro-m10-gps-ist8310"
+        "https://holybro.com/products/micro-m10-gps",
+        "https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/micro-m10-m9n-gps/overview"
       ],
       "chipset": "u-blox M10",
       "constellations": [
@@ -1684,10 +1886,9 @@
       "mass_g": 32,
       "dimensions_mm": "50 dia x 14.4",
       "price_krw_approx": null,
-      "notes": "Plugs straight into Pixhawk 6C/6X GPS1 port (includes safety switch/LED lines).",
+      "notes": "Plugs straight into Pixhawk GPS1 10-pin port (safety switch, buzzer, tri-color LED). Also sold with 6-pin GH or Molex connectors. Compass IST8310 or IST8308. Input 4.7-5.2 V. 27 cm cable.",
       "sources": [
-        "https://www.readymaderc.com/products/details/87167-holybro-m10-gps-with-standard-10-pin-connector-ist8308",
-        "https://openelab.io/products/holybro-gps-m10"
+        "https://holybro.com/products/m10-gps"
       ],
       "chipset": "u-blox M10",
       "constellations": [
@@ -1709,11 +1910,10 @@
       "mass_g": 49,
       "dimensions_mm": "board 34.8x52.7x12.9; antenna 27.5 dia x 59",
       "price_krw_approx": null,
-      "notes": "Helical antenna via SMA. Cold start <=25 s, hot start <=1 s. Needs RTK base/corrections for cm accuracy.",
+      "notes": "Multi-band RTK (L1/L2). Helical antenna; usable as rover or base. Working voltage 4.75-5.25 V, ~250 mA. Needs RTK base/corrections for cm accuracy.",
       "sources": [
-        "https://www.getfpv.com/electronics/autopilot-systems/holybro-h-rtk-f9p-helical.html",
-        "https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html",
-        "https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/standard-f9p-uart/specification-and-comparison"
+        "https://holybro.com/products/h-rtk-f9p-helical",
+        "https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html"
       ],
       "chipset": "u-blox ZED-F9P (RTK)",
       "constellations": [
@@ -1750,16 +1950,17 @@
       "id": "pm-holybro-pm02-v3",
       "category": "bec_pdb",
       "brand": "Holybro",
-      "model": "PM02 V3 (analog power module)",
+      "model": "PM02 V3 12S (analog power module)",
       "class": "mid",
       "mass_g": 20,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "Rated 60 A continuous, 120 A max (<60 s). Analog V/I sensing for 3.3 V ADC (Pixhawk 6C). Ships with 220 uF 63 V cap.",
+      "notes": "PCB 60 A continuous, 100 A burst (<60 s); current sensing up to 120 A. Analog output - for Pixhawk 6C, NOT compatible with Pixhawk 5X/6X. Pre-soldered XT60/12AWG is only rated 30 A continuous / 60 A burst. Use with a PDB (e.g. Holybro PDB 60A) for ESC distribution. Ships with 220 uF 63 V cap.",
       "sources": [
+        "https://holybro.com/products/pm02-v3-12s-power-module",
         "https://docs.px4.io/main/en/power_module/holybro_pm02.html"
       ],
-      "input_voltage_range": "up to 12S",
+      "input_voltage_range": "2-12S",
       "outputs": [
         {
           "v": 5.2,
@@ -1767,7 +1968,51 @@
         }
       ],
       "has_current_sensor": true,
-      "max_current_a": 120
+      "max_current_a": 100,
+      "continuous_a": 60
+    },
+    {
+      "id": "pm-holybro-pm02d",
+      "category": "bec_pdb",
+      "brand": "Holybro",
+      "model": "PM02D (digital power module, 2-12S)",
+      "class": "mid",
+      "mass_g": 20,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "PCB 60 A continuous, 100 A burst (<60 s); I2C digital sensing up to 327 A. For Pixhawk 5X/6X only - NOT compatible with analog-PM controllers (Pixhawk 6C). XT60/14AWG leads rated 30 A cont / 60 A burst.",
+      "sources": [
+        "https://holybro.com/products/pm02d-power-module"
+      ],
+      "input_voltage_range": "2-12S",
+      "outputs": [
+        {
+          "v": 5.2,
+          "a": 3
+        }
+      ],
+      "has_current_sensor": true,
+      "max_current_a": 100,
+      "continuous_a": 60
+    },
+    {
+      "id": "pdb-holybro-60a",
+      "category": "bec_pdb",
+      "brand": "Holybro",
+      "model": "Power Distribution Board (PDB) 60A (X500 V2 kit PDB)",
+      "class": "mid",
+      "mass_g": null,
+      "dimensions_mm": null,
+      "price_krw_approx": null,
+      "notes": "Rated 60 A, max 120 A (<60 s). Pre-soldered XT60 (power module & battery), optional XT30 outputs for ESCs. 45x45 mm mounting holes. For use with PM02/PM02D (not needed with PM06/PM07 which have built-in distribution). No regulator.",
+      "sources": [
+        "https://holybro.com/products/power-distribution-board-pdb"
+      ],
+      "input_voltage_range": null,
+      "outputs": [],
+      "has_current_sensor": false,
+      "max_current_a": 120,
+      "continuous_a": 60
     },
     {
       "id": "pm-holybro-pm06-v2",
@@ -1778,9 +2023,9 @@
       "mass_g": 24,
       "dimensions_mm": "35x35x5",
       "price_krw_approx": null,
-      "notes": "PCB 120 A continuous; module rated 60 A, 120 A <60 s (14S manual). 30.5x30.5 mount. Output 5.1-5.3 V. 14S version usable on agri builds.",
+      "notes": "PCB 70 A continuous, 120 A burst (<60 s); 5.2 V 3 A (18 W) output; analog sensing; integrated distribution for 4 ESCs. 30.5x30.5 mount. Not compatible with Pixhawk 5X/6X (needs PM06D). Pre-soldered XT60/12AWG rated 30 A cont / 60 A burst. 14S version usable on agri builds.",
       "sources": [
-        "https://docs.px4.io/v1.16/en/power_module/holybro_pm06_pixhawk4mini_power_module.html",
+        "https://holybro.com/products/micro-power-module-pm06-v2",
         "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf"
       ],
       "input_voltage_range": "2-10S (14S version: 2-14S)",
@@ -1794,7 +2039,8 @@
       "max_current_a": 120,
       "also_fits": [
         "agri"
-      ]
+      ],
+      "continuous_a": 70
     },
     {
       "id": "gimbal-siyi-a8-mini",
@@ -2208,14 +2454,13 @@
       "brand": "T-Motor",
       "model": "A8 modular propulsion (KV115, 14S FOC 100A, MF3119P)",
       "class": "agri",
-      "mass_g": 1290,
-      "dimensions_mm": null,
+      "mass_g": 1250,
+      "dimensions_mm": "arm tube 40 mm",
       "price_krw_approx": null,
-      "notes": "Rated thrust 5-7 kg, efficiency 8.9 g/W at 6 kg, max 18 kg (reseller: 19 kg). Recommended 10 L quad or 16 L hex. A8-X variant (80A ESC): 9.53 g/W at 5.2 kg, max 19 kg.",
+      "notes": "Mass 1250+/-2% g incl. wires and prop. Stator 81x20 mm. Rated thrust 5-7 kg, efficiency 8.2 g/W at 7.3 kg, max thrust 18 kg. IPX6. max_current_a is the ESC short-time peak. Recommended 10 L quad or 16 L hex (T-Motor series page).",
       "sources": [
-        "https://uav-en.tmotor.com/2024/a_series_0726/1215.html",
         "https://store.tmotor.com/product/a8-uav-modular-propulsion-kit.html",
-        "https://www.3dxr.co.uk/multirotor-c3/drone-arm-sets-c283/t-motor-a8-kv115-mf3119p-props-modular-propulsion-system-p6152"
+        "https://uav-en.tmotor.com/2024/a_series_0726/1215.html"
       ],
       "stator": "8120",
       "kv": 115,
@@ -2225,7 +2470,7 @@
         12,
         14
       ],
-      "max_current_a": null,
+      "max_current_a": 100,
       "max_power_w": null,
       "internal_resistance_mohm": null,
       "no_load_current_a": null,
@@ -2233,27 +2478,144 @@
       "thrust_table": [
         {
           "prop": "T-Motor MF3119P",
-          "voltage_v": null,
-          "throttle_pct": null,
-          "thrust_g": 6000,
-          "current_a": null,
-          "rpm": null,
-          "power_w": 674,
-          "derived": true
+          "voltage_v": 54.0,
+          "throttle_pct": 30,
+          "thrust_g": 3051,
+          "current_a": 4.8,
+          "rpm": 1800,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 35,
+          "thrust_g": 4034,
+          "current_a": 7.04,
+          "rpm": 2056,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 40,
+          "thrust_g": 5070,
+          "current_a": 9.67,
+          "rpm": 2306,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 45,
+          "thrust_g": 6192,
+          "current_a": 12.82,
+          "rpm": 2532,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 50,
+          "thrust_g": 7326,
+          "current_a": 16.44,
+          "rpm": 2752,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 55,
+          "thrust_g": 8504,
+          "current_a": 20.49,
+          "rpm": 2961,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 60,
+          "thrust_g": 9732,
+          "current_a": 24.91,
+          "rpm": 3158,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 65,
+          "thrust_g": 10961,
+          "current_a": 29.76,
+          "rpm": 3342,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 70,
+          "thrust_g": 12108,
+          "current_a": 34.8,
+          "rpm": 3516,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 75,
+          "thrust_g": 13312,
+          "current_a": 40.08,
+          "rpm": 3676,
+          "power_w": null
         },
         {
           "prop": "T-Motor MF3119P",
           "voltage_v": 54.0,
           "throttle_pct": 80,
-          "thrust_g": 14400,
-          "current_a": 45.7,
-          "rpm": 3800,
+          "thrust_g": 14434,
+          "current_a": 45.66,
+          "rpm": 3824,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 85,
+          "thrust_g": 15494,
+          "current_a": 51.26,
+          "rpm": 3964,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 90,
+          "thrust_g": 16516,
+          "current_a": 56.94,
+          "rpm": 4090,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 95,
+          "thrust_g": 17385,
+          "current_a": 62.47,
+          "rpm": 4204,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3119P",
+          "voltage_v": 54.0,
+          "throttle_pct": 100,
+          "thrust_g": 18192,
+          "current_a": 67.81,
+          "rpm": 4303,
           "power_w": null
         }
       ],
       "integrated_esc": {
-        "continuous_a": 100,
-        "type": "14S FOC (integrated arm module)"
+        "continuous_a": null,
+        "peak_a": 100,
+        "type": "14S FOC 100A (integrated arm module), PWM/CAN, max 61 V, no BEC"
       },
       "recommended_load_g_per_rotor": [
         5000,
@@ -2264,15 +2626,15 @@
       "id": "motor-tmotor-a10-kv120",
       "category": "motor",
       "brand": "T-Motor",
-      "model": "A10 modular propulsion (KV120, MF3424P)",
+      "model": "A10 modular propulsion (KV120, 14S FOC 100A, MF3424P)",
       "class": "agri",
-      "mass_g": 1550,
-      "dimensions_mm": null,
+      "mass_g": 1520,
+      "dimensions_mm": "arm tube 40 mm",
       "price_krw_approx": null,
-      "notes": "Rated 7-11 kg, max 22 kg, 7.6 g/W at 11 kg. Recommended 16 L quad / 25 L hex. Official series page names this motor 'A8-X' in places - check naming.",
+      "notes": "Mass 1520+/-2% g incl. wires and prop. Stator 99x15 mm. Rated thrust 7-11 kg, efficiency 8.48 g/W at 8 kg, max 22.7 kg. IPX6. max_current_a is the ESC short-time peak. Recommended 16 L quad / 25 L hex (series page).",
       "sources": [
+        "https://store.tmotor.com/product/a10-uav-modular-propulsion-kit.html",
         "https://uav-en.tmotor.com/2024/a_series_0801/1219.html",
-        "https://druav.com/products/t-motor-a10-modular-propulsion-system-a10-motor-foc-100a-esc-34-propeller-for-uav-drones",
         "https://uav-en.tmotor.com/Multirotor/PropulsionSystem/a_series/"
       ],
       "stator": "9915",
@@ -2280,29 +2642,155 @@
       "mount_pattern_mm": null,
       "shaft_mm": null,
       "cell_range": [
-        14,
+        12,
         14
       ],
-      "max_current_a": null,
+      "max_current_a": 100,
       "max_power_w": null,
       "internal_resistance_mohm": null,
       "no_load_current_a": null,
-      "max_thrust_g": 22000,
+      "max_thrust_g": 22700,
       "thrust_table": [
         {
           "prop": "T-Motor MF3424P (34\")",
-          "voltage_v": null,
-          "throttle_pct": null,
-          "thrust_g": 11000,
-          "current_a": null,
-          "rpm": null,
-          "power_w": 1447,
-          "derived": true
+          "voltage_v": 54.0,
+          "throttle_pct": 30,
+          "thrust_g": 3109,
+          "current_a": 4.58,
+          "rpm": 1449,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 35,
+          "thrust_g": 4172,
+          "current_a": 6.83,
+          "rpm": 1660,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 40,
+          "thrust_g": 5398,
+          "current_a": 9.81,
+          "rpm": 1875,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 45,
+          "thrust_g": 6709,
+          "current_a": 13.4,
+          "rpm": 2086,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 50,
+          "thrust_g": 8151,
+          "current_a": 17.76,
+          "rpm": 2302,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 55,
+          "thrust_g": 9627,
+          "current_a": 22.95,
+          "rpm": 2514,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 60,
+          "thrust_g": 11287,
+          "current_a": 29.15,
+          "rpm": 2728,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 65,
+          "thrust_g": 12963,
+          "current_a": 36.27,
+          "rpm": 2940,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 70,
+          "thrust_g": 14786,
+          "current_a": 44.57,
+          "rpm": 3155,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 75,
+          "thrust_g": 16480,
+          "current_a": 53.48,
+          "rpm": 3367,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 80,
+          "thrust_g": 18180,
+          "current_a": 63.32,
+          "rpm": 3581,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 85,
+          "thrust_g": 19940,
+          "current_a": 73.8,
+          "rpm": 3794,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 90,
+          "thrust_g": 21071,
+          "current_a": 82.07,
+          "rpm": 3947,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 95,
+          "thrust_g": 21987,
+          "current_a": 88.87,
+          "rpm": 4093,
+          "power_w": null
+        },
+        {
+          "prop": "T-Motor MF3424P (34\")",
+          "voltage_v": 54.0,
+          "throttle_pct": 100,
+          "thrust_g": 22750,
+          "current_a": 94.27,
+          "rpm": 4236,
+          "power_w": null
         }
       ],
       "integrated_esc": {
-        "continuous_a": 100,
-        "type": "14S FOC (integrated arm module)"
+        "continuous_a": null,
+        "peak_a": 100,
+        "type": "14S FOC 100A (integrated arm module), PWM/CAN, max 61 V, no BEC"
       },
       "recommended_load_g_per_rotor": [
         7000,
@@ -2366,16 +2854,15 @@
       "mass_g": 205.4,
       "dimensions_mm": "787.4 dia",
       "price_krw_approx": null,
-      "notes": "Mass per blade 205.4 g; package 664.6 g.",
+      "notes": "Mass per blade 205.4 g; package 664.6 g. Recommended thrust 5.2-15 kg at 2300-3800 rpm; recommended max 21 kg at 4500 rpm.",
       "sources": [
-        "https://store.tmotor.com/product/mf3119p-polymer-folding-prop.html",
-        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-362/pdf/ligpower_polymer_folding_propellers_mf3119p_2pcs_p_datasheet.pdf"
+        "https://store.tmotor.com/product/mf3119p-polymer-folding-prop.html"
       ],
       "diameter_in": 31,
       "pitch_in": 10.2,
       "blades": 2,
       "hub": "folding (T-Motor clamp)",
-      "material": "polymer + carbon fiber",
+      "material": "polymer",
       "recommended_motors": [
         "motor-tmotor-a8-kv115"
       ]
