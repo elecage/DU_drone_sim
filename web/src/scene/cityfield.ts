@@ -136,8 +136,9 @@ export class CityField {
       const L = signalLights(j, key.endsWith("n"), t);
       mats[0].emissiveColor = L.red ? red : Color3.Black();
       mats[1].emissiveColor = L.yellow ? yellow : Color3.Black();
+      // 화살표 등: 발광 무늬(검정 바탕에 초록 ←)만 쓴다 — 발광 색은 무늬에 더해지므로 흰색을 주면 등 전체가 하얗게 된다
       mats[2].emissiveTexture = L.arrow ? this.arrow() : null;
-      mats[2].emissiveColor = L.arrow ? Color3.White() : Color3.Black();
+      mats[2].emissiveColor = Color3.Black();
       mats[3].emissiveColor = L.green ? green : Color3.Black();
     }
   }
