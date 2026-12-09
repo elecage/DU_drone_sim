@@ -69,7 +69,7 @@ export interface CityData {
   /** 공원·광장 [x, y, 가로, 세로, 0 공원 1 광장] */
   open: [number, number, number, number, 0 | 1][];
   /** 건물마다 모양: 벽 색 번호, 종류 */
-  bstyle: { color: number; kind: "shop" | "villa" | "office" | "apt" | "police" }[];
+  bstyle: { color: number; kind: "shop" | "villa" | "office" | "apt" | "police" | "factory" }[];
   persons: CityPerson[];
   props: CityProp[];
   /** 신호등 [x, y, 바라보는 방향(도)] */
@@ -148,9 +148,24 @@ const COLOR_NAME: Record<string, string> = {
   yellow: "노랑",
 };
 
-/** must = 꼭 넣을 상황 종류(회차 연습용: "pursuit" 등). 꼭 넣은 상황은 처음부터 일어난다 */
-export function generateCity(base: ReconMap, seed: number, opts: { must?: string[] } = {}): CityMap {
+/** 시가지 유형: 도심 번화가(상가·사무실), 아파트 주거 단지, 공업 단지(공장·창고·화물차), 구도심·전통시장(낮은 상가·빌라·골목·사람 많음) */
+export type District = "downtown" | "residential" | "industrial" | "oldtown";
+export const DISTRICTS: District[] = ["downtown", "residential", "industrial", "oldtown"];
+export const DISTRICT_NAME: Record<District, string> = {
+  downtown: "도심 번화가",
+  residential: "아파트 주거 단지",
+  industrial: "공업 단지",
+  oldtown: "구도심·전통시장",
+};
+
+/** must = 꼭 넣을 상황 종류(회차 연습용: "pursuit" 등). 꼭 넣은 상황은 처음부터 일어난다. district = 시가지 유형 */
+export function generateCity(
+  base: ReconMap,
+  seed: number,
+  opts: { must?: string[]; district?: District } = {},
+): CityMap {
   const r = rng(seed);
+  const district = opts.district ?? "downtown";
   // ── 도로망: 남북 도로 3개(가운데 큰길 4차로), 동서 도로 4개(가운데 큰길 6차로)
   const xs = [-62 + r.range(-4, 4), 0, 62 + r.range(-4, 4)];
   const xw = [9, 15, 9];
@@ -215,7 +230,14 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
   const alleys: [number, number, number, number][] = [];
   const open: CityData["open"] = [];
   const blocks: { x0: number; x1: number; y0: number; y1: number; zone: string }[] = [];
-  const zones = ["shop", "shop", "shop", "villa", "villa", "office", "apt", "park", "plaza"];
+  const zones =
+    district === "residential"
+      ? ["apt", "apt", "apt", "apt", "villa", "villa", "park", "park", "shop"]
+      : district === "industrial"
+        ? ["factory", "factory", "factory", "factory", "factory", "office", "park"]
+        : district === "oldtown"
+          ? ["shop", "shop", "shop", "villa", "villa", "villa", "plaza"]
+          : ["shop", "shop", "shop", "villa", "villa", "office", "apt", "park", "plaza"];
   for (const [x0, x1] of colEdges)
     for (const [y0, y1] of rowEdges) {
       if (x1 - x0 < 12 || y1 - y0 < 12) continue;
@@ -231,7 +253,7 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
       }
       // 골목: 블록을 남북으로 가르는 4m 골목(가끔)
       const cuts: [number, number][] = [];
-      if (x1 - x0 > 40 && r.f() < 0.5) {
+      if (x1 - x0 > 40 && zone !== "factory" && r.f() < (district === "oldtown" ? 0.9 : 0.5)) {
         const ax = r.range(x0 + 15, x1 - 15);
         alleys.push([ax, (y0 + y1) / 2, 4, y1 - y0]);
         cuts.push([x0, ax - 2], [ax + 2, x1]);
@@ -251,30 +273,41 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
             const frontage =
               zone === "apt"
                 ? Math.min(b - x, r.range(28, 40))
-                : zone === "office"
-                  ? Math.min(b - x, r.range(14, 22))
-                  : Math.min(b - x, r.range(7, 14));
+                : zone === "factory"
+                  ? Math.min(b - x, r.range(26, 44))
+                  : zone === "office"
+                    ? Math.min(b - x, r.range(14, 22))
+                    : Math.min(b - x, r.range(7, 14));
             if (b - x - frontage < 5) {
               // 끝 자투리는 앞 건물에 붙인다
             }
             const w = b - x - frontage < 5 ? b - x : frontage;
             const floors =
-              zone === "shop"
-                ? r.int(3, 7)
-                : zone === "villa"
-                  ? r.int(3, 5)
-                  : zone === "office"
-                    ? r.int(7, 12)
-                    : r.int(12, 15);
-            const fh = zone === "villa" || zone === "apt" ? 2.9 : 3.4;
+              zone === "factory"
+                ? r.int(2, 3)
+                : district === "oldtown" && zone === "shop"
+                  ? r.int(2, 4)
+                  : district === "oldtown" && zone === "villa"
+                    ? r.int(2, 3)
+                    : zone === "shop"
+                      ? r.int(3, 7)
+                      : zone === "villa"
+                        ? r.int(3, 5)
+                        : zone === "office"
+                          ? r.int(7, 12)
+                          : district === "residential"
+                            ? r.int(15, 22)
+                            : r.int(12, 15);
+            // 공장은 층이 높다(천장 크레인)
+            const fh = zone === "villa" || zone === "apt" ? 2.9 : zone === "factory" ? 5 : 3.4;
             // 붙어 서 있되 가끔 0.5~1.5m 틈
             const gap = r.f() < 0.25 ? r.range(0.5, 1.5) : 0;
             const ww = Math.max(4, w - gap);
-            const dd = (ry1 - ry0) * (zone === "apt" ? 0.55 : r.range(0.75, 1.0));
+            const dd = (ry1 - ry0) * (zone === "apt" ? 0.55 : zone === "factory" ? 0.85 : r.range(0.75, 1.0));
             // 길 쪽(남쪽 줄은 남쪽 도로, 북쪽 줄은 북쪽 도로)에 붙인다
             const yc = rows.length === 2 && ry0 > y0 + 1 ? ry1 - dd / 2 : ry0 + dd / 2;
             buildings.push([x + ww / 2, yc, ww, dd, Math.round(floors * fh * 10) / 10]);
-            bstyle.push({ color: r.int(0, 7), kind: zone as "shop" | "villa" | "office" | "apt" });
+            bstyle.push({ color: r.int(0, 7), kind: zone as "shop" | "villa" | "office" | "apt" | "factory" });
             x += w;
           }
         }
@@ -323,7 +356,19 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
           if (!free(x, y, 7)) continue;
           occupied.push([x, y]);
           const heading = s.dir === "ns" ? (side === 1 ? 0 : 180) : side === 1 ? 90 : 270;
-          const kind = r.f() < 0.08 ? "bus" : r.f() < 0.12 ? "truck" : "car";
+          // 공업 단지는 화물차가 많다
+          const kind =
+            district === "industrial"
+              ? r.f() < 0.04
+                ? "bus"
+                : r.f() < 0.45
+                  ? "truck"
+                  : "car"
+              : r.f() < 0.08
+                ? "bus"
+                : r.f() < 0.12
+                  ? "truck"
+                  : "car";
           vehicles.push({
             x,
             y,
@@ -357,7 +402,9 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
   }
   // 보행자: 보도 위
   for (const [sx, sy, sw, sd] of sidewalks) {
-    const n = Math.floor((Math.max(sw, sd) / 40) * r.range(0.5, 1.5));
+    // 사람 수: 구도심·시장은 많고, 공업 단지는 적다
+    const crowd = district === "oldtown" ? 1.9 : district === "industrial" ? 0.35 : 1;
+    const n = Math.floor((Math.max(sw, sd) / 40) * r.range(0.5, 1.5) * crowd);
     for (let i = 0; i < n; i++) {
       const along = sw > sd;
       const x = along ? sx + r.range(-sw / 2 + 2, sw / 2 - 2) : sx;
@@ -1204,7 +1251,7 @@ export function generateCity(base: ReconMap, seed: number, opts: { must?: string
   return {
     ...base,
     id: `city-${seed}`,
-    title: "정찰 시가지(무작위) · 경찰 상황",
+    title: `정찰 시가지 · ${DISTRICT_NAME[district]} · 경찰 상황`,
     start,
     pilot: [-6, -8],
     waypoints,
