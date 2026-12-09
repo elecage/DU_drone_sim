@@ -202,3 +202,54 @@ export function InspectResult({
     </div>
   );
 }
+
+/** 점검 현장 고르기: 교량(거더교·현수교·사장교)·건물(아파트·사무용 빌딩·상가) */
+export function InspectSites({
+  sites,
+  current,
+  onChoose,
+  onClose,
+}: {
+  sites: { id: string; name: string; about: string; bridge: boolean }[];
+  current: string;
+  onChoose: (id: string) => void;
+  onClose: () => void;
+}) {
+  const group = (bridge: boolean) => (
+    <ul className="fpv-course-list">
+      {sites
+        .filter((s) => s.bridge === bridge)
+        .map((s) => (
+          <li key={s.id} className={s.id === current ? "fpv-course on" : "fpv-course"}>
+            <div className="row">
+              <span className="lv lv0">{bridge ? "🌉" : "🏢"}</span>
+              <strong>{s.name}</strong>
+            </div>
+            <div className="small">{s.about}</div>
+            <div className="row">
+              <button className={s.id === current ? "on" : ""} onClick={() => onChoose(s.id)}>
+                {s.id === current ? "✓ 지금 현장" : "이 현장으로"}
+              </button>
+            </div>
+          </li>
+        ))}
+    </ul>
+  );
+  return (
+    <div className="panel result fpv-courses" role="dialog" aria-label="점검 현장 고르기">
+      <div className="row">
+        <strong>🏗 점검 현장</strong>
+        <span className="muted small">현장을 바꾸면 결함 자리·종류가 새로 정해집니다</span>
+        <button onClick={onClose}>닫기</button>
+      </div>
+      <div className="small">
+        <strong>교량</strong>
+      </div>
+      {group(true)}
+      <div className="small">
+        <strong>건물 외벽</strong>
+      </div>
+      {group(false)}
+    </div>
+  );
+}

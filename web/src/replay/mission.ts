@@ -29,7 +29,7 @@ export interface MissionContext {
   /** 시가지(경찰 상황) 정찰 임무 */
   reconCity?: boolean;
   /** 시설물 점검: 현장(교량·고층건물)과 결함을 고른 seed */
-  inspectSite?: "bridge" | "tower";
+  inspectSite?: import("../scenario/inspectSites").InspectSiteId;
   inspectSeed?: number;
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */

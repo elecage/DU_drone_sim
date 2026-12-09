@@ -18,6 +18,7 @@ import { makePad } from "./pad";
 import { OVERLAY_LAYER } from "./searchfield";
 import { buildBridge } from "./bridgemodel";
 import { buildTower } from "./towermodel";
+import { buildOffice, buildShop } from "./buildingmodels";
 
 export interface InspectDefect {
   id: string;
@@ -39,6 +40,12 @@ export interface InspectMap {
   structures: [number, number, number, number, number, number][];
   /** structures 상자마다 부재 종류(교량 화면 모양·재질용: deck·parapet·girder·pier·coping·abutment …) */
   parts?: string[];
+  /** 케이블(주케이블·행어·사장 케이블) [x0, y0, z0, x1, y1, z1, 반지름] */
+  cables?: [number, number, number, number, number, number, number][];
+  /** 모양: 교량 psc·suspension·cablestayed, 건물 apartment(없음)·office·shop */
+  model?: string;
+  /** 하천 [가운데 x, 폭](교량, 없으면 [0, 64]) */
+  river?: [number, number];
   defects: InspectDefect[];
   count?: number;
   members: string[];
@@ -54,6 +61,8 @@ const DECAL_SIZE: Record<string, [number, number]> = {
   rebar: [0.8, 0.4],
   efflor: [1.0, 0.8],
   leak: [0.6, 1.4],
+  corrosion: [0.8, 0.6],
+  sealant: [0.25, 1.4],
 };
 
 /** 결함 자국 그림(투명 바탕). 균열은 폭에 따라 선 굵기가 달라진다 */
@@ -122,6 +131,28 @@ function decalTexture(scene: Scene, kind: string, widthMm: number, seed: number)
       g.fillStyle = `rgba(245,245,240,${0.35 + rnd() * 0.5})`;
       const x = S * 0.2 + rnd() * S * 0.6;
       g.fillRect(x, S * 0.2 + rnd() * S * 0.2, 5 + rnd() * 6, 10 + rnd() * S * 0.5);
+    }
+  } else if (kind === "corrosion") {
+    // 부식: 도장이 들뜬 자리의 붉은 녹, 아래로 흘러내린 녹물
+    for (let k = 0; k < 26; k++) {
+      const x = S * (0.2 + rnd() * 0.6);
+      const y = S * (0.25 + rnd() * 0.35);
+      const r = S * (0.03 + rnd() * 0.07);
+      g.fillStyle = `rgba(${120 + rnd() * 50},${45 + rnd() * 30},${15 + rnd() * 15},${0.7 + rnd() * 0.3})`;
+      g.beginPath();
+      g.ellipse(x, y, r, r * (0.6 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = "rgba(140,62,22,0.4)";
+    for (let k = 0; k < 6; k++) g.fillRect(S * (0.25 + rnd() * 0.5), S * 0.55, 5, S * (0.15 + rnd() * 0.3));
+  } else if (kind === "sealant") {
+    // 실런트 열화: 유리 둘레 틈(세로 줄)의 마감재가 갈라지고 떨어져 나간 자리
+    g.fillStyle = "rgba(30,30,32,0.95)";
+    g.fillRect(S * 0.44, S * 0.02, S * 0.12, S * 0.96);
+    g.fillStyle = "rgba(200,200,195,0.95)";
+    for (let y = 0.04; y < 0.95; y += 0.08 + rnd() * 0.08) {
+      if (rnd() < 0.45) continue; // 떨어져 나간 곳
+      g.fillRect(S * 0.45, S * y, S * 0.1, S * (0.03 + rnd() * 0.05));
     }
   } else {
     // 누수 흔적: 위에서 아래로 번진 짙은 얼룩
@@ -194,9 +225,10 @@ export class InspectField {
     this.concrete.specularColor = new Color3(0.05, 0.05, 0.05);
 
     // 하천(교량 아래, 남북으로 흐름) — 물리는 없는 그림(땅 높이 0 그대로)
+    const [riverX, riverW] = map.river ?? [0, 64];
     if (map.kind === "bridge") {
-      const water = CreateGround("inspectRiver", { width: 64, height: 400 }, scene);
-      water.position = enu(0, 40, 0.02);
+      const water = CreateGround("inspectRiver", { width: riverW, height: 400 }, scene);
+      water.position = enu(riverX, 40, 0.02);
       const wm = new StandardMaterial("inspectRiverMat", scene);
       wm.diffuseColor = new Color3(0.2, 0.33, 0.38);
       wm.specularColor = new Color3(0.3, 0.3, 0.3);
@@ -204,10 +236,14 @@ export class InspectField {
       water.parent = this.root;
     }
     // 교량: 부재별 모양(I형 거더·둥근 머리 교각·방호벽·포장·받침 …)으로
-    if (map.kind === "bridge" && map.parts) buildBridge(scene, this.root, map.structures, map.parts, shadows);
-    // 고층건물: 아파트 외벽(층 띠·창·실외기실·측벽 동 번호·옥상 옥탑)
-    else if (map.kind === "tower" && map.parts) buildTower(scene, this.root, map.structures, map.parts, shadows);
-    else
+    if (map.kind === "bridge" && map.parts)
+      buildBridge(scene, this.root, map.structures, map.parts, shadows, map.cables ?? [], [riverX, riverW]);
+    // 건물: 아파트(층 띠·창·실외기실·동 번호)·사무용 빌딩(유리 커튼월)·상가(간판)
+    else if (map.kind === "tower" && map.parts) {
+      if (map.model === "office") buildOffice(scene, this.root, map.structures, map.parts, shadows);
+      else if (map.model === "shop") buildShop(scene, this.root, map.structures, map.parts, shadows);
+      else buildTower(scene, this.root, map.structures, map.parts, shadows);
+    } else
       for (const [x, y, w, d, z0, z1] of map.structures) {
         const b = CreateBox("inspectPart", { width: w, depth: d, height: z1 - z0 }, scene);
         b.position = enu(x, y, (z0 + z1) / 2);

@@ -3,6 +3,7 @@
 // 보고(F)한 뒤 보고 카드 문항에 답하고(짐벌 화면에 보인 대로) 하던 줄을 잇는다. 정한 수를 찾거나 계획을 다 돌면 귀환·착륙.
 // 비행은 자동 비행(지금 자리에서 리셋 없이 동작 목록)을 짧은 구간(다리)으로 나눠 맡긴다(수색·정찰 데모 조종사와 같은 방식).
 import type { InspectMap } from "../scene/inspectfield";
+import { inspectNearest } from "./inspectSites";
 import type { InspectStats } from "../sim/protocol";
 
 type Op = Record<string, unknown>;
@@ -198,12 +199,8 @@ export class InspectPilot {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.25));
     for (let k = 0; k <= n; k++) {
       const p = a.map((v, i) => v + ((b[i] - v) * k) / n);
-      for (const [cx, cy, w, d, z0, z1] of this.map.structures) {
-        const dx = Math.max(0, Math.abs(p[0] - cx) - w / 2);
-        const dy = Math.max(0, Math.abs(p[1] - cy) - d / 2);
-        const dz = Math.max(0, z0 - p[2], p[2] - z1);
-        if (Math.hypot(dx, dy, dz) < 1.6) return false;
-      }
+      // 상자와 케이블(현수교·사장교) 모두
+      if (inspectNearest(this.map, p[0], p[1], p[2]) < 1.6) return false;
     }
     return true;
   }

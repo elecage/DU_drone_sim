@@ -15,11 +15,14 @@ test("시설물 점검: 8회차, 3회차 데모가 외벽 결함을 찾아 보�
     .click();
   const bar = page.getByLabel("점검 상태");
   await expect(bar).toContainText("찾음 0/6", { timeout: 20_000 });
-  // 현장 바꾸기: 고층건물 ↔ 교량
-  const siteBtn = page.getByRole("button", { name: /🏗 (고층건물|교량)/ });
-  const before = await siteBtn.innerText();
+  // 현장 고르기: 교량(거더교·현수교·사장교)·건물(아파트·사무용 빌딩·상가) 6곳
+  const siteBtn = page.getByRole("button", { name: /🏗 / });
   await siteBtn.click();
-  await expect(siteBtn).not.toHaveText(before);
+  const sites = page.getByRole("dialog", { name: "점검 현장 고르기" });
+  await expect(sites.locator(".fpv-course")).toHaveCount(6);
+  await sites.locator(".fpv-course", { hasText: "현수교" }).getByRole("button", { name: "이 현장으로" }).click();
+  await expect(bar).toContainText("현수교", { timeout: 20_000 });
+  await expect(siteBtn).toContainText("현수교");
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   await expect(page.locator(".cur-weeks button")).toHaveCount(8);
   await page.locator(".cur-weeks button", { hasText: "정면 촬영과 결함 발견" }).click();

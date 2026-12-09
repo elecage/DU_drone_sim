@@ -32,8 +32,24 @@ pub const REPORT_NO_AIM: i32 = -2;
 pub const REPORT_TOO_FAR: i32 = -3;
 
 /// 결함 종류(보고 카드 첫 문항의 보기 순서와 같다)
-pub const KINDS: [&str; 5] = ["crack", "spall", "rebar", "efflor", "leak"];
-pub const KIND_NAMES: [&str; 5] = ["균열", "박리·박락", "철근 노출", "백태(백화)", "누수 흔적"];
+pub const KINDS: [&str; 7] = [
+    "crack",
+    "spall",
+    "rebar",
+    "efflor",
+    "leak",
+    "corrosion",
+    "sealant",
+];
+pub const KIND_NAMES: [&str; 7] = [
+    "균열",
+    "박리·박락",
+    "철근 노출",
+    "백태(백화)",
+    "누수 흔적",
+    "부식(녹·도장 손상)",
+    "실런트 열화(틈새 마감 떨어짐)",
+];
 /// 균열 폭 등급(시설물 안전점검 기준): A 0.1mm 미만, B 0.1~0.3, C 0.3~0.5, D 0.5~1.0, E 1.0mm 이상
 pub const CRACK_GRADES: [&str; 5] = [
     "A(0.1mm 미만)",
@@ -81,6 +97,9 @@ pub struct InspectMap {
     pub start: [f64; 2],
     /// 구조물 상자: [가운데 x, 가운데 y, 가로(동서), 세로(남북), 아래 z, 위 z]
     pub structures: Vec<[f64; 6]>,
+    /// 케이블(주케이블·행어·사장 케이블): 굵기 있는 선분 [x0, y0, z0, x1, y1, z1, 반지름] — 부딪힘·이격 거리만(가림은 무시)
+    #[serde(default)]
+    pub cables: Vec<[f64; 7]>,
     /// 결함 후보(점검마다 `count`개를 고른다)
     pub defects: Vec<Defect>,
     #[serde(default = "default_count")]
@@ -123,6 +142,19 @@ impl InspectMap {
             .collect()
     }
 
+    /// 가장 가까운 구조물(상자·케이블)까지 거리(m)
+    pub fn nearest(&self, p: DVec3) -> f64 {
+        let b = self
+            .structures
+            .iter()
+            .map(|b| slab_distance(p, b))
+            .fold(f64::INFINITY, f64::min);
+        self.cables
+            .iter()
+            .map(|c| cable_distance(p, c))
+            .fold(b, f64::min)
+    }
+
     /// 공중에 뜬 상자(교량 바닥판·거더): [x, y, 가로, 세로, 아래 z, 위 z]
     pub fn slabs(&self) -> Vec<[f64; 6]> {
         self.structures
@@ -139,6 +171,19 @@ pub fn slab_distance(p: DVec3, b: &[f64; 6]) -> f64 {
     let dy = ((p.y - b[1]).abs() - b[3] / 2.0).max(0.0);
     let dz = (b[4] - p.z).max(p.z - b[5]).max(0.0);
     (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// 케이블(선분 [x0, y0, z0, x1, y1, z1, 반지름]) 겉면에서 점까지 거리(안이면 0)
+pub fn cable_distance(p: DVec3, c: &[f64; 7]) -> f64 {
+    let a = DVec3::new(c[0], c[1], c[2]);
+    let b = DVec3::new(c[3], c[4], c[5]);
+    let ab = b - a;
+    let t = if ab.length_squared() < 1e-12 {
+        0.0
+    } else {
+        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+    };
+    ((p - (a + ab * t)).length() - c[6]).max(0.0)
 }
 
 /// 점이 상자 바닥 아래(그 상자 그늘 안)에 있는지: 교량 아래 GPS 음영
@@ -226,14 +271,18 @@ pub struct InspectQuestion {
 }
 
 pub fn questions(map: &InspectMap, d: &Defect) -> Vec<InspectQuestion> {
+    // 보기는 이 현장에 나올 수 있는 종류만(콘크리트 교량에 '실런트'가 나오지 않게), 순서는 KINDS 순서
+    let kinds: Vec<usize> = (0..KINDS.len())
+        .filter(|&i| map.defects.iter().any(|x| x.kind == KINDS[i]))
+        .collect();
     let mut qs = vec![InspectQuestion {
         text: "어떤 결함인가요?".into(),
-        options: KIND_NAMES.iter().map(|s| s.to_string()).collect(),
-        answer: KINDS.iter().position(|k| *k == d.kind).unwrap_or(0),
+        options: kinds.iter().map(|&i| KIND_NAMES[i].to_string()).collect(),
+        answer: kinds.iter().position(|&i| KINDS[i] == d.kind).unwrap_or(0),
     }];
     if d.kind == "crack" {
         qs.push(InspectQuestion {
-            text: "균열 폭 등급은?(측정 폭을 보고)".into(),
+            text: "균열 폭 등급은? (측정 폭을 보고)".into(),
             options: CRACK_GRADES.iter().map(|s| s.to_string()).collect(),
             answer: crack_grade(d.width_mm),
         });
@@ -438,12 +487,7 @@ impl InspectRun {
         }
         if airborne {
             self.landed_home = false;
-            let near = self
-                .map
-                .structures
-                .iter()
-                .map(|b| slab_distance(pos, b))
-                .fold(f64::INFINITY, f64::min);
+            let near = self.map.nearest(pos);
             if near < self.map.min_standoff_m {
                 self.too_close_s += dt;
             }
@@ -529,6 +573,10 @@ mod tests {
         for src in [
             include_str!("../../../maps/inspect-bridge.json"),
             include_str!("../../../maps/inspect-tower.json"),
+            include_str!("../../../maps/inspect-suspension.json"),
+            include_str!("../../../maps/inspect-cablestayed.json"),
+            include_str!("../../../maps/inspect-office.json"),
+            include_str!("../../../maps/inspect-shop.json"),
         ] {
             let m = InspectMap::from_json(src).unwrap();
             assert!(m.defects.len() >= m.count, "{}: 후보 수", m.id);
@@ -597,6 +645,10 @@ mod tests {
         for src in [
             include_str!("../../../maps/inspect-bridge.json"),
             include_str!("../../../maps/inspect-tower.json"),
+            include_str!("../../../maps/inspect-suspension.json"),
+            include_str!("../../../maps/inspect-cablestayed.json"),
+            include_str!("../../../maps/inspect-office.json"),
+            include_str!("../../../maps/inspect-shop.json"),
         ] {
             let m = InspectMap::from_json(src).unwrap();
             let v: serde_json::Value = serde_json::from_str(src).unwrap();
@@ -644,11 +696,7 @@ mod tests {
                 let n = ((w[1] - w[0]).length() / 0.25).ceil().max(1.0) as usize;
                 for k in 0..=n {
                     let p = w[0] + (w[1] - w[0]) * (k as f64 / n as f64);
-                    let near = m
-                        .structures
-                        .iter()
-                        .map(|b| slab_distance(p, b))
-                        .fold(f64::INFINITY, f64::min);
+                    let near = m.nearest(p);
                     assert!(
                         near > 1.6,
                         "{}: {:?} → {:?} 사이 {p:?}에서 구조물까지 {near:.2}m",

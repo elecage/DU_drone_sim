@@ -71,10 +71,17 @@ import searchCoast from "../../maps/search-coast.json";
 import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
 import searchValley from "../../maps/search-valley.json";
-import inspectBridge from "../../maps/inspect-bridge.json";
-import inspectTower from "../../maps/inspect-tower.json";
+import {
+  INSPECT_SITES,
+  INSPECT_SITE_NAME,
+  INSPECT_SITE_IDS,
+  INSPECT_SITE_ABOUT,
+  isInspectSite,
+  inspectNearest,
+  type InspectSiteId,
+} from "./scenario/inspectSites";
 import type { InspectMap } from "./scene/inspectfield";
-import { InspectBar, InspectCard, InspectResult } from "./ui/Inspect";
+import { InspectBar, InspectCard, InspectResult, InspectSites } from "./ui/Inspect";
 import type { InspectStats } from "./sim/protocol";
 import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
@@ -333,20 +340,9 @@ const SEARCH_MAPS = [
 ] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
 // 시설물 점검 현장: 교량·고층건물
-type InspectSiteId = "bridge" | "tower";
-const INSPECT_SITES = { bridge: inspectBridge, tower: inspectTower } as unknown as Record<InspectSiteId, InspectMap>;
-const INSPECT_SITE_NAME: Record<InspectSiteId, string> = { bridge: "교량", tower: "고층건물" };
 const INSPECT_SITE_KEY = "du-drone-sim.inspect.site";
 /** 가장 가까운 구조물(상자 [x, y, 가로, 세로, 아래 z, 위 z])까지 거리(m) — sim-core inspect.rs slab_distance와 같게 */
-const nearStructure = (m: InspectMap, x: number, y: number, z: number) =>
-  Math.min(
-    ...m.structures.map(([cx, cy, w, d, z0, z1]) => {
-      const dx = Math.max(0, Math.abs(x - cx) - w / 2);
-      const dy = Math.max(0, Math.abs(y - cy) - d / 2);
-      const dz = Math.max(0, z0 - z, z - z1);
-      return Math.hypot(dx, dy, dz);
-    }),
-  );
+const nearStructure = (m: InspectMap, x: number, y: number, z: number) => inspectNearest(m, x, y, z);
 /** 무작위 지형 켬/끔("0"이면 끔) */
 const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
 const searchMapById = (id: string | null | undefined) => SEARCH_MAPS.find((m) => m.id === id);
@@ -635,10 +631,12 @@ export default function App() {
   const inspectMode = scenario === "inspect";
   setBuildingWord(inspectMode ? "구조물" : "건물");
   const inspectModeRef = useRef(false);
-  const [inspectSite, setInspectSite] = useState<InspectSiteId>(() =>
-    localStorage.getItem(INSPECT_SITE_KEY) === "bridge" ? "bridge" : "tower",
-  );
+  const [inspectSite, setInspectSite] = useState<InspectSiteId>(() => {
+    const v = localStorage.getItem(INSPECT_SITE_KEY);
+    return isInspectSite(v) ? v : "tower";
+  });
   const inspectSiteRef = useRef(inspectSite);
+  const [inspectSitesOpen, setInspectSitesOpen] = useState(false);
   inspectSiteRef.current = inspectSite;
   const inspectSeedRef = useRef(0);
   const [inspectStats, setInspectStats] = useState<InspectStats | null>(null);
@@ -5705,19 +5703,30 @@ export default function App() {
                   출발점으로 리셋
                 </button>
                 <button
+                  className={inspectSitesOpen ? "on" : ""}
                   onClick={() => {
                     if (demo) {
                       toastRef.current("데모 중에는 현장을 바꿀 수 없습니다", "warn");
                       return;
                     }
-                    newInspection(inspectSite === "tower" ? "bridge" : "tower");
+                    setInspectSitesOpen((v) => !v);
                   }}
-                  title="점검 현장 바꾸기: 고층건물 외벽 ↔ 교량(바닥판·거더·교각·교대)"
+                  title="점검 현장 고르기: 교량(거더교·현수교·사장교), 건물(아파트·사무용 빌딩·상가)"
                 >
-                  🏗 {INSPECT_SITE_NAME[inspectSite]}
+                  🏗 {INSPECT_SITE_NAME[inspectSite]} ▾
                 </button>
                 <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
                   🔄 새 점검
+                </button>
+                <button
+                  disabled={demo}
+                  onClick={() => {
+                    newInspection();
+                    startInspectPilot(`${INSPECT_SITE_NAME[inspectSiteRef.current]} 점검 데모`, { count: 6 });
+                  }}
+                  title="이 현장의 점검 계획대로 훑으며 카메라에 보이는 결함만 보고하는 데모(케이블·부재와 이격 거리 유지)"
+                >
+                  ▶ 점검 데모
                 </button>
                 <button
                   className="attn"
@@ -6544,6 +6553,22 @@ export default function App() {
       )}
       {searchEnvOpen && searchMode && !rp && (
         <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
+      )}
+      {inspectSitesOpen && inspectMode && !rp && (
+        <InspectSites
+          sites={INSPECT_SITE_IDS.map((id) => ({
+            id,
+            name: INSPECT_SITE_NAME[id],
+            about: INSPECT_SITE_ABOUT[id],
+            bridge: INSPECT_SITES[id].kind === "bridge",
+          }))}
+          current={inspectSite}
+          onChoose={(id) => {
+            setInspectSitesOpen(false);
+            if (isInspectSite(id) && id !== inspectSite) newInspection(id);
+          }}
+          onClose={() => setInspectSitesOpen(false)}
+        />
       )}
       {searchMapsOpen && searchMode && !rp && (
         <SearchMaps
