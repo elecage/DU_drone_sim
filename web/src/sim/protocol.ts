@@ -478,6 +478,9 @@ export interface InspectStats {
   used_wh: number;
   below_reserve: boolean;
   landed_home: boolean;
+  /** 지금 자리의 구조물 바람: 0 없음, 1 모서리 가속, 2 후류·소용돌이, 3 바닥판 아래, 4 옥상 위 · 받는 풍속(m/s) */
+  wind_zone?: number;
+  wind_speed?: number;
   elapsed: number;
   questions?: { text: string; options: string[]; answer: number }[][];
   visible?: number[];

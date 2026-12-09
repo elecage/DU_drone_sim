@@ -12,6 +12,8 @@ import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { enu } from "./course";
 import { makePad } from "./pad";
@@ -63,6 +65,8 @@ const DECAL_SIZE: Record<string, [number, number]> = {
   leak: [0.6, 1.4],
   corrosion: [0.8, 0.6],
   sealant: [0.25, 1.4],
+  sheath: [0.5, 0.5],
+  clamp: [0.5, 0.5],
 };
 
 /** 결함 자국 그림(투명 바탕). 균열은 폭에 따라 선 굵기가 달라진다 */
@@ -145,6 +149,38 @@ function decalTexture(scene: Scene, kind: string, widthMm: number, seed: number)
     }
     g.fillStyle = "rgba(140,62,22,0.4)";
     for (let k = 0; k < 6; k++) g.fillRect(S * (0.25 + rnd() * 0.5), S * 0.55, 5, S * (0.15 + rnd() * 0.3));
+  } else if (kind === "sheath") {
+    // 케이블 보호관(HDPE) 손상: 찢어진 자리로 드러난 검은 속과 은색 소선 다발, 너덜한 가장자리(둘레 거의 전체에)
+    for (let k = 0; k < 3; k++) {
+      const x0 = S * (0.05 + k * 0.32);
+      const w = S * (0.18 + rnd() * 0.08);
+      const y0 = S * (0.3 + rnd() * 0.1);
+      const h = S * (0.3 + rnd() * 0.15);
+      g.fillStyle = "rgba(22,22,24,0.95)";
+      g.beginPath();
+      g.moveTo(x0, y0);
+      for (let i = 0; i <= 8; i++) g.lineTo(x0 + (w * i) / 8, y0 + (rnd() - 0.5) * 14);
+      for (let i = 8; i >= 0; i--) g.lineTo(x0 + (w * i) / 8, y0 + h + (rnd() - 0.5) * 14);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(190,195,200,0.9)";
+      g.lineWidth = 2;
+      for (let yy = y0 + 6; yy < y0 + h - 4; yy += 7) {
+        g.beginPath();
+        g.moveTo(x0 + 3, yy + (rnd() - 0.5) * 2);
+        g.lineTo(x0 + w - 3, yy + (rnd() - 0.5) * 2);
+        g.stroke();
+      }
+    }
+  } else if (kind === "clamp") {
+    // 밴드·정착구 볼트 풀림: 볼트 둘레 녹물 줄기와 벌어진 이음 틈(둘레 전체)
+    g.fillStyle = "rgba(25,22,20,0.95)";
+    g.fillRect(0, S * 0.47, S, S * 0.06);
+    for (let k = 0; k < 10; k++) {
+      g.fillStyle = `rgba(${130 + rnd() * 40},${55 + rnd() * 25},${18 + rnd() * 10},0.85)`;
+      const x = rnd() * S;
+      g.fillRect(x, S * 0.5, 4 + rnd() * 5, S * (0.15 + rnd() * 0.35));
+    }
   } else if (kind === "sealant") {
     // 실런트 열화: 유리 둘레 틈(세로 줄)의 마감재가 갈라지고 떨어져 나간 자리
     g.fillStyle = "rgba(30,30,32,0.95)";
@@ -279,6 +315,11 @@ export class InspectField {
     for (const m of this.decals) m.dispose(false, true);
     this.decals = [];
     defects.forEach((d, k) => {
+      const onCable = this.cableAt(d.pos);
+      if (onCable) {
+        this.decals.push(...this.cableDefect(d, k, onCable));
+        return;
+      }
       const [w, h] = DECAL_SIZE[d.kind] ?? [0.6, 0.6];
       const p = CreatePlane(`defect-${d.id}`, { width: w, height: h, sideOrientation: Mesh.DOUBLESIDE }, this.scene);
       const n = enu(d.normal[0], d.normal[1], d.normal[2]);
@@ -296,6 +337,66 @@ export class InspectField {
       p.parent = this.root;
       this.decals.push(p);
     });
+  }
+
+  /** 결함 자리가 어느 케이블 겉면인지(축에서 반지름만큼 떨어진 점) */
+  private cableAt(p: [number, number, number]) {
+    for (const c of this.map.cables ?? []) {
+      const ab = [c[3] - c[0], c[4] - c[1], c[5] - c[2]];
+      const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+      const t = Math.max(0, Math.min(1, ((p[0] - c[0]) * ab[0] + (p[1] - c[1]) * ab[1] + (p[2] - c[2]) * ab[2]) / l2));
+      const q = [c[0] + ab[0] * t, c[1] + ab[1] * t, c[2] + ab[2] * t];
+      if (Math.abs(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) - c[6]) < 0.03) return { c, t, axis: q };
+    }
+    return null;
+  }
+
+  /** 케이블 결함: 케이블을 감싸는 슬리브에 그린다(보호관 찢김·부식), 볼트 풀림은 밴드·소켓에 녹물과 튀어나온 볼트 */
+  private cableDefect(
+    d: InspectDefect,
+    k: number,
+    { c, axis }: { c: [number, number, number, number, number, number, number]; axis: number[] },
+  ): Mesh[] {
+    const out: Mesh[] = [];
+    const dir = enu(c[3] - c[0], c[4] - c[1], c[5] - c[2]).normalize();
+    const q = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), dir, q);
+    const at = enu(axis[0], axis[1], axis[2]);
+    // 밴드·소켓 위(볼트 풀림)는 그 쇠 덮개 바깥, 나머지는 케이블 겉면 바로 바깥
+    const clamp = d.kind === "clamp";
+    const r = c[6] + (clamp ? (c[6] < 0.1 ? 0.09 : 0.13) : 0.012);
+    const sl = CreateCylinder(
+      `defect-${d.id}`,
+      { diameter: 2 * r, height: clamp ? 0.55 : 0.7, tessellation: 16 },
+      this.scene,
+    );
+    sl.position = at;
+    sl.rotationQuaternion = q;
+    const m = new StandardMaterial(`defectMat-${d.id}`, this.scene);
+    m.diffuseTexture = decalTexture(this.scene, d.kind, d.width_mm, k + 1);
+    m.useAlphaFromDiffuseTexture = true;
+    m.specularColor = new Color3(0, 0, 0);
+    m.emissiveColor = new Color3(0.16, 0.16, 0.15);
+    m.zOffset = -2;
+    sl.material = m;
+    sl.parent = this.root;
+    out.push(sl);
+    if (clamp) {
+      // 풀려 튀어나온 볼트 하나(나머지보다 길고 녹슨 색), 법선 쪽에
+      const n = enu(d.normal[0], d.normal[1], d.normal[2]);
+      const bolt = CreateCylinder(`defectBolt-${d.id}`, { diameter: 0.06, height: 0.26, tessellation: 8 }, this.scene);
+      bolt.position = at.add(n.scale(r + 0.1));
+      const qb = new Quaternion();
+      Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), n, qb);
+      bolt.rotationQuaternion = qb;
+      const bm = new StandardMaterial(`defectBoltMat-${d.id}`, this.scene);
+      bm.diffuseColor = new Color3(0.5, 0.25, 0.1);
+      bm.specularColor = new Color3(0.1, 0.1, 0.1);
+      bolt.material = bm;
+      bolt.parent = this.root;
+      out.push(bolt);
+    }
+    return out;
   }
 
   /** 찾은 결함에 초록 고리(조종 화면에만) */

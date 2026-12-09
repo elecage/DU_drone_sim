@@ -34,7 +34,7 @@ pub const REPORT_NO_AIM: i32 = -2;
 pub const REPORT_TOO_FAR: i32 = -3;
 
 /// 결함 종류(보고 카드 첫 문항의 보기 순서와 같다)
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 9] = [
     "crack",
     "spall",
     "rebar",
@@ -42,8 +42,10 @@ pub const KINDS: [&str; 7] = [
     "leak",
     "corrosion",
     "sealant",
+    "sheath",
+    "clamp",
 ];
-pub const KIND_NAMES: [&str; 7] = [
+pub const KIND_NAMES: [&str; 9] = [
     "균열",
     "박리·박락",
     "철근 노출",
@@ -51,6 +53,8 @@ pub const KIND_NAMES: [&str; 7] = [
     "누수 흔적",
     "부식(녹·도장 손상)",
     "실런트 열화(틈새 마감 떨어짐)",
+    "케이블 보호관·피복 손상",
+    "밴드·정착구 볼트 풀림",
 ];
 /// 균열 폭 등급(시설물 안전점검 기준): A 0.1mm 미만, B 0.1~0.3, C 0.3~0.5, D 0.5~1.0, E 1.0mm 이상
 pub const CRACK_GRADES: [&str; 5] = [
@@ -194,6 +198,34 @@ pub fn under_slab(p: DVec3, b: &[f64; 6]) -> bool {
 }
 
 /// 반직선 o + t·d가 상자에 처음 닿는 t와 그 면의 법선(없으면 None)
+/// 반직선이 케이블(원기둥 옆면, 끝 뚜껑은 무시)에 처음 닿는 거리
+fn ray_cable(o: DVec3, d: DVec3, c: &[f64; 7]) -> Option<f64> {
+    let a = DVec3::new(c[0], c[1], c[2]);
+    let ab = DVec3::new(c[3], c[4], c[5]) - a;
+    let len = ab.length();
+    if len < 1e-9 {
+        return None;
+    }
+    let u = ab / len;
+    let w = o - a;
+    let dd = d - u * d.dot(u);
+    let ww = w - u * w.dot(u);
+    let qa = dd.length_squared();
+    if qa < 1e-12 {
+        return None;
+    }
+    let qb = 2.0 * dd.dot(ww);
+    let qc = ww.length_squared() - c[6] * c[6];
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc < 0.0 {
+        return None;
+    }
+    let sq = disc.sqrt();
+    [(-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)]
+        .into_iter()
+        .find(|&t| t > 0.0 && (0.0..=len).contains(&(w + d * t).dot(u)))
+}
+
 fn ray_box(o: DVec3, d: DVec3, b: &[f64; 6]) -> Option<(f64, DVec3)> {
     let lo = DVec3::new(b[0] - b[2] / 2.0, b[1] - b[3] / 2.0, b[4]);
     let hi = DVec3::new(b[0] + b[2] / 2.0, b[1] + b[3] / 2.0, b[5]);
@@ -265,6 +297,9 @@ pub struct InspectStats {
     pub below_reserve: bool,
     pub landed_home: bool,
     pub elapsed: f64,
+    /// 지금 자리의 구조물 바람 구역(0 없음, 1 모서리 가속, 2 후류·소용돌이, 3 바닥판 아래, 4 옥상 위)·받는 풍속(m/s)
+    pub wind_zone: u8,
+    pub wind_speed: f64,
 }
 
 /// 보고 카드 문항: 결함 종류, (균열이면) 폭 등급, 부재
@@ -322,6 +357,9 @@ pub struct InspectRun {
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
+    /// 시뮬레이터가 매 스텝 채운다(구조물 바람)
+    pub wind_zone: u8,
+    pub wind_speed: f64,
     was_airborne: bool,
 }
 
@@ -367,6 +405,8 @@ impl InspectRun {
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
+            wind_zone: 0,
+            wind_speed: 0.0,
             was_airborne: false,
         }
     }
@@ -401,6 +441,14 @@ impl InspectRun {
         let mut best: Option<f64> = None;
         for b in &self.map.structures {
             if let Some((t, _)) = ray_box(pos, f, b) {
+                if t > 0.05 && best.is_none_or(|bt| t < bt) {
+                    best = Some(t);
+                }
+            }
+        }
+        // 케이블(주케이블·행어·사장 케이블)에도 조준점이 맺힌다(케이블 결함 보고)
+        for c in &self.map.cables {
+            if let Some(t) = ray_cable(pos, f, c) {
                 if t > 0.05 && best.is_none_or(|bt| t < bt) {
                     best = Some(t);
                 }
@@ -573,6 +621,8 @@ impl InspectRun {
             used_wh: self.used_wh,
             below_reserve: self.below_reserve,
             landed_home: self.landed_home,
+            wind_zone: self.wind_zone,
+            wind_speed: self.wind_speed,
             elapsed: self.elapsed,
         }
     }
@@ -602,14 +652,23 @@ mod tests {
                 // 면 위의 점: 어떤 상자의 겉면(거리 0)이고, 법선 쪽 10cm는 상자 밖
                 let p = DVec3::from(d.pos);
                 let out = p + DVec3::from(d.normal) * 0.1;
+                // 케이블 겉면: 축에서 반지름만큼 떨어진 점
+                let on_cable = |c: &[f64; 7]| {
+                    let a = DVec3::new(c[0], c[1], c[2]);
+                    let ab = DVec3::new(c[3], c[4], c[5]) - a;
+                    let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
+                    ((p - (a + ab * t)).length() - c[6]).abs() < 0.02
+                };
                 assert!(
-                    m.structures.iter().any(|b| slab_distance(p, b) < 0.02),
+                    m.structures.iter().any(|b| slab_distance(p, b) < 0.02)
+                        || m.cables.iter().any(on_cable),
                     "{}: {} 면 위가 아님",
                     m.id,
                     d.id
                 );
                 assert!(
-                    m.structures.iter().all(|b| slab_distance(out, b) > 0.05),
+                    m.structures.iter().all(|b| slab_distance(out, b) > 0.05)
+                        && m.cables.iter().all(|c| cable_distance(out, c) > 0.01),
                     "{}: {} 법선이 안쪽",
                     m.id,
                     d.id
@@ -643,6 +702,44 @@ mod tests {
             r.report(DVec3::new(0.0, -40.0, 5.0), 0.0, 0.0, true),
             REPORT_NO_AIM
         );
+    }
+
+    #[test]
+    fn cable_defects_can_be_aimed_and_reported() {
+        // 현수교 주케이블·행어, 사장교 케이블 결함: 조준선이 케이블에 맺혀 보고가 받아들여진다
+        for src in [
+            include_str!("../../../maps/inspect-suspension.json"),
+            include_str!("../../../maps/inspect-cablestayed.json"),
+        ] {
+            let mut m = InspectMap::from_json(src).unwrap();
+            let cable: Vec<Defect> = m
+                .defects
+                .iter()
+                .filter(|d| d.member.contains("케이블") || d.member == "행어")
+                .cloned()
+                .collect();
+            assert!(cable.len() >= 4, "{}: 케이블 결함 후보", m.id);
+            let all = m.defects.clone();
+            for d in all.into_iter().chain(cable) {
+                m.defects = vec![d.clone()];
+                m.count = 1;
+                let mut r = InspectRun::new(m.clone(), 0);
+                let p = DVec3::from(d.pos);
+                let cam = p + DVec3::from(d.normal) * 3.5;
+                let to = (p - cam).normalize();
+                r.camera.pitch_deg = (-to.z).asin().to_degrees();
+                assert_eq!(
+                    r.report(cam, to.x.atan2(to.y), 0.0, true),
+                    0,
+                    "{}: {} 보고",
+                    m.id,
+                    d.id
+                );
+                let qs = questions(&m, &d);
+                assert!(qs[0].options[qs[0].answer]
+                    .contains(KIND_NAMES[KINDS.iter().position(|k| *k == d.kind).unwrap()]));
+            }
+        }
     }
 
     #[test]

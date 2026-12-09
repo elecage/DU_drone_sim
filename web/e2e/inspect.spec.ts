@@ -472,11 +472,11 @@ test("모의 평가: 착륙해 시동을 끄면 비행 후 점검이 이어지�
   await pre.getByRole("button", { name: "닫기" }).click();
   await takeOff(page);
   // 내려와 착지한 뒤 스로틀을 끝까지 내리고 있으면 시동이 꺼진다
+  // (시동이 꺼지면 곧바로 비행 후 점검 창이 열리며 상태 정보 창을 접는다: 창이 열린 것으로 시동 꺼짐을 본다)
   await page.keyboard.down("KeyS");
-  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
-  await page.keyboard.up("KeyS");
   const post = page.getByRole("dialog", { name: "비행 후 점검" });
-  await expect(post).toContainText("시동 꺼짐·프로펠러 정지");
+  await expect(post).toContainText("시동 꺼짐·프로펠러 정지", { timeout: 30_000 });
+  await page.keyboard.up("KeyS");
   await expect(post).toContainText("구호를 직접 외치세요");
   for (let i = 0; i < 20; i++) {
     const ok = post.getByRole("button", { name: "✓ 이상 무" });

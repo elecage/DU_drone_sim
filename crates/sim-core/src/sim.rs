@@ -53,6 +53,11 @@ pub struct Sim {
     pub slabs: Vec<[f64; 6]>,
     /// 케이블 장애물(현수교·사장교) [x0, y0, z0, x1, y1, z1, 반지름]: 로터가 닿으면 추락
     pub cables: Vec<[f64; 7]>,
+    /// 구조물 주변 바람을 만드는 상자 [x, y, 가로, 세로, 아래 z, 위 z](비면 어디서나 같은 바람)
+    pub wind_structures: Vec<[f64; 6]>,
+    /// 지금 자리의 구조물 바람 구역·실제로 받는 바람(m/s, 월드)
+    pub wind_zone: crate::structwind::WindZone,
+    pub wind_here: DVec3,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -93,6 +98,9 @@ impl Sim {
             inspect: None,
             slabs: Vec::new(),
             cables: Vec::new(),
+            wind_structures: Vec::new(),
+            wind_zone: crate::structwind::WindZone::None,
+            wind_here: DVec3::ZERO,
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -187,8 +195,26 @@ impl Sim {
         self.wind = Wind::new(config);
     }
 
+    /// 지금 기체 자리에서 받는 바람: 평균 + 구조물 주변 변화 + 돌풍(구조물 둘레는 더 거칠다)
+    fn wind_at_drone(&mut self) -> DVec3 {
+        if self.wind_structures.is_empty() {
+            self.wind_zone = crate::structwind::WindZone::None;
+            return self.wind.velocity();
+        }
+        let mean = self.wind.config.mean_velocity();
+        let lw = crate::structwind::local_wind(
+            self.state.position,
+            mean,
+            self.tick as f64 * DT,
+            &self.wind_structures,
+        );
+        self.wind_zone = lw.zone;
+        mean + lw.delta + self.wind.gust() * lw.turb
+    }
+
     pub fn step(&mut self) {
         self.wind.step(DT);
+        self.wind_here = self.wind_at_drone();
         // 교량 바닥판 아래: 위성이 가려 GPS 위치를 잃는다(벗어나면 다시 잡을 때까지 시간이 걸린다)
         self.gps.shadow = self
             .slabs
@@ -268,7 +294,7 @@ impl Sim {
             &out.w_cmd[..self.layout.len()],
             &self.layout,
             &self.airframe,
-            self.wind.velocity(),
+            self.wind_here,
             DT,
             ground,
             water,
@@ -467,6 +493,8 @@ impl Sim {
         }
         // 시설물 점검: 추력으로 배터리 소모, 이격 거리·GPS 음영
         if let Some(run) = self.inspect.as_mut() {
+            run.wind_zone = self.wind_zone as u8;
+            run.wind_speed = self.wind_here.length();
             let kt = self.airframe.k_thrust();
             let n = self.layout.len();
             let thrusts: Vec<f64> = self.state.motor_w[..n].iter().map(|w| kt * w * w).collect();
@@ -972,6 +1000,52 @@ mod tests {
             s.state.tilt_rad().to_degrees() > 2.0,
             "바람을 버티려면 기울어야 함"
         );
+    }
+
+    #[test]
+    fn structure_wind_speeds_up_at_corner_and_calms_in_wake() {
+        // 서쪽에서 동쪽(+x)으로 6m/s. 출발점(0, -7.5) 바로 북쪽에 높은 건물
+        let wind = WindConfig {
+            speed_mps: 6.0,
+            from_deg: 270.0,
+            gust_mps: 0.8,
+            ..Default::default()
+        };
+        // 모서리 띠: 건물 옆면 바로 바깥(가로 1.5m)
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        s.set_wind(wind);
+        s.wind_structures = vec![[0.0, 0.0, 20.0, 12.0, 0.0, 40.0]];
+        takeoff(&mut s, 4.0);
+        s.step_n(3000);
+        assert_eq!(s.wind_zone, crate::structwind::WindZone::Corner);
+        assert!(s.wind_here.x > 6.0 * 1.2, "모서리 가속 {:?}", s.wind_here);
+        // GPS로 버티지만 더 세게 기울어야 한다
+        let p0 = s.state.position.truncate();
+        let mut worst = 0.0f64;
+        for _ in 0..10 {
+            s.step_n(1000);
+            worst = worst.max((s.state.position.truncate() - p0).length());
+        }
+        assert!(worst < 2.0, "모서리에서도 GPS로 2m 안에 버팀 {worst}");
+        // 바람 그늘: 건물 뒤(동쪽)는 평균 바람이 약하고 가로로 흔든다
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        s.set_wind(wind);
+        s.wind_structures = vec![[-15.0, -7.5, 10.0, 10.0, 0.0, 30.0]];
+        takeoff(&mut s, 4.0);
+        let mut ys = Vec::new();
+        let mut xs = 0.0;
+        for _ in 0..40 {
+            s.step_n(250);
+            assert_eq!(s.wind_zone, crate::structwind::WindZone::Wake);
+            ys.push(s.wind_here.y);
+            xs += s.wind_here.x / 40.0;
+        }
+        assert!(xs < 4.0, "그늘은 평균 바람이 약함 {xs}");
+        let spread = ys.iter().cloned().fold(f64::MIN, f64::max)
+            - ys.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 1.0, "소용돌이로 가로 바람이 흔들림 {spread}");
     }
 
     #[test]
