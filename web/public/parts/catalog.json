@@ -20,10 +20,7 @@
       "max_prop_in": 5,
       "arm_count": 4,
       "motor_mount_patterns_mm": null,
-      "stack_mounts_mm": [
-        "30.5x30.5",
-        "20x20"
-      ],
+      "stack_mounts_mm": ["30.5x30.5", "20x20"],
       "arm_thickness_mm": 6,
       "material": "carbon fiber",
       "max_takeoff_g": null
@@ -68,12 +65,8 @@
       "wheelbase_mm": 223,
       "max_prop_in": 5,
       "arm_count": 4,
-      "motor_mount_patterns_mm": [
-        "16x16"
-      ],
-      "stack_mounts_mm": [
-        "20x20"
-      ],
+      "motor_mount_patterns_mm": ["16x16"],
+      "stack_mounts_mm": ["20x20"],
       "arm_thickness_mm": 6,
       "material": "carbon fiber",
       "max_takeoff_g": null
@@ -96,14 +89,8 @@
       "wheelbase_mm": 225,
       "max_prop_in": 5,
       "arm_count": 4,
-      "motor_mount_patterns_mm": [
-        "16x16",
-        "19x19"
-      ],
-      "stack_mounts_mm": [
-        "30.5x30.5",
-        "20x20"
-      ],
+      "motor_mount_patterns_mm": ["16x16", "19x19"],
+      "stack_mounts_mm": ["30.5x30.5", "20x20"],
       "arm_thickness_mm": 5,
       "material": "carbon fiber",
       "max_takeoff_g": null
@@ -118,17 +105,12 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "12N14P, 20AWG 150 mm leads, test voltage 25.2 V (6S). Idle current at 10 V. max_current/max_power are 10 s peak ratings. Now sold under the T-Hobby name. Light version (F60 PRO V-LV) is a different motor.",
-      "sources": [
-        "https://www.ligpower.com/product/f60prov-kv1950-fpv-motor.html"
-      ],
+      "sources": ["https://www.ligpower.com/product/f60prov-kv1950-fpv-motor.html"],
       "stator": "2207.5",
       "kv": 1950,
       "mount_pattern_mm": null,
       "shaft_mm": 4,
-      "cell_range": [
-        6,
-        6
-      ],
+      "cell_range": [6, 6],
       "max_current_a": 49.3,
       "max_power_w": 1216,
       "internal_resistance_mohm": null,
@@ -247,10 +229,7 @@
       "kv": 1855,
       "mount_pattern_mm": "16x16",
       "shaft_mm": 5,
-      "cell_range": [
-        6,
-        6
-      ],
+      "cell_range": [6, 6],
       "max_current_a": 35.08,
       "max_power_w": 841.9,
       "internal_resistance_mohm": 50,
@@ -287,10 +266,7 @@
       "kv": 1900,
       "mount_pattern_mm": "16x16",
       "shaft_mm": null,
-      "cell_range": [
-        3,
-        6
-      ],
+      "cell_range": [3, 6],
       "max_current_a": null,
       "max_power_w": null,
       "internal_resistance_mohm": null,
@@ -318,17 +294,12 @@
       "dimensions_mm": "27.5 dia x 31.35",
       "price_krw_approx": null,
       "notes": "12N14P, 35.2 g incl. cable (31.4 g without). Idle current at 10 V. Peak current/max power are 60 s ratings. Ambient 19 C during test; bell 98 C. Page also has T5143S, T5146 and T5150 tables.",
-      "sources": [
-        "https://www.ligpower.com/product/v2207-v2-fpv-motor.html"
-      ],
+      "sources": ["https://www.ligpower.com/product/v2207-v2-fpv-motor.html"],
       "stator": "2207",
       "kv": 1950,
       "mount_pattern_mm": null,
       "shaft_mm": 4,
-      "cell_range": [
-        5,
-        6
-      ],
+      "cell_range": [5, 6],
       "max_current_a": 45.8,
       "max_power_w": 1003,
       "internal_resistance_mohm": 50,
@@ -455,10 +426,7 @@
       "blades": 3,
       "hub": "5 mm bore, 7 mm hub thickness",
       "material": "polycarbonate",
-      "recommended_motors": [
-        "2207",
-        "2306"
-      ]
+      "recommended_motors": ["2207", "2306"]
     },
     {
       "id": "prop-tmotor-t5147",
@@ -479,9 +447,7 @@
       "blades": 3,
       "hub": "5 mm bore, 7 mm hub thickness",
       "material": "polycarbonate",
-      "recommended_motors": [
-        "motor-tmotor-f60-pro-v-1950kv"
-      ]
+      "recommended_motors": ["motor-tmotor-f60-pro-v-1950kv"]
     },
     {
       "id": "prop-hqprop-ethix-s5",
@@ -502,9 +468,7 @@
       "blades": 3,
       "hub": "5 mm shaft, 12.8 mm hub dia, 6 mm hub thickness",
       "material": "polycarbonate",
-      "recommended_motors": [
-        "2207"
-      ]
+      "recommended_motors": ["2207"]
     },
     {
       "id": "prop-dalprop-cyclone-t5046c",
@@ -524,9 +488,7 @@
       "blades": 3,
       "hub": "5 mm (T-mount style)",
       "material": "polycarbonate",
-      "recommended_motors": [
-        "motor-emax-eco-ii-2207-1900kv"
-      ]
+      "recommended_motors": ["motor-emax-eco-ii-2207-1900kv"]
     },
     {
       "id": "esc-speedybee-bls-50a-4in1",
@@ -546,10 +508,7 @@
       "type": "4in1",
       "continuous_a": 50,
       "burst_a": 55,
-      "cell_range": [
-        3,
-        6
-      ],
+      "cell_range": [3, 6],
       "mount_pattern_mm": "30.5x30.5",
       "firmware": "BLHeli_S (JH50)",
       "has_current_sensor": null,
@@ -574,10 +533,7 @@
       "type": "4in1",
       "continuous_a": 55,
       "burst_a": 75,
-      "cell_range": [
-        3,
-        6
-      ],
+      "cell_range": [3, 6],
       "mount_pattern_mm": "30.5x30.5",
       "firmware": "BLHeli_32 (AM32 variant also sold)",
       "has_current_sensor": null,
@@ -605,10 +561,7 @@
       "type": "4in1",
       "continuous_a": 55,
       "burst_a": 65,
-      "cell_range": [
-        2,
-        6
-      ],
+      "cell_range": [2, 6],
       "mount_pattern_mm": "30.5x30.5",
       "firmware": "BLHeli_32 (target IFLIGHT_BLITZ_G2)",
       "has_current_sensor": true,
@@ -624,16 +577,11 @@
       "dimensions_mm": "48x37x6",
       "price_krw_approx": null,
       "notes": "F4 MCU @150 MHz, M4 holes with M3 grommets, DShot150-1200, ESC telemetry, no BEC. Current-sensor scale 120 (V1.9 hardware). 1000 uF 35 V capacitor included.",
-      "sources": [
-        "https://holybro.com/products/tekko32-f4-4in1-50a-esc"
-      ],
+      "sources": ["https://holybro.com/products/tekko32-f4-4in1-50a-esc"],
       "type": "4in1",
       "continuous_a": 50,
       "burst_a": 60,
-      "cell_range": [
-        4,
-        6
-      ],
+      "cell_range": [4, 6],
       "mount_pattern_mm": "30.5x30.5",
       "firmware": "AM32 (SKU 31102; older BLHeli_32 SKU 17520 discontinued)",
       "has_current_sensor": true,
@@ -658,11 +606,7 @@
       ],
       "mcu": "STM32F405",
       "mount_pattern_mm": "30.5x30.5",
-      "firmware_support": [
-        "Betaflight",
-        "INAV",
-        "ArduPilot"
-      ],
+      "firmware_support": ["Betaflight", "INAV", "ArduPilot"],
       "input_voltage_range": "3-6S",
       "bec_outputs": [
         {
@@ -695,12 +639,7 @@
       ],
       "mcu": "STM32H743 (480 MHz)",
       "mount_pattern_mm": "30.5x30.5",
-      "firmware_support": [
-        "Betaflight",
-        "INAV",
-        "ArduPilot",
-        "PX4"
-      ],
+      "firmware_support": ["Betaflight", "INAV", "ArduPilot", "PX4"],
       "input_voltage_range": "3-8S",
       "bec_outputs": [
         {
@@ -733,11 +672,7 @@
       ],
       "mcu": "STM32H743VIH6 (480 MHz)",
       "mount_pattern_mm": "30.5x30.5",
-      "firmware_support": [
-        "Betaflight",
-        "INAV",
-        "ArduPilot"
-      ],
+      "firmware_support": ["Betaflight", "INAV", "ArduPilot"],
       "input_voltage_range": null,
       "bec_outputs": [
         {
@@ -749,9 +684,7 @@
       "gyro": "ICM42688P + ICM42605",
       "has_baro": true,
       "has_osd": true,
-      "also_fits": [
-        "mid"
-      ]
+      "also_fits": ["mid"]
     },
     {
       "id": "batt-tattu-rline-v5-1200-6s",
@@ -835,20 +768,11 @@
         "https://www.racedayquads.com/products/matek-m10q-5883-gnss-compass"
       ],
       "chipset": "u-blox SAM-M10Q",
-      "constellations": [
-        "GPS",
-        "GLONASS",
-        "Galileo",
-        "BeiDou",
-        "QZSS",
-        "SBAS"
-      ],
+      "constellations": ["GPS", "GLONASS", "Galileo", "BeiDou", "QZSS", "SBAS"],
       "has_compass": true,
       "interface": "UART (GNSS) + I2C (compass QMC5883L)",
       "connector": null,
-      "also_fits": [
-        "mid"
-      ]
+      "also_fits": ["mid"]
     },
     {
       "id": "fpvcam-caddx-ratel-2",
@@ -865,10 +789,7 @@
         "https://www.readymaderc.com/products/details/86888-caddx-ratel-2-starlight-analog-camera-black-with-2-1-lens"
       ],
       "system": "analog",
-      "power_v_range": [
-        5,
-        40
-      ],
+      "power_v_range": [5, 40],
       "power_w": null,
       "latency_ms": 8,
       "resolution": "1200TVL"
@@ -888,10 +809,7 @@
         "https://www.racedayquads.com/products/runcam-phoenix-2-1000tvl-16-9-4-3-ntsc-pal-cmos-micro-fpv-camera"
       ],
       "system": "analog",
-      "power_v_range": [
-        5,
-        36
-      ],
+      "power_v_range": [5, 36],
       "power_w": 1.0,
       "latency_ms": 25,
       "resolution": "1000TVL"
@@ -912,10 +830,7 @@
         "https://www.getfpv.com/fpv/video-transmitters/dji-o3-air-unit.html"
       ],
       "system": "DJI O3",
-      "power_v_range": [
-        7.4,
-        26.4
-      ],
+      "power_v_range": [7.4, 26.4],
       "power_w": null,
       "output_mw": null,
       "latency_ms": 30
@@ -956,10 +871,7 @@
         "https://www.getfpv.com/walksnail-avatar-hd-pro-kit-32gb-w-gyro.html"
       ],
       "system": "Walksnail Avatar",
-      "power_v_range": [
-        6,
-        25.2
-      ],
+      "power_v_range": [6, 25.2],
       "power_w": null,
       "output_mw": null,
       "latency_ms": 22
@@ -980,17 +892,9 @@
         "https://www.getfpv.com/fpv/video-transmitters/tbs-unify-pro32-5-8ghz-video-transmitter.html"
       ],
       "system": "analog 5.8 GHz",
-      "power_v_range": [
-        6,
-        36
-      ],
+      "power_v_range": [6, 36],
       "power_w": null,
-      "output_mw": [
-        25,
-        100,
-        400,
-        1000
-      ],
+      "output_mw": [25, 100, 400, 1000],
       "latency_ms": null
     },
     {
@@ -1023,9 +927,7 @@
       "dimensions_mm": "12x19",
       "price_krw_approx": null,
       "notes": "Mass is receiver only (no antenna). U.FL antenna connector.",
-      "sources": [
-        "https://betafpv.com/products/elrs-nano-receiver"
-      ],
+      "sources": ["https://betafpv.com/products/elrs-nano-receiver"],
       "protocol": "ExpressLRS (CRSF)",
       "frequency": "2.4 GHz",
       "power_v": 5,
@@ -1047,14 +949,9 @@
       ],
       "protocol": "TBS Crossfire (CRSF)",
       "frequency": "868/915 MHz",
-      "power_v": [
-        3.3,
-        8.4
-      ],
+      "power_v": [3.3, 8.4],
       "telemetry_mw": null,
-      "also_fits": [
-        "mid"
-      ]
+      "also_fits": ["mid"]
     },
     {
       "id": "frame-holybro-x500-v2",
@@ -1073,10 +970,7 @@
       "wheelbase_mm": 500,
       "max_prop_in": 10,
       "arm_count": 4,
-      "motor_mount_patterns_mm": [
-        "16x16",
-        "19x19"
-      ],
+      "motor_mount_patterns_mm": ["16x16", "19x19"],
       "stack_mounts_mm": null,
       "arm_thickness_mm": 16,
       "material": "carbon fiber (twill plates, 16 mm CF tube arms)",
@@ -1124,9 +1018,7 @@
       "wheelbase_mm": 650,
       "max_prop_in": 15,
       "arm_count": 4,
-      "motor_mount_patterns_mm": [
-        "16-25 (slotted range)"
-      ],
+      "motor_mount_patterns_mm": ["16-25 (slotted range)"],
       "stack_mounts_mm": null,
       "arm_thickness_mm": 20,
       "material": "carbon fiber, 20 mm CF tube arms, aluminium folding arm mounts",
@@ -1213,17 +1105,12 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "Max current 17 A / max power 272 W are 180 s ratings; rated voltage 4S (16 V); idle current at 10 V; Ri 115+/-10 mOhm; mass 64+/-2 g incl. cable. Sold as Air Gear 450 II combo (motor + AIR 20A ESC + T1045 prop). Drop-in 2216/920KV class for X500/S500/F450.",
-      "sources": [
-        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
-      ],
+      "sources": ["https://store.tmotor.com/product/air-gear-450II-combo-set.html"],
       "stator": "2216",
       "kv": 920,
       "mount_pattern_mm": "16x19 (4-M3)",
       "shaft_mm": null,
-      "cell_range": [
-        4,
-        4
-      ],
+      "cell_range": [4, 4],
       "max_current_a": 17,
       "max_power_w": 272,
       "internal_resistance_mohm": 115,
@@ -1385,10 +1272,7 @@
       "kv": 920,
       "mount_pattern_mm": "16x19 (4-M3)",
       "shaft_mm": 3,
-      "cell_range": [
-        4,
-        4
-      ],
+      "cell_range": [4, 4],
       "max_current_a": 17,
       "max_power_w": 272,
       "internal_resistance_mohm": 115,
@@ -1550,10 +1434,7 @@
       "kv": 380,
       "mount_pattern_mm": "25x25 (4-M3)",
       "shaft_mm": 4,
-      "cell_range": [
-        3,
-        6
-      ],
+      "cell_range": [3, 6],
       "max_current_a": 14,
       "max_power_w": 310,
       "internal_resistance_mohm": 205,
@@ -1670,10 +1551,7 @@
       "kv": 330,
       "mount_pattern_mm": null,
       "shaft_mm": 4,
-      "cell_range": [
-        4,
-        8
-      ],
+      "cell_range": [4, 8],
       "max_current_a": 25,
       "max_power_w": 750,
       "internal_resistance_mohm": 85,
@@ -1791,9 +1669,7 @@
       "blades": 2,
       "hub": null,
       "material": "nylon + glass fiber",
-      "recommended_motors": [
-        "motor-holybro-2216-kv920"
-      ]
+      "recommended_motors": ["motor-holybro-2216-kv920"]
     },
     {
       "id": "prop-tmotor-t1045",
@@ -1805,17 +1681,13 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "Mass per propeller 13 g. Thrust limit 1.2 kg; optimum 6000-7000 rpm. 254x114.3 mm.",
-      "sources": [
-        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
-      ],
+      "sources": ["https://store.tmotor.com/product/air-gear-450II-combo-set.html"],
       "diameter_in": 10,
       "pitch_in": 4.5,
       "blades": 2,
       "hub": null,
       "material": "nylon + glass fiber",
-      "recommended_motors": [
-        "motor-tmotor-air2216-ii-kv920"
-      ]
+      "recommended_motors": ["motor-tmotor-air2216-ii-kv920"]
     },
     {
       "id": "prop-tmotor-15x5-cf",
@@ -1827,18 +1699,13 @@
       "dimensions_mm": "381 dia",
       "price_krw_approx": null,
       "notes": "Mass per blade 21+/-1.5 g. Thrust limit 6 kg; optimum 5200-7000 rpm; polished, 2 blades integrated. Used in MN3508/MN4014 test tables.",
-      "sources": [
-        "https://store.tmotor.com/goods.php?id=381"
-      ],
+      "sources": ["https://store.tmotor.com/goods.php?id=381"],
       "diameter_in": 15,
       "pitch_in": 5,
       "blades": 2,
       "hub": "T-Motor CF prop hub (fits MN-series)",
       "material": "carbon fiber + epoxy",
-      "recommended_motors": [
-        "motor-tmotor-mn3508-kv380",
-        "motor-tmotor-mn4014-kv330"
-      ]
+      "recommended_motors": ["motor-tmotor-mn3508-kv380", "motor-tmotor-mn4014-kv330"]
     },
     {
       "id": "esc-tmotor-air-20a",
@@ -1850,16 +1717,11 @@
       "dimensions_mm": "53x22x7",
       "price_krw_approx": null,
       "notes": "Peak 30 A for 10 s; no BEC; throttle signal 50-600 Hz; 3.5 mm banana plugs. Mass incl. cable.",
-      "sources": [
-        "https://store.tmotor.com/product/air-gear-450II-combo-set.html"
-      ],
+      "sources": ["https://store.tmotor.com/product/air-gear-450II-combo-set.html"],
       "type": "single",
       "continuous_a": 20,
       "burst_a": 30,
-      "cell_range": [
-        3,
-        4
-      ],
+      "cell_range": [3, 4],
       "mount_pattern_mm": null,
       "firmware": "T-Motor proprietary",
       "has_current_sensor": false,
@@ -1883,10 +1745,7 @@
       "type": "single",
       "continuous_a": 40,
       "burst_a": 60,
-      "cell_range": [
-        2,
-        6
-      ],
+      "cell_range": [2, 6],
       "mount_pattern_mm": null,
       "firmware": "Hobbywing proprietary (multirotor)",
       "has_current_sensor": false,
@@ -1909,10 +1768,7 @@
       "type": "single",
       "continuous_a": 40,
       "burst_a": 60,
-      "cell_range": [
-        2,
-        6
-      ],
+      "cell_range": [2, 6],
       "mount_pattern_mm": null,
       "firmware": "T-Motor proprietary",
       "has_current_sensor": false,
@@ -1936,17 +1792,12 @@
       "type": "single",
       "continuous_a": 60,
       "burst_a": 80,
-      "cell_range": [
-        6,
-        12
-      ],
+      "cell_range": [6, 12],
       "mount_pattern_mm": null,
       "firmware": "T-Motor proprietary",
       "has_current_sensor": false,
       "bec_outputs": null,
-      "also_fits": [
-        "agri"
-      ]
+      "also_fits": ["agri"]
     },
     {
       "id": "esc-holybro-blheli-s-20a",
@@ -1965,10 +1816,7 @@
       "type": "single",
       "continuous_a": 20,
       "burst_a": 30,
-      "cell_range": [
-        3,
-        4
-      ],
+      "cell_range": [3, 4],
       "mount_pattern_mm": null,
       "firmware": "BLHeli_S",
       "has_current_sensor": false,
@@ -1990,10 +1838,7 @@
       ],
       "mcu": "STM32H743 (480 MHz) + STM32F103 IO",
       "mount_pattern_mm": null,
-      "firmware_support": [
-        "PX4",
-        "ArduPilot"
-      ],
+      "firmware_support": ["PX4", "ArduPilot"],
       "input_voltage_range": "max 6 V on power ports (USB 4.75-5.25 V; servo rail 0-36 V)",
       "bec_outputs": null,
       "uarts": 5,
@@ -2017,10 +1862,7 @@
       ],
       "mcu": "STM32H753/H743 (480 MHz) + STM32F103 IO",
       "mount_pattern_mm": null,
-      "firmware_support": [
-        "PX4",
-        "ArduPilot"
-      ],
+      "firmware_support": ["PX4", "ArduPilot"],
       "input_voltage_range": "max 6 V on power ports (USB 4.75-5.25 V; servo rail 0-36 V)",
       "bec_outputs": null,
       "uarts": 5,
@@ -2044,10 +1886,7 @@
       ],
       "mcu": "STM32H757 (400 MHz) + STM32F103 failsafe",
       "mount_pattern_mm": null,
-      "firmware_support": [
-        "ArduPilot",
-        "PX4"
-      ],
+      "firmware_support": ["ArduPilot", "PX4"],
       "input_voltage_range": "4.1-5.7 V",
       "bec_outputs": null,
       "uarts": null,
@@ -2137,20 +1976,11 @@
         "https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/micro-m10-m9n-gps/overview"
       ],
       "chipset": "u-blox M10",
-      "constellations": [
-        "GPS",
-        "GLONASS",
-        "Galileo",
-        "BeiDou",
-        "QZSS",
-        "SBAS"
-      ],
+      "constellations": ["GPS", "GLONASS", "Galileo", "BeiDou", "QZSS", "SBAS"],
       "has_compass": true,
       "interface": "UART + I2C (IST8310)",
       "connector": "JST-GH 6-pin",
-      "also_fits": [
-        "fpv5"
-      ]
+      "also_fits": ["fpv5"]
     },
     {
       "id": "gps-holybro-m10-standard",
@@ -2162,16 +1992,9 @@
       "dimensions_mm": "50 dia x 14.4",
       "price_krw_approx": null,
       "notes": "Plugs straight into Pixhawk GPS1 10-pin port (safety switch, buzzer, tri-color LED). Also sold with 6-pin GH or Molex connectors. Compass IST8310 or IST8308. Input 4.7-5.2 V. 27 cm cable.",
-      "sources": [
-        "https://holybro.com/products/m10-gps"
-      ],
+      "sources": ["https://holybro.com/products/m10-gps"],
       "chipset": "u-blox M10",
-      "constellations": [
-        "GPS",
-        "GLONASS",
-        "Galileo",
-        "BeiDou"
-      ],
+      "constellations": ["GPS", "GLONASS", "Galileo", "BeiDou"],
       "has_compass": true,
       "interface": "UART + I2C (IST8308)",
       "connector": "JST-GH 10-pin (Pixhawk GPS1)"
@@ -2191,12 +2014,7 @@
         "https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html"
       ],
       "chipset": "u-blox ZED-F9P (RTK)",
-      "constellations": [
-        "GPS",
-        "GLONASS",
-        "Galileo",
-        "BeiDou"
-      ],
+      "constellations": ["GPS", "GLONASS", "Galileo", "BeiDou"],
       "has_compass": true,
       "interface": "UART + I2C (IST8310)",
       "connector": null
@@ -2256,9 +2074,7 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "PCB 60 A continuous, 100 A burst (<60 s); I2C digital sensing up to 327 A. For Pixhawk 5X/6X only - NOT compatible with analog-PM controllers (Pixhawk 6C). XT60/14AWG leads rated 30 A cont / 60 A burst.",
-      "sources": [
-        "https://holybro.com/products/pm02d-power-module"
-      ],
+      "sources": ["https://holybro.com/products/pm02d-power-module"],
       "input_voltage_range": "2-12S",
       "outputs": [
         {
@@ -2280,9 +2096,7 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "Rated 60 A, max 120 A (<60 s). Pre-soldered XT60 (power module & battery), optional XT30 outputs for ESCs. 45x45 mm mounting holes. For use with PM02/PM02D (not needed with PM06/PM07 which have built-in distribution). No regulator.",
-      "sources": [
-        "https://holybro.com/products/power-distribution-board-pdb"
-      ],
+      "sources": ["https://holybro.com/products/power-distribution-board-pdb"],
       "input_voltage_range": null,
       "outputs": [],
       "has_current_sensor": false,
@@ -2312,9 +2126,7 @@
       ],
       "has_current_sensor": true,
       "max_current_a": 120,
-      "also_fits": [
-        "agri"
-      ],
+      "also_fits": ["agri"],
       "continuous_a": 70
     },
     {
@@ -2386,10 +2198,7 @@
       "sensor": "640x512 thermal (30 fps) + visible camera",
       "zoom": null,
       "thermal": true,
-      "power_v": [
-        11,
-        25.2
-      ],
+      "power_v": [11, 25.2],
       "power_w": 6.5,
       "interface": null
     },
@@ -2414,10 +2223,7 @@
         "hybrid": 180
       },
       "thermal": true,
-      "power_v": [
-        11,
-        25.2
-      ],
+      "power_v": [11, 25.2],
       "power_w": 9,
       "interface": null
     },
@@ -2437,10 +2243,7 @@
       ],
       "protocol": "ExpressLRS (PWM + CRSF)",
       "frequency": "2.4 GHz",
-      "power_v": [
-        4.5,
-        8.4
-      ],
+      "power_v": [4.5, 8.4],
       "telemetry_mw": 100
     },
     {
@@ -2564,10 +2367,7 @@
       "kv": 100,
       "mount_pattern_mm": null,
       "shaft_mm": null,
-      "cell_range": [
-        12,
-        12
-      ],
+      "cell_range": [12, 12],
       "max_current_a": null,
       "max_power_w": 2490,
       "internal_resistance_mohm": null,
@@ -2615,10 +2415,7 @@
         "continuous_a": 80,
         "type": "single (integrated)"
       },
-      "recommended_load_g_per_rotor": [
-        5000,
-        7000
-      ]
+      "recommended_load_g_per_rotor": [5000, 7000]
     },
     {
       "id": "motor-hobbywing-x9-plus",
@@ -2640,10 +2437,7 @@
       "kv": 100,
       "mount_pattern_mm": null,
       "shaft_mm": null,
-      "cell_range": [
-        12,
-        14
-      ],
+      "cell_range": [12, 14],
       "max_current_a": null,
       "max_power_w": null,
       "internal_resistance_mohm": null,
@@ -2718,10 +2512,7 @@
         "continuous_a": null,
         "type": "150A FOC (integrated)"
       },
-      "recommended_load_g_per_rotor": [
-        11000,
-        13000
-      ]
+      "recommended_load_g_per_rotor": [11000, 13000]
     },
     {
       "id": "motor-tmotor-a8-kv115",
@@ -2741,10 +2532,7 @@
       "kv": 115,
       "mount_pattern_mm": null,
       "shaft_mm": null,
-      "cell_range": [
-        12,
-        14
-      ],
+      "cell_range": [12, 14],
       "max_current_a": 100,
       "max_power_w": null,
       "internal_resistance_mohm": null,
@@ -2892,10 +2680,7 @@
         "peak_a": 100,
         "type": "14S FOC 100A (integrated arm module), PWM/CAN, max 61 V, no BEC"
       },
-      "recommended_load_g_per_rotor": [
-        5000,
-        7000
-      ]
+      "recommended_load_g_per_rotor": [5000, 7000]
     },
     {
       "id": "motor-tmotor-a10-kv120",
@@ -2916,10 +2701,7 @@
       "kv": 120,
       "mount_pattern_mm": null,
       "shaft_mm": null,
-      "cell_range": [
-        12,
-        14
-      ],
+      "cell_range": [12, 14],
       "max_current_a": 100,
       "max_power_w": null,
       "internal_resistance_mohm": null,
@@ -3067,10 +2849,7 @@
         "peak_a": 100,
         "type": "14S FOC 100A (integrated arm module), PWM/CAN, max 61 V, no BEC"
       },
-      "recommended_load_g_per_rotor": [
-        7000,
-        11000
-      ]
+      "recommended_load_g_per_rotor": [7000, 11000]
     },
     {
       "id": "motor-tmotor-a10l-kv110",
@@ -3090,10 +2869,7 @@
       "kv": 110,
       "mount_pattern_mm": null,
       "shaft_mm": null,
-      "cell_range": [
-        14,
-        14
-      ],
+      "cell_range": [14, 14],
       "max_current_a": null,
       "max_power_w": null,
       "internal_resistance_mohm": null,
@@ -3115,10 +2891,7 @@
         "continuous_a": null,
         "type": "14S FOC 200A (series page) / 100A (product page)"
       },
-      "recommended_load_g_per_rotor": [
-        11000,
-        13000
-      ]
+      "recommended_load_g_per_rotor": [11000, 13000]
     },
     {
       "id": "prop-tmotor-mf3119p",
@@ -3130,17 +2903,13 @@
       "dimensions_mm": "787.4 dia",
       "price_krw_approx": null,
       "notes": "Mass per blade 205.4 g; package 664.6 g. Recommended thrust 5.2-15 kg at 2300-3800 rpm; recommended max 21 kg at 4500 rpm.",
-      "sources": [
-        "https://store.tmotor.com/product/mf3119p-polymer-folding-prop.html"
-      ],
+      "sources": ["https://store.tmotor.com/product/mf3119p-polymer-folding-prop.html"],
       "diameter_in": 31,
       "pitch_in": 10.2,
       "blades": 2,
       "hub": "folding (T-Motor clamp)",
       "material": "polymer",
-      "recommended_motors": [
-        "motor-tmotor-a8-kv115"
-      ]
+      "recommended_motors": ["motor-tmotor-a8-kv115"]
     },
     {
       "id": "prop-hobbywing-mfp-36x19",
@@ -3152,17 +2921,13 @@
       "dimensions_mm": null,
       "price_krw_approx": null,
       "notes": "Single blade 75.5 g; total 253 g including propeller adapter (official spec sheet). Used in X9 Plus test data.",
-      "sources": [
-        "https://www.hobbywing.com/en/uploads/file/20260104/31eb10feb0f2b54ccb7b2e23700c6485.pdf"
-      ],
+      "sources": ["https://www.hobbywing.com/en/uploads/file/20260104/31eb10feb0f2b54ccb7b2e23700c6485.pdf"],
       "diameter_in": 36,
       "pitch_in": 19.0,
       "blades": 2,
       "hub": "folding with adapter",
       "material": null,
-      "recommended_motors": [
-        "motor-hobbywing-x9-plus"
-      ]
+      "recommended_motors": ["motor-hobbywing-x9-plus"]
     },
     {
       "id": "prop-hobbywing-3090",
@@ -3182,9 +2947,7 @@
       "blades": 2,
       "hub": "folding with adapter",
       "material": null,
-      "recommended_motors": [
-        "motor-hobbywing-x8-100kv"
-      ]
+      "recommended_motors": ["motor-hobbywing-x8-100kv"]
     },
     {
       "id": "fc-jiyi-kpp-v2",
@@ -3203,9 +2966,7 @@
       ],
       "mcu": null,
       "mount_pattern_mm": null,
-      "firmware_support": [
-        "JIYI proprietary"
-      ],
+      "firmware_support": ["JIYI proprietary"],
       "input_voltage_range": "3-12S (kit listing)",
       "bec_outputs": null,
       "uarts": null,
@@ -3320,10 +3081,7 @@
       "pump_lpm": 5,
       "nozzles": null,
       "mass_empty_g": 388,
-      "power_v_range": [
-        44,
-        60.9
-      ],
+      "power_v_range": [44, 60.9],
       "power_w": 60
     },
     {
@@ -3344,10 +3102,7 @@
       "pump_lpm": 8,
       "nozzles": null,
       "mass_empty_g": 698,
-      "power_v_range": [
-        44,
-        60.9
-      ],
+      "power_v_range": [44, 60.9],
       "power_w": 120
     }
   ]
