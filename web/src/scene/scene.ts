@@ -706,7 +706,8 @@ export class SimScene {
   private spotCam: ArcRotateCamera | null = null;
   private spotMark: Mesh | null = null;
   /** 점 p(ENU)를 둘러보는 카메라로 바꾼다(끌어서 돌리기·휠로 거리). null이면 원래 시점으로 */
-  showSpot(p: [number, number, number] | null) {
+  /** 현장 보기: p를 둘러보는 카메라와 빨간 고리. normal(결함 면의 바깥 방향)이 있으면 그 앞에서 면을 바라보고 고리도 면에 붙인다 */
+  showSpot(p: [number, number, number] | null, normal?: [number, number, number]) {
     this.spotCam?.dispose();
     this.spotCam = null;
     this.spotMark?.dispose(false, true);
@@ -715,17 +716,31 @@ export class SimScene {
       const target = enu(p[0], p[1], p[2]);
       const cam = new ArcRotateCamera("spot", -Math.PI / 2 - 0.5, 1.0, 24, target, this.scene);
       cam.minZ = 0.1;
-      cam.lowerRadiusLimit = 6;
+      cam.lowerRadiusLimit = normal ? 2 : 6;
       cam.upperRadiusLimit = 80;
-      cam.upperBetaLimit = 1.45;
+      // 교량 아래면 결함은 아래에서 올려다봐야 한다
+      cam.upperBetaLimit = normal ? Math.PI - 0.05 : 1.45;
+      if (normal) cam.setPosition(enu(p[0] + normal[0] * 8, p[1] + normal[1] * 8, p[2] + normal[2] * 8));
       cam.inputs.clear();
       cam.inputs.addPointers();
       cam.inputs.addMouseWheel();
       cam.attachControl(this.canvas, true);
       this.spotCam = cam;
       // 현장을 둘러싼 빨간 고리(위에서 봐도 보이게)
-      const ring = CreateTorus("spotRing", { diameter: 9, thickness: 0.35, tessellation: 40 }, this.scene);
-      ring.position = enu(p[0], p[1], Math.max(0.3, p[2] - 0.8));
+      const ring = CreateTorus(
+        "spotRing",
+        normal
+          ? { diameter: 1.6, thickness: 0.08, tessellation: 40 }
+          : { diameter: 9, thickness: 0.35, tessellation: 40 },
+        this.scene,
+      );
+      if (normal) {
+        // 고리의 축(위)을 면의 바깥 방향에 맞추고 면에서 조금 띄운다
+        const nb = enu(normal[0], normal[1], normal[2]).normalize();
+        ring.rotationQuaternion = new Quaternion();
+        Quaternion.FromUnitVectorsToRef(Vector3.Up(), nb, ring.rotationQuaternion);
+        ring.position = enu(p[0] + normal[0] * 0.15, p[1] + normal[1] * 0.15, p[2] + normal[2] * 0.15);
+      } else ring.position = enu(p[0], p[1], Math.max(0.3, p[2] - 0.8));
       const m = new StandardMaterial("spotRingMat", this.scene);
       m.emissiveColor = new Color3(1, 0.25, 0.2);
       m.disableLighting = true;

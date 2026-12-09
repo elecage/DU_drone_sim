@@ -81,7 +81,7 @@ import {
   type InspectSiteId,
 } from "./scenario/inspectSites";
 import type { InspectMap } from "./scene/inspectfield";
-import { InspectBar, InspectCard, InspectResult, InspectSites } from "./ui/Inspect";
+import { InspectBar, InspectCard, InspectResult, InspectSites, inspectWhere } from "./ui/Inspect";
 import type { InspectStats } from "./sim/protocol";
 import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
@@ -2226,6 +2226,14 @@ export default function App() {
 
   // ── 임무 종료: 과정마다 종료 조건(scenario/mission.ts)이 되면 결과와 이유를 알린다(자유 연습만) ──
   const [mission, setMission] = useState<MissionEnd | null>(null);
+  // 점검: 출발점에 내려 시동을 끄면(임무 끝) 결과 보고서를 연다
+  const inspectEnded = inspectMode && !!mission && !rp;
+  useEffect(() => {
+    if (inspectEnded) {
+      simRef.current?.inspectStats();
+      setInspectResult(true);
+    }
+  }, [inspectEnded]);
   const missionRef = useRef<MissionEnd | null>(null);
   missionRef.current = mission;
   const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 });
@@ -4580,6 +4588,15 @@ export default function App() {
     const at = p.path?.length ? pathPos(p.path, p.speed ?? 0, Math.max(0, t - (p.t_start ?? 0))) : null;
     sceneRef.current?.showSpot([at?.x ?? p.pos[0], at?.y ?? p.pos[1], p.h ?? 1]);
   };
+  /** 점검 결과에서 결함 자리 보기: 결함 면 앞에서 바라보는 카메라(보는 동안 조종은 멈춤) */
+  const showInspectSpot = (k: number) => {
+    const d = inspectStatsRef.current?.defects[k];
+    if (!d) return;
+    setSpotPoi(k);
+    spotRef.current = true;
+    keyboardRef.current?.pause(true);
+    sceneRef.current?.showSpot(d.pos, d.normal);
+  };
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
     showReconSpot(null);
@@ -6486,10 +6503,29 @@ export default function App() {
           onClose={() => setInspectCard(null)}
         />
       )}
-      {inspectMode && inspectResult && inspectStats && !rp && (
+      {spotPoi !== null && inspectMode && inspectStats && (
+        <div className="panel spot-bar" role="status" aria-label="결함 자리 보기">
+          👁 결함 {spotPoi + 1} 자리: {inspectWhere(inspectStats.defects[spotPoi])}{" "}
+          <span className="muted small">(끌어서 돌리기·휠로 거리 · 보는 동안 기체 조종은 멈춤)</span>
+          <button
+            onClick={() => {
+              showReconSpot(null);
+              setInspectResult(true);
+            }}
+          >
+            결과로 돌아가기
+          </button>
+        </div>
+      )}
+      {inspectMode && inspectResult && inspectStats && !rp && spotPoi === null && (
         <InspectResult
           s={inspectStats}
-          reveal={!!mission}
+          reveal={!!mission || inspectStats.landed_home}
+          passed={mission?.outcome === "done"}
+          onSpot={(k) => {
+            setInspectResult(false);
+            showInspectSpot(k);
+          }}
           onNew={() => newInspection()}
           onClose={() => setInspectResult(false)}
         />
@@ -6698,7 +6734,9 @@ export default function App() {
                   ? () => showSearchResult(true)
                   : reconMode
                     ? () => setReconPanel("result")
-                    : undefined
+                    : inspectMode
+                      ? () => setInspectResult(true)
+                      : undefined
           }
           onRetry={() => {
             setMission(null);

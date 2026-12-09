@@ -8,7 +8,23 @@ export const DEFECT_NAME: Record<string, string> = {
   rebar: "철근 노출",
   efflor: "백태(백화)",
   leak: "누수 흔적",
+  corrosion: "부식(녹·도장 손상)",
+  sealant: "실런트 열화",
 };
+
+/** 결함이 붙은 면: 아래면·윗면이거나 바라보는 방위(북쪽 = +y) */
+function faceName(n: [number, number, number]): string {
+  if (n[2] < -0.7) return "아래면";
+  if (n[2] > 0.7) return "윗면";
+  const a = ((Math.atan2(n[0], n[1]) * 180) / Math.PI + 360) % 360;
+  return `${["북", "북동", "동", "남동", "남", "남서", "서", "북서"][Math.round(a / 45) % 8]}쪽 면`;
+}
+
+/** 결함 자리 설명: 부재 · 면 · 높이 */
+export function inspectWhere(d: InspectStats["defects"][number] | undefined): string {
+  if (!d) return "";
+  return `${d.member} · ${faceName(d.normal)} · 높이 ${d.pos[2].toFixed(1)}m`;
+}
 
 /** 구조물에 이 거리(m)보다 가까우면 상태 줄에 경고 */
 export const STANDOFF_WARN_M = 1.5;
@@ -121,30 +137,48 @@ export function InspectCard({
 export function InspectResult({
   s,
   reveal,
+  passed,
+  onSpot,
   onNew,
   onClose,
 }: {
   s: InspectStats;
-  /** 못 찾은 결함 자리도 보여 줄지(점검을 마쳤으면) */
+  /** 못 찾은 결함과 그 자리·정답도 보여 줄지(점검을 마쳤으면) */
   reveal: boolean;
+  /** 임무 완수로 끝났는지(임무가 끝났을 때만 의미) */
+  passed?: boolean;
+  /** 결함 자리를 3D 화면에서 보기(점검을 마친 뒤) */
+  onSpot?: (k: number) => void;
   onNew?: () => void;
   onClose: () => void;
 }) {
+  // 찾은 결함을 먼저(찾은 차례대로), 점검을 마쳤으면 못 찾은 결함도 뒤에
+  const rows = s.defects
+    .map((d, k) => ({ d, k }))
+    .filter((r) => r.d.found || reveal)
+    .sort((a, b) => (a.d.found_t ?? 1e9) - (b.d.found_t ?? 1e9));
+  const allFound = s.found_n === s.total && s.total > 0;
   return (
-    <div className="panel result search-result" role="dialog" aria-label="점검 결과">
+    <div className="panel result recon-result" role="dialog" aria-label="점검 결과">
       <div className="row">
-        <strong>📋 점검 결과</strong>
-        <span className={s.found_n === s.total ? "ok" : ""}>
-          {s.found_n === s.total ? "✓ 모두 찾음" : `${s.found_n}/${s.total}곳 찾음`}
+        <strong>📋 점검 결과 보고서</strong>
+        <span className={passed ? "ok" : reveal ? "bad" : "muted"}>
+          {passed ? "✓ 점검 완료" : reveal ? (allFound ? "✗ 기준 미달" : "✗ 점검 미완") : "점검 중"}
         </span>
         <button onClick={onClose}>닫기</button>
       </div>
       <table className="list">
         <tbody>
           <tr>
+            <td>찾은 결함</td>
+            <td className={allFound ? "num ok" : reveal ? "num bad" : "num"}>
+              {reveal ? `${s.found_n} / ${s.total}곳` : `${s.found_n}곳 (모두 몇 곳인지는 점검을 마치면 알려 줍니다)`}
+            </td>
+          </tr>
+          <tr>
             <td>보고 문항(종류·폭 등급·부재) 맞힘</td>
-            <td className="num">
-              {s.correct_n}/{s.questions_n}
+            <td className={s.questions_n > 0 && s.correct_n * 5 >= s.questions_n * 4 ? "num ok" : "num"}>
+              {s.correct_n} / {s.questions_n}
             </td>
           </tr>
           <tr>
@@ -155,7 +189,7 @@ export function InspectResult({
           </tr>
           <tr>
             <td>오보(결함이 없는 곳을 보고)</td>
-            <td className={s.false_reports ? "num warn" : "num"}>{s.false_reports}번</td>
+            <td className={s.false_reports ? "num warn" : "num ok"}>{s.false_reports}번</td>
           </tr>
           {s.false_reports > 0 && ((s.false_moving ?? 0) > 0 || (s.false_no_gps ?? 0) > 0) && (
             <tr>
@@ -165,6 +199,59 @@ export function InspectResult({
               </td>
             </tr>
           )}
+          {rows.map(({ d, k }) => {
+            const qs = s.questions?.[k] ?? [];
+            const nAns = d.answers.filter((a) => a != null).length;
+            return (
+              <tr key={d.id}>
+                <td>
+                  · 결함 {k + 1}: {d.found ? "발견" : "못 찾음"}{" "}
+                  <span className="muted small">
+                    ({DEFECT_NAME[d.kind] ?? d.kind}
+                    {d.kind === "crack" ? ` ${d.width_mm.toFixed(2)}mm` : ""})
+                  </span>
+                  {reveal && (
+                    <div className="muted small">
+                      📍 {inspectWhere(d)}
+                      {onSpot && (
+                        <button className="mini" onClick={() => onSpot(k)} title="3D 화면에서 결함 자리를 봅니다">
+                          👁 결함 보기
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {d.found && (
+                    <ul className="recon-answers small">
+                      {qs.map((q, qi) => {
+                        const a = d.answers[qi];
+                        if (a == null)
+                          return (
+                            <li key={qi} className="muted">
+                              {q.text} — 답 안 함{reveal ? ` (정답: ${q.options[q.answer]})` : ""}
+                            </li>
+                          );
+                        const ok = a === q.answer;
+                        return (
+                          <li key={qi} className={ok ? "ok" : "bad"}>
+                            {q.text} {q.options[a]} {ok ? "✓" : `✗ (정답: ${q.options[q.answer]})`}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </td>
+                <td
+                  className={
+                    !d.found ? "num bad" : d.correct_n === d.questions_n ? "num ok" : nAns ? "num bad" : "num muted"
+                  }
+                >
+                  {d.found
+                    ? `${d.found_t?.toFixed(0)}초 · ${d.dist_m?.toFixed(1)}m · ${d.oblique_deg?.toFixed(0)}° · ${nAns ? `문항 ${d.correct_n}/${d.questions_n} 맞음` : "답 안 함"}`
+                    : "놓침"}
+                </td>
+              </tr>
+            );
+          })}
           <tr>
             <td>구조물에 {STANDOFF_WARN_M}m보다 가까이 난 시간</td>
             <td className={s.too_close_s > 1 ? "num bad" : "num ok"}>{s.too_close_s.toFixed(1)}초</td>
@@ -176,23 +263,14 @@ export function InspectResult({
           <tr>
             <td>배터리 남음</td>
             <td className={s.below_reserve ? "num bad" : "num"}>
-              {Math.round(s.battery_pct)}%{s.below_reserve ? " · 귀환 기준 아래로 비행" : ""}
+              {Math.round(s.battery_pct)}% · {s.used_wh.toFixed(0)}Wh 씀
+              {s.below_reserve ? " · 귀환 기준 아래로 비행" : ""}
             </td>
           </tr>
-          {s.defects.map((d, i) => (
-            <tr key={d.id}>
-              <td>
-                결함 {i + 1}
-                {d.found || reveal ? ` · ${DEFECT_NAME[d.kind] ?? d.kind} · ${d.member}` : ""}
-                {(d.found || reveal) && d.kind === "crack" ? ` · ${d.width_mm.toFixed(2)}mm` : ""}
-              </td>
-              <td className={d.found ? "num ok" : "num"}>
-                {d.found
-                  ? `발견 ${d.found_t?.toFixed(0)}초 · ${d.dist_m?.toFixed(1)}m · ${d.oblique_deg?.toFixed(0)}° · 문항 ${d.correct_n}/${d.questions_n}`
-                  : "찾지 못함"}
-              </td>
-            </tr>
-          ))}
+          <tr>
+            <td>출발점 착륙</td>
+            <td className={s.landed_home ? "num ok" : "num"}>{s.landed_home ? "✓" : "아직"}</td>
+          </tr>
         </tbody>
       </table>
       {onNew && (
