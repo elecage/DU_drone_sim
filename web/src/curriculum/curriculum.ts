@@ -844,7 +844,14 @@ export function speechSymbols(t: string): string {
   // 단위는 숫자 바로 뒤(띄어 쓴 "모드 2 L 스틱" 같은 글은 그대로)
   const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
   const steps: ((x: string) => string)[] = [
-    (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    // 화살표 키 이름은 말로("↑ 키" → "위쪽 화살표 키"), 스틱 조작을 잇는 " + "는 "그리고"
+    (x) =>
+      x.replace(
+        /([↑↓←→])\s?키/g,
+        (_, a: string) => `${{ "↑": "위쪽", "↓": "아래쪽", "←": "왼쪽", "→": "오른쪽" }[a]} 화살표 키`,
+      ),
+    (x) => x.replace(/\s\+\s/g, ", 그리고 "),
+    (x) => x.replace(/\s*[↔→←↑↓]\s*/g, ", "),
     // 괄호 속 키 글자("(F)", "(P)")는 읽지 않는다, "=" "≈"는 말로
     (x) => x.replace(/\s*\(([A-Z0-9])\)/g, ""),
     // "A = B" → "A는 B"(받침이 있으면 "은")
@@ -853,8 +860,15 @@ export function speechSymbols(t: string): string {
     // 낱말 사이 물결표("임도~임분")는 "에서"로
     (x) => x.replace(/([가-힣])\s*~\s*([가-힣])/g, "$1에서 $2"),
     (x) => x.replace(/\p{Extended_Pictographic}\uFE0F?|[✓✗✔✘△▶■⏸↻]/gu, ""),
-    unit("\\s?m\\/s", "미터 매초"),
-    unit("\\s?L\\/min", "리터 매분"),
+    // 속도·유량: "12.6 m/s" → "초속 12.6미터", "1.5 L/min" → "분당 1.5리터"
+    (x) =>
+      x.replace(/(\d+(?:\.\d+)?)(?:\s*~\s*(\d+(?:\.\d+)?))?\s?m\/s/g, (_, a: string, b?: string) =>
+        b ? `초속 ${a}에서 ${b}미터` : `초속 ${a}미터`,
+      ),
+    (x) => x.replace(/(\d+(?:\.\d+)?)\s?L\/min/g, "분당 $1리터"),
+    // 배율·오차: "줌 2×" → "줌 2배", "높이 ±6미터" → "높이 위아래 6미터"
+    (x) => x.replace(/(\d)\s?[×x](?![A-Za-z0-9])/g, "$1배"),
+    (x) => x.replace(/(높이|고도)\s*±\s*/g, "$1 위아래 ").replace(/±\s*/g, "플러스마이너스 "),
     unit("\\s?L\\/ha", "리터 퍼 헥타르"),
     unit("m²", "제곱미터"),
     unit("mL(?![A-Za-z])", "밀리리터"),
@@ -864,7 +878,10 @@ export function speechSymbols(t: string): string {
     unit("L(?![A-Za-z/])", "리터"),
     unit("\\s?°", "도"),
     // "1 / 10줄" → "10줄 중 1" (나누기 표시를 읽지 않게)
-    (x) => x.replace(/(\d+)\s*\/\s*(\d+)([가-힣]*)/g, "$2$3 중 $1"),
+    (x) =>
+      x.replace(/(\d+)\s*\/\s*(\d+)([가-힣]*)/g, (_, a: string, b: string, u: string) =>
+        u ? `${b}${u} 중 ${a}` : `${b}분의 ${a}`,
+      ),
     // 범위: "2~3미터", "2미터 ~ 3미터"
     (x) => x.replace(/(\d[가-힣]*)\s*~\s*(\d)/g, "$1에서 $2"),
     // 닫는 괄호 바로 뒤에 조사가 붙으면("(동쪽) 쪽", "(지상 3.3m)까지") 쉬지 않고 이어 읽는다
@@ -885,11 +902,28 @@ export function speechSymbols(t: string): string {
  * 화면 글을 읽기 좋게 고친다. 윈도우 한국어 음성은 "1번"을 "하나번"으로 읽으므로 "일번"처럼 한자어 수로 바꾼다
  * ("첫 번째"의 "번째"는 그대로).
  */
+/**
+ * 글말 끝("뿌린다.", "않는다.")을 말로 읽을 높임말("뿌립니다.", "않습니다.")로: 회차 소개를 소리 내어 읽을 때.
+ * 받침 ㄴ + "다"는 받침을 ㅂ으로 바꿔 "니다", 받침 있는 줄기 + "는다"는 "습니다"
+ */
+export function politeKo(t: string): string {
+  const H0 = 0xac00;
+  const fin = (ch: string) => (ch.charCodeAt(0) - H0) % 28;
+  const setFin = (ch: string, f: number) => String.fromCharCode(ch.charCodeAt(0) - fin(ch) + f);
+  return t
+    .replace(/([가-힣])는다(?=[.!?]|$)/g, (m, c: string) => (fin(c) ? `${c}습니다` : m))
+    .replace(/([가-힣])다(?=[.!?]|$)/g, (m, c: string) => (fin(c) === 4 ? `${setFin(c, 17)}니다` : m));
+}
+
+const NATIVE_COUNT = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
 export function speechText(t: string): string {
-  const s = speechSymbols(t).replace(
-    /(?<!\d)(\d{1,2})(\s?)번(?!째)/g,
-    (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`,
-  );
+  const s = speechSymbols(t)
+    // 횟수("오보 3번까지", "2번 이상")는 고유어 수로: "세 번까지"
+    .replace(
+      /(?<!\d)(10|[1-9])\s?번(?=\s?(까지|이상|이하|넘게|넘으면|안에|이내|만에|더|씩))/g,
+      (_, d: string) => `${NATIVE_COUNT[Number(d) - 1]} 번`,
+    )
+    .replace(/(?<!\d)(\d{1,2})(\s?)번(?!째)/g, (_, d: string, sp: string) => `${sino(Number(d))}${sp}번`);
   // 문장 끝 부호가 없으면 마침표를 붙인다: 윈도우 음성은 끝 부호가 없으면 끝 쉼 없이 끝나 마지막 0.2초쯤이 잘려 들린다
   return /[.!?。…]$/.test(s.trim()) ? s : `${s.trim()}.`;
 }
@@ -1024,7 +1058,12 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
     // 아직 말하지 못한 초 세기(많아야 둘)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
-    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || p.count);
+    // 새 단계 안내(group "step")가 오면 밀린 초 세기는 마지막 숫자 하나만 남긴다(새 단계 뒤까지 숫자가 이어지지 않게)
+    const counts = pending.filter((p) => p.count);
+    const keepCounts = opts.group === "step" ? counts.slice(-1) : counts;
+    // 같은 묶음(group)과 그 딸린 묶음(group-…, 예: 단계 안내 뒤 설명)은 버린다
+    const sameGroup = (g?: string) => !!opts.group && !!g && (g === opts.group || g.startsWith(`${opts.group}-`));
+    const keep = pending.filter((p) => (p.sticky && !sameGroup(p.group)) || keepCounts.includes(p));
     pending.length = 0;
     pending.push(...keep);
   }

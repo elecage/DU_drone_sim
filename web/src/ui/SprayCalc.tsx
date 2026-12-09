@@ -46,6 +46,34 @@ const PADDY_PROBLEMS: Problem[] = [
   },
 ];
 
+/** 밭작물(콩 등, 10a당 1.6L = ha당 16L: 벼의 두 배) */
+const UPLAND_PROBLEMS: Problem[] = [
+  {
+    q: "0.3ha 콩밭에 ha당 16L로 뿌리려면 약액은 모두 몇 L가 필요한가요?",
+    unit: "L",
+    answer: 4.8,
+    hint: "약액 = 면적(ha) × 살포량(L/ha)",
+  },
+  {
+    q: "약액 4.8L를 희석배수 16배로 만들려면 약제는 몇 mL를 넣나요?",
+    unit: "mL",
+    answer: 300,
+    hint: "약제 = 약액 ÷ 희석배수 (1L = 1,000mL)",
+  },
+  {
+    q: "1.5ha 콩밭을 ha당 16L로 뿌릴 때, 10L 탱크를 몇 번 채워야 하나요?",
+    unit: "번",
+    answer: 3,
+    hint: "약액 24L ÷ 탱크 10L → 올림",
+  },
+  {
+    q: "살포폭 5m, 속도 4m/s로 ha당 16L를 뿌리려면 유량은 몇 L/min인가요?",
+    unit: "L/min",
+    answer: 1.92,
+    hint: "유량 = 살포량 × 속도 × 살포폭 × 60 ÷ 10,000 (벼의 두 배)",
+  },
+];
+
 /** 산림 방제(매뉴얼의 희석 기준표·속도 기준표·분출량 기준표) */
 const FOREST_PROBLEMS: Problem[] = [
   {
@@ -82,6 +110,8 @@ const FOREST_PROBLEMS: Problem[] = [
 
 export function SprayCalc({
   site = "spray",
+  rateLpha,
+  fieldM2,
   tankL,
   swath,
   passed,
@@ -90,6 +120,9 @@ export function SprayCalc({
 }: {
   /** 논 방제·산림 방제 */
   site?: "spray" | "forest";
+  /** 이 연습장의 목표 살포량(L/ha)·밭 면적(m²): 처음 값으로(콩밭은 ha당 16L) */
+  rateLpha?: number;
+  fieldM2?: number;
   tankL: number;
   swath: number;
   passed: boolean;
@@ -97,9 +130,10 @@ export function SprayCalc({
   onClose: () => void;
 }) {
   const forest = site === "forest";
-  const PROBLEMS = forest ? FOREST_PROBLEMS : PADDY_PROBLEMS;
-  const [areaM2, setAreaM2] = useState(forest ? 7000 : 3000);
-  const [rate, setRate] = useState(forest ? 10 : 8);
+  const upland = !forest && (rateLpha ?? 8) >= 12;
+  const PROBLEMS = forest ? FOREST_PROBLEMS : upland ? UPLAND_PROBLEMS : PADDY_PROBLEMS;
+  const [areaM2, setAreaM2] = useState(Math.round(fieldM2 ?? (forest ? 7000 : 3000)));
+  const [rate, setRate] = useState(rateLpha ?? (forest ? 10 : 8));
   const [dilution, setDilution] = useState(forest ? 20 : 16);
   const [speed, setSpeed] = useState(4);
   const [answers, setAnswers] = useState<string[]>(PROBLEMS.map(() => ""));

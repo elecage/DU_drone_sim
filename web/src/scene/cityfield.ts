@@ -619,7 +619,184 @@ export class CityField {
         this.bin(h, this.mat("cHydrant", new Color3(0.85, 0.12, 0.1)));
         break;
       }
+      case "sign": {
+        // 기둥 + 표지 판(앞면 무늬, 뒷면 회색). 판은 heading 쪽(다가오는 차)을 본다
+        const kind = p.sign ?? "limit30";
+        const wide = kind === "name";
+        const [pw, ph] = wide ? [1.5, 0.45] : [0.8, 0.8];
+        const top = wide ? 3.0 : 2.6;
+        const pole = CreateCylinder("signPole", { diameter: 0.08, height: top, tessellation: 6 }, this.scene);
+        pole.position = enu(p.x, p.y, top / 2);
+        this.bin(pole, this.mat("cSignPole", new Color3(0.62, 0.64, 0.66)));
+        this.signPlate(kind, p.text ?? "", pw, ph, p.x, p.y, top - ph / 2, p.heading ?? 0);
+        break;
+      }
+      case "overhead": {
+        // 내민식 방향 안내: 보도 기둥(6.4m) + 차로 위로 내민 팔 + 파란 판(왼쪽·곧장·오른쪽)
+        const reach = p.len ?? 5;
+        const rot = ((p.heading ?? 0) * Math.PI) / 180;
+        const [nx, ny] = [Math.sin(rot), Math.cos(rot)];
+        // 팔 방향: 판이 보는 쪽에서 오른쪽으로 90°(오른쪽 통행 — 기둥은 오른쪽 보도, 팔은 차로 쪽)
+        const [ax, ay] = [ny, -nx];
+        const steel = this.mat("cGantry", new Color3(0.55, 0.58, 0.6));
+        const post = CreateCylinder("ohPost", { diameter: 0.3, height: 6.4, tessellation: 8 }, this.scene);
+        post.position = enu(p.x, p.y, 3.2);
+        this.bin(post, steel);
+        const arm = CreateBox("ohArm", { width: 0.18, height: 0.18, depth: reach }, this.scene);
+        arm.position = enu(p.x + (ax * reach) / 2, p.y + (ay * reach) / 2, 6.2);
+        arm.rotation.y = Math.atan2(ax, ay);
+        this.bin(arm, steel);
+        const pw = Math.min(reach * 0.95, 6);
+        this.signPlate(
+          "guide3",
+          p.text ?? "||",
+          pw,
+          1.7,
+          p.x + ax * (reach - pw / 2),
+          p.y + ay * (reach - pw / 2),
+          5.2,
+          p.heading ?? 0,
+        );
+        break;
+      }
+      case "gantry": {
+        // 문형 안내 표지: 길 양쪽 기둥 + 위 보(6m) + 방향 안내 판 두 장(오가는 쪽 각각)
+        const span = p.len ?? 20;
+        const steel = this.mat("cGantry", new Color3(0.55, 0.58, 0.6));
+        for (const sgn of [-1, 1]) {
+          const post = CreateCylinder("gPost", { diameter: 0.35, height: 6.6, tessellation: 8 }, this.scene);
+          post.position = enu(p.x, p.y + (sgn * span) / 2, 3.3);
+          this.bin(post, steel);
+        }
+        this.box("gBeam", 0.3, 0.3, span, p.x, p.y, 6.5, steel);
+        const [east, west] = (p.text ?? "|").split("|");
+        // 동쪽으로 가는 차로(남쪽 반)는 서쪽을 보는 판, 서쪽으로 가는 차로(북쪽 반)는 동쪽을 보는 판
+        this.signPlate("guide", `↑ ${east}`, 4.5, 1.6, p.x - 0.2, p.y - span / 4, 5.6, 270);
+        this.signPlate("guide", `↑ ${west}`, 4.5, 1.6, p.x + 0.2, p.y + span / 4, 5.6, 90);
+        break;
+      }
     }
+  }
+
+  /** 표지 판: 앞면 무늬(종류·글마다 한 번 그려 나눠 씀), 뒷면 회색 */
+  private signPlate(
+    kind: string,
+    text: string,
+    w: number,
+    h: number,
+    x: number,
+    y: number,
+    z: number,
+    heading: number,
+  ) {
+    const key = `cSign-${kind}-${text}`;
+    let m = this.mats.get(key);
+    if (!m) {
+      // 넓은 안내판은 글이 흐리지 않게 더 크게 그린다
+      const W = kind.startsWith("guide") ? 768 : 256;
+      const H = Math.round((W * h) / w);
+      const tex = new DynamicTexture(key, { width: W, height: H }, this.scene, true);
+      tex.hasAlpha = true;
+      const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+      g.clearRect(0, 0, W, H);
+      const font = (px: number) => `bold ${px}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      if (kind === "limit30" || kind === "limit50") {
+        // 최고 속도 제한: 흰 바탕 빨간 테 원, 검은 숫자
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.arc(W / 2, H / 2, W * 0.46, 0, Math.PI * 2);
+        g.fill();
+        g.lineWidth = W * 0.09;
+        g.strokeStyle = "#d32020";
+        g.stroke();
+        g.fillStyle = "#111";
+        g.font = font(W * 0.42);
+        g.fillText(kind === "limit30" ? "30" : "50", W / 2, H / 2 + 4);
+      } else if (kind === "stop") {
+        // 일시정지: 빨간 역삼각형, 흰 테, "일시정지"
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.moveTo(W * 0.04, H * 0.08);
+        g.lineTo(W * 0.96, H * 0.08);
+        g.lineTo(W / 2, H * 0.94);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#d32020";
+        g.beginPath();
+        g.moveTo(W * 0.13, H * 0.14);
+        g.lineTo(W * 0.87, H * 0.14);
+        g.lineTo(W / 2, H * 0.82);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#fff";
+        g.font = font(W * 0.13);
+        g.fillText("일시정지", W / 2, H * 0.34);
+      } else if (kind === "crosswalk") {
+        // 횡단보도: 파란 네모, 흰 삼각형 속 걷는 사람과 줄무늬
+        g.fillStyle = "#1f5fb8";
+        g.fillRect(W * 0.04, H * 0.04, W * 0.92, H * 0.92);
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.moveTo(W / 2, H * 0.14);
+        g.lineTo(W * 0.86, H * 0.8);
+        g.lineTo(W * 0.14, H * 0.8);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#111";
+        for (let k = 0; k < 4; k++) g.fillRect(W * (0.3 + k * 0.11), H * 0.68, W * 0.06, H * 0.08);
+        g.beginPath();
+        g.arc(W * 0.5, H * 0.36, W * 0.05, 0, Math.PI * 2);
+        g.fill();
+        g.fillRect(W * 0.47, H * 0.42, W * 0.06, H * 0.18);
+      } else if (kind === "guide3") {
+        // 방향 안내(일반도로: 파랑 바탕 흰 글): 왼쪽 ← 이름 | 곧장 ↑ 이름 | 이름 → 오른쪽
+        const [l, c, r] = text.split("|");
+        g.fillStyle = "#1f4f9c";
+        g.fillRect(0, 0, W, H);
+        g.strokeStyle = "#fff";
+        g.lineWidth = Math.max(3, H * 0.04);
+        g.strokeRect(H * 0.05, H * 0.05, W - H * 0.1, H - H * 0.1);
+        g.fillStyle = "#fff";
+        const fs = Math.min(H * 0.26, W * 0.07);
+        g.font = font(fs * 1.25);
+        g.fillText("↑", W / 2, H * 0.3);
+        g.fillText("←", W * 0.13, H * 0.3);
+        g.fillText("→", W * 0.87, H * 0.3);
+        g.font = font(fs);
+        g.fillText(c, W / 2, H * 0.68);
+        g.fillText(l, W * 0.17, H * 0.68);
+        g.fillText(r, W * 0.83, H * 0.68);
+      } else {
+        // 도로명판·문형 방향 안내(일반도로라 둘 다 파랑 바탕 흰 글)
+        g.fillStyle = "#1f4f9c";
+        g.fillRect(0, 0, W, H);
+        g.strokeStyle = "#fff";
+        g.lineWidth = Math.max(3, H * 0.05);
+        g.strokeRect(H * 0.06, H * 0.06, W - H * 0.12, H - H * 0.12);
+        g.fillStyle = "#fff";
+        g.font = font(Math.min(H * 0.55, (W * 0.85) / Math.max(2, text.length)));
+        g.fillText(text, W / 2, H / 2 + 2);
+      }
+      tex.update();
+      m = new StandardMaterial(key, this.scene);
+      m.diffuseTexture = tex;
+      m.useAlphaFromDiffuseTexture = true;
+      m.specularColor = Color3.Black();
+      m.emissiveColor = new Color3(0.25, 0.25, 0.25);
+      this.mats.set(key, m);
+    }
+    const rot = (heading * Math.PI) / 180;
+    const n = enu(Math.sin(rot), Math.cos(rot), 0);
+    const front = CreatePlane("signFace", { width: w, height: h }, this.scene);
+    front.position = enu(x, y, z).add(n.scale(0.05));
+    front.lookAt(front.position.subtract(n));
+    this.bin(front, m);
+    const back = CreatePlane("signBack", { width: w * 0.98, height: h * 0.98 }, this.scene);
+    back.position = enu(x, y, z).add(n.scale(0.03));
+    back.lookAt(back.position.add(n));
+    this.bin(back, this.mat("cSignBack", new Color3(0.55, 0.56, 0.58)));
   }
 
   private vehicle(v: Vehicle) {

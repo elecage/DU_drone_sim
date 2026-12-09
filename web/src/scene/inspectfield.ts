@@ -253,6 +253,8 @@ export class InspectField {
       m.diffuseTexture = decalTexture(this.scene, d.kind, d.width_mm, k + 1);
       m.useAlphaFromDiffuseTexture = true;
       m.specularColor = new Color3(0, 0, 0);
+      // 붙은 부재와 같은 밝기(교량 콘크리트는 그늘에서도 보이게 약한 자체 밝기): 흰 백태가 바닥판 밑에서 검게 보이지 않게
+      if (this.map.kind === "bridge") m.emissiveColor = new Color3(0.16, 0.16, 0.15);
       m.zOffset = -2;
       p.material = m;
       p.parent = this.root;

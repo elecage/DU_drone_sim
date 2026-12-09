@@ -43,7 +43,7 @@ export function FpvOsd({
         <span>최고 {sec(fp[FPV.best])}s</span>
       </div>
       {fp.length > FPV.volts && fp[FPV.volts] > 0 && fp[FPV.volts] / 4 < 3.5 && (
-        <div className="osd-next osd-warn">⚠ 전압 낮음 {(fp[FPV.volts] / 4).toFixed(2)}V/셀 — 착륙하세요</div>
+        <div className="osd-next osd-volt osd-warn">⚠ 전압 낮음 {(fp[FPV.volts] / 4).toFixed(2)}V/셀 — 착륙하세요</div>
       )}
       {!finished && (
         <div className="osd-next">
@@ -112,7 +112,7 @@ export function CamOsd({
         +
       </div>
       <div className="osd-bottom">
-        <span>H {alt.toFixed(1)}m</span>
+        <span title="이륙 지점 기준 높이">H {alt.toFixed(1)}m</span>
         <span>D {Number.isFinite(homeDist) ? `${Math.round(homeDist)}m` : "—"}</span>
         <span>{(speed * 3.6).toFixed(0)} km/h</span>
         <span>{String(heading).padStart(3, "0")}°</span>

@@ -353,7 +353,7 @@ export function drawInspect(
 ) {
   if (m.kind === "bridge") drawPoly(ctx, v, rect(0, 40, 64, 400), { fill: "#36596a" });
   // 바닥판 밑 부재(거더·가로보·코핑)와 방호벽은 위에서 보이지 않으니 그리지 않는다
-  const hidden = new Set(["girder", "girder_flange", "crossbeam", "coping", "parapet", "backwall"]);
+  const hidden = new Set(["girder", "girder_flange", "crossbeam", "coping", "parapet", "backwall", "lamp"]);
   for (const [i, [x, y, w, d, z0]] of m.structures.entries()) {
     if (m.parts && hidden.has(m.parts[i])) continue;
     drawPoly(ctx, v, rect(x, y, w, d), {

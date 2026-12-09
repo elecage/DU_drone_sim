@@ -27,7 +27,7 @@ import {
   type SprayGoal,
   type SpraySiteId,
 } from "./spray/site";
-import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
+import { SprayHud, SprayPanel, SprayResult, overflyZoneAt, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
 import { drawPoly, type GridInfo, type TrailPt } from "./map2d/map2d";
@@ -172,7 +172,7 @@ import {
 import { ExamView } from "./ui/Exam";
 import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
-import { crashCause, damageToast } from "./ui/damageText";
+import { crashCause, damageToast, setBuildingWord } from "./ui/damageText";
 import { DisplayPanel, EXAM_LIKE, PathToggles, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
@@ -194,6 +194,7 @@ import {
   voiceSupported,
   sprayGoalOf,
   objParticle,
+  politeKo,
   HELI_YIELD_S,
   type CheckItem,
   type Week,
@@ -207,6 +208,8 @@ interface Hud {
   alt: number;
   heading: number;
   speed: number;
+  /** 수직 속도(m/s, 위 +) */
+  vz: number;
   onGround: boolean;
   armed: boolean;
   windX: number;
@@ -267,6 +270,7 @@ function hudFrom(s: Float64Array): Hud {
     alt: Math.max(0, s[STATE.skidAlt]),
     heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
     speed: Math.hypot(s[STATE.vx], s[STATE.vy]),
+    vz: s[STATE.vz],
     onGround: s[STATE.onGround] > 0.5,
     armed: s[STATE.armed] > 0.5,
     windX: s[STATE.windX],
@@ -473,6 +477,18 @@ export default function App() {
   const [demoSegs, setDemoSegs] = useState<CourseSegment[] | null>(null);
   const demoSegsRef = useRef(demoSegs);
   demoSegsRef.current = demoSegs;
+  /**
+   * 데모 조종사가 볼 지금 구간 이름: 시뮬레이터 최신 값(화면 그리기와 상관없이)으로, 구간 시각 안일 때만.
+   * 새 비행의 구간 목록에 앞 비행의 구간 번호가 붙어 '다 날았음'으로 잘못 읽히지 않게(줄을 건너뛰고 교각을 뚫고 가던 일)
+   */
+  const demoSegLabel = (segs: CourseSegment[] | null): string | null => {
+    const st = simRef.current?.latest;
+    if (!demoRef.current || !st || !segs) return null;
+    const t = st[STATE.demoT];
+    const sg = segs[st[STATE.demoSegment]];
+    if (t < 0 || !sg || t < sg.t0 - 0.1 || t > sg.t0 + sg.duration + 0.3) return null;
+    return sg.label;
+  };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   /** 기체 소리(모터·프로펠러) */
@@ -617,6 +633,7 @@ export default function App() {
   const reconMode = scenario === "recon";
   // 시설물 점검: 현장(교량·건물), 결함 고르는 seed, 결과·보고 카드
   const inspectMode = scenario === "inspect";
+  setBuildingWord(inspectMode ? "구조물" : "건물");
   const inspectModeRef = useRef(false);
   const [inspectSite, setInspectSite] = useState<InspectSiteId>(() =>
     localStorage.getItem(INSPECT_SITE_KEY) === "bridge" ? "bridge" : "tower",
@@ -670,6 +687,9 @@ export default function App() {
   const [reconCard, setReconCard] = useState<number | null>(null);
   // 정찰 결과에서 고른 상황 현장을 3D로 둘러보는 중(상황 번호)
   const [spotPoi, setSpotPoi] = useState<number | null>(null);
+  /** 현장 보기 중: 조종 키(시동·이동)를 받지 않는다 — 임무가 끝나 비행이 채점되지 않으므로 */
+  const spotRef = useRef(false);
+  const keyboardRef = useRef<KeyboardSticks | null>(null);
   // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
   const [statusAsk, setStatusAsk] = useState<number | null>(null);
   const statusQueue = useRef<number[]>([]);
@@ -726,6 +746,8 @@ export default function App() {
   const [miniRect, setMiniRect] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   // FPV 시점: 실제 FPV처럼 고글·7인치 조종기 화면 크기(16:9) 창에만 영상과 OSD를 그리고, 다른 창은 그 밖에 둔다
   const [fpvScreen, setFpvScreen] = useState<ScreenRect | null>(null);
+  /** 시동을 건 자리의 높이: 조종기 OSD의 H는 실제 기체처럼 이륙 지점 기준(옥상·비탈에서 떠도 0부터) */
+  const takeoffAltRef = useRef(0);
   const [fpvAspect, setFpvAspectState] = useState<FpvAspect>(() =>
     localStorage.getItem("du-drone-sim.fpvAspect") === "4:3" ? "4:3" : "16:9",
   );
@@ -988,6 +1010,7 @@ export default function App() {
     const scene = new SimScene(canvas);
     const sim = new SimClient();
     const keyboard = new KeyboardSticks();
+    keyboardRef.current = keyboard;
     sceneRef.current = scene;
     simRef.current = sim;
 
@@ -1023,8 +1046,11 @@ export default function App() {
       // 회차 데모 중에는 그 회차 경로만, 끝나면 시험 코스 경로로
       if (on && refPath && segments) scene.overlay?.showLesson(refPath, segments);
       else if (!refPath) scene.overlay?.clearLesson();
-      if (on) setDemoSegs(segments ?? null);
-      else {
+      // 데모 조종사가 바로 읽도록 그 자리에서도 바꾼다(화면이 늦게 그려지면 옛 구간 목록이 남는다)
+      if (on) {
+        demoSegsRef.current = segments ?? null;
+        setDemoSegs(segments ?? null);
+      } else {
         setDemoSegs(null);
         setDemoTitle(null);
         if (autoRef.current && returningRef.current) {
@@ -1183,13 +1209,13 @@ export default function App() {
           }, 1500);
       } else if (r === -3) {
         toastRef.current(
-          "조금 전 본 사람이 지금 나무에 가려 확인할 수 없습니다 — 다시 보이게 한 뒤 보고하세요(오보 아님)",
+          "조금 전 본 사람이 지금은 가려 있거나 멀어서 확인할 수 없습니다 — 다시 잘 보이게(가까이) 한 뒤 보고하세요(오보 아님)",
           "info",
         );
-        speak("나무에 가려 확인할 수 없습니다. 다시 보이게 하고 보고하세요.", { mode: "interrupt" });
+        speak("지금은 확인할 수 없습니다. 다시 잘 보이게 하고 보고하세요.", { mode: "interrupt" });
       } else if (r === -1) {
-        toastRef.current("조준점 근처에 실종자가 없습니다(오보)", "warn");
-        speak("그곳에는 사람이 없습니다. 오보입니다.", { mode: "interrupt" });
+        toastRef.current("조준점 근처에서 실종자를 확인하지 못했습니다(오보)", "warn");
+        speak("조준한 곳에서 사람을 확인하지 못했습니다. 오보로 기록합니다.", { mode: "interrupt" });
       } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSprayGrid = (g) => {
@@ -1352,6 +1378,9 @@ export default function App() {
     // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
     let lastArmed: boolean | null = null;
     let lastMode = "";
+    // 모드 알림은 0.6초 넘게 이어질 때만(GPS로 바꾸는 순간 한두 프레임 자세모드로 보이는 것을 알리지 않게)
+    let seenMode = "";
+    let seenAt = 0;
     let throttleWhileOff = 0;
     let sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
     const obs = scene.scene.onBeforeRenderObservable.add(() => {
@@ -1510,10 +1539,16 @@ export default function App() {
                 ? "atti-demo"
                 : "gps-none"
             : "atti";
-          if (lastMode && mode !== lastMode) {
+          const nowMs = performance.now();
+          if (mode !== seenMode) {
+            seenMode = mode;
+            seenAt = nowMs;
+          }
+          const stable = nowMs - seenAt >= 600;
+          if (lastMode && stable && mode !== lastMode) {
             if (mode === "gps") toastRef.current("GPS 모드 — 스틱을 놓으면 그 자리에 멈춥니다", "ok");
             else if (mode === "atti-demo")
-              toastRef.current("데모: 정상접근 및 착륙은 자세모드(ATTI)로 합니다 — GPS에서 바꿈", "info");
+              toastRef.current("GPS를 골랐지만 아직 자세모드(ATTI)로 동작합니다 — 잠시 기다리세요", "info");
             else if (mode === "gps-none")
               toastRef.current(
                 s[STATE.gpsSignal] > 0.5
@@ -1523,7 +1558,7 @@ export default function App() {
               );
             else toastRef.current("자세모드(ATTI) — 스틱을 놓아도 바람에 밀립니다", "warn");
           }
-          lastMode = mode;
+          if (!lastMode || stable) lastMode = mode;
           // 시동이 꺼진 채 스로틀만 올리고 있으면 시동 방법을 알려 준다
           throttleWhileOff = !armed && onGround && sticks.throttle > 0.2 ? throttleWhileOff + dt : 0;
           if (throttleWhileOff > 0.8) {
@@ -1612,6 +1647,7 @@ export default function App() {
         else if (e.code === "Period") seekBy(1 / 50);
       }
       const typing = isTyping(e.target);
+      if (spotRef.current && !typing && e.code !== "KeyM" && e.code !== "Escape") return;
       if (
         !live.session &&
         !typing &&
@@ -1724,7 +1760,7 @@ export default function App() {
       // 리셋한 자리(옥상)가 화면 값에 들어올 때까지 잠깐 기다린다
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       const rsr = simRef.current?.latestRecon;
       pilot.tick({
         pos: [h.x, h.y, h.alt],
@@ -1750,7 +1786,8 @@ export default function App() {
     setStatusAsk(statusQueue.current[0] ?? null);
     const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
     toastRef.current(`📻 ${t}`, "info");
-    speak(t, { mode: "queue" });
+    // 무전 보고는 지금 말하는 것 바로 다음에(뒤에 쌓인 데모 안내보다 먼저)
+    speak(t, { mode: "next" });
   };
   /** 점검 데모 조종사로 데모를 시작한다(출발점에서 이륙 → 점검 계획대로 훑기 → 보이는 결함만 보고·답 → 귀환) */
   const startInspectPilot = (title: string, o: InspectPilotOptions) => {
@@ -1766,6 +1803,7 @@ export default function App() {
       map,
       {
         fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
+        report: () => simRef.current?.inspectReport(),
         answer: (k, q, c) => simRef.current?.inspectAnswer(k, q, c),
         caption: (t, sp) => {
           setPilotCaption(t);
@@ -1788,7 +1826,7 @@ export default function App() {
       const now = (performance.now() - t0) / 1000;
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       pilot.tick({
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
@@ -1797,6 +1835,7 @@ export default function App() {
         seg,
         segs,
         stats: inspectStatsRef.current,
+        speed: Math.hypot(simRef.current?.latest?.[STATE.vx] ?? 0, simRef.current?.latest?.[STATE.vy] ?? 0),
         now,
       });
     }, 200);
@@ -1842,7 +1881,7 @@ export default function App() {
       }
       if (!h || now < 0.8) return;
       const segs = demoSegsRef.current;
-      const seg = demoRef.current && h.demoT >= 0 && segs ? (segs[h.demoSegment]?.label ?? null) : null;
+      const seg = demoSegLabel(segs);
       pilot.tick({
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
@@ -1948,6 +1987,8 @@ export default function App() {
           {
             noSpray: inNoSpray(hud.x, hud.y),
             wireDist: hud.onGround ? undefined : wireDistAt(hud.x, hud.y, hud.alt + 0.5),
+            overZone: hud.onGround ? undefined : overflyZoneAt(hud.x, hud.y),
+            climb: hud.vz,
           },
         )[0]
       : undefined;
@@ -1975,6 +2016,46 @@ export default function App() {
     return () => clearInterval(id);
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
+  // 늦게 일어나는 정찰 상황: 일어나는 순간 112 신고가 들어온다(실제 경찰 드론처럼). 위치는 출발점에서 본 대략의 방향·거리만
+  const reconLateSaid = useRef<{ map: string; ids: Set<string>; lastT: number }>({
+    map: "",
+    ids: new Set(),
+    lastT: 0,
+  });
+  const reconElapsed = reconHud && reconHud.length > RECON.elapsed ? reconHud[RECON.elapsed] : -1;
+  useEffect(() => {
+    if (!reconMode || rp || reconElapsed < 0) return;
+    const m = reconMapRef.current;
+    const said = reconLateSaid.current;
+    // 새 지도이거나 임무 시간이 되돌아갔으면(리셋·같은 지도로 다시) 처음부터 다시 알린다
+    if (said.map !== m.id || reconElapsed < said.lastT - 1) {
+      said.map = m.id;
+      said.ids = new Set();
+    }
+    said.lastT = reconElapsed;
+    for (const p of m.pois) {
+      if (!(p.t_start && p.t_start > 0) || reconElapsed < p.t_start || said.ids.has(p.id)) continue;
+      said.ids.add(p.id);
+      // 이미 지난 상황(리셋 등으로 시간이 앞서 있음)은 알리지 않는다
+      if (reconElapsed - p.t_start > 5) continue;
+      const dx = p.pos[0] - m.start[0];
+      const dy = p.pos[1] - m.start[1];
+      const dirs = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"];
+      const dir = dirs[Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8];
+      const dist = Math.max(50, Math.round(Math.hypot(dx, dy) / 50) * 50);
+      const what = p.report ? `“${p.report}”` : "현장 확인 요청";
+      const t = `📻 112 신고 접수 — 출발점에서 ${dir}쪽 약 ${dist}m 부근: ${what}`;
+      toastRef.current(t, "info");
+      speak(
+        `112 신고 접수. 출발점에서 ${dir}쪽 약 ${dist}미터 부근. ${p.report ? `${p.report}는 신고입니다.` : "현장을 확인하세요."}`,
+        {
+          mode: "next",
+          keep: true,
+        },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconMode, rp, Math.floor(reconElapsed)]);
   // FPV 시점(수색·정찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
   const framedFpv = view === "fpv" && (fpvMode || searchMode || reconMode || inspectMode) && !rp && spotPoi === null;
   useEffect(() => {
@@ -2329,6 +2410,12 @@ export default function App() {
     if (incidentDemoRef.current) incidentStepRef.current("intruder");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.t]);
+
+  // 시동을 걸 때(땅 위) 높이를 이륙 지점 높이로 기억한다(조종기 OSD의 H 기준)
+  useEffect(() => {
+    if (hud?.armed && hud.onGround) takeoffAltRef.current = hud.alt;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed]);
 
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
@@ -2877,6 +2964,8 @@ export default function App() {
     setRecorded(null);
     setSaveState({ busy: false });
     simRef.current?.rth(false);
+    // 시험은 GPS 모드로 시작한다(정상접근 및 착륙 전에 지상에서 자세모드로 바꾼다)
+    setGps(true);
     simRef.current?.reset(coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
     // 시험관이 정하듯 코스 방향을 정한다(무작위 또는 지금 설정)
@@ -3026,6 +3115,8 @@ export default function App() {
       setRecorded(null);
       setLesson(null);
       setDemoTitle(`시험 코스 전체 · ${variantShort(variant)}`);
+      // 시험은 GPS 모드로 시작한다(정상접근 및 착륙만 자세모드로 바꿔 난다)
+      setGps(true);
       setShowChecklist(false);
       setInspect(null);
       // 실제 비행처럼 기체 점검부터 하고, 바람 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
@@ -3033,7 +3124,7 @@ export default function App() {
       setBriefing(true);
       void runDemoInspection(gen).then(() => {
         if (gen !== briefingGen.current) return;
-        const brief = windBriefing(wind, gps);
+        const brief = windBriefing(wind, true);
         speak(`이번 데모는 ${variantSpeech(variant)} ${brief ?? ""}`, { mode: "interrupt" });
         startAfterBriefing(() => simRef.current?.demo(true));
       });
@@ -3125,6 +3216,7 @@ export default function App() {
         setReconStats(null);
         reconStatsRef.current = null;
         setReconPanel(null);
+        if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
         setReconCard(null);
       }
     }
@@ -3208,9 +3300,12 @@ export default function App() {
     // 수색 데모는 지금 실종자 자리로 보고한다: 안내를 듣는 동안 수색 기록을 새로 받아 둔다
     if (searchModeRef.current) simRef.current?.searchGrid();
     const start = () => {
-      speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
-        mode: "interrupt",
-      });
+      speak(
+        `${w.week}회차 데모를 시작합니다. ${politeKo(w.summary)} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`,
+        {
+          mode: "interrupt",
+        },
+      );
       startAfterBriefing(async () => {
         // 지형이 있는 연습장(산림·다랑이)은 지형을 받은 뒤에 경로를 만든다(높이가 지형을 따름)
         for (let k = 0; k < 30 && sprayModeRef.current && site().terrain && !searchTerrainRef.current; k++)
@@ -3591,6 +3686,7 @@ export default function App() {
       setReconStats(null);
       reconStatsRef.current = null;
       setReconPanel(null);
+      if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
       setReconCard(null);
     }
     // 가이드 비행 중이면 가이드를 끝낸다(기록이 끝났으므로 이어 가면 단계·채점이 맞지 않음)
@@ -4435,6 +4531,7 @@ export default function App() {
     setReconStats(null);
     reconStatsRef.current = null;
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
     batteryWarned.current = 0;
     setView("chase");
@@ -4458,6 +4555,8 @@ export default function App() {
   /** 정찰 결과: 상황 현장을 둘러보는 카메라로(null이면 원래 시점) */
   const showReconSpot = (poi: number | null) => {
     setSpotPoi(poi);
+    spotRef.current = poi !== null;
+    keyboardRef.current?.pause(poi !== null);
     if (poi === null) {
       sceneRef.current?.showSpot(null);
       return;
@@ -4502,6 +4601,7 @@ export default function App() {
     setReconStats(null);
     reconStatsRef.current = null;
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
   };
   /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
@@ -4531,6 +4631,7 @@ export default function App() {
     setScenario("exam1");
     setReconHud(null);
     setReconPanel(null);
+    if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
     setOpenPanel(null);
     setView("pilot");
@@ -5318,9 +5419,9 @@ export default function App() {
         <>
           {sprayHeat && (
             <span className="muted">
-              색 = 이 밭 목표 {site().q.target_rate_lpha}L/ha 대비(
+              색 = 목표 살포량 {site().q.target_rate_lpha}L/ha 대비(
               <span style={{ color: "#3cc850" }}>초록 75~125%</span> ·{" "}
-              <span style={{ color: "#50c8e6" }}>하늘·파랑 적게</span> ·{" "}
+              <span style={{ color: "#50c8e6" }}>하늘·파랑 적게·미살포</span> ·{" "}
               <span style={{ color: "#f0c832" }}>노랑·빨강 많이</span>) ·{" "}
             </span>
           )}
@@ -5391,7 +5492,17 @@ export default function App() {
   return (
     <div
       className={fpvScreen ? "app fpv-framed" : "app"}
-      style={fpvScreen ? ({ "--fpv-side": `${fpvScreen.left - 2 * FPV_GAP}px` } as React.CSSProperties) : undefined}
+      style={
+        fpvScreen
+          ? ({
+              "--fpv-side": `${fpvScreen.left - 2 * FPV_GAP}px`,
+              "--fpv-top": `${fpvScreen.top}px`,
+              // 아래 비율 버튼(약 24px) 밑
+              "--fpv-bottom": `${fpvScreen.top + fpvScreen.height + 30}px`,
+              "--fpv-w": `${fpvScreen.width}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
     >
       <canvas ref={canvasRef} className="view" />
       {fpvScreen && (
@@ -6307,7 +6418,13 @@ export default function App() {
           gpsMode={hud.gps.active}
           sats={hud.gps.sats}
           signal={hud.gps.signal}
-          battery={searchMode ? searchBattery : reconMode ? reconBattery : Math.floor(inspectStats?.battery_pct ?? 100)}
+          battery={
+            searchMode
+              ? (searchHud?.[SEARCH.battery] ?? 100)
+              : reconMode
+                ? (reconHud?.[RECON.battery] ?? 100)
+                : (inspectStats?.battery_pct ?? 100)
+          }
           reserve={
             searchMode
               ? searchReserve
@@ -6315,7 +6432,7 @@ export default function App() {
                 ? reconMapRef.current.reserve_pct
                 : (INSPECT_SITES[inspectSite].reserve_pct ?? 25)
           }
-          alt={hud.alt}
+          alt={hud.alt - takeoffAltRef.current}
           speed={hud.speed}
           heading={hud.heading}
           homeDist={Math.hypot(hud.gps.homeX - hud.x, hud.gps.homeY - hud.y)}
@@ -6382,7 +6499,7 @@ export default function App() {
             reconMapRef.current.pois[spotPoi]?.pos[0] ?? 0,
             reconMapRef.current.pois[spotPoi]?.pos[1] ?? 0,
           )}{" "}
-          <span className="muted small">(끌어서 돌리기·휠로 거리)</span>
+          <span className="muted small">(끌어서 돌리기·휠로 거리 · 보는 동안 기체 조종은 멈춤)</span>
           <button
             onClick={() => {
               showReconSpot(null);
@@ -6491,6 +6608,8 @@ export default function App() {
           tankL={sprayHud?.[SPRAY.tankL] ?? 10}
           swath={sprayPlanSwath}
           site={spraySiteOf(scenario)}
+          rateLpha={site().q.target_rate_lpha}
+          fieldM2={sprayStats?.field_area_m2 || undefined}
           passed={sprayQuiz.calc}
           onPassed={() => setSprayQuiz((q) => ({ ...q, calc: true }))}
           onClose={() => setSprayTool(null)}

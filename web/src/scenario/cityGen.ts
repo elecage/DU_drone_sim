@@ -40,7 +40,23 @@ export interface CityPerson {
 /** 바닥·물건: 잔해·경고 삼각대·가방·담·역 입구·버스 정류장·소화전 */
 export interface CityProp {
   kind:
-    "debris" | "triangle" | "suitcase" | "backpack" | "box" | "trashbag" | "wall" | "station" | "busstop" | "hydrant";
+    | "debris"
+    | "triangle"
+    | "suitcase"
+    | "backpack"
+    | "box"
+    | "trashbag"
+    | "wall"
+    | "station"
+    | "busstop"
+    | "hydrant"
+    | "sign"
+    | "gantry"
+    | "overhead";
+  /** 교통 표지판: 최고 속도(limit30·limit50)·횡단보도·일시정지·도로명판 / 문형 안내 표지(gantry: len = 폭, text)
+   * / 내민식 방향 안내(overhead: 보도 기둥에서 차로 위로 len만큼 팔을 내밀고 "왼쪽|곧장|오른쪽" 파란 판) */
+  sign?: "limit30" | "limit50" | "crosswalk" | "stop" | "name";
+  text?: string;
   x: number;
   y: number;
   heading?: number;
@@ -137,6 +153,19 @@ const SITUATION: Record<string, string> = {
   collapse: "쓰러진 사람(응급 환자)",
   roadPerson: "차도 위 사람(교통 위험)",
   rooftop: "옥상 끝의 사람(투신 우려)",
+};
+/** 112 신고 내용(임무 결과에서 못 찾은 상황을 알려 줄 때): 시민이 전화로 알린 말 */
+const REPORT_112: Record<string, string> = {
+  accident: "교차로에서 차끼리 부딪혔고 다친 사람이 있는 것 같다",
+  suspicious: "건물 앞을 오래 서성이며 안을 엿보는 사람이 있다",
+  fight: "보도에서 사람들이 소리치며 몸싸움을 하고 있다",
+  terror: "역 앞에 주인 없는 가방이 한참 놓여 있다",
+  congestion: "큰길에 차가 멈춰 서서 길이 꽉 막혔다",
+  parking: "차가 길을 막고 서 있어 다른 차가 지나가기 어렵다",
+  pursuit: "사고를 내고 달아나는 차가 있다",
+  collapse: "길에 사람이 쓰러져 움직이지 않는다",
+  roadPerson: "차도 한가운데로 사람이 걸어 다닌다",
+  rooftop: "건물 옥상 끝에 사람이 서 있다",
 };
 const COLOR_NAME: Record<string, string> = {
   white: "흰색",
@@ -324,6 +353,126 @@ export function generateCity(
   const persons: CityPerson[] = [];
   const props: CityProp[] = [];
   const occupied: XY[] = [];
+
+  // ── 교통 표지판(도로교통법 표지 모양): 토막마다 들어오는 쪽 오른편 보도에 최고 속도, 큰길과 만나는 이면도로 끝에
+  // 일시정지, 교차로마다 도로명판·횡단보도 표지, 큰길 한가운데 문형 방향 안내. 표지 면은 다가오는 차를 본다
+  const EW_NAMES = ["시청로", "중앙로", "중앙대로", "공원로"];
+  const NS_NAMES = ["서문로", "역전로", "동문로"];
+  const ewName = (j: number) => (yw[j] > 15 ? "중앙대로" : EW_NAMES[j] === "중앙대로" ? "대학로" : EW_NAMES[j]);
+  const crossW = (x: number, y: number, ns: boolean) => {
+    const jj = junctions.find(([jx, jy, jw, jd]) => Math.abs(jx - x) < jw / 2 + 1 && Math.abs(jy - y) < jd / 2 + 1);
+    return jj ? (ns ? jj[3] : jj[2]) : 0;
+  };
+  for (const st of streets) {
+    const [cx, cy, w, d] = st.rect;
+    const len = st.dir === "ns" ? d : w;
+    if (len < 30) continue;
+    const lim = st.lanes >= 2 ? "limit50" : "limit30";
+    if (st.dir === "ns") {
+      props.push({ kind: "sign", sign: lim, x: cx + w / 2 + 0.8, y: cy - d / 2 + 7, heading: 180 });
+      props.push({ kind: "sign", sign: lim, x: cx - w / 2 - 0.8, y: cy + d / 2 - 7, heading: 0 });
+      // 이면도로가 큰길과 만나는 끝: 일시정지
+      if (st.lanes === 1) {
+        if (crossW(cx, cy + d / 2 + 2, true) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx + w / 2 + 0.8, y: cy + d / 2 - 3, heading: 180 });
+        if (crossW(cx, cy - d / 2 - 2, true) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx - w / 2 - 0.8, y: cy - d / 2 + 3, heading: 0 });
+      }
+    } else {
+      props.push({ kind: "sign", sign: lim, x: cx - w / 2 + 7, y: cy - d / 2 - 0.8, heading: 270 });
+      props.push({ kind: "sign", sign: lim, x: cx + w / 2 - 7, y: cy + d / 2 + 0.8, heading: 90 });
+      if (st.lanes === 1) {
+        if (crossW(cx + w / 2 + 2, cy, false) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx + w / 2 - 3, y: cy - d / 2 - 0.8, heading: 270 });
+        if (crossW(cx - w / 2 - 2, cy, false) >= 15)
+          props.push({ kind: "sign", sign: "stop", x: cx - w / 2 + 3, y: cy + d / 2 + 0.8, heading: 90 });
+      }
+      // 큰길(3차로) 가운데: 문형 방향 안내 표지(동쪽으로 가는 쪽 면·서쪽으로 가는 쪽 면)
+      if (st.lanes >= 3 && len > 50)
+        props.push({
+          kind: "gantry",
+          x: cx,
+          y: cy,
+          heading: 270,
+          len: d + 3,
+          text: `${NS_NAMES[2]} · 역|${NS_NAMES[0]} · 시청`,
+        });
+    }
+  }
+  // 내민식 방향 안내: 교차로 30m 앞, 오른쪽 보도에서 차로 위로. 왼쪽·오른쪽은 만나는 길 이름, 곧장은 그쪽 끝 이름
+  const AHEAD: Record<string, string> = { n: "중앙공원", s: "경찰서", e: "동부시장", w: "서부역" };
+  for (const st of streets) {
+    const [cx, cy, w, d] = st.rect;
+    const len = st.dir === "ns" ? d : w;
+    if (len < 45) continue;
+    const half = (st.dir === "ns" ? w : d) / 2;
+    if (st.dir === "ns") {
+      // 북쪽으로 가는 차(동쪽 반): 북쪽 끝 교차로 앞, 판은 남쪽을 본다
+      const jn = ys.findIndex((v) => Math.abs(v - (cy + d / 2 + yw[ys.indexOf(v)] / 2)) < 1);
+      if (jn >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx + w / 2 + 0.9,
+          y: cy + d / 2 - 30,
+          heading: 180,
+          len: half + 0.9,
+          text: `${ewName(jn)}|${AHEAD.n}|${ewName(jn)}`,
+        });
+      const js = ys.findIndex((v) => Math.abs(v - (cy - d / 2 - yw[ys.indexOf(v)] / 2)) < 1);
+      if (js >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx - w / 2 - 0.9,
+          y: cy - d / 2 + 30,
+          heading: 0,
+          len: half + 0.9,
+          text: `${ewName(js)}|${AHEAD.s}|${ewName(js)}`,
+        });
+    } else {
+      const jy = ys.findIndex((v) => Math.abs(v - cy) < 0.5);
+      // 동쪽으로 가는 차(남쪽 반): 동쪽 끝 교차로 앞, 판은 서쪽을 본다
+      const ie = xs.findIndex((v, k) => Math.abs(v - xw[k] / 2 - (cx + w / 2)) < 1);
+      if (ie >= 0 && jy >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx + w / 2 - 30,
+          y: cy - d / 2 - 0.9,
+          heading: 270,
+          len: half + 0.9,
+          text: `${NS_NAMES[ie]}|${AHEAD.e}|${NS_NAMES[ie]}`,
+        });
+      const iw = xs.findIndex((v, k) => Math.abs(v + xw[k] / 2 - (cx - w / 2)) < 1);
+      if (iw >= 0 && jy >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx - w / 2 + 30,
+          y: cy + d / 2 + 0.9,
+          heading: 90,
+          len: half + 0.9,
+          text: `${NS_NAMES[iw]}|${AHEAD.w}|${NS_NAMES[iw]}`,
+        });
+    }
+  }
+  junctions.forEach(([x, y, w, d]) => {
+    const i = xs.findIndex((v) => Math.abs(v - x) < 0.5);
+    const j = ys.findIndex((v) => Math.abs(v - y) < 0.5);
+    // 도로명판: 북동 모퉁이(남북 길 이름, 남쪽을 봄)·남서 모퉁이(동서 길 이름, 동쪽을 봄)
+    if (i >= 0)
+      props.push({
+        kind: "sign",
+        sign: "name",
+        text: NS_NAMES[i],
+        x: x + w / 2 + 1.4,
+        y: y + d / 2 + 1.4,
+        heading: 180,
+      });
+    if (j >= 0)
+      props.push({ kind: "sign", sign: "name", text: ewName(j), x: x - w / 2 - 1.4, y: y - d / 2 - 1.4, heading: 90 });
+    // 횡단보도 표지: 북서·남동 모퉁이
+    // (신호등 기둥이 서는 모퉁이라 보도를 따라 3m 비켜 세운다)
+    props.push({ kind: "sign", sign: "crosswalk", x: x - w / 2 - 1.4, y: y + d / 2 + 4.6, heading: 180 });
+    props.push({ kind: "sign", sign: "crosswalk", x: x + w / 2 + 1.4, y: y - d / 2 - 4.6, heading: 0 });
+  });
   const free = (x: number, y: number, d: number) => !occupied.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < d);
   const laneAt = (s: CityStreet, k: number, side: 1 | -1) => {
     // 오른쪽 통행: side 1 = 북/동쪽으로 가는 차로(가운데선 기준 동/남 쪽에 놓인다)
@@ -1245,6 +1394,7 @@ export function generateCity(
       ...poi,
       name: `상황 ${i + 1}`,
       t_start: tStart[i],
+      report: poi.report ?? REPORT_112[poi.id],
       questions: [{ text: "현장 상황은 무엇인가요?", ...sit }, ...(poi.questions ?? [])],
     };
   });

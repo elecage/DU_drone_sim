@@ -11,9 +11,13 @@ export const ASPECT_LABEL: Record<FpvAspect, string> = {
   "4:3": "아날로그 고글(Fatshark 등, 4:3)",
 };
 
-/** 피할 창: 늘 떠 있고 옮기지 않는 창만(HUD·짐벌 화면은 비켜나고, 설정 대화상자·알림은 잠깐 덮어도 된다) */
-const AVOID =
-  ".panel:not([role=dialog]):not(.toast):not(.demo-banner):not(.hud):not(.alerts):not(.heli-alert), .search-bar, .menu-fold";
+/** 피할 창: 늘 떠 있고 옮기지 않는 창만. 비켜나는 창(HUD·짐벌 화면·데모 안내·알림)과 잠깐 뜨는 창
+ * (설정 대화상자·추락 알림·결과·보고 카드)은 빼서, 비행 중에 화면 크기가 들썩이지 않게 한다 */
+const AVOID = [
+  ".panel:not([role=dialog]):not(.toast):not(.demo-banner):not(.hud):not(.alerts):not(.heli-alert)",
+  ":not(.crash):not(.result):not(.recon-card):not(.search-status):not(.spot-bar)",
+  ", .search-bar",
+].join("");
 export const FPV_GAP = 10;
 /** 아래 이름표 자리 */
 const LABEL = 24;

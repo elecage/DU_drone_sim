@@ -8,7 +8,6 @@ import type { ExamVariant } from "../sim/variant";
 
 const TOL = rules.tolerances;
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
-const ATTI_MANEUVERS = new Set(rules.maneuvers.filter((m) => m.mode === "atti").map((m) => m.id));
 const POINTS = rules.course.points as unknown as Record<string, { xy: [number, number] }>;
 
 /** 구간 경로 모양(crates/sim-core/src/course.rs 의 Path, serde 기본 표기) */
@@ -45,6 +44,10 @@ export interface GuideStep {
   first: boolean;
   /** 지상에서 비행 모드를 바꾸는 단계: GPS(true)·자세모드(false). 없으면 모드를 따지지 않는다 */
   gps?: boolean;
+  /** 이 단계를 날 비행 모드(앞선 모드 전환 단계를 따른다. 처음에는 GPS) */
+  needGps: boolean;
+  /** 모드를 바꾼 뒤 다시 시동을 거는 단계(자동으로 꺼졌을 수 있다) */
+  rearm?: boolean;
   seg: GuideSegment;
 }
 
@@ -118,6 +121,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export function buildSteps(segments: GuideSegment[]): GuideStep[] {
   const out: GuideStep[] = [];
+  let needGps = true;
   segments.forEach((seg, i) => {
     const from = seg.start;
     let target: [number, number, number] = from;
@@ -150,6 +154,8 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
             : Math.min(2, Math.max(1, seg.duration));
     // 같은 시동 단계가 잇달아 나오면(기동 하나만 날 때 앞에 붙는 시동 + 이륙비행의 시동) 하나로 합친다
     if (kind === "arm" && out.at(-1)?.kind === "arm") return;
+    const modeSwitch = kind === "ground" && seg.gps != null;
+    if (modeSwitch) needGps = seg.gps!;
     out.push({
       index: i,
       maneuver: seg.maneuver,
@@ -161,9 +167,27 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
       heading,
       holdS,
       first: i === 0 || segments[i - 1].maneuver !== seg.maneuver,
-      ...(kind === "ground" && seg.gps != null ? { gps: seg.gps } : {}),
+      ...(modeSwitch ? { gps: seg.gps! } : {}),
+      needGps,
       seg,
     });
+    // 모드를 바꾸는 사이(설명을 듣는 동안) 15초가 지나면 시동이 저절로 꺼진다: 다시 시동을 거는 단계를 둔다
+    if (modeSwitch && segments[i + 1] && !/시동/.test(segments[i + 1].label))
+      out.push({
+        index: i,
+        maneuver: seg.maneuver,
+        kind: "arm",
+        label: "시동 확인(꺼졌으면 다시 걸기)",
+        call: "",
+        from,
+        target: from,
+        heading,
+        holdS: 0,
+        first: false,
+        needGps,
+        rearm: true,
+        seg,
+      });
   });
   return out;
 }
@@ -261,7 +285,7 @@ export function maneuverIntro(id: string, v: ExamVariant): string {
     case "triangle":
       return `삼각비행: ${v.triangle_right_first ? "D지점, A지점 상공, B지점" : "B지점, A지점 상공, D지점"} 순서로 삼각형을 그립니다. 꼭짓점마다 5초 정지하고, 대각선은 45도로 올라갔다 내려옵니다.`;
     case "circle":
-      return `원주비행: 이착륙장 상공에서 A지점을 중심으로 반지름 7.5미터 원을 ${v.circle_ccw ? "반시계 방향(D, C, B 순서)" : "시계 방향(B, C, D 순서)"}으로 한 바퀴 돕니다. 기수는 진행 방향에 맞춥니다(러더턴).`;
+      return `원주비행: 이착륙장 상공에서 A지점을 중심으로 반지름 7.5미터 원을 ${v.circle_ccw ? "반시계 방향, D, C, B 순서로" : "시계 방향, B, C, D 순서로"} 한 바퀴 돕니다. 기수는 늘 진행 방향에 맞춥니다. 이것을 러더턴이라고 합니다.`;
     case "emergency":
       return `비상조작: 이착륙장 상공에서 2미터 상승해 정지했다가, "비상" 구호와 함께 ${v.emergency_left ? "왼쪽" : "오른쪽"} 비상착륙장으로 1.5배 빠르게 직선 하강해 착륙합니다.`;
     case "normal_landing":
@@ -286,6 +310,13 @@ export function stepText(s: GuideStep, mode: StickMode, keyboard: boolean, last:
   const name = pointName(tx, ty);
   switch (s.kind) {
     case "arm":
+      if (s.rearm)
+        return {
+          what: "이륙 전에 시동을 확인하세요. 내려앉은 채 15초가 지나 시동이 꺼졌으면 다시 거세요.",
+          how: keyboard
+            ? "E 키를 누릅니다(조종기는 두 스틱을 아래 안쪽으로 0.5초)."
+            : "두 스틱을 아래 안쪽으로 0.5초 모읍니다(CSC).",
+        };
       return {
         what: "시동을 거세요.",
         how: keyboard
@@ -443,8 +474,11 @@ export function correction(
   keyboard: boolean,
 ): Correction | null {
   if (L.onGround || s.kind === "arm" || s.kind === "ground") return null;
-  if (ATTI_MANEUVERS.has(s.maneuver) && L.gpsActive)
-    return { key: "atti", text: "이 기동은 자세모드로 합니다. G 키로 자세모드(ATTI)로 바꾸세요.", how: "" };
+  // 비행 모드: 앞선 모드 전환 단계대로(공중에서 바꾸라고 하지 않는다 — 모드 전환은 지상에서)
+  if (!s.needGps && L.gpsActive)
+    return { key: "atti", text: "이 구간은 자세모드로 납니다. 내려앉으면 G 키로 자세모드(ATTI)로 바꾸세요.", how: "" };
+  if (s.needGps && !L.gpsActive)
+    return { key: "gps", text: "이 구간은 GPS 모드로 납니다. 내려앉으면 G 키로 GPS 모드로 되돌리세요.", how: "" };
   const B = TOL.altitude_band_m;
   if (Math.abs(d.ev) > B)
     return d.ev < 0

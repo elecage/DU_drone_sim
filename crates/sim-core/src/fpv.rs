@@ -390,6 +390,9 @@ pub struct FpvRun {
     /// 이번 랩에서 지난 게이트 시각(랩 시작부터, s)
     pub splits: Vec<f64>,
     pub finished: bool,
+    /// 추락한 시각: 랩 시간을 여기서 멈춘다(누운 기체로 시간이 흐르지 않게)
+    #[serde(skip)]
+    pub stopped: Option<f64>,
     #[serde(skip)]
     last: Option<DVec3>,
 }
@@ -403,6 +406,7 @@ impl FpvRun {
             laps: vec![],
             splits: vec![],
             finished: false,
+            stopped: None,
             last: None,
             battery: FpvBattery::default(),
         }
@@ -460,7 +464,8 @@ impl FpvRun {
             self.course.gates.len() as f64,
             self.laps.len() as f64,
             self.course.laps as f64,
-            self.lap_start.map_or(-1.0, |t0| t - t0),
+            self.lap_start
+                .map_or(-1.0, |t0| self.stopped.unwrap_or(t) - t0),
             self.best().unwrap_or(-1.0),
             if self.finished { 1.0 } else { 0.0 },
             self.battery.volts,

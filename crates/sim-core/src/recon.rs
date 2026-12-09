@@ -250,6 +250,8 @@ pub struct PoiResult {
     pub found_t: Option<f64>,
     /// 일어난 시각(s, 임무 시작부터)
     pub t_start: f64,
+    /// 임무가 끝날 때까지 일어났는지(일찍 끝낸 임무에서 아직 안 일어난 상황은 셈에 넣지 않는다)
+    pub happened: bool,
     /// 찾은 뒤 화면에 담아 둔(추적한) 시간(s)
     pub track_s: f64,
 }
@@ -266,6 +268,8 @@ pub struct ReconStats {
     pub questions_n: usize,
     /// 발견한 상황 수, 오보(상황이 없는 곳을 보고) 수
     pub found_n: usize,
+    /// 임무가 끝날 때까지 일어난 상황 수(발견 비율의 분모)
+    pub happened_n: usize,
     pub false_reports: u32,
     /// 선회(오빗)로 난 시간(s), 야간인지
     pub orbit_s: f64,
@@ -531,6 +535,7 @@ impl ReconRun {
                     found: self.found[k].is_some(),
                     found_t: self.found[k],
                     t_start: p.t_start,
+                    happened: self.elapsed >= p.t_start,
                     track_s: self.track_s[k],
                 }
             })
@@ -540,8 +545,8 @@ impl ReconRun {
         // 문항은 발견한 상황의 것만 센다(못 찾은 상황은 발견 비율로 따로 본다)
         let correct_n: usize = pois.iter().filter(|p| p.found).map(|p| p.correct_n).sum();
         let questions_n: usize = pois.iter().filter(|p| p.found).map(|p| p.questions_n).sum();
-        // 상황의 3/4 이상을 찾고, 찾은 상황 문항의 80% 이상을 맞히고, 오보는 3번까지
-        let n = pois.len();
+        // 일어난 상황의 3/4 이상을 찾고, 찾은 상황 문항의 80% 이상을 맞히고, 오보는 3번까지
+        let n = pois.iter().filter(|p| p.happened).count();
         let all_ok = found_n * 4 >= n * 3
             && found_n > 0
             && correct_n * 5 >= questions_n * 4
@@ -559,6 +564,7 @@ impl ReconRun {
             correct_n,
             questions_n,
             found_n,
+            happened_n: n,
             false_reports: self.false_reports,
             orbit_s: self.orbit_s,
             night: self.night,

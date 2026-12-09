@@ -226,9 +226,16 @@ export class KeyboardSticks {
   /** 지상에서는 스로틀 내림 키를 끝까지(-1)로: 착륙 후 시동 끄기(스로틀 최저 2초)를 키보드로도 할 수 있게 */
   onGround = false;
 
+  /** 잠시 조종 키를 받지 않는다(정찰 결과 현장 보기처럼 기체를 날리지 않는 화면) */
+  paused = false;
+  pause(on: boolean) {
+    this.paused = on;
+    if (on) this.down.clear();
+  }
+
   private onDown = (e: KeyboardEvent) => {
     // 로그인 칸 등에 글을 쓰는 중이면 조종 키로 쓰지 않는다(글자가 막히고 기체가 움직이지 않게)
-    if (isTyping(e.target)) return;
+    if (isTyping(e.target) || this.paused) return;
     if (KEYS.has(e.code)) {
       this.down.add(e.code);
       e.preventDefault();

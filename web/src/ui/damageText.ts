@@ -17,6 +17,11 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   power_pole: "전봇대",
 };
 
+/** 시설물 점검에서는 상자가 건물이 아니라 교량·외벽 구조물이다 */
+export function setBuildingWord(w: string) {
+  OBSTACLE_NAME.building = w;
+}
+
 /** 받침(을/를, 과/와)을 고른다 */
 const josa = (word: string, withBatchim: string, without: string) => {
   const c = word.charCodeAt(word.length - 1);
@@ -36,7 +41,7 @@ export function damageToast(e: DamageEvent): { text: string; tone: "warn" | "bad
         tone: "bad",
       };
     case "collision":
-      return { text: `${josa(what, "과", "와")} 충돌 (${e.speed.toFixed(1)} m/s)`, tone: "bad" };
+      return { text: `${josa(what, "과", "와")} 충돌 (초속 ${e.speed.toFixed(1)}m)`, tone: "bad" };
     case "tip_over":
       return { text: "전복 — 기울어지거나 옆으로 움직이며 착륙했습니다", tone: "bad" };
     case "crash":
@@ -53,7 +58,7 @@ export function crashCause(events: DamageEvent[]): string | null {
   if (crash.what === "battery") return "배터리 방전 — 모터가 멈춰 추락";
   if (crash.what === "wire") return "전선에 프로펠러가 걸려 추락";
   if (crash.what !== "ground")
-    return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (${crash.speed.toFixed(1)} m/s)`;
+    return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (초속 ${crash.speed.toFixed(1)}m)`;
   if (same.some((e) => e.kind === "tip_over")) return "착륙하다 전복";
   const before = events.filter((e) => e.kind === "prop_strike" && e.t < crash.t - 1e-6).length;
   if (before >= 2 && !same.some((e) => e.kind === "prop_strike"))
