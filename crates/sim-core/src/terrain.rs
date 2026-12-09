@@ -507,18 +507,24 @@ impl Terrain {
         ok && !self.trees.iter().any(|t| (t.x - sx).hypot(t.y - sy) < 6.0)
     }
 
-    fn plant(&mut self, spec: &TerrainSpec, river_x: &dyn Fn(f64) -> f64, mx: &dyn Fn(f64) -> f64) {
+    fn plant(
+        &mut self,
+        spec: &TerrainSpec,
+        river_x: &dyn Fn(f64) -> f64,
+        _mx: &dyn Fn(f64) -> f64,
+    ) {
         let mut rng = Rng::new(spec.seed ^ 0x7EE5);
         let [x0, y0, x1, y1] = spec.bounds;
         let (sx, sy) = (spec.start[0], spec.start[1]);
         let want = if spec.trees > 0 {
             spec.trees
         } else {
+            // 우리나라 산림처럼 수관이 서로 닿게: 산림 약 900그루/ha(6ha 구역), 해안 솔숲·강가 둑은 그보다 성기게
             match spec.kind.as_str() {
-                "forest" => 1400,
+                "forest" => 5200,
                 "pest" => 2000,
-                "coast" => 260,
-                "river" => 220,
+                "coast" => 900,
+                "river" => 600,
                 _ => 0,
             }
         };
@@ -564,6 +570,28 @@ impl Terrain {
             }
         }
         let stand_n = self.trees.len();
+        // 가까운 나무 찾기용 칸(4m): 나무가 많아도 줄기 간격을 빠르게 확인한다
+        let mut near: std::collections::HashMap<(i64, i64), Vec<usize>> =
+            std::collections::HashMap::new();
+        let key = |x: f64, y: f64| ((x / 4.0).floor() as i64, (y / 4.0).floor() as i64);
+        for (k, t) in self.trees.iter().enumerate() {
+            near.entry(key(t.x, t.y)).or_default().push(k);
+        }
+        let too_close = |trees: &[Tree],
+                         near: &std::collections::HashMap<(i64, i64), Vec<usize>>,
+                         x: f64,
+                         y: f64,
+                         d: f64| {
+            let (i, j) = key(x, y);
+            (i - 1..=i + 1).any(|a| {
+                (j - 1..=j + 1).any(|b| {
+                    near.get(&(a, b)).is_some_and(|v| {
+                        v.iter()
+                            .any(|&k| (trees[k].x - x).hypot(trees[k].y - y) < d)
+                    })
+                })
+            })
+        };
         let mut tries = 0;
         while self.trees.len() < want + stand_n && tries < want * 20 {
             tries += 1;
@@ -589,13 +617,7 @@ impl Terrain {
                 if in_stand || y < sy + 12.0 {
                     continue;
                 }
-                if self
-                    .trees
-                    .iter()
-                    .rev()
-                    .take(400)
-                    .any(|t| (t.x - x).hypot(t.y - y) < 2.6)
-                {
+                if too_close(&self.trees, &near, x, y, 2.6) {
                     continue;
                 }
                 let sh = if spec.stand_height_m > 0.0 {
@@ -641,14 +663,17 @@ impl Terrain {
                         1
                     },
                 });
+                near.entry(key(x, y))
+                    .or_default()
+                    .push(self.trees.len() - 1);
                 continue;
             }
             // 지형마다 나무가 있는 곳·종류
             let (ok, pine_share) = match spec.kind.as_str() {
                 // 산 아래는 참나무가 많고 위로 갈수록 소나무(능선)
                 "forest" => (true, 0.35 + 0.5 * smoothstep(0.0, 40.0, g)),
-                // 해안 솔숲: 바닷가에서 20m 넘게 떨어진 육지
-                "coast" => (g > 1.8 && mx(x) < sx + 50.0, 0.9),
+                // 해안 솔숲: 모래사장 위 육지(바닷물이 닿지 않는 높이)·절벽 언덕
+                "coast" => (g > 2.2, 0.9),
                 // 강: 제방 비탈과 둔치 가장자리(물길에서 18~60m)
                 "river" => {
                     let d = (x - river_x(y)).abs();
@@ -659,14 +684,8 @@ impl Terrain {
             if !ok {
                 continue;
             }
-            // 너무 붙은 나무는 건너뛴다(줄기 간격 2.5m)
-            if self
-                .trees
-                .iter()
-                .rev()
-                .take(400)
-                .any(|t| (t.x - x).hypot(t.y - y) < 2.5)
-            {
+            // 너무 붙은 나무는 건너뛴다(줄기 간격 2.2m)
+            if too_close(&self.trees, &near, x, y, 2.2) {
                 continue;
             }
             let pine = rng.f() < pine_share;
@@ -693,6 +712,9 @@ impl Terrain {
                 },
                 kind: if pine { 0 } else { 1 },
             });
+            near.entry(key(x, y))
+                .or_default()
+                .push(self.trees.len() - 1);
         }
     }
 

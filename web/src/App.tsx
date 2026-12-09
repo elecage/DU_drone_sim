@@ -2722,10 +2722,16 @@ export default function App() {
           search: searchModeRef.current
             ? {
                 map: searchMapRef.current,
-                // 걷는 사람은 데모 중에 자리를 옮기므로 보고 순서에서 뒤로
+                // 걷는 사람은 데모 중에 자리를 옮기므로 보고 순서에서 뒤로, 나무 수관 밑에 가린 사람도 뒤로
+                // (위에서 내려다보는 카메라로는 빽빽한 솔숲 아래가 보이지 않는다 — 데모는 보이는 사람부터 보고)
                 targets: [...(searchStatsRef.current?.targets ?? [])]
-                  .sort((a, b) => (a.walk_to ? 1 : 0) - (b.walk_to ? 1 : 0))
-                  .map((t) => t.pos),
+                  .map((t) => {
+                    const trees = searchTerrainRef.current?.info.trees ?? [];
+                    const hidden = trees.some(([x, y, , , r]) => Math.hypot(x - t.pos[0], y - t.pos[1]) < r + 0.8);
+                    return { t, rank: (t.walk_to ? 1 : 0) + (hidden ? 2 : 0) };
+                  })
+                  .sort((a, b) => a.rank - b.rank)
+                  .map(({ t }) => t.pos),
                 // 지형이 있으면 지면·나무 위로 날고, 실종자 높이에 맞춰 짐벌을 숙인다
                 ...(searchTerrainRef.current
                   ? {
