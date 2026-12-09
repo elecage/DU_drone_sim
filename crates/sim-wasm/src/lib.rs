@@ -1462,5 +1462,7 @@ pub fn assess_build(
     let cat = sim_core::build::Catalog::from_json(catalog_json)?;
     let spec: sim_core::build::BuildSpec = serde_json::from_str(spec_json)?;
     let tpl = AirframeConfig::from_json(template_airframe_json)?;
-    Ok(serde_json::to_string(&sim_core::build::assess(&cat, &spec, &tpl))?)
+    Ok(serde_json::to_string(&sim_core::build::assess(
+        &cat, &spec, &tpl,
+    ))?)
 }

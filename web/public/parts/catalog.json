@@ -111,19 +111,15 @@
     {
       "id": "motor-tmotor-f60-pro-v-1950kv",
       "category": "motor",
-      "brand": "T-Motor",
+      "brand": "T-Motor (T-Hobby)",
       "model": "F60 PRO V 1950KV",
       "class": "fpv5",
       "mass_g": 33.9,
       "dimensions_mm": null,
       "price_krw_approx": null,
-      "notes": "12N14P, rated 6S, 5 mm prop thread on 4 mm shaft. max_current/max_power are 10 s peak ratings. Light version (F60 PRO V-LV) is 32.4 g with slightly different ratings.",
+      "notes": "12N14P, 20AWG 150 mm leads, test voltage 25.2 V (6S). Idle current at 10 V. max_current/max_power are 10 s peak ratings. Now sold under the T-Hobby name. Light version (F60 PRO V-LV) is a different motor.",
       "sources": [
-        "https://store.tmotor.com/goods.php?id=1217",
-        "https://www.ligpower.com/jp/product/f60prov-fpv-motor.html",
-        "https://windriderlabs.com/product/electronics/f60-pro-v-2207-5-5-inch-fpv-racing-drone-motor/",
-        "https://www.team-blacksheep.com/products/prod:tmotor_f60prov_19",
-        "https://www.defiancerc.com/products/t-motor-f60-pro-v-2207-5-motors"
+        "https://www.ligpower.com/product/f60prov-kv1950-fpv-motor.html"
       ],
       "stator": "2207.5",
       "kv": 1950,
@@ -140,49 +136,94 @@
       "max_thrust_g": 1990.4,
       "thrust_table": [
         {
-          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "prop": "T-Hobby/T-Motor T5147-3 (5.1x4.7x3)",
           "voltage_v": 25.2,
           "throttle_pct": 20,
-          "thrust_g": 262.5,
-          "current_a": 2.5,
-          "rpm": 11662,
-          "power_w": null
+          "thrust_g": 257.8,
+          "current_a": 2.6,
+          "rpm": 11979,
+          "power_w": 65.9
         },
         {
-          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "prop": "T-Hobby/T-Motor T5147-3 (5.1x4.7x3)",
           "voltage_v": 25.2,
           "throttle_pct": 40,
-          "thrust_g": 645.3,
-          "current_a": 8.3,
-          "rpm": 17791,
-          "power_w": null
+          "thrust_g": 635.8,
+          "current_a": 8.6,
+          "rpm": 18222,
+          "power_w": 215.4
         },
         {
-          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
-          "voltage_v": 25.0,
+          "prop": "T-Hobby/T-Motor T5147-3 (5.1x4.7x3)",
+          "voltage_v": 25.1,
           "throttle_pct": 60,
-          "thrust_g": 1044.1,
-          "current_a": 17.4,
-          "rpm": 22331,
-          "power_w": 435.9
+          "thrust_g": 996.7,
+          "current_a": 17.6,
+          "rpm": 22540,
+          "power_w": 441.3
         },
         {
-          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "prop": "T-Hobby/T-Motor T5147-3 (5.1x4.7x3)",
           "voltage_v": 24.9,
           "throttle_pct": 80,
-          "thrust_g": 1591.9,
-          "current_a": 30.4,
-          "rpm": 27203,
-          "power_w": 756.3
+          "thrust_g": 1559.5,
+          "current_a": 30.5,
+          "rpm": 27582,
+          "power_w": 758.4
         },
         {
-          "prop": "T-Motor T5147-3 (5.1x4.7x3)",
+          "prop": "T-Hobby/T-Motor T5147-3 (5.1x4.7x3)",
           "voltage_v": 24.7,
           "throttle_pct": 100,
           "thrust_g": 1990.4,
           "current_a": 49.3,
           "rpm": 31401,
           "power_w": 1215.8
+        },
+        {
+          "prop": "Gemfan Hurricane 51466-3",
+          "voltage_v": 25.2,
+          "throttle_pct": 20,
+          "thrust_g": 254.8,
+          "current_a": 2.4,
+          "rpm": 12682,
+          "power_w": 60.6
+        },
+        {
+          "prop": "Gemfan Hurricane 51466-3",
+          "voltage_v": 25.2,
+          "throttle_pct": 40,
+          "thrust_g": 639.2,
+          "current_a": 8.5,
+          "rpm": 19262,
+          "power_w": 214.1
+        },
+        {
+          "prop": "Gemfan Hurricane 51466-3",
+          "voltage_v": 25.1,
+          "throttle_pct": 60,
+          "thrust_g": 981.0,
+          "current_a": 16.1,
+          "rpm": 23495,
+          "power_w": 404.4
+        },
+        {
+          "prop": "Gemfan Hurricane 51466-3",
+          "voltage_v": 24.9,
+          "throttle_pct": 80,
+          "thrust_g": 1530.8,
+          "current_a": 28.2,
+          "rpm": 28763,
+          "power_w": 703.0
+        },
+        {
+          "prop": "Gemfan Hurricane 51466-3",
+          "voltage_v": 24.7,
+          "throttle_pct": 100,
+          "thrust_g": 1958.3,
+          "current_a": 46.9,
+          "rpm": 33163,
+          "power_w": 1158.9
         }
       ]
     },
@@ -273,29 +314,127 @@
       "brand": "T-Motor",
       "model": "VELOX V2207 V2 1950KV",
       "class": "fpv5",
-      "mass_g": 35.1,
-      "dimensions_mm": null,
+      "mass_g": 35.2,
+      "dimensions_mm": "27.5 dia x 31.35",
       "price_krw_approx": null,
-      "notes": "Budget T-Motor line. Max thrust 1879 g quoted with a 5.1x4.7 prop (voltage/current not given). Peak current is a 60 s rating.",
+      "notes": "12N14P, 35.2 g incl. cable (31.4 g without). Idle current at 10 V. Peak current/max power are 60 s ratings. Ambient 19 C during test; bell 98 C. Page also has T5143S, T5146 and T5150 tables.",
       "sources": [
-        "https://www.getfpv.com/t-motor-velox-v2-v2207-1750kv-1950kv-2550kv-motor.html",
-        "https://brushlessmotorsparade.com/brushless-motor/t-motor-velox-v2207-v2-1950kv",
-        "https://reduxair.com/products/t-motor-velox-v2-v2207-1950kv"
+        "https://www.ligpower.com/product/v2207-v2-fpv-motor.html"
       ],
       "stator": "2207",
       "kv": 1950,
       "mount_pattern_mm": null,
-      "shaft_mm": null,
+      "shaft_mm": 4,
       "cell_range": [
         5,
         6
       ],
       "max_current_a": 45.8,
       "max_power_w": 1003,
-      "internal_resistance_mohm": 59,
-      "no_load_current_a": null,
-      "max_thrust_g": 1879,
-      "thrust_table": []
+      "internal_resistance_mohm": 50,
+      "no_load_current_a": 1.3,
+      "max_thrust_g": 1879.29,
+      "thrust_table": [
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 23.6,
+          "throttle_pct": 50,
+          "thrust_g": 798.03,
+          "current_a": 10.21,
+          "rpm": 19339,
+          "power_w": 240.95
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 23.5,
+          "throttle_pct": 55,
+          "thrust_g": 923.5,
+          "current_a": 13.0,
+          "rpm": 20855,
+          "power_w": 305.37
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 23.36,
+          "throttle_pct": 60,
+          "thrust_g": 1060.88,
+          "current_a": 16.33,
+          "rpm": 22449,
+          "power_w": 381.45
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 23.23,
+          "throttle_pct": 65,
+          "thrust_g": 1188.29,
+          "current_a": 19.49,
+          "rpm": 23741,
+          "power_w": 452.77
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 23.07,
+          "throttle_pct": 70,
+          "thrust_g": 1314.01,
+          "current_a": 22.97,
+          "rpm": 25020,
+          "power_w": 530.0
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 22.93,
+          "throttle_pct": 75,
+          "thrust_g": 1423.79,
+          "current_a": 26.5,
+          "rpm": 25974,
+          "power_w": 607.64
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 22.78,
+          "throttle_pct": 80,
+          "thrust_g": 1522.14,
+          "current_a": 29.83,
+          "rpm": 26835,
+          "power_w": 679.39
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 22.56,
+          "throttle_pct": 85,
+          "thrust_g": 1634.91,
+          "current_a": 33.8,
+          "rpm": 27787,
+          "power_w": 762.33
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 22.32,
+          "throttle_pct": 90,
+          "thrust_g": 1724.08,
+          "current_a": 38.03,
+          "rpm": 28653,
+          "power_w": 848.74
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 22.08,
+          "throttle_pct": 95,
+          "thrust_g": 1825.55,
+          "current_a": 42.02,
+          "rpm": 29440,
+          "power_w": 927.84
+        },
+        {
+          "prop": "T-Motor T5147 (5.1x4.7x3)",
+          "voltage_v": 21.86,
+          "throttle_pct": 100,
+          "thrust_g": 1879.29,
+          "current_a": 45.89,
+          "rpm": 30076,
+          "power_w": 1003.03
+        }
+      ]
     },
     {
       "id": "prop-gemfan-hurricane-51466",
@@ -422,11 +561,12 @@
       "brand": "T-Motor",
       "model": "F55A PRO II 4-in-1",
       "class": "fpv5",
-      "mass_g": 17.3,
+      "mass_g": 17.5,
       "dimensions_mm": "45x41x7.3",
       "price_krw_approx": null,
-      "notes": "Weight includes heatsink (17.3-17.5 g). Do not confuse with ULTRA Mini F55A PRO II (20x20, 11.6 g, 65 A burst).",
+      "notes": "Weight includes heatsink. T-Hobby page mentions both BLHeli_32 and AM32 firmware. Do not confuse with ULTRA Mini F55A PRO II (20x20, 11.6 g, 65 A burst).",
       "sources": [
+        "https://www.ligpower.com/product/f55a-pro-v2-4in1-fpv-esc.html",
         "https://www.getfpv.com/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc-w-bec.html",
         "https://www.fpvfaster.com.au/products/t-motor-f55a-pro-ii-4in1-32bit-blheli32-esc",
         "https://pyrodrone.com/products/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc"
@@ -1078,7 +1218,7 @@
       ],
       "stator": "2216",
       "kv": 920,
-      "mount_pattern_mm": null,
+      "mount_pattern_mm": "16x19 (4-M3)",
       "shaft_mm": null,
       "cell_range": [
         4,
@@ -1231,31 +1371,166 @@
       "id": "motor-holybro-2216-kv920",
       "category": "motor",
       "brand": "Holybro",
-      "model": "2216 KV920 (X500 V2 / S500 V2 kit motor)",
+      "model": "2216 KV920 (X500 V2 / S500 V2 kit motor = AIR2216 II)",
       "class": "mid",
-      "mass_g": null,
-      "dimensions_mm": null,
+      "mass_g": 64,
+      "dimensions_mm": "27.7 dia x 31 (42.5 incl. prop shaft)",
       "price_krw_approx": null,
-      "notes": "Holybro publishes the motor spec only as an image (X500MotorSpec.png on cdn.shopify.com, which this session could not reach). Rated for 1.5-2 kg quadcopters; XT30 plug in the X500 V2 kit. For simulation, the T-Motor AIR2216 II KV920 table is the closest published equivalent (not the same motor).",
+      "notes": "Holybro's X500 V2 motor spec sheet is the T-Motor AIR2216 II sheet: same values and test table as motor-tmotor-air2216-ii-kv920. Rated 4S (16 V). Max current/power are 180 s ratings. M6 prop thread; drawing shows a 3 mm shaft end. XT30 plug in the X500 V2 kit.",
       "sources": [
         "https://holybro.com/products/x500-v2-kits",
-        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632",
-        "https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw/"
+        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632"
       ],
       "stator": "2216",
       "kv": 920,
-      "mount_pattern_mm": null,
-      "shaft_mm": null,
+      "mount_pattern_mm": "16x19 (4-M3)",
+      "shaft_mm": 3,
       "cell_range": [
-        3,
+        4,
         4
       ],
-      "max_current_a": null,
-      "max_power_w": null,
-      "internal_resistance_mohm": null,
-      "no_load_current_a": null,
-      "max_thrust_g": null,
-      "thrust_table": []
+      "max_current_a": 17,
+      "max_power_w": 272,
+      "internal_resistance_mohm": 115,
+      "no_load_current_a": 0.8,
+      "max_thrust_g": 1332,
+      "thrust_table": [
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 30,
+          "thrust_g": 210,
+          "current_a": 1.44,
+          "rpm": 4042,
+          "power_w": 23
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 35,
+          "thrust_g": 259,
+          "current_a": 1.87,
+          "rpm": 4469,
+          "power_w": 30
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 40,
+          "thrust_g": 309,
+          "current_a": 2.29,
+          "rpm": 4855,
+          "power_w": 37
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 45,
+          "thrust_g": 373,
+          "current_a": 2.86,
+          "rpm": 5301,
+          "power_w": 46
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 50,
+          "thrust_g": 447,
+          "current_a": 3.6,
+          "rpm": 5780,
+          "power_w": 58
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 55,
+          "thrust_g": 536,
+          "current_a": 4.53,
+          "rpm": 6298,
+          "power_w": 72
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 60,
+          "thrust_g": 628,
+          "current_a": 5.61,
+          "rpm": 6800,
+          "power_w": 90
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 65,
+          "thrust_g": 729,
+          "current_a": 6.78,
+          "rpm": 7281,
+          "power_w": 108
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 70,
+          "thrust_g": 814,
+          "current_a": 7.92,
+          "rpm": 7679,
+          "power_w": 126
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 75,
+          "thrust_g": 906,
+          "current_a": 9.2,
+          "rpm": 8096,
+          "power_w": 147
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 80,
+          "thrust_g": 993,
+          "current_a": 10.59,
+          "rpm": 8468,
+          "power_w": 169
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 85,
+          "thrust_g": 1087,
+          "current_a": 12.11,
+          "rpm": 8867,
+          "power_w": 193
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 90,
+          "thrust_g": 1191,
+          "current_a": 13.81,
+          "rpm": 9257,
+          "power_w": 219
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 95,
+          "thrust_g": 1289,
+          "current_a": 15.68,
+          "rpm": 9675,
+          "power_w": 249
+        },
+        {
+          "prop": "T1045II (Holybro 1045)",
+          "voltage_v": 16.0,
+          "throttle_pct": 100,
+          "thrust_g": 1332,
+          "current_a": 16.37,
+          "rpm": 9857,
+          "power_w": 260
+        }
+      ]
     },
     {
       "id": "motor-tmotor-mn3508-kv380",
@@ -1503,10 +1778,10 @@
       "brand": "Holybro",
       "model": "1045 propeller (X500/S500)",
       "class": "mid",
-      "mass_g": 12,
-      "dimensions_mm": null,
+      "mass_g": 12.5,
+      "dimensions_mm": "260x30",
       "price_krw_approx": null,
-      "notes": "Sold as 2 CW + 2 CCW.",
+      "notes": "Holybro's X500 spec sheet lists the kit prop as T1045II: 12.5 g per prop, thrust limit 1.2 kg, optimum 6000-7000 rpm. Sold as 2 CW + 2 CCW.",
       "sources": [
         "https://www.readymaderc.com/products/details/87244-holybro-1045-propeller-set-2cw-2ccw-x500-s500-spare-parts",
         "https://www.unmannedtechshop.co.uk/products/holybro-1045-propeller-set-for-s500-x500-pack-of-4"
@@ -1515,7 +1790,7 @@
       "pitch_in": 4.5,
       "blades": 2,
       "hub": null,
-      "material": "ABS plastic",
+      "material": "nylon + glass fiber",
       "recommended_motors": [
         "motor-holybro-2216-kv920"
       ]
@@ -1677,21 +1952,21 @@
       "id": "esc-holybro-blheli-s-20a",
       "category": "esc",
       "brand": "Holybro",
-      "model": "BLHeli_S 20A (X500 V2 kit ESC)",
+      "model": "BLHeli_S 20A (X500 V2 / S500 V2 kit ESC)",
       "class": "mid",
-      "mass_g": null,
-      "dimensions_mm": null,
+      "mass_g": 21,
+      "dimensions_mm": "26x14x5",
       "price_krw_approx": null,
-      "notes": "Slim enough to fit in 16 mm arm tubes; pre-wired for X500 V2 / S500 V2 (XT30). Holybro product pages give only the name 'BLHeli S ESC 20A'.",
+      "notes": "Peak 30 A for 10 s; no BEC; throttle signal 50-600 Hz; 2.0 mm banana plugs; mass incl. cable. Slim enough to fit in 16 mm arm tubes.",
       "sources": [
         "https://holybro.com/products/x500-v2-kits",
-        "https://www.flyingtech.co.uk/product/holybro-blheli-s-esc-20a-2-4s-speed-controller/"
+        "https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632"
       ],
       "type": "single",
       "continuous_a": 20,
-      "burst_a": null,
+      "burst_a": 30,
       "cell_range": [
-        2,
+        3,
         4
       ],
       "mount_pattern_mm": null,

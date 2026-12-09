@@ -354,7 +354,13 @@ fn mount_fits(frame_list: &[String], pat: (f64, f64)) -> Option<bool> {
     }
     for f in frame_list {
         if let Some(p) = parse_pattern(f) {
-            if (p.0 - pat.0).abs() < 0.6 && (p.1 - pat.1).abs() < 0.6 {
+            // 십자형 구멍(16×19처럼 두 간격이 다른 모터)은 둘 중 한 간격만 프레임과 맞으면 볼트 두 쌍으로 고정된다
+            let near = |a: f64, b: f64| (a - b).abs() < 0.6;
+            if near(p.0, pat.0) && near(p.1, pat.1)
+                || (pat.0 - pat.1).abs() > 0.6
+                    && (near(p.0, pat.0) || near(p.0, pat.1))
+                    && near(p.0, p.1)
+            {
                 return Some(true);
             }
         } else if let Some((lo, hi)) = f.split_once('-') {
@@ -841,6 +847,18 @@ mod tests {
         assert_eq!(prop_diameter_of("T5147", "fpv5"), Some(5.1));
         assert_eq!(prop_diameter_of("T1045", "mid"), Some(10.0));
         assert_eq!(prop_diameter_of("15x5 carbon", "mid"), Some(15.0));
+        let x500 = ["16x16".to_string(), "19x19".to_string()];
+        assert_eq!(
+            mount_fits(&x500, (16.0, 19.0)),
+            Some(true),
+            "십자형 16×19 모터"
+        );
+        assert_eq!(mount_fits(&x500, (25.0, 25.0)), Some(false));
+        assert_eq!(
+            mount_fits(&[], (25.0, 25.0)),
+            None,
+            "프레임 사양을 모르면 판정하지 않음"
+        );
     }
 
     #[test]

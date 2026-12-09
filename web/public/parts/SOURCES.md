@@ -5,7 +5,7 @@ Each part lists the URLs its numbers came from. Every non-null value is marked a
 - **verified (URL)**: read directly from the live page on 2026-12-09.
 - **from search summary**: read from a web-search extract of the listed pages. The page itself was not opened.
 
-Live access in this session: store.tmotor.com and holybro.com (product pages and the Shopify product JSON) were readable. These were still blocked: www.getfpv.com (Cloudflare challenge, HTTP 403), www.ligpower.com, shop.tmotor.com (T-Motor's FPV motors, including F60 PRO V and Velox, now redirect there) and cdn.shopify.com (Holybro spec images and PDFs). As a result, no FPV motor and no battery could be verified.
+Live access in this session: store.tmotor.com, www.ligpower.com, holybro.com (product pages and Shopify product JSON) and cdn.shopify.com (the Holybro X500 motor spec image) were readable. shop.tmotor.com redirects to www.t-hobby.com, which is blocked; the same F60 PRO V data was read on ligpower.com. www.getfpv.com still returns a Cloudflare challenge (HTTP 403), and ligpower.com sells no batteries, so no battery could be verified.
 
 Conventions in catalog.json:
 
@@ -56,19 +56,13 @@ Conventions in catalog.json:
   - mass_g 130 listed without unit on one retailer page; assumed grams
   - max_prop_in 5 from product name
 
-### motor-tmotor-f60-pro-v-1950kv (motor): T-Motor F60 PRO V 1950KV
+### motor-tmotor-f60-pro-v-1950kv (motor): T-Motor (T-Hobby) F60 PRO V 1950KV
 - Sources:
-  - https://store.tmotor.com/goods.php?id=1217
-  - https://www.ligpower.com/jp/product/f60prov-fpv-motor.html
-  - https://windriderlabs.com/product/electronics/f60-pro-v-2207-5-5-inch-fpv-racing-drone-motor/
-  - https://www.team-blacksheep.com/products/prod:tmotor_f60prov_19
-  - https://www.defiancerc.com/products/t-motor-f60-pro-v-2207-5-motors
-- from search summary: `mass_g`, `stator`, `kv`, `shaft_mm`, `cell_range`, `max_current_a`, `max_power_w`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
+  - https://www.ligpower.com/product/f60prov-kv1950-fpv-motor.html
+- verified (https://www.ligpower.com/product/f60prov-kv1950-fpv-motor.html): `mass_g`, `stator`, `kv`, `shaft_mm`, `cell_range`, `max_current_a`, `max_power_w`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
 - Estimated, derived or conflicting:
-  - thrust_table rows 20/40% (LIGPOWER JP page) and 60/80% (T-Motor store) and 100% (WindRider Labs reproduction of the T-Motor table) were seen via search snippets from different pages; another T-Motor-sourced table shows 20% = 2.7 A / 240.9 g and 100% = 51.5 A / 2029.5 g (likely a different batch or the LV variant)
-  - no_load_current_a 1.1 A from retailer listings (LV variant lists 1.19 A @10 V)
-  - mount_pattern_mm not found in sources -> null
-  - cell_range [6,6] from 'rated voltage 6S' (one retailer lists 5-6S)
+  - stator '2207.5' from the product name; cell_range [6,6] from the 25.2 V rating
+  - internal resistance and mount pattern not listed on the page -> null
 
 ### motor-iflight-xing2-2207-1855kv (motor): iFlight XING2 2207 1855KV
 - Sources:
@@ -93,14 +87,10 @@ Conventions in catalog.json:
 
 ### motor-tmotor-velox-v2207-v2-1950kv (motor): T-Motor VELOX V2207 V2 1950KV
 - Sources:
-  - https://www.getfpv.com/t-motor-velox-v2-v2207-1750kv-1950kv-2550kv-motor.html
-  - https://brushlessmotorsparade.com/brushless-motor/t-motor-velox-v2207-v2-1950kv
-  - https://reduxair.com/products/t-motor-velox-v2-v2207-1950kv
-- from search summary: `mass_g`, `stator`, `kv`, `cell_range`, `max_current_a`, `max_power_w`, `internal_resistance_mohm`, `max_thrust_g`
+  - https://www.ligpower.com/product/v2207-v2-fpv-motor.html
+- verified (https://www.ligpower.com/product/v2207-v2-fpv-motor.html): `mass_g`, `dimensions_mm`, `stator`, `kv`, `shaft_mm`, `cell_range`, `max_current_a`, `max_power_w`, `internal_resistance_mohm`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
 - Estimated, derived or conflicting:
-  - internal_resistance_mohm conflicts: 59 mOhm (retailer) vs ~50 mOhm (spec sheet PDF / comparison article)
-  - mass_g 35.1-35.3 g across listings (with cable)
-  - no thrust table found -> empty; only max thrust point
+  - mount pattern not listed on the page -> null
 
 ### prop-gemfan-hurricane-51466 (propeller): Gemfan Hurricane 51466 (3-blade)
 - Sources:
@@ -145,10 +135,12 @@ Conventions in catalog.json:
 
 ### esc-tmotor-f55a-pro-ii-4in1 (esc): T-Motor F55A PRO II 4-in-1
 - Sources:
+  - https://www.ligpower.com/product/f55a-pro-v2-4in1-fpv-esc.html
   - https://www.getfpv.com/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc-w-bec.html
   - https://www.fpvfaster.com.au/products/t-motor-f55a-pro-ii-4in1-32bit-blheli32-esc
   - https://pyrodrone.com/products/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc
-- from search summary: `mass_g`, `dimensions_mm`, `type`, `continuous_a`, `burst_a`, `cell_range`, `mount_pattern_mm`, `firmware`, `bec_outputs`
+- verified (https://www.ligpower.com/product/f55a-pro-v2-4in1-fpv-esc.html): `mass_g`, `dimensions_mm`, `type`, `continuous_a`, `burst_a`, `firmware`, `bec_outputs`
+- from search summary: `cell_range`, `mount_pattern_mm`
 - Estimated, derived or conflicting:
   - has_current_sensor not stated in sources -> null
 
@@ -360,18 +352,16 @@ Conventions in catalog.json:
 ### motor-tmotor-air2216-ii-kv920 (motor): T-Motor AIR2216 II KV920 (Air Gear 450 II)
 - Sources:
   - https://store.tmotor.com/product/air-gear-450II-combo-set.html
-- verified (https://store.tmotor.com/product/air-gear-450II-combo-set.html): `mass_g`, `stator`, `kv`, `cell_range`, `max_current_a`, `max_power_w`, `internal_resistance_mohm`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
+- verified (https://store.tmotor.com/product/air-gear-450II-combo-set.html): `mass_g`, `stator`, `kv`, `mount_pattern_mm`, `cell_range`, `max_current_a`, `max_power_w`, `internal_resistance_mohm`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
+- verified (https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632): `mount_pattern_mm`
 
-### motor-holybro-2216-kv920 (motor): Holybro 2216 KV920 (X500 V2 / S500 V2 kit motor)
+### motor-holybro-2216-kv920 (motor): Holybro 2216 KV920 (X500 V2 / S500 V2 kit motor = AIR2216 II)
 - Sources:
   - https://holybro.com/products/x500-v2-kits
   - https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632
-  - https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw/
-- verified (https://holybro.com/products/x500-v2-kits): `stator`, `kv`
-- from search summary: `cell_range`
+- verified (https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632): `mass_g`, `dimensions_mm`, `stator`, `kv`, `mount_pattern_mm`, `shaft_mm`, `cell_range`, `max_current_a`, `max_power_w`, `internal_resistance_mohm`, `no_load_current_a`, `max_thrust_g`, `thrust_table`
 - Estimated, derived or conflicting:
-  - cell_range [3,4] from a third-party listing
-  - all electrical values unknown until the spec image is read
+  - shaft_mm 3 read from the drawing ('O3' at the shaft end); prop thread is M6
 
 ### motor-tmotor-mn3508-kv380 (motor): T-Motor MN3508 KV380
 - Sources:
@@ -394,9 +384,10 @@ Conventions in catalog.json:
 - Sources:
   - https://www.readymaderc.com/products/details/87244-holybro-1045-propeller-set-2cw-2ccw-x500-s500-spare-parts
   - https://www.unmannedtechshop.co.uk/products/holybro-1045-propeller-set-for-s500-x500-pack-of-4
-- from search summary: `mass_g`, `diameter_in`, `pitch_in`, `blades`, `material`, `recommended_motors`
+- verified (https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632): `mass_g`, `dimensions_mm`, `diameter_in`, `pitch_in`, `material`
+- from search summary: `blades`, `recommended_motors`
 - Estimated, derived or conflicting:
-  - mass_g ~12 g per blade from a single seller
+  - retailer listings describe it as ABS, ~12 g; Holybro sheet (T1045II) used
 
 ### prop-tmotor-t1045 (propeller): T-Motor T1045 (Air Gear 450 II)
 - Sources:
@@ -449,15 +440,14 @@ Conventions in catalog.json:
   - mass/dimensions from reseller (HV version); not on T-Motor page
   - has_current_sensor false assumed
 
-### esc-holybro-blheli-s-20a (esc): Holybro BLHeli_S 20A (X500 V2 kit ESC)
+### esc-holybro-blheli-s-20a (esc): Holybro BLHeli_S 20A (X500 V2 / S500 V2 kit ESC)
 - Sources:
   - https://holybro.com/products/x500-v2-kits
-  - https://www.flyingtech.co.uk/product/holybro-blheli-s-esc-20a-2-4s-speed-controller/
-- verified (https://holybro.com/products/x500-v2-kits): `continuous_a`, `firmware`
-- from search summary: `type`, `cell_range`, `has_current_sensor`
+  - https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632
+- verified (https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632): `mass_g`, `dimensions_mm`, `type`, `continuous_a`, `burst_a`, `cell_range`, `firmware`
+- from search summary: `has_current_sensor`
 - Estimated, derived or conflicting:
-  - 20 A / 2-4S only from the product title
-  - has_current_sensor false assumed
+  - has_current_sensor false assumed (none listed)
 
 ### fc-holybro-pixhawk-6c (flight_controller): Holybro Pixhawk 6C
 - Sources:
