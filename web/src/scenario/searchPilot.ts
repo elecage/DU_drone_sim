@@ -7,7 +7,7 @@
 // 비행은 자동 비행(지금 자리에서 리셋 없이 동작 목록)을 짧은 구간(다리)으로 나눠 맡긴다(정찰 데모 조종사와 같은 방식).
 import { kitDrift, type TopAt } from "./demos";
 import { patternPoints } from "../search/pattern";
-import type { SearchMap } from "../scene/searchfield";
+import { targetAt, type SearchMap } from "../scene/searchfield";
 import type { SearchStats } from "../sim/protocol";
 
 type Op = Record<string, unknown>;
@@ -35,6 +35,8 @@ export interface SearchPilotInput {
   stats: SearchStats | null;
   /** 지금 시각(s, 실시간) */
   now: number;
+  /** 수색 시각(s): 걷는 실종자의 지금 자리 */
+  time?: number;
   /** 소방헬기: 진입(내려야 함)·지나감(다시 떠도 됨) */
   heli?: "pending" | "clear" | null;
 }
@@ -82,6 +84,8 @@ export class SearchPilot {
   /** 보고했지만 찾은 것으로 나오지 않은 실종자(같은 자리에서 다시 시도하지 않게) */
   private skip = new Set<number>();
   private dropped = new Set<number>();
+  /** 헬기 피양 직전 자리(다시 뜨면 거기서 하던 줄을 잇는다) */
+  private resumePos: XYZ | null = null;
   /** 탐색 다리(꺾는 점 사이 직선)들 */
   private legs: [XY, XY][] = [];
   private legIdx = 0;
@@ -185,11 +189,14 @@ export class SearchPilot {
     this.legIdx = i;
     const [a0, b] = this.legs[i];
     let a = a0;
+    // 헬기 피양 뒤면 비키기 직전 자리를 줄 위로 옮겨 잇는다(출발점을 투영하면 줄을 통째로 건너뛸 수 있다)
+    const ref = fromHere && this.resumePos ? this.resumePos : inp.pos;
+    this.resumePos = null;
     if (fromHere) {
       const [dx, dy] = [b[0] - a0[0], b[1] - a0[1]];
       const u = Math.max(
         0,
-        Math.min(1, ((inp.pos[0] - a0[0]) * dx + (inp.pos[1] - a0[1]) * dy) / Math.max(1e-9, dx * dx + dy * dy)),
+        Math.min(1, ((ref[0] - a0[0]) * dx + (ref[1] - a0[1]) * dy) / Math.max(1e-9, dx * dx + dy * dy)),
       );
       a = [a0[0] + dx * u, a0[1] + dy * u];
     }
@@ -206,6 +213,7 @@ export class SearchPilot {
   yieldNow(inp: SearchPilotInput) {
     if (this.st.k === "done" || this.st.k === "yield" || this.st.k === "return") return;
     this.st = { k: "yield" };
+    this.resumePos = [...inp.pos];
     const [x, y] = this.map.start;
     this.io.caption("소방헬기 진입 — 수색을 멈추고 이착륙장에 바로 내려 비켜 줍니다", true);
     this.send(inp, [
@@ -244,8 +252,12 @@ export class SearchPilot {
     return null;
   }
 
+  /** 실종자 지금 자리(걷는 사람은 수색 시각으로) */
   private targetAt(inp: SearchPilotInput, k: number): XY {
-    return inp.stats?.targets[k]?.pos ?? [inp.pos[0], inp.pos[1]];
+    const t = inp.stats?.targets[k];
+    if (!t) return [inp.pos[0], inp.pos[1]];
+    const [x, y] = targetAt(t, inp.time ?? 0);
+    return [x, y];
   }
 
   /** 실종자 쪽으로 다가가(숲이면 바로 위, 평지면 10m 앞) 기수·짐벌·줌을 맞추고 보고 */
@@ -334,7 +346,8 @@ export class SearchPilot {
             this.wait(),
           ]);
         } else if (this.legDone(inp)) {
-          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, this.legIdx > 0);
+          if (this.legIdx < this.legs.length)
+            this.startLeg(inp, this.legIdx, this.legIdx > 0 || this.resumePos !== null);
           else this.startReturn(inp, "출발점으로 귀환");
         }
         return;

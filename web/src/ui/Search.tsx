@@ -1,5 +1,5 @@
 // 수색·구조 화면 조각: 짐벌 카메라 보조 화면 틀(조준선·줌·각도), 수색 상태 줄, 수색 결과.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SEARCH, type SearchStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
 
@@ -134,17 +134,24 @@ export const POSE_STATUS = ["누워 있음(움직임 없음)", "앉아 있음", 
  * 위치는 조준점으로 이미 보고했고, 상태는 짐벌 화면을 보고 고른다. 숫자키 1~4
  */
 export function SearchStatusCard({ target, onAnswer }: { target: number; onAnswer: (pose: number) => void }) {
+  // 답하는 함수는 렌더마다 새로 오므로 ref로 붙잡아 키 처리기를 한 번만 단다
+  const answer = useRef(onAnswer);
+  answer.current = onAnswer;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // 입력칸에 쓰는 중·키를 누르고 있음·Ctrl/Alt 조합은 보고로 치지 않는다
+      const el = e.target as HTMLElement | null;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const k = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
       if (k >= 0) {
         e.preventDefault();
-        onAnswer(k);
+        answer.current(k);
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onAnswer]);
+  }, []);
   return (
     <div className="panel search-status" role="dialog" aria-label="현장지휘소 보고">
       <strong>📻 현장지휘소 보고 — 구조대상자 {target + 1}</strong>

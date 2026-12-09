@@ -44,6 +44,13 @@ export function loadSprayCheck(): SprayCheckState {
 
 const save = (s: SprayCheckState) => localStorage.setItem(KEY, JSON.stringify(s));
 
+/** 회차를 새로 시작할 때: 확인 표시·완료를 지운다(방제 기록부에 적은 것은 남긴다) */
+export function resetSprayCheckDone(): SprayCheckState {
+  const s = { ...loadSprayCheck(), checked: {}, done: {} };
+  save(s);
+  return s;
+}
+
 /** 방제 기록부에 자동으로 채우는 값(지금 연습장·살포 결과) */
 export interface SprayRecord {
   site: string;

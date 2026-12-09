@@ -55,7 +55,7 @@ import { missionEnd, type MissionEnd } from "./scenario/mission";
 import { MissionRecorder, finalFor, missionAt, missionTrail, type MissionLog } from "./replay/mission";
 import { missionSummary } from "./replay/courseScore";
 import { paperSites, readPapers } from "./spray/papers";
-import { loadSprayCheck, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
+import { loadSprayCheck, resetSprayCheckDone, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
@@ -631,6 +631,8 @@ export default function App() {
   const [reconCard, setReconCard] = useState<number | null>(null);
   // 수색: 발견 보고 뒤 현장지휘소에 보고할 상태(묻는 실종자 번호), 보고한 상태(실종자 번호 → 자세)
   const [statusAsk, setStatusAsk] = useState<number | null>(null);
+  const statusQueue = useRef<number[]>([]);
+  const statusTimer = useRef(0);
   // 방제 안전점검 체크리스트(매뉴얼 부록 1)·방제 기록부
   const [sprayCheckOpen, setSprayCheckOpen] = useState(false);
   const [sprayCheck, setSprayCheck] = useState<SprayCheckState>(loadSprayCheck);
@@ -870,6 +872,15 @@ export default function App() {
   // 수색 데모 조종사도 같은 방식(보이는 실종자만 보고)
   const searchPilotRef = useRef<{ pilot: SearchPilot; timer: number } | null>(null);
   const stopReconPilot = () => {
+    // 데모가 띄운 소방헬기 알림도 함께 끝낸다(회차 연습의 헬기는 회차 준비가 정한다)
+    if (heliDemoAfter.current !== undefined) {
+      heliDemoAfter.current = undefined;
+      resetHeli();
+    }
+    if (statusTimer.current) {
+      clearTimeout(statusTimer.current);
+      statusTimer.current = 0;
+    }
     const p = reconPilotRef.current ?? searchPilotRef.current;
     if (!p) return;
     reconPilotRef.current = null;
@@ -992,6 +1003,7 @@ export default function App() {
         f.setTargets(g.stats.targets);
         // 새 수색(실종자 자리가 바뀜): 상태 보고도 새로
         setStatusAsk(null);
+        statusQueue.current = [];
         setSearchStatus({});
       }
       setSearchStats(g.stats);
@@ -1061,10 +1073,13 @@ export default function App() {
       if (r >= 0) {
         toastRef.current(`실종자 발견! 위치를 보고했습니다 — 이어서 상태를 보고하세요(1~4)`, "ok");
         speak("실종자 발견. 위치를 보고했습니다. 상태를 보고하세요.", { mode: "interrupt" });
-        setStatusAsk(r);
+        // 앞 실종자 상태를 아직 보고하지 않았으면 그 뒤로 줄을 세운다
+        setStatusAsk((a) => (a === null ? r : a));
+        statusQueue.current = statusQueue.current.includes(r) ? statusQueue.current : [...statusQueue.current, r];
         // 데모 조종사는 짐벌 화면을 보고 상태를 고른다(카메라에 보인 자세)
         if (searchPilotRef.current)
-          window.setTimeout(() => {
+          statusTimer.current = window.setTimeout(() => {
+            statusTimer.current = 0;
             const pose = searchStatsRef.current?.targets[r]?.pose;
             if (pose !== undefined && searchPilotRef.current) answerStatus(r, pose);
           }, 1500);
@@ -1622,7 +1637,9 @@ export default function App() {
   /** 현장지휘소에 상태를 보고한다(맞았는지는 결과·회차 확인에서) */
   const answerStatus = (target: number, pose: number) => {
     setSearchStatus((m) => ({ ...m, [target]: pose }));
-    setStatusAsk((a) => (a === target ? null : a));
+    // 다음 묻는 실종자(줄 선 차례)
+    statusQueue.current = statusQueue.current.filter((k) => k !== target);
+    setStatusAsk(statusQueue.current[0] ?? null);
     const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
     toastRef.current(`📻 ${t}`, "info");
     speak(t, { mode: "queue" });
@@ -1677,6 +1694,7 @@ export default function App() {
         segs,
         stats: searchStatsRef.current,
         now,
+        time: simRef.current?.latestSearch?.[SEARCH.time] ?? 0,
         heli: heliRef.current.phase === "pending" ? "pending" : heliRef.current.clear ? "clear" : null,
       });
     }, 200);
@@ -2257,6 +2275,9 @@ export default function App() {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
     if (!seg || !(searchModeRef.current || reconModeRef.current)) return;
+    // 데모 조종사가 새 구간 목록을 보내면 잠깐 새 목록에 지난 구간 번호가 짝지어진다: 지금 시각이 그 구간 안일 때만
+    const tNow = hudRef.current?.demoT ?? -1;
+    if (tNow >= 0 && (tNow < seg.t0 - 0.1 || tNow > seg.t0 + seg.duration + 0.3)) return;
     if (seg.camera) {
       const [pitch, zoom, th] = seg.camera;
       const g = gimbalRef.current;
@@ -2808,6 +2829,8 @@ export default function App() {
     setWind(w.setup.wind);
     // 방제 과정: 탱크 약액·속도 연동 유량을 회차대로 맞추고 살포 지도를 지운다(새 작업)
     if (sprayModeRef.current) {
+      // 점검표 완료는 회차마다 새로(같은 날 앞 수업·다른 학생의 완료로 통과하지 않게)
+      setSprayCheck(resetSprayCheckDone());
       // 회차가 정한 연습장(다랑이 등)으로, 없으면 과정의 기본 연습장으로
       const want: SpraySiteId = w.setup.site ?? spraySiteOf(scenarioRef.current);
       if (want !== site().id) loadSpraySite(want);
@@ -3027,7 +3050,9 @@ export default function App() {
             ...(tr
               ? {
                   top: topSampler(tr.info, tr.heights),
-                  ground: (x: number, y: number) => heightAt(tr.info, tr.heights, x, y),
+                  // 물 위면 수면(호수·물길 바닥이 아니라)
+                  ground: (x: number, y: number) =>
+                    Math.max(heightAt(tr.info, tr.heights, x, y), tr.info.water?.max_level ?? -Infinity),
                 }
               : {}),
             wind: [
@@ -4024,6 +4049,7 @@ export default function App() {
     toastRef.current(`수색 지형: ${m.terrain_name ?? m.title}`, "ok");
   };
   const newSearch = () => {
+    resetHeli();
     searchBelowRef.current = false;
     searchBattWarned.current = 0;
     rollSearch();
