@@ -300,8 +300,15 @@ export function sprayViolations(lg: SprayStats["log"]): [string, number, number]
   if (site().map.no_spray?.length) viol.push(["살포 제외 구역(전선 아래) 살포", lg.nospray_s ?? 0, 0.5]);
   if (site().map.wires?.length)
     viol.push([`전선 ${WIRE_NEAR_M}m 안으로 접근(살포와 상관없이)`, lg.near_wire_s ?? 0, 0]);
+  // 농촌진흥청 안전사용 매뉴얼: 들어 올릴 때는 살포를 끄고, 저수지·수로·양봉장·주택 위로는 날지 않는다
+  viol.push(["살포하며 상승(들어 올릴 때는 살포 끔)", lg.climb_s ?? 0, 0.5]);
+  const sens = (site().map.zones ?? []).filter((z) => NO_OVERFLY_KINDS.includes(z.kind)).map((z) => z.name);
+  if (sens.length) viol.push([`민감 시설(${sens.join("·")}) 위 비행`, lg.overfly_s ?? 0, 0.5]);
   return viol;
 }
+
+/** 위로 날면 안 되는 민감 구역 종류 — sim-core spray.rs NO_OVERFLY_KINDS와 같게 */
+const NO_OVERFLY_KINDS = ["apiary", "house", "water"];
 
 /** 살포 결과 */
 export function SprayResult({

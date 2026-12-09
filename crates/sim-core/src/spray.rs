@@ -376,7 +376,18 @@ pub struct SprayLog {
     /// 전선에 `WIRE_NEAR_M` 안으로 날았던 시간(살포와 상관없이)
     #[serde(default)]
     pub near_wire_s: f64,
+    /// 살포하면서 기체를 들어 올린 시간(상승 속도 `CLIMB_SPRAY_MPS` 넘게) — 들어 올릴 때는 살포를 끈다
+    #[serde(default)]
+    pub climb_s: f64,
+    /// 민감 시설(양봉장·주택·수로·저수지) 위를 날았던 시간(살포와 상관없이)
+    #[serde(default)]
+    pub overfly_s: f64,
 }
+
+/// 살포 중 상승 판정 속도(m/s): 지형을 따라 조금씩 오르는 것은 빼고, 기체를 들어 올리는 것만 센다
+pub const CLIMB_SPRAY_MPS: f64 = 0.8;
+/// 위로 날면 안 되는 민감 구역 종류(농촌진흥청 안전사용 매뉴얼: 저수지·강 상공 비행 금지, 양봉·주택 거리 확보)
+pub const NO_OVERFLY_KINDS: [&str; 3] = ["apiary", "house", "water"];
 
 #[derive(Debug, Clone)]
 pub struct Spray {
@@ -653,6 +664,14 @@ impl Spray {
         let linked_stop = self.speed_link && speed < ops.stop_speed_mps;
         self.flowing = self.on && armed && !on_ground && self.liquid_l > 0.0 && !linked_stop;
 
+        // 민감 시설 위 비행(날고 있으면 살포와 상관없이)
+        if !on_ground
+            && self.map.zones.iter().any(|z| {
+                NO_OVERFLY_KINDS.contains(&z.kind.as_str()) && inside(&z.polygon, pos.x, pos.y)
+            })
+        {
+            self.log.overfly_s += dt;
+        }
         // 전선 접근(날고 있으면 살포와 상관없이)
         if !on_ground && !self.map.wires.is_empty() && self.wire_distance(pos) < WIRE_NEAR_M {
             self.log.near_wire_s += dt;
@@ -702,6 +721,9 @@ impl Spray {
             }
             if outside {
                 lg.outside_s += dt;
+            }
+            if vel.z > CLIMB_SPRAY_MPS {
+                lg.climb_s += dt;
             }
             if let Some([near, far]) = ops.pilot_range_m {
                 let d = DVec2::new(pos.x - self.map.pilot[0], pos.y - self.map.pilot[1]).length();

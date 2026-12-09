@@ -656,7 +656,15 @@ mod tests {
             let lg = st.log;
             assert!(lg.fast_s < 0.05, "{id}: 속도 초과 {}s", lg.fast_s);
             assert!(
-                lg.stop_s + lg.turn_s + lg.outside_s + lg.alt_low_s + lg.alt_high_s < 0.5,
+                lg.stop_s
+                    + lg.turn_s
+                    + lg.outside_s
+                    + lg.alt_low_s
+                    + lg.alt_high_s
+                    + lg.near_s
+                    + lg.climb_s
+                    + lg.overfly_s
+                    < 0.5,
                 "{id}: 운용 기준 위반 {lg:?}"
             );
             match id {

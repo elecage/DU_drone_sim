@@ -75,6 +75,11 @@ test("방제 과정: 작업 판단 시나리오를 모두 맞혀야 통과한다
   await pick(5, /작업 지도를 그려/);
   await pick(6, /입제\(알갱이\)/);
   await pick(7, /^작업한다/);
+  // 농촌진흥청 안전사용 매뉴얼: 안개·비, 두 대 200m, 추락·조종 불능 대처
+  await pick(8, /안개가 걷히고/);
+  await pick(9, /200m 넘게/);
+  await pick(10, /모터 정지\)/);
+  await pick(11, /사람이 없는 곳 위에서/);
   await judge.getByRole("button", { name: "채점" }).click();
   await expect(judge.getByRole("group", { name: /시나리오 1/ })).toContainText("✗");
   await expect(judge).not.toContainText("모두 맞혔습니다");
