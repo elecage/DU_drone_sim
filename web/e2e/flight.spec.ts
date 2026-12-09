@@ -181,3 +181,26 @@ test("위쪽 상태 줄에 풍향·풍속이 늘 보이고, 모의 평가 중에
   await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
   await expect(top.locator(".state-chip.wind")).toContainText("m/s");
 });
+
+test("타이틀 화면: 처음 열면 이름·제작자·주의사항을 보여 주고, 시작하면 닫히며 프로그램 정보로 다시 본다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  // 이 테스트만 타이틀 화면을 본다
+  await page.addInitScript(() => sessionStorage.removeItem("du-drone-sim.splash"));
+  await page.goto("/");
+  const splash = page.getByRole("dialog", { name: "프로그램 정보" });
+  await expect(splash).toContainText("동서울대학교 심현민");
+  await expect(splash).toContainText("클로드 코드");
+  await expect(splash).toContainText("실제 비행 환경과 동일함을 보장하지 않습니다");
+  // 떠 있는 동안 시동 키는 기체에 가지 않는다
+  await page.keyboard.press("KeyE");
+  await splash.getByRole("button", { name: /시작하기/ }).click();
+  await expect(splash).toBeHidden();
+  await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
+  await page.getByRole("button", { name: /ⓘ/ }).click();
+  await expect(splash).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(splash).toBeHidden();
+});
