@@ -1293,9 +1293,18 @@ export default function App() {
             else toastRef.current("시동 꺼짐 — 15초 동안 이륙하지 않아 자동으로 꺼졌습니다", "warn");
           }
           lastArmed = armed;
-          const mode = gpsRef.current ? (s[STATE.gpsActive] > 0.5 ? "gps" : "gps-none") : "atti";
+          // GPS를 골랐는데 위치가 확정된 채 GPS가 꺼져 있으면: 1종 데모가 정상접근 및 착륙을 자세모드로 하는 중
+          const mode = gpsRef.current
+            ? s[STATE.gpsActive] > 0.5
+              ? "gps"
+              : s[STATE.gpsFix] > 0 && s[STATE.gpsSignal] > 0.5
+                ? "atti-demo"
+                : "gps-none"
+            : "atti";
           if (lastMode && mode !== lastMode) {
             if (mode === "gps") toastRef.current("GPS 모드 — 스틱을 놓으면 그 자리에 멈춥니다", "ok");
+            else if (mode === "atti-demo")
+              toastRef.current("데모: 정상접근 및 착륙은 자세모드(ATTI)로 합니다 — GPS에서 바꿈", "info");
             else if (mode === "gps-none")
               toastRef.current(
                 s[STATE.gpsSignal] > 0.5
@@ -1954,6 +1963,8 @@ export default function App() {
   // 데모 해설: 구간이 바뀔 때마다 읽어 준다
   const demoSegList = demoSegs ?? course?.segments ?? null;
   const demoSegIdx = demo && hud && hud.demoT >= 0 ? hud.demoSegment : -1;
+  /** 1종 데모가 GPS를 고른 채 자세모드로 바꿔 나는 중(정상접근 및 착륙) */
+  const demoAtti = !!(demo && hud && !hud.gps.active && hud.gps.fix > 0 && hud.gps.signal && gps);
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
@@ -4767,10 +4778,10 @@ export default function App() {
               </div>
             ) : (
               <div className="group">
-                <button className={!gps ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
+                <button className={!gps || demoAtti ? "on" : ""} onClick={() => setGps(false)} title="G 키로 전환">
                   자세모드(ATTI)
                 </button>
-                <button className={gps ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
+                <button className={gps && !demoAtti ? "on" : ""} onClick={() => setGps(true)} title="G 키로 전환">
                   GPS
                 </button>
               </div>
@@ -5911,7 +5922,7 @@ export default function App() {
                 </span>
               </div>
             ) : (
-              <GpsStatus g={hud.gps} gpsSelected={gps} x={hud.x} y={hud.y} />
+              <GpsStatus g={hud.gps} gpsSelected={gps && !demoAtti} x={hud.x} y={hud.y} />
             )}
             {sprayHud && (
               <SprayHud

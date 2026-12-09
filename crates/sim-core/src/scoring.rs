@@ -668,6 +668,46 @@ mod tests {
             score_exam(&course, log, &rules.tolerances, 0.1, &atti)
         }
 
+        /// GPS 모드로 시작한 데모: 정상접근 및 착륙에서 자세모드로 바꿔 모드 위반이 없다
+        #[test]
+        fn gps_demo_switches_to_atti_for_normal_landing() {
+            use crate::input::FlightMode;
+            use crate::pilot::DemoPilot;
+            use crate::record::{Recorder, DEFAULT_SAMPLE_HZ};
+            use crate::sim::{Sim, DT};
+            let rules = test_rules();
+            let course = crate::course::exam_course(&rules, Default::default());
+            let mut sim = Sim::new(
+                crate::airframe::test_airframe(),
+                rules.point("H").unwrap(),
+                0.0,
+            );
+            sim.gps.warm_start();
+            sim.mode = FlightMode::Gps;
+            let mut pilot = DemoPilot::new(course.clone());
+            let mut rec = Recorder::new(DEFAULT_SAMPLE_HZ);
+            let mut switched = false;
+            while !pilot.finished() {
+                let k = pilot.step(&sim, DT);
+                if let Some(gps) = pilot.take_gps_switch() {
+                    switched = true;
+                    sim.mode = if gps {
+                        FlightMode::Gps
+                    } else {
+                        FlightMode::Atti
+                    };
+                }
+                sim.set_sticks(k);
+                sim.step();
+                rec.on_step(&sim);
+            }
+            assert!(switched, "자세모드로 바꾸지 않음");
+            assert_eq!(sim.mode, FlightMode::Atti);
+            let s = score(&rec.data);
+            assert_eq!(s.mode_faults, 0, "{s:?}");
+            let _ = course;
+        }
+
         /// A→E 직진 도중(y ≈ 20m) `secs`초 동안 제자리에 멈춘 기록을 만든다
         fn with_pause(log: &[f32], secs: f64) -> Vec<f32> {
             let n = log.len() / STRIDE;

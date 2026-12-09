@@ -741,6 +741,15 @@ impl WasmSim {
                             FlightMode::Atti
                         };
                     }
+                    // 1종 데모: 정상접근 및 착륙은 자세모드(끝나면 원래 모드로 돌린다)
+                    if let Some(gps) = pilot.take_gps_switch() {
+                        self.mode_before_demo.get_or_insert(self.sim.mode);
+                        self.sim.mode = if gps {
+                            FlightMode::Gps
+                        } else {
+                            FlightMode::Atti
+                        };
+                    }
                     self.sim.set_sticks(k);
                     // 방제 데모: 살포 구간에서 일정한 속도로 나는 동안만 살포 스위치를 켠다
                     if let Some(sp) = self.sim.spray.as_mut() {

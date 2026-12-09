@@ -67,6 +67,7 @@ pub struct DemoPilot {
     /// 지난 스텝의 구간 번호, 구간이 바뀌며 생긴 비행 모드 전환(아크로 true / 앵글 false)
     last_segment: Option<usize>,
     mode_switch: Option<bool>,
+    gps_switch: Option<bool>,
 }
 
 impl DemoPilot {
@@ -83,12 +84,18 @@ impl DemoPilot {
             vz_integral: 0.0,
             last_segment: None,
             mode_switch: None,
+            gps_switch: None,
         }
     }
 
     /// 데모가 바꾸라고 한 비행 모드(아크로 true / 앵글 false). 한 번 가져가면 비운다 — 부르는 쪽이 `sim.mode`에 넣는다
     pub fn take_mode_switch(&mut self) -> Option<bool> {
         self.mode_switch.take()
+    }
+
+    /// 1종 데모: GPS(true) ↔ 자세모드(false)로 바꿀 때(정상접근 및 착륙 시작)
+    pub fn take_gps_switch(&mut self) -> Option<bool> {
+        self.gps_switch.take()
     }
 
     pub fn finished(&self) -> bool {
@@ -145,6 +152,9 @@ impl DemoPilot {
             self.last_segment = Some(r.segment);
             if let Some(on) = self.course.segments[r.segment].acro {
                 self.mode_switch = Some(on);
+            }
+            if let Some(gps) = self.course.segments[r.segment].gps {
+                self.gps_switch = Some(gps);
             }
         }
         self.t += dt;

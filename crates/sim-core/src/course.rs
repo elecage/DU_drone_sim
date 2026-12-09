@@ -111,6 +111,9 @@ pub struct Segment {
     /// FPV 데모: 이 구간을 시작할 때 아크로(true) ↔ 앵글(false)로 바꾼다
     #[serde(default)]
     pub acro: Option<bool>,
+    /// 1종 데모: 이 구간을 시작할 때 GPS(true) ↔ 자세모드(false)로 바꾼다(정상접근 및 착륙은 자세모드)
+    #[serde(default)]
+    pub gps: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +194,8 @@ struct Builder {
     spray_span: Option<[f64; 2]>,
     /// 다음 구간을 시작할 때 바꿀 비행 모드(FPV 아크로)
     acro: Option<bool>,
+    /// 다음 구간을 시작할 때 바꿀 GPS ↔ 자세모드(1종 정상접근 및 착륙)
+    gps: Option<bool>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -294,6 +299,7 @@ impl Builder {
             drop: std::mem::take(&mut self.drop),
             spray_span: self.spray_span.take(),
             acro: self.acro.take(),
+            gps: self.gps.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -413,6 +419,8 @@ struct Ctx {
     hs: f64,
     circle_mps: f64,
     variant: ExamVariant,
+    /// 자세모드로 해야 하는 기동(규정팩 maneuvers 중 mode = "atti")
+    atti: Vec<String>,
 }
 
 impl Ctx {
@@ -440,6 +448,12 @@ impl Ctx {
             hs: o.hover_s,
             circle_mps: o.circle_mps,
             variant: o.variant,
+            atti: rules
+                .maneuvers
+                .iter()
+                .filter(|m| m.mode == "atti")
+                .map(|m| m.id.clone())
+                .collect(),
         }
     }
 }
@@ -646,6 +660,13 @@ impl Builder {
     }
 
     fn maneuver_by_id(&mut self, c: &Ctx, id: &str) -> bool {
+        // 자세모드로 해야 하는 기동(정상접근 및 착륙): 시작할 때 GPS에서 자세모드(ATTI)로 바꾼다
+        if c.atti.iter().any(|a| a == id) {
+            self.gps = Some(false);
+            if self.note.is_none() {
+                self.note = Some("GPS 모드에서 자세모드(ATTI)로 바꿉니다".into());
+            }
+        }
         match id {
             "takeoff" => self.takeoff_to(c.h, c.hs),
             "hover" => self.m_hover(c),
@@ -691,6 +712,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         drop: false,
         spray_span: None,
         acro: None,
+        gps: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -870,6 +892,7 @@ pub fn lesson_course(
         drop: false,
         spray_span: None,
         acro: None,
+        gps: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
