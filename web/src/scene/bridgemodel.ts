@@ -8,6 +8,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
@@ -15,6 +16,41 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import { enu } from "./course";
 
 type Box = [number, number, number, number, number, number];
+
+/** 접속 도로 비탈 길이(m): 노면 9.35m를 약 8% 경사로 내려간다 */
+const RAMP_RUN = 115;
+
+/** 흙 둑(삼각 기둥): x=out에서 높이 h, 바깥쪽(sgn)으로 run만큼 가며 땅(0)까지, 폭 d(남북) */
+function wedge(scene: Scene, out: number, sgn: number, y: number, d: number, h: number, run: number): Mesh {
+  const x1 = out + sgn * run;
+  const [y0, y1] = [y - d / 2, y + d / 2];
+  // ENU → Babylon(x, z위, y북)
+  const P = (ex: number, ny: number, up: number) => [ex, up, ny];
+  const pts = [
+    P(out, y0, h),
+    P(out, y1, h),
+    P(x1, y1, 0),
+    P(x1, y0, 0), // 윗면(비탈)
+    P(out, y0, 0),
+    P(out, y0, h),
+    P(x1, y0, 0), // 남쪽 옆
+    P(out, y1, 0),
+    P(x1, y1, 0),
+    P(out, y1, h), // 북쪽 옆
+  ].flat();
+  const idx = sgn > 0 ? [0, 1, 2, 0, 2, 3, 4, 5, 6, 7, 8, 9] : [0, 2, 1, 0, 3, 2, 4, 6, 5, 7, 9, 8];
+  const m = new Mesh("approachWedge", scene);
+  const vd = new VertexData();
+  vd.positions = pts;
+  vd.indices = idx;
+  const normals: number[] = [];
+  VertexData.ComputeNormals(pts, idx, normals);
+  vd.normals = normals;
+  // 다른 흙 조각과 합칠 수 있게 무늬 좌표도(흙은 단색이라 값은 상관없다)
+  vd.uvs = new Array((pts.length / 3) * 2).fill(0);
+  vd.applyToMesh(m);
+  return m;
+}
 
 /** 콘크리트 면: 바탕 얼룩 + 거푸집 이음(가로 줄 간격 ~1.2m 기준) + 아래쪽 물때(옵션) */
 function concreteTex(scene: Scene, name: string, base: string, opts: { stain?: boolean; joints?: boolean } = {}) {
@@ -201,6 +237,8 @@ export function buildBridge(
   const parapetMat = mat(scene, "brParapet", concreteTex(scene, "brParapetTex", "#cfccc4", { joints: false }));
   const blockMat = mat(scene, "brBlock", blockTex(scene));
   const earth = mat(scene, "brEarth", null, new Color3(0.42, 0.38, 0.3));
+  // 흙 둑(삼각 기둥)은 면 방향과 상관없이 보이게
+  earth.backFaceCulling = false;
   const steel = mat(scene, "brSteel", null, new Color3(0.62, 0.65, 0.68), 0.35);
   const rubber = mat(scene, "brRubber", null, new Color3(0.12, 0.12, 0.13));
   const lampMat = new StandardMaterial("brLamp", scene);
@@ -279,20 +317,21 @@ export function buildBridge(
       case "fill": {
         fills.push(b);
         batch.add(earth, box(scene, [x, y, w, d, z0, z1 - 0.02]));
-        // 접속 도로 끝: 땅으로 내려가는 비탈(흙)과 그 위 길 — 10m 낭떠러지로 끝나지 않게
+        // 접속 도로 끝: 땅으로 내려가는 성토 비탈(흙 둑)과 그 위 길 — 도로 경사 약 8%(낭떠러지·급경사로 끝나지 않게)
         const out = x > 0 ? x + w / 2 : x - w / 2;
-        const runL = 26;
-        const hyp = Math.hypot(runL, z1);
-        const ang = Math.atan2(z1, runL);
         const sgn = x > 0 ? 1 : -1;
-        const ramp = CreateBox("approachRamp", { width: hyp, depth: d + 3, height: 0.8 }, scene);
-        ramp.position = enu(out + (sgn * runL) / 2, y, z1 / 2 - 0.4);
-        ramp.rotation.z = sgn * ang;
-        batch.add(earth, ramp);
-        const lane = CreateBox("approachRoad", { width: hyp, depth: d - 1, height: 0.05 }, scene);
-        lane.position = enu(out + (sgn * runL) / 2, y, z1 / 2 + 0.02);
-        lane.rotation.z = sgn * ang;
-        batch.add(asphalt, lane);
+        const runL = RAMP_RUN;
+        batch.add(earth, wedge(scene, out, sgn, y, d, z1, runL));
+        const ang = Math.atan2(z1, runL);
+        const hyp = Math.hypot(runL, z1);
+        const lane = CreateGround("approachRoad", { width: hyp, height: d - 0.9 }, scene);
+        lane.position = enu(out + (sgn * runL) / 2, y, z1 / 2 + 0.03);
+        lane.rotation.z = -sgn * ang;
+        const lt = roadTex(scene, d - 0.9);
+        lt.uScale = hyp / 10;
+        lane.material = mat(scene, "brRampRoad", lt);
+        lane.parent = root;
+        lane.receiveShadows = true;
         break;
       }
       case "lamp":
@@ -374,7 +413,7 @@ export function buildBridge(
     };
     for (const f of fills) {
       const sgn = f[0] > 0 ? 1 : -1;
-      const foot = f[0] + (sgn * f[2]) / 2 + sgn * 26;
+      const foot = f[0] + (sgn * f[2]) / 2 + sgn * RAMP_RUN;
       // 비탈 아래부터 강변로까지, 강변로 너머로 더
       const cross = foot + sgn * 22;
       groundRoad("approachFlat", (foot + cross) / 2 - sgn * 0.5, cy, Math.abs(cross - foot) + 1, roadW, false);
