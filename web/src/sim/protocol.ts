@@ -210,7 +210,7 @@ export type FromWorker =
     }
   | { type: "reconAnswer"; poi: number; result: number }
   | { type: "reconStats"; stats: ReconStats | null }
-  /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음 */
+  /** 발견 보고 결과: 대상 번호, -1 오보, -2 카메라가 땅을 보지 않음, -3 조금 전 본 사람이 지금 가려 확인 못 함(오보 아님) */
   | { type: "searchReport"; result: number }
   /** 구조 물품 투하 결과(남은 물품이 없으면 null) */
   | { type: "searchDrop"; drop: SearchDrop | null }

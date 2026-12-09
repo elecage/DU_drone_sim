@@ -903,9 +903,11 @@ function obstaclesOf(map: CityMap): Obstacle[] {
   const out: Obstacle[] = [];
   for (const v of map.vehicles) {
     if (v.drive || v.chase) continue;
-    // 사건 차량만(가장자리에 세운 주차 차는 차로를 막지 않는다)
-    if (v.inc === undefined && !v.tilt && !v.hazard) continue;
-    const r = v.kind === "bus" ? 5.5 : v.kind === "truck" ? 3.5 : 2.4;
+    // 이면도로 가장자리 주차(simple)는 차로 밖: 다니는 차는 가운데선 쪽으로 비켜 난다(traffic.ts lanePos)
+    if (v.simple) continue;
+    // 사건 차량·고장 차 뒤 줄 선 차·불법 주차 차: 다니는 차가 멈추거나 옆 차로로 비켜 간다
+    const incident = v.inc !== undefined || v.tilt !== undefined || !!v.hazard;
+    const r = v.kind === "bus" ? 5.5 : v.kind === "truck" ? 3.5 : incident ? 2.4 : 2.0;
     out.push({ x: v.x, y: v.y, r, from: from(v.inc) });
   }
   for (const p of map.city.props)

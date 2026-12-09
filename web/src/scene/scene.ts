@@ -20,6 +20,8 @@ import { HighlightLayer } from "@babylonjs/core/Layers/highlightLayer";
 import "@babylonjs/core/Layers/effectLayerSceneComponent";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import rules from "../../../rules/ts-1jong.json";
@@ -56,6 +58,8 @@ const SPLIT_PORTS = [
   new Viewport(0.5, 0, 0.5, 0.5),
 ];
 const FULL = new Viewport(0, 0, 1, 1);
+/** FPV 조종기 화면 바깥 바탕 */
+const FRAME_BG = new Color4(0.055, 0.063, 0.071, 1);
 
 /** 조종자·감독관 키(m). 눈높이는 정수리보다 약 11cm 아래 */
 const PERSON_HEIGHT = 1.75;
@@ -616,7 +620,8 @@ export class SimScene {
       ? new Color3(0.05, 0.06, 0.09)
       : new Color3(0.72 - 0.1 * e.rain, 0.75 - 0.1 * e.rain, 0.78 - 0.08 * e.rain);
     const clear = e.fog > 0 || e.rain > 0 ? fogC : n ? new Color3(0.02, 0.03, 0.07) : new Color3(0.62, 0.78, 0.93);
-    this.scene.clearColor = new Color4(clear.r, clear.g, clear.b, 1);
+    this.envClear = new Color4(clear.r, clear.g, clear.b, 1);
+    this.scene.clearColor = this.fpvFramed ? FRAME_BG : this.envClear;
     this.sky.intensity = n ? 0.1 : 0.7 - 0.25 * Math.max(e.fog, e.rain);
     this.sky.diffuse = n ? new Color3(0.55, 0.62, 0.9) : new Color3(1, 1, 1);
     this.sun.intensity = n ? 0.06 : 0.75 - 0.5 * Math.max(e.fog, e.rain);
@@ -692,8 +697,44 @@ export class SimScene {
   /** 보조 화면이 있으면 [지금 시점, 짐벌] 두 카메라로 그린다 */
   private applyCameras() {
     if (this.split) return;
-    this.scene.activeCameras = this.gimbal && this.gimbalShown ? [this.cameras[this.view], this.gimbal] : [];
-    this.scene.activeCamera = this.cameras[this.view];
+    const main = this.spotCam ?? this.cameras[this.view];
+    this.scene.activeCameras = this.gimbal && this.gimbalShown && !this.spotCam ? [main, this.gimbal] : [];
+    this.scene.activeCamera = main;
+  }
+
+  // ── 현장 보기(정찰 결과: 못 찾은 상황이 어디서 어떻게 일어났는지) ──
+  private spotCam: ArcRotateCamera | null = null;
+  private spotMark: Mesh | null = null;
+  /** 점 p(ENU)를 둘러보는 카메라로 바꾼다(끌어서 돌리기·휠로 거리). null이면 원래 시점으로 */
+  showSpot(p: [number, number, number] | null) {
+    this.spotCam?.dispose();
+    this.spotCam = null;
+    this.spotMark?.dispose(false, true);
+    this.spotMark = null;
+    if (p) {
+      const target = enu(p[0], p[1], p[2]);
+      const cam = new ArcRotateCamera("spot", -Math.PI / 2 - 0.5, 1.0, 24, target, this.scene);
+      cam.minZ = 0.1;
+      cam.lowerRadiusLimit = 6;
+      cam.upperRadiusLimit = 80;
+      cam.upperBetaLimit = 1.45;
+      cam.inputs.clear();
+      cam.inputs.addPointers();
+      cam.inputs.addMouseWheel();
+      cam.attachControl(this.canvas, true);
+      this.spotCam = cam;
+      // 현장을 둘러싼 빨간 고리(위에서 봐도 보이게)
+      const ring = CreateTorus("spotRing", { diameter: 9, thickness: 0.35, tessellation: 40 }, this.scene);
+      ring.position = enu(p[0], p[1], Math.max(0.3, p[2] - 0.8));
+      const m = new StandardMaterial("spotRingMat", this.scene);
+      m.emissiveColor = new Color3(1, 0.25, 0.2);
+      m.disableLighting = true;
+      ring.material = m;
+      this.spotMark = ring;
+    }
+    if (this.split) return;
+    if (this.gimbal) this.applyCameras();
+    else this.scene.activeCamera = this.spotCam ?? this.cameras[this.view];
   }
 
   // ── FPV 비행 ──
@@ -805,6 +846,20 @@ export class SimScene {
     // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
     this.drone?.root.setEnabled(this.split || v !== "fpv");
   }
+
+  /** FPV 화면을 조종기·고글 크기 창(화면 픽셀 rect)에만 그린다. null이면 전체 화면 */
+  setFpvScreen(rect: { left: number; top: number; width: number; height: number } | null, w: number, h: number) {
+    const cam = this.cameras.fpv;
+    this.fpvFramed = !!rect && w > 0 && h > 0;
+    cam.viewport =
+      rect && this.fpvFramed
+        ? new Viewport(rect.left / w, 1 - (rect.top + rect.height) / h, rect.width / w, rect.height / h)
+        : FULL;
+    // 창 밖(조종기 화면 바깥)은 하늘색 대신 어두운 바탕으로 비운다
+    this.scene.clearColor = this.fpvFramed ? FRAME_BG : this.envClear;
+  }
+  private fpvFramed = false;
+  private envClear = new Color4(0.62, 0.78, 0.93, 1);
 
   /** 4분할 화면(리플레이 분석용) */
   setSplit(on: boolean) {

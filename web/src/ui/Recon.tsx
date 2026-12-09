@@ -167,17 +167,39 @@ export function ReconCard({
   );
 }
 
+/** 상황 자리를 말로: 가까운 순찰 경로점과 출발점에서 본 방향·거리 */
+export function describeWhere(map: ReconMap, x: number, y: number): string {
+  let best = -1;
+  let bd = Infinity;
+  map.waypoints.forEach((w, i) => {
+    const d = Math.hypot(w[0] - x, w[1] - y);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  const dx = x - map.start[0];
+  const dy = y - map.start[1];
+  const ns = Math.abs(dy) >= 3 ? `${dy > 0 ? "북쪽" : "남쪽"} ${Math.round(Math.abs(dy))}m` : "";
+  const ew = Math.abs(dx) >= 3 ? `${dx > 0 ? "동쪽" : "서쪽"} ${Math.round(Math.abs(dx))}m` : "";
+  const fromStart = [ns, ew].filter(Boolean).join("·") || "출발점 바로 옆";
+  return `${best >= 0 ? `순찰 경로점 ${best + 1}에서 ${Math.round(bd)}m · ` : ""}출발점에서 ${fromStart}`;
+}
+
 /** 임무 결과. reveal = 임무가 끝났거나 리플레이(못 찾은 상황을 알려 줌) */
 export function ReconResult({
   map,
   s,
   reveal,
+  onSpot,
   onRetry,
   onClose,
 }: {
   map: ReconMap;
   s: ReconStats;
   reveal: boolean;
+  /** 상황 현장을 3D 화면에서 둘러보기(임무를 마친 뒤) */
+  onSpot?: (poi: number) => void;
   /** 없으면(리플레이) 다시 하기 버튼을 숨긴다 */
   onRetry?: () => void;
   onClose: () => void;
@@ -238,6 +260,17 @@ export function ReconResult({
                 <td>
                   · {n > 0 ? `발견 ${n}` : "못 찾음"}
                   {(answers[0] != null || reveal) && <span className="muted small"> ({kind})</span>}
+                  {reveal && (
+                    <div className="muted small">
+                      📍 {describeWhere(map, mp.pos[0], mp.pos[1])}
+                      {mp.report ? ` — 신고: ${mp.report}` : ""}
+                      {onSpot && (
+                        <button className="mini" onClick={() => onSpot(i)} title="3D 화면에서 그 현장을 둘러봅니다">
+                          👁 현장 보기
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {nAns > 0 && (
                     <ul className="recon-answers small">
                       {qs.map((q, qi) => {

@@ -2387,3 +2387,90 @@ tr.comment-row td {
 .spray-checklist > .row[role="tablist"] {
   justify-content: flex-start;
 }
+
+/* 정찰 결과: 현장 둘러보기 중 안내 줄(가운데 위) */
+.spot-bar {
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+button.mini {
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 0.85em;
+}
+
+/* FPV 조종기·고글 화면(16:9): 영상은 이 창에만, 다른 창은 바깥에 */
+.fpv-bezel {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 3px #1b1f23,
+    0 0 0 5px #3b444c,
+    0 6px 24px 6px rgba(0, 0, 0, 0.6);
+}
+.fpv-bezel > button {
+  pointer-events: auto;
+  position: absolute;
+  top: calc(100% + 4px);
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: transparent;
+  border-color: transparent;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  color: #8e99a3;
+}
+.fpv-osd.framed {
+  inset: auto;
+  overflow: hidden;
+}
+.fpv-osd.framed .osd-top {
+  top: 10px;
+  font-size: 16px;
+}
+.fpv-osd.framed .osd-time {
+  font-size: 22px;
+}
+.fpv-osd.framed .osd-next {
+  top: 40px;
+  font-size: 14px;
+}
+.fpv-osd.framed .osd-bottom {
+  bottom: 10px;
+  gap: 18px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.fpv-osd .osd-corner {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  gap: 12px;
+  font-size: 15px;
+}
+.fpv-osd .osd-corner.tl {
+  left: 12px;
+}
+.fpv-osd .osd-corner.tr {
+  right: 12px;
+}
+.fpv-osd .osd-cross {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 22px;
+  opacity: 0.7;
+}
+/* FPV 조종기 화면이 가운데 있으면 상태 정보는 왼쪽 칸 안에서만 */
+.fpv-framed .hud {
+  max-width: var(--fpv-side, 420px);
+}

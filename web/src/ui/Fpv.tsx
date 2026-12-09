@@ -1,5 +1,6 @@
 // FPV 화면 조각: 화면 위 OSD(랩·시간·다음 게이트·속도·고도·모드), 카메라 설정(위로 든 각·시야각), 랩 기록.
 import { FPV, type FpvLaps } from "../sim/protocol";
+import type { ScreenRect } from "./fpvScreen";
 
 const sec = (v: number) => (v < 0 ? "--.-" : v.toFixed(1));
 
@@ -11,6 +12,7 @@ export function FpvOsd({
   acro,
   thrust,
   assist,
+  frame,
 }: {
   fp: number[];
   speed: number;
@@ -20,6 +22,8 @@ export function FpvOsd({
   thrust?: { pct: number; hoverPct: number };
   /** 키보드 보조 중(손을 떼면 높이 유지 — 실제 FPV에는 없음) */
   assist?: boolean;
+  /** 조종기·고글 크기 화면(픽셀). 있으면 OSD를 그 안에만 그린다 */
+  frame?: ScreenRect | null;
 }) {
   const gates = fp[FPV.gates];
   const next = fp[FPV.next];
@@ -28,7 +32,11 @@ export function FpvOsd({
   const started = fp[FPV.lapTime] >= 0;
   const finished = fp[FPV.finished] > 0.5;
   return (
-    <div className="fpv-osd" aria-label="FPV 화면 정보">
+    <div
+      className={frame ? "fpv-osd framed" : "fpv-osd"}
+      style={frame ? { left: frame.left, top: frame.top, width: frame.width, height: frame.height } : undefined}
+      aria-label="FPV 화면 정보"
+    >
       <div className="osd-top">
         <span>{finished ? "🏁 완주" : started ? `랩 ${Math.min(laps + 1, target)}/${target}` : "출발 전"}</span>
         <span className="osd-time">{sec(fp[FPV.lapTime])}s</span>
@@ -57,6 +65,57 @@ export function FpvOsd({
         )}
         <span>{(speed * 3.6).toFixed(0)} km/h</span>
         <span>{alt.toFixed(1)} m</span>
+      </div>
+    </div>
+  );
+}
+
+/** 수색·정찰 기체의 조종기 화면 OSD: 비행 모드·위성·배터리·높이·홈 거리·속도·기수 */
+export function CamOsd({
+  frame,
+  gpsMode,
+  sats,
+  signal,
+  battery,
+  reserve,
+  alt,
+  speed,
+  heading,
+  homeDist,
+}: {
+  frame: ScreenRect;
+  gpsMode: boolean;
+  sats: number;
+  signal: boolean;
+  battery: number;
+  reserve: number;
+  alt: number;
+  speed: number;
+  heading: number;
+  homeDist: number;
+}) {
+  const low = battery < reserve;
+  return (
+    <div
+      className="fpv-osd framed cam"
+      style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }}
+      aria-label="조종기 화면 정보"
+    >
+      <div className="osd-corner tl">
+        <span className={gpsMode ? "" : "osd-warn"}>{gpsMode ? "GPS" : "ATTI"}</span>
+        <span className={signal && sats >= 6 ? "" : "osd-warn"}>🛰 {signal ? sats : 0}</span>
+      </div>
+      <div className="osd-corner tr">
+        <span className={low ? "osd-warn" : ""}>🔋 {Math.max(0, Math.round(battery))}%</span>
+      </div>
+      <div className="osd-cross" aria-hidden="true">
+        +
+      </div>
+      <div className="osd-bottom">
+        <span>H {alt.toFixed(1)}m</span>
+        <span>D {Number.isFinite(homeDist) ? `${Math.round(homeDist)}m` : "—"}</span>
+        <span>{(speed * 3.6).toFixed(0)} km/h</span>
+        <span>{String(heading).padStart(3, "0")}°</span>
       </div>
     </div>
   );

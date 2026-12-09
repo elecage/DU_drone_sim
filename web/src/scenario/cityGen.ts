@@ -390,7 +390,8 @@ export function generateCity(
       }
     // 이면도로 가장자리 주차(1차로 도로만)
     if (s.lanes === 1)
-      for (let t = -len / 2 + 6; t < len / 2 - 6; t += 5.5) {
+      // 교차로에서 10m 넘게 떨어져야 돌아 나오는 차와 닿지 않는다
+      for (let t = -len / 2 + 10; t < len / 2 - 10; t += 5.5) {
         if (r.f() > 0.35) continue;
         const edge = (s.dir === "ns" ? w : d) / 2 - 1.0;
         const x = s.dir === "ns" ? cx + edge : cx + t;
