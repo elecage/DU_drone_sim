@@ -1366,6 +1366,18 @@ export function generateCity(
     if (!covering.length || closed) vehicles.splice(i, 1);
   }
 
+  // 차도·교차로 안에 서 있는 사람(폭발물 의심 물건 둘레 군중 등): 다니는 차가 멈추거나 비켜 가게 장애물로.
+  // 걷는 사람·담 위 사람은 빼고(보도를 걷거나 높이 있다)
+  const carriageway = [...streets.map((st) => st.rect), ...junctions];
+  for (const q of persons)
+    if (
+      !q.road &&
+      !q.walkTo &&
+      !q.z &&
+      carriageway.some(([cx, cy, w, d]) => Math.abs(q.x - cx) <= w / 2 + 0.5 && Math.abs(q.y - cy) <= d / 2 + 0.5)
+    )
+      q.road = true;
+
   // 배경 보행자가 건물 안에 서거나 건물 안으로 걸어가지 않게
   for (let i = persons.length - 1; i >= 0; i--) {
     const q = persons[i];
