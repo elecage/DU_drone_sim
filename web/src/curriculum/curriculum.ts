@@ -899,6 +899,19 @@ export function speechSymbols(t: string): string {
  * 화면 글을 읽기 좋게 고친다. 윈도우 한국어 음성은 "1번"을 "하나번"으로 읽으므로 "일번"처럼 한자어 수로 바꾼다
  * ("첫 번째"의 "번째"는 그대로).
  */
+/**
+ * 글말 끝("뿌린다.", "않는다.")을 말로 읽을 높임말("뿌립니다.", "않습니다.")로: 회차 소개를 소리 내어 읽을 때.
+ * 받침 ㄴ + "다"는 받침을 ㅂ으로 바꿔 "니다", 받침 있는 줄기 + "는다"는 "습니다"
+ */
+export function politeKo(t: string): string {
+  const H0 = 0xac00;
+  const fin = (ch: string) => (ch.charCodeAt(0) - H0) % 28;
+  const setFin = (ch: string, f: number) => String.fromCharCode(ch.charCodeAt(0) - fin(ch) + f);
+  return t
+    .replace(/([가-힣])는다(?=[.!?]|$)/g, (m, c: string) => (fin(c) ? `${c}습니다` : m))
+    .replace(/([가-힣])다(?=[.!?]|$)/g, (m, c: string) => (fin(c) === 4 ? `${setFin(c, 17)}니다` : m));
+}
+
 const NATIVE_COUNT = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
 export function speechText(t: string): string {
   const s = speechSymbols(t)

@@ -194,6 +194,7 @@ import {
   voiceSupported,
   sprayGoalOf,
   objParticle,
+  politeKo,
   HELI_YIELD_S,
   type CheckItem,
   type Week,
@@ -3240,9 +3241,12 @@ export default function App() {
     // 수색 데모는 지금 실종자 자리로 보고한다: 안내를 듣는 동안 수색 기록을 새로 받아 둔다
     if (searchModeRef.current) simRef.current?.searchGrid();
     const start = () => {
-      speak(`${w.week}회차 데모를 시작합니다. ${w.summary} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`, {
-        mode: "interrupt",
-      });
+      speak(
+        `${w.week}회차 데모를 시작합니다. ${politeKo(w.summary)} ${windBriefing(w.setup.wind, w.setup.gps) ?? ""}`,
+        {
+          mode: "interrupt",
+        },
+      );
       startAfterBriefing(async () => {
         // 지형이 있는 연습장(산림·다랑이)은 지형을 받은 뒤에 경로를 만든다(높이가 지형을 따름)
         for (let k = 0; k < 30 && sprayModeRef.current && site().terrain && !searchTerrainRef.current; k++)
