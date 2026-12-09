@@ -525,6 +525,8 @@ export function buildBridge(
       // 행어: 위 끝 행어 밴드(소켓)와 아래 끝 정착 소켓. 주케이블에는 행어 자리마다 케이블 밴드
       sleeve(a, dir, 0.06, r + 0.08, 0.5, 2);
       sleeve(a, dir, 0.97, r + 0.06, 0.6);
+      // 긴 행어: 높이 17.8m에 진동을 줄이는 댐퍼 클램프(maps 생성기와 같은 높이)
+      if (z0 > 19 && z1 < 17.8) sleeve(a, dir, (z0 - 17.8) / (z0 - z1), r + 0.08, 0.35, 2);
       const mc = mainCables.find(
         (m) => Math.abs(m[1] - y0) < 0.5 && Math.min(m[0], m[3]) <= x0 && x0 <= Math.max(m[0], m[3]),
       );

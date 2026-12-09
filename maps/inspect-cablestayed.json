@@ -727,7 +727,7 @@
           16
         ],
         "heading": 0,
-        "pitch": -10,
+        "pitch": 10,
         "speed": 1.8
       },
       {
@@ -755,7 +755,7 @@
           16
         ],
         "heading": 0,
-        "pitch": -10,
+        "pitch": 10,
         "speed": 1.8
       },
       {
