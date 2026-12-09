@@ -39,7 +39,8 @@ export function GimbalFrame({
     >
       <div className="gimbal-cross" aria-hidden />
       <div className="gimbal-label">
-        짐벌 카메라 · {pitch < 0 ? `${-pitch}° 위` : pitch === 0 ? "수평" : `${pitch}° 아래`} · 줌 {zoom}×{thermal ? " · 열화상" : ""}
+        짐벌 카메라 · {pitch < 0 ? `${-pitch}° 위` : pitch === 0 ? "수평" : `${pitch}° 아래`} · 줌 {zoom}×
+        {thermal ? " · 열화상" : ""}
       </div>
       <HideBtn label="짐벌 카메라" onClick={() => onHidden(true)} />
     </div>

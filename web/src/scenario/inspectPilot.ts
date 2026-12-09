@@ -75,7 +75,8 @@ export class InspectPilot {
     if (o.only === "under") {
       this.legs = this.legs.filter((l) => l.pitch <= -45);
       // 출발점에서 바닥판 아래로 들어가는 길(교대를 돌아서)
-      if (this.legs[0] && scan?.under_entry) this.legs[0] = { ...this.legs[0], via: [...scan.under_entry, ...this.legs[0].via] };
+      if (this.legs[0] && scan?.under_entry)
+        this.legs[0] = { ...this.legs[0], via: [...scan.under_entry, ...this.legs[0].via] };
     }
     this.exit = scan?.exit ?? [];
   }
