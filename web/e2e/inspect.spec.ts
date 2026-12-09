@@ -458,7 +458,8 @@ test("음성은 '1번'을 '일번'으로 읽는다(윈도우 음성이 '한번'�
 
 test("모의 평가: 착륙해 시동을 끄면 비행 후 점검이 이어지고, 마치면 채점에 남는다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  // 비행 전·후 점검을 모두 누르고 이륙·착륙까지 한다(CI의 소프트웨어 렌더링에서는 3분을 넘기기도 함)
+  test.setTimeout(360_000);
   await open(page);
   await page.getByRole("button", { name: "📝 모의 평가" }).click();
   await page.getByRole("dialog", { name: "모의 평가 시작" }).getByRole("button", { name: "시작" }).click();
