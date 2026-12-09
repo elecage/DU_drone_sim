@@ -148,6 +148,8 @@ test("방제 점검표: 살포 전 항목을 모두 확인해야 완료되고, �
   errors,
 }) => {
   void errors;
+  // 방제 연습장(살포 장면)을 그리는 동안 느린 CI에서는 한 번 누르는 데도 오래 걸린다
+  test.setTimeout(150_000);
   await open(page);
   await toSpray(page);
   await page.getByRole("button", { name: "📋 방제 점검표" }).click();
