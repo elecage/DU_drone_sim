@@ -61,7 +61,8 @@ import { loadSprayCheck, resetSprayCheckDone, SprayChecklist, type SprayCheckSta
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
-import { FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
+import { CamOsd, FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
+import { ASPECT_LABEL, FPV_GAP, fpvScreenRect, type FpvAspect, type ScreenRect } from "./ui/fpvScreen";
 import { BUILTIN_COURSES, findCourse, loadSelectedCourse, saveSelectedCourse } from "./fpv/courses";
 import { FpvCourses } from "./ui/FpvCourses";
 import { FpvEditor } from "./ui/FpvEditor";
@@ -723,6 +724,17 @@ export default function App() {
   /** 짐벌 보조 화면: 숨김, 미니맵이 차지한 자리(겹치면 보조 화면이 피함), 창 크기 */
   const [gimbalHidden, setGimbalHidden] = useState(false);
   const [miniRect, setMiniRect] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
+  // FPV 시점: 실제 FPV처럼 고글·7인치 조종기 화면 크기(16:9) 창에만 영상과 OSD를 그리고, 다른 창은 그 밖에 둔다
+  const [fpvScreen, setFpvScreen] = useState<ScreenRect | null>(null);
+  const [fpvAspect, setFpvAspectState] = useState<FpvAspect>(() =>
+    localStorage.getItem("du-drone-sim.fpvAspect") === "4:3" ? "4:3" : "16:9",
+  );
+  const toggleFpvAspect = () =>
+    setFpvAspectState((a) => {
+      const n = a === "16:9" ? "4:3" : "16:9";
+      localStorage.setItem("du-drone-sim.fpvAspect", n);
+      return n;
+    });
   const [winSize, setWinSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
     const on = () => setWinSize({ w: window.innerWidth, h: window.innerHeight });
@@ -730,11 +742,20 @@ export default function App() {
     return () => window.removeEventListener("resize", on);
   }, []);
   // 3D 화면은 창 전체를 채운다
-  const pip = useMemo(
-    (): PipRect =>
-      pipAvoiding([0.69, 0.1, 0.3, 0.32], miniRect, { left: 0, top: 0, width: winSize.w, height: winSize.h }),
-    [miniRect, winSize],
-  );
+  const pip = useMemo((): PipRect => {
+    const W = winSize.w;
+    const H = winSize.h;
+    // FPV 조종기 화면이 가운데 있으면 짐벌 화면은 오른쪽 칸(미니맵 아래)으로
+    if (fpvScreen && W > 0 && H > 0) {
+      const side = W - (fpvScreen.left + fpvScreen.width) - 2 * FPV_GAP;
+      const pw = Math.max(160, Math.min(0.3 * W, side));
+      const top = miniRect ? miniRect.bottom + 8 : 0.1 * H;
+      const bottom = H * 0.9;
+      const ph = Math.max(100, Math.min(pw * 0.62, bottom - top));
+      return [(W - FPV_GAP - pw) / W, 1 - (top + ph) / H, pw / W, ph / H];
+    }
+    return pipAvoiding([0.69, 0.1, 0.3, 0.32], miniRect, { left: 0, top: 0, width: W, height: H });
+  }, [miniRect, winSize, fpvScreen]);
   useEffect(() => {
     sceneRef.current?.setGimbalViewport(...pip);
   }, [pip]);
@@ -1948,6 +1969,28 @@ export default function App() {
     return () => clearInterval(id);
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
+  // FPV 시점(수색·정찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
+  const framedFpv = view === "fpv" && (fpvMode || searchMode || reconMode) && !rp && spotPoi === null;
+  useEffect(() => {
+    if (!framedFpv) {
+      setFpvScreen(null);
+      return;
+    }
+    let last = "";
+    const calc = () => {
+      const r = fpvScreenRect(winSize.w, winSize.h, fpvAspect);
+      const key = `${r.left},${r.top},${r.width},${r.height}`;
+      if (key === last) return;
+      last = key;
+      setFpvScreen(r);
+    };
+    calc();
+    const id = setInterval(calc, 1000);
+    return () => clearInterval(id);
+  }, [framedFpv, winSize, fpvAspect]);
+  useEffect(() => {
+    sceneRef.current?.setFpvScreen(fpvScreen, winSize.w, winSize.h);
+  }, [fpvScreen, winSize]);
   useEffect(() => {
     if (!reconMode || rp) return;
     const reserve = reconMapRef.current.reserve_pct;
@@ -5332,8 +5375,24 @@ export default function App() {
   ) : null;
 
   return (
-    <div className="app">
+    <div
+      className={fpvScreen ? "app fpv-framed" : "app"}
+      style={fpvScreen ? ({ "--fpv-side": `${fpvScreen.left - 2 * FPV_GAP}px` } as React.CSSProperties) : undefined}
+    >
       <canvas ref={canvasRef} className="view" />
+      {fpvScreen && (
+        <div
+          className="fpv-bezel"
+          style={{ left: fpvScreen.left, top: fpvScreen.top, width: fpvScreen.width, height: fpvScreen.height }}
+        >
+          <button
+            onClick={toggleFpvAspect}
+            title="화면 비율 바꾸기: 16:9(7인치 조종기·디지털 고글) ↔ 4:3(Fatshark 같은 아날로그 고글)"
+          >
+            📺 {ASPECT_LABEL[fpvAspect]} ⇄
+          </button>
+        </div>
+      )}
       <div className="panel top">
         <strong>동서울대학교 드론 시뮬레이터</strong>
         <button
@@ -6225,6 +6284,21 @@ export default function App() {
           acro={acro}
           thrust={kbAssistRef.current && !acro && !demo ? undefined : fpvThrust(hud.sticks.throttle)}
           assist={kbAssistRef.current && !acro && !demo}
+          frame={fpvScreen}
+        />
+      )}
+      {fpvScreen && (searchMode || reconMode) && hud && (
+        <CamOsd
+          frame={fpvScreen}
+          gpsMode={hud.gps.active}
+          sats={hud.gps.sats}
+          signal={hud.gps.signal}
+          battery={searchMode ? searchBattery : reconBattery}
+          reserve={searchMode ? searchReserve : reconMapRef.current.reserve_pct}
+          alt={hud.alt}
+          speed={hud.speed}
+          heading={hud.heading}
+          homeDist={Math.hypot(hud.gps.homeX - hud.x, hud.gps.homeY - hud.y)}
         />
       )}
       {(searchMode || reconMode || inspectMode) && !rp && (

@@ -58,6 +58,8 @@ const SPLIT_PORTS = [
   new Viewport(0.5, 0, 0.5, 0.5),
 ];
 const FULL = new Viewport(0, 0, 1, 1);
+/** FPV 조종기 화면 바깥 바탕 */
+const FRAME_BG = new Color4(0.055, 0.063, 0.071, 1);
 
 /** 조종자·감독관 키(m). 눈높이는 정수리보다 약 11cm 아래 */
 const PERSON_HEIGHT = 1.75;
@@ -618,7 +620,8 @@ export class SimScene {
       ? new Color3(0.05, 0.06, 0.09)
       : new Color3(0.72 - 0.1 * e.rain, 0.75 - 0.1 * e.rain, 0.78 - 0.08 * e.rain);
     const clear = e.fog > 0 || e.rain > 0 ? fogC : n ? new Color3(0.02, 0.03, 0.07) : new Color3(0.62, 0.78, 0.93);
-    this.scene.clearColor = new Color4(clear.r, clear.g, clear.b, 1);
+    this.envClear = new Color4(clear.r, clear.g, clear.b, 1);
+    this.scene.clearColor = this.fpvFramed ? FRAME_BG : this.envClear;
     this.sky.intensity = n ? 0.1 : 0.7 - 0.25 * Math.max(e.fog, e.rain);
     this.sky.diffuse = n ? new Color3(0.55, 0.62, 0.9) : new Color3(1, 1, 1);
     this.sun.intensity = n ? 0.06 : 0.75 - 0.5 * Math.max(e.fog, e.rain);
@@ -843,6 +846,20 @@ export class SimScene {
     // FPV에서는 자기 기체가 화면을 가리지 않도록 숨긴다
     this.drone?.root.setEnabled(this.split || v !== "fpv");
   }
+
+  /** FPV 화면을 조종기·고글 크기 창(화면 픽셀 rect)에만 그린다. null이면 전체 화면 */
+  setFpvScreen(rect: { left: number; top: number; width: number; height: number } | null, w: number, h: number) {
+    const cam = this.cameras.fpv;
+    this.fpvFramed = !!rect && w > 0 && h > 0;
+    cam.viewport =
+      rect && this.fpvFramed
+        ? new Viewport(rect.left / w, 1 - (rect.top + rect.height) / h, rect.width / w, rect.height / h)
+        : FULL;
+    // 창 밖(조종기 화면 바깥)은 하늘색 대신 어두운 바탕으로 비운다
+    this.scene.clearColor = this.fpvFramed ? FRAME_BG : this.envClear;
+  }
+  private fpvFramed = false;
+  private envClear = new Color4(0.62, 0.78, 0.93, 1);
 
   /** 4분할 화면(리플레이 분석용) */
   setSplit(on: boolean) {
