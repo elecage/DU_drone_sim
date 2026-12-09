@@ -3,7 +3,7 @@
 // 부딪힘·가림 판정은 sim-core가 structures 상자로만 하므로, 부속은 상자 밖으로 크게 나오지 않게 둔다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import { Vector4 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -99,6 +99,9 @@ function concreteTex(scene: Scene, name: string, base: string, opts: { stain?: b
     g.fillRect(0, W * 0.55, W, W * 0.45);
   }
   tex.update();
+  // 면 크기에 맞춰 되풀이(기본은 가장자리 고정이라 늘어나 줄무늬가 된다)
+  tex.wrapU = DynamicTexture.WRAP_ADDRESSMODE;
+  tex.wrapV = DynamicTexture.WRAP_ADDRESSMODE;
   return tex;
 }
 
@@ -125,6 +128,9 @@ function roadTex(scene: Scene, roadW: number) {
   g.fillRect(0, 0.45 * px, W, 0.15 * px);
   g.fillRect(0, H - 0.6 * px, W, 0.15 * px);
   tex.update();
+  // 면 크기에 맞춰 되풀이(기본은 가장자리 고정이라 늘어나 줄무늬가 된다)
+  tex.wrapU = DynamicTexture.WRAP_ADDRESSMODE;
+  tex.wrapV = DynamicTexture.WRAP_ADDRESSMODE;
   return tex;
 }
 
@@ -153,6 +159,9 @@ function blockTex(scene: Scene) {
     }
   }
   tex.update();
+  // 면 크기에 맞춰 되풀이(기본은 가장자리 고정이라 늘어나 줄무늬가 된다)
+  tex.wrapU = DynamicTexture.WRAP_ADDRESSMODE;
+  tex.wrapV = DynamicTexture.WRAP_ADDRESSMODE;
   return tex;
 }
 
@@ -173,6 +182,9 @@ function ripTex(scene: Scene) {
     g.fill();
   }
   tex.update();
+  // 면 크기에 맞춰 되풀이(기본은 가장자리 고정이라 늘어나 줄무늬가 된다)
+  tex.wrapU = DynamicTexture.WRAP_ADDRESSMODE;
+  tex.wrapV = DynamicTexture.WRAP_ADDRESSMODE;
   return tex;
 }
 
@@ -230,8 +242,19 @@ export function buildBridge(
   structures: Box[],
   parts: string[],
   shadows: ShadowGenerator | null,
+  cables: [number, number, number, number, number, number, number][] = [],
+  river: [number, number] = [0, 64],
 ) {
   const concrete = mat(scene, "brConcrete", concreteTex(scene, "brConcreteTex", "#bdb9b0"));
+  // 강상자 보강거더(현수교): 연회색 도장, 케이블: 짙은 회색 강선
+  const steelBox = mat(
+    scene,
+    "brSteelBox",
+    concreteTex(scene, "brSteelBoxTex", "#a9b6bf", { joints: true }),
+    undefined,
+    0.25,
+  );
+  const cableMat = mat(scene, "brCable", null, new Color3(0.32, 0.34, 0.37), 0.4);
   const girderMat = mat(scene, "brGirder", concreteTex(scene, "brGirderTex", "#c3c0b8", { joints: false }));
   const pierMat = mat(scene, "brPier", concreteTex(scene, "brPierTex", "#b3afa6", { stain: true }));
   const parapetMat = mat(scene, "brParapet", concreteTex(scene, "brParapetTex", "#cfccc4", { joints: false }));
@@ -263,6 +286,14 @@ export function buildBridge(
     const role = parts[i] ?? "deck";
     const [x, y, w, d, z0, z1] = b;
     switch (role) {
+      case "deck_steel":
+        deck = b;
+        batch.add(steelBox, box(scene, b, 8));
+        break;
+      case "pylon":
+      case "anchorage":
+        batch.add(concrete, box(scene, b, 6));
+        break;
       case "deck":
         deck = b;
         batch.add(concrete, box(scene, b, 6));
@@ -452,6 +483,22 @@ export function buildBridge(
       }
   }
 
+  // 케이블(주케이블·행어·사장 케이블): 두 끝을 잇는 원기둥
+  const up = new Vector3(0, 1, 0);
+  for (const [x0, y0, z0, x1, y1, z1, r] of cables) {
+    const a = enu(x0, y0, z0);
+    const b = enu(x1, y1, z1);
+    const dir = b.subtract(a);
+    const len = dir.length();
+    if (len < 1e-3) continue;
+    const c = CreateCylinder("cable", { diameter: 2 * r, height: len, tessellation: r > 0.2 ? 12 : 6 }, scene);
+    c.position = a.add(b).scale(0.5);
+    const q = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(up, dir.scale(1 / len), q);
+    c.rotationQuaternion = q;
+    batch.add(cableMat, c);
+  }
+
   batch.flush(root, shadows, new Set([lampMat as StandardMaterial]));
 
   // 호안(하천 가장자리 사석)과 둔치
@@ -460,7 +507,7 @@ export function buildBridge(
   (rip.diffuseTexture as DynamicTexture).vScale = 60;
   for (const s of [-1, 1]) {
     const g = CreateGround("bridgeRiprap", { width: 4, height: 400 }, scene);
-    g.position = enu(s * 34, 40, 0.03);
+    g.position = enu(river[0] + s * (river[1] / 2 + 2), 40, 0.03);
     g.material = rip;
     g.parent = root;
     g.receiveShadows = true;

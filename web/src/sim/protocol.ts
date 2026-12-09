@@ -466,6 +466,9 @@ export interface InspectStats {
   found_n: number;
   total: number;
   false_reports: number;
+  /** 오보 가운데 밀리는 중(0.5m/s 넘게)·GPS 없이(자세모드) 한 것 */
+  false_moving?: number;
+  false_no_gps?: number;
   correct_n: number;
   questions_n: number;
   frontal_n: number;

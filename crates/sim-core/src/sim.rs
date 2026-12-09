@@ -51,6 +51,8 @@ pub struct Sim {
     pub inspect: Option<crate::inspect::InspectRun>,
     /// 공중에 뜬 상자 장애물(교량 바닥판·거더 [x, y, 가로, 세로, 아래 z, 위 z]): 로터가 닿으면 추락, 그 아래는 GPS 음영
     pub slabs: Vec<[f64; 6]>,
+    /// 케이블 장애물(현수교·사장교) [x0, y0, z0, x1, y1, z1, 반지름]: 로터가 닿으면 추락
+    pub cables: Vec<[f64; 7]>,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -90,6 +92,7 @@ impl Sim {
             recon: None,
             inspect: None,
             slabs: Vec::new(),
+            cables: Vec::new(),
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -301,8 +304,11 @@ impl Sim {
                 self.damage.hit_building(&mut self.state, t_now);
             }
         }
-        // 공중에 뜬 구조물(교량 바닥판·거더): 로터가 닿으면 추락
-        if !self.slabs.is_empty() && !self.state.crashed && !self.state.on_ground {
+        // 공중에 뜬 구조물(교량 바닥판·거더)·케이블: 로터가 닿으면 추락
+        if (!self.slabs.is_empty() || !self.cables.is_empty())
+            && !self.state.crashed
+            && !self.state.on_ground
+        {
             let reach = self
                 .layout
                 .iter()
@@ -314,6 +320,10 @@ impl Sim {
                 .slabs
                 .iter()
                 .any(|b| crate::inspect::slab_distance(p, b) < reach)
+                || self
+                    .cables
+                    .iter()
+                    .any(|c| crate::inspect::cable_distance(p, c) < reach)
             {
                 self.damage.hit_building(&mut self.state, t_now);
             }

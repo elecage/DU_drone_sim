@@ -71,10 +71,17 @@ import searchCoast from "../../maps/search-coast.json";
 import searchTidal from "../../maps/search-tidal.json";
 import searchRiver from "../../maps/search-river.json";
 import searchValley from "../../maps/search-valley.json";
-import inspectBridge from "../../maps/inspect-bridge.json";
-import inspectTower from "../../maps/inspect-tower.json";
+import {
+  INSPECT_SITES,
+  INSPECT_SITE_NAME,
+  INSPECT_SITE_IDS,
+  INSPECT_SITE_ABOUT,
+  isInspectSite,
+  inspectNearest,
+  type InspectSiteId,
+} from "./scenario/inspectSites";
 import type { InspectMap } from "./scene/inspectfield";
-import { InspectBar, InspectCard, InspectResult } from "./ui/Inspect";
+import { InspectBar, InspectCard, InspectResult, InspectSites, inspectWhere } from "./ui/Inspect";
 import type { InspectStats } from "./sim/protocol";
 import searchReservoir from "../../maps/search-reservoir.json";
 import type { SearchMap } from "./scene/searchfield";
@@ -333,20 +340,9 @@ const SEARCH_MAPS = [
 ] as unknown as SearchMap[];
 const SEARCH_MAP_KEY = "du-drone-sim.search.map";
 // 시설물 점검 현장: 교량·고층건물
-type InspectSiteId = "bridge" | "tower";
-const INSPECT_SITES = { bridge: inspectBridge, tower: inspectTower } as unknown as Record<InspectSiteId, InspectMap>;
-const INSPECT_SITE_NAME: Record<InspectSiteId, string> = { bridge: "교량", tower: "고층건물" };
 const INSPECT_SITE_KEY = "du-drone-sim.inspect.site";
 /** 가장 가까운 구조물(상자 [x, y, 가로, 세로, 아래 z, 위 z])까지 거리(m) — sim-core inspect.rs slab_distance와 같게 */
-const nearStructure = (m: InspectMap, x: number, y: number, z: number) =>
-  Math.min(
-    ...m.structures.map(([cx, cy, w, d, z0, z1]) => {
-      const dx = Math.max(0, Math.abs(x - cx) - w / 2);
-      const dy = Math.max(0, Math.abs(y - cy) - d / 2);
-      const dz = Math.max(0, z0 - z, z - z1);
-      return Math.hypot(dx, dy, dz);
-    }),
-  );
+const nearStructure = (m: InspectMap, x: number, y: number, z: number) => inspectNearest(m, x, y, z);
 /** 무작위 지형 켬/끔("0"이면 끔) */
 const SEARCH_RANDOM_KEY = "du-drone-sim.search.random";
 const searchMapById = (id: string | null | undefined) => SEARCH_MAPS.find((m) => m.id === id);
@@ -635,10 +631,12 @@ export default function App() {
   const inspectMode = scenario === "inspect";
   setBuildingWord(inspectMode ? "구조물" : "건물");
   const inspectModeRef = useRef(false);
-  const [inspectSite, setInspectSite] = useState<InspectSiteId>(() =>
-    localStorage.getItem(INSPECT_SITE_KEY) === "bridge" ? "bridge" : "tower",
-  );
+  const [inspectSite, setInspectSite] = useState<InspectSiteId>(() => {
+    const v = localStorage.getItem(INSPECT_SITE_KEY);
+    return isInspectSite(v) ? v : "tower";
+  });
   const inspectSiteRef = useRef(inspectSite);
+  const [inspectSitesOpen, setInspectSitesOpen] = useState(false);
   inspectSiteRef.current = inspectSite;
   const inspectSeedRef = useRef(0);
   const [inspectStats, setInspectStats] = useState<InspectStats | null>(null);
@@ -1146,8 +1144,20 @@ export default function App() {
         speak("결함 발견. 보고 카드에 답하세요.", { mode: "interrupt" });
         setInspectCard(r);
       } else if (r === -1) {
-        toastRef.current("조준점 근처에 결함이 없습니다(오보)", "warn");
-        speak("그곳에는 결함이 없습니다. 오보입니다.", { mode: "interrupt" });
+        // 오보의 까닭: 밀리는 중이었거나 GPS 음영(자세모드)에서 조준이 흔들렸는지
+        const L = sim.latest;
+        const v = L ? Math.hypot(L[STATE.vx], L[STATE.vy]) : 0;
+        const noGps = L ? L[STATE.gpsActive] < 0.5 : false;
+        const why =
+          v > 0.5
+            ? ` — 기체가 밀리는 중이었습니다(초속 ${v.toFixed(1)}m${noGps ? ", GPS 없음" : ""}). 멈춘 뒤 조준선이 결함 위에 머물 때 보고하세요`
+            : noGps
+              ? " — GPS 음영(자세모드)에서는 조준이 흔들립니다. 멈춘 것을 확인하고 보고하세요"
+              : "";
+        toastRef.current(`조준점 근처에 결함이 없습니다(오보)${why}`, "warn");
+        speak(v > 0.5 ? "오보입니다. 밀리는 중에는 보고하지 마세요." : "그곳에는 결함이 없습니다. 오보입니다.", {
+          mode: "interrupt",
+        });
       } else if (r === -3)
         toastRef.current("결함은 맞지만 너무 멀거나 비스듬해 알아볼 수 없습니다 — 더 가까이, 정면에서", "warn");
       else toastRef.current("짐벌 조준선이 구조물에 닿지 않습니다 — I/K로 짐벌을 맞추세요", "warn");
@@ -1836,6 +1846,7 @@ export default function App() {
         segs,
         stats: inspectStatsRef.current,
         speed: Math.hypot(simRef.current?.latest?.[STATE.vx] ?? 0, simRef.current?.latest?.[STATE.vy] ?? 0),
+        gps: (simRef.current?.latest?.[STATE.gpsActive] ?? 1) > 0.5,
         now,
       });
     }, 200);
@@ -2215,6 +2226,14 @@ export default function App() {
 
   // ── 임무 종료: 과정마다 종료 조건(scenario/mission.ts)이 되면 결과와 이유를 알린다(자유 연습만) ──
   const [mission, setMission] = useState<MissionEnd | null>(null);
+  // 점검: 출발점에 내려 시동을 끄면(임무 끝) 결과 보고서를 연다
+  const inspectEnded = inspectMode && !!mission && !rp;
+  useEffect(() => {
+    if (inspectEnded) {
+      simRef.current?.inspectStats();
+      setInspectResult(true);
+    }
+  }, [inspectEnded]);
   const missionRef = useRef<MissionEnd | null>(null);
   missionRef.current = mission;
   const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 });
@@ -2509,6 +2528,7 @@ export default function App() {
               frontal: inspectStats?.frontal_n ?? 0,
               tooCloseS: inspectStats?.too_close_s ?? 0,
               shadowS: inspectStats?.shadow_s ?? 0,
+              falseN: inspectStats?.false_reports ?? 0,
               near: hud ? nearStructure(INSPECT_SITES[inspectSite], hud.x, hud.y, hud.alt) : null,
             }
           : undefined,
@@ -4568,6 +4588,15 @@ export default function App() {
     const at = p.path?.length ? pathPos(p.path, p.speed ?? 0, Math.max(0, t - (p.t_start ?? 0))) : null;
     sceneRef.current?.showSpot([at?.x ?? p.pos[0], at?.y ?? p.pos[1], p.h ?? 1]);
   };
+  /** 점검 결과에서 결함 자리 보기: 결함 면 앞에서 바라보는 카메라(보는 동안 조종은 멈춤) */
+  const showInspectSpot = (k: number) => {
+    const d = inspectStatsRef.current?.defects[k];
+    if (!d) return;
+    setSpotPoi(k);
+    spotRef.current = true;
+    keyboardRef.current?.pause(true);
+    sceneRef.current?.showSpot(d.pos, d.normal);
+  };
   /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
   const loadReconMission = (seed: number, city = true) => {
     showReconSpot(null);
@@ -4706,6 +4735,7 @@ export default function App() {
   };
   /** 새 점검: 같은 현장에서 결함 자리·종류·균열 폭을 새로 */
   const newInspection = (siteId: InspectSiteId = inspectSiteRef.current) => {
+    showReconSpot(null); // 결함 자리 보기 중이면 끝낸다(결함 번호가 새로 정해진다)
     loadInspect(siteId, Math.floor(Math.random() * 1e6) + 1);
     resetMission();
     trailRef.current.length = 0;
@@ -5705,19 +5735,30 @@ export default function App() {
                   출발점으로 리셋
                 </button>
                 <button
+                  className={inspectSitesOpen ? "on" : ""}
                   onClick={() => {
                     if (demo) {
                       toastRef.current("데모 중에는 현장을 바꿀 수 없습니다", "warn");
                       return;
                     }
-                    newInspection(inspectSite === "tower" ? "bridge" : "tower");
+                    setInspectSitesOpen((v) => !v);
                   }}
-                  title="점검 현장 바꾸기: 고층건물 외벽 ↔ 교량(바닥판·거더·교각·교대)"
+                  title="점검 현장 고르기: 교량(거더교·현수교·사장교), 건물(아파트·사무용 빌딩·상가)"
                 >
-                  🏗 {INSPECT_SITE_NAME[inspectSite]}
+                  🏗 {INSPECT_SITE_NAME[inspectSite]} ▾
                 </button>
                 <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
                   🔄 새 점검
+                </button>
+                <button
+                  disabled={demo}
+                  onClick={() => {
+                    newInspection();
+                    startInspectPilot(`${INSPECT_SITE_NAME[inspectSiteRef.current]} 점검 데모`, { count: 6 });
+                  }}
+                  title="이 현장의 점검 계획대로 훑으며 카메라에 보이는 결함만 보고하는 데모(케이블·부재와 이격 거리 유지)"
+                >
+                  ▶ 점검 데모
                 </button>
                 <button
                   className="attn"
@@ -6463,10 +6504,29 @@ export default function App() {
           onClose={() => setInspectCard(null)}
         />
       )}
-      {inspectMode && inspectResult && inspectStats && !rp && (
+      {spotPoi !== null && inspectMode && inspectStats && (
+        <div className="panel spot-bar" role="status" aria-label="결함 자리 보기">
+          👁 결함 {spotPoi + 1} 자리: {inspectWhere(inspectStats.defects[spotPoi])}{" "}
+          <span className="muted small">(끌어서 돌리기·휠로 거리 · 보는 동안 기체 조종은 멈춤)</span>
+          <button
+            onClick={() => {
+              showReconSpot(null);
+              setInspectResult(true);
+            }}
+          >
+            결과로 돌아가기
+          </button>
+        </div>
+      )}
+      {inspectMode && inspectResult && inspectStats && !rp && spotPoi === null && (
         <InspectResult
           s={inspectStats}
-          reveal={!!mission}
+          reveal={!!mission || inspectStats.landed_home}
+          passed={mission ? mission.outcome === "done" : undefined}
+          onSpot={(k) => {
+            setInspectResult(false);
+            showInspectSpot(k);
+          }}
           onNew={() => newInspection()}
           onClose={() => setInspectResult(false)}
         />
@@ -6544,6 +6604,22 @@ export default function App() {
       )}
       {searchEnvOpen && searchMode && !rp && (
         <SearchEnvPanel env={searchEnv} onChange={(e) => applySearchEnv(e)} onClose={() => setSearchEnvOpen(false)} />
+      )}
+      {inspectSitesOpen && inspectMode && !rp && (
+        <InspectSites
+          sites={INSPECT_SITE_IDS.map((id) => ({
+            id,
+            name: INSPECT_SITE_NAME[id],
+            about: INSPECT_SITE_ABOUT[id],
+            bridge: INSPECT_SITES[id].kind === "bridge",
+          }))}
+          current={inspectSite}
+          onChoose={(id) => {
+            setInspectSitesOpen(false);
+            if (isInspectSite(id) && id !== inspectSite) newInspection(id);
+          }}
+          onClose={() => setInspectSitesOpen(false)}
+        />
       )}
       {searchMapsOpen && searchMode && !rp && (
         <SearchMaps
@@ -6659,7 +6735,9 @@ export default function App() {
                   ? () => showSearchResult(true)
                   : reconMode
                     ? () => setReconPanel("result")
-                    : undefined
+                    : inspectMode
+                      ? () => setInspectResult(true)
+                      : undefined
           }
           onRetry={() => {
             setMission(null);

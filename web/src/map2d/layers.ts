@@ -351,7 +351,10 @@ export function drawInspect(
   defects: { pos: [number, number, number]; found: boolean }[],
   showAll = false,
 ) {
-  if (m.kind === "bridge") drawPoly(ctx, v, rect(0, 40, 64, 400), { fill: "#36596a" });
+  if (m.kind === "bridge") {
+    const [rx, rw] = m.river ?? [0, 64];
+    drawPoly(ctx, v, rect(rx, 40, rw, 400), { fill: "#36596a" });
+  }
   // 바닥판 밑 부재(거더·가로보·코핑)와 방호벽은 위에서 보이지 않으니 그리지 않는다
   const hidden = new Set(["girder", "girder_flange", "crossbeam", "coping", "parapet", "backwall", "lamp"]);
   for (const [i, [x, y, w, d, z0]] of m.structures.entries()) {
@@ -361,6 +364,18 @@ export function drawInspect(
       stroke: "#2b2f33",
     });
   }
+  // 케이블(현수교 주케이블·행어, 사장교 케이블): 위에서 본 선
+  for (const [x0, y0, , x1, y1, , r] of m.cables ?? [])
+    drawPoly(
+      ctx,
+      v,
+      [
+        [x0, y0],
+        [x1, y1],
+      ],
+      { stroke: r > 0.2 ? "#2d3136" : "rgba(45,49,54,0.6)", width: r > 0.2 ? 2 : 1 },
+      false,
+    );
   for (const d of defects) {
     if (!d.found && !showAll) continue;
     drawMark(ctx, v, d.pos[0], d.pos[1], { r: 4.5, fill: d.found ? "#3ddc84" : "#f0a030", stroke: "#fff" });

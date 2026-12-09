@@ -382,6 +382,7 @@ impl WasmSim {
         self.sim.obstacles.clear();
         self.sim.boxes = map.ground_boxes();
         self.sim.slabs = map.slabs();
+        self.sim.cables = map.cables.clone();
         let cam = self.sim.inspect.as_ref().map(|r| r.camera);
         let mut run = sim_core::inspect::InspectRun::new(map, seed as u64);
         if let Some(c) = cam {
@@ -395,6 +396,7 @@ impl WasmSim {
         self.sim.inspect = None;
         self.sim.boxes.clear();
         self.sim.slabs.clear();
+        self.sim.cables.clear();
         self.sim.gps.shadow = false;
     }
 
@@ -413,7 +415,13 @@ impl WasmSim {
     pub fn inspect_report(&mut self) -> i32 {
         let pos = self.sim.state.position;
         let h = self.sim.state.heading_rad();
-        self.sim.inspect.as_mut().map_or(-4, |r| r.report(pos, h))
+        let v = self.sim.state.velocity;
+        let speed_h = v.x.hypot(v.y);
+        let gps = self.sim.effective_mode() == FlightMode::Gps;
+        self.sim
+            .inspect
+            .as_mut()
+            .map_or(-4, |r| r.report(pos, h, speed_h, gps))
     }
 
     /// 찾은 결함의 문항에 답한다. 받았으면 true

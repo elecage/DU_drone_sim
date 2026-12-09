@@ -119,6 +119,8 @@ export interface StepCheck {
   insp_frontal_min?: number;
   insp_close_max_s?: number;
   insp_shadow_min_s?: number;
+  /** 시설물 점검: 오보 횟수 이하 */
+  insp_false_max?: number;
   near_max?: number;
   pitch_max?: number;
   wp_min?: number;
@@ -223,6 +225,7 @@ export interface InspectLive {
   frontal: number;
   tooCloseS: number;
   shadowS: number;
+  falseN: number;
   /** 가장 가까운 구조물까지 거리(m), 모르면 null */
   near: number | null;
 }
@@ -278,7 +281,7 @@ export interface Week {
     /** 방제 심화: 자동 비행을 시작하고 이 시간(s)이 지나면 GPS가 끊긴다 */
     gps_loss_after_s?: number;
     /** 시설물 점검: 점검 현장(교량·고층건물) */
-    inspect_site?: "bridge" | "tower";
+    inspect_site?: import("../scenario/inspectSites").InspectSiteId;
     /** 수색: 이륙해 이 시간(s)을 날면 소방헬기가 비행 공역에 들어온다 → 즉시 착륙(피양) */
     heli_after_s?: number;
     /** 수색·정찰: 밤, 날씨 */
@@ -665,6 +668,11 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
     out.push({
       label: `교량 아래(GPS 음영) ${c.insp_shadow_min_s}초 (지금 ${Math.floor(ins?.shadowS ?? 0)}초)`,
       ok: (ins?.shadowS ?? 0) >= c.insp_shadow_min_s,
+    });
+  if (c.insp_false_max !== undefined)
+    out.push({
+      label: `오보 ${c.insp_false_max}번 이하 (지금 ${ins?.falseN ?? 0}번)`,
+      ok: (ins?.falseN ?? 0) <= c.insp_false_max,
     });
   if (c.insp_close_max_s !== undefined)
     out.push({
