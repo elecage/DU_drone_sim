@@ -844,7 +844,14 @@ export function speechSymbols(t: string): string {
   // 단위는 숫자 바로 뒤(띄어 쓴 "모드 2 L 스틱" 같은 글은 그대로)
   const unit = (re: string, word: string) => (x: string) => x.replace(new RegExp(`(\\d)${re}`, "g"), `$1${word}`);
   const steps: ((x: string) => string)[] = [
-    (x) => x.replace(/\s*[↔→←]\s*/g, ", "),
+    // 화살표 키 이름은 말로("↑ 키" → "위쪽 화살표 키"), 스틱 조작을 잇는 " + "는 "그리고"
+    (x) =>
+      x.replace(
+        /([↑↓←→])\s?키/g,
+        (_, a: string) => `${{ "↑": "위쪽", "↓": "아래쪽", "←": "왼쪽", "→": "오른쪽" }[a]} 화살표 키`,
+      ),
+    (x) => x.replace(/\s\+\s/g, ", 그리고 "),
+    (x) => x.replace(/\s*[↔→←↑↓]\s*/g, ", "),
     // 괄호 속 키 글자("(F)", "(P)")는 읽지 않는다, "=" "≈"는 말로
     (x) => x.replace(/\s*\(([A-Z0-9])\)/g, ""),
     // "A = B" → "A는 B"(받침이 있으면 "은")
@@ -1035,7 +1042,10 @@ export function speak(text: string, opts: { mode?: SpeakMode; force?: boolean; k
   if (mode === "interrupt") stopSpeaking();
   else if (mode === "next") {
     // 아직 말하지 못한 초 세기(많아야 둘)는 버리지 않는다: 정지비행이 끝나며 다음 구호가 와도 숫자가 빠지지 않게
-    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || p.count);
+    // 새 단계 안내(group "step")가 오면 밀린 초 세기는 마지막 숫자 하나만 남긴다(새 단계 뒤까지 숫자가 이어지지 않게)
+    const counts = pending.filter((p) => p.count);
+    const keepCounts = opts.group === "step" ? counts.slice(-1) : counts;
+    const keep = pending.filter((p) => (p.sticky && !(opts.group && p.group === opts.group)) || keepCounts.includes(p));
     pending.length = 0;
     pending.push(...keep);
   }

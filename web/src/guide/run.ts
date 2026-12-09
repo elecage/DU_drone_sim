@@ -185,7 +185,11 @@ export class GuideRun {
     // 단계 안내는 한 묶음: 학생이 먼저 다음 단계로 가면 지난 단계의 남은 설명은 버리고 지금 단계를 말한다
     if (detail === "calls")
       return s.call && !this.listenCalls ? [{ text: s.call, mode: "next", keep: true, group: "step" }] : [];
-    const intro = withIntro && s.first ? `다음은 ${maneuverIntro(s.maneuver, this.variant)} ` : "";
+    // 기동 소개: 이름만 먼저 짧게("다음은 비상조작."), 긴 설명은 할 일 뒤에(학생이 먼저 해내면 버려진다)
+    const full = withIntro && s.first ? maneuverIntro(s.maneuver, this.variant) : "";
+    const colon = full.indexOf(":");
+    const head = full ? `다음은 ${colon > 0 ? full.slice(0, colon) : full}.` : "";
+    const about = full && colon > 0 && detail === "full" ? full.slice(colon + 1).trim() : "";
     const how = t.how ? (/[.!?]$/.test(t.how) ? t.how : `${t.how}.`) : "";
     // 정지·상승·기수 돌리기처럼 바람에 밀리기 쉬운 단계에 들어가면 바람 버티는 법(25초에 한 번)
     const w =
@@ -194,8 +198,14 @@ export class GuideRun {
         : null;
     if (w) this.lastWindAt = now;
     const wind = w ? (detail === "full" && w.how ? `${w.text} ${w.how}.` : w.text) : "";
-    const text = detail === "full" ? `${intro}${t.what} ${how} ${wind} ${call}` : `${intro}${t.what} ${wind} ${call}`;
-    return [{ text: text.replace(/\s+/g, " ").trim(), mode: "next", keep: true, group: "step" }];
+    // 구호는 동작보다 먼저(시험관은 외친 뒤 움직이기를 본다), 할 일과 조작법, 그다음 기동 설명·바람
+    const main = detail === "full" ? `${head} ${call} ${t.what} ${how}` : `${head} ${call} ${t.what}`;
+    const tail = `${about} ${wind}`.trim();
+    const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+    return [
+      { text: norm(main), mode: "next", keep: true, group: "step" },
+      ...(tail ? [{ text: norm(tail), mode: "next" as const, keep: true, group: "step" }] : []),
+    ];
   }
 
   start(now: number): Say[] {
@@ -234,14 +244,14 @@ export class GuideRun {
       this.cleanStreak++;
       if (!this.reduced && this.cleanStreak >= CLEAN_TO_REDUCE) {
         this.reduced = true;
-        return [{ text: "잘하고 있습니다. 이제 조작법 설명은 줄이겠습니다.", mode: "next" }];
+        return [{ text: "잘하고 있습니다. 이제 조작법 설명은 줄이겠습니다.", mode: "next", keep: true }];
       }
       return [];
     }
     this.cleanStreak = 0;
     if (this.reduced && (this.stepCorrections >= 2 || this.stepFailedHold)) {
       this.reduced = false;
-      return [{ text: "조작법을 다시 자세히 알려 드리겠습니다.", mode: "next" }];
+      return [{ text: "조작법을 다시 자세히 알려 드리겠습니다.", mode: "next", keep: true }];
     }
     return [];
   }
@@ -343,8 +353,9 @@ export class GuideRun {
           r.holds++;
           if (!r.failedHold) r.holdsFirstTry++;
           r.failedHold = false;
-          this.lastView = this.view(s, d, status, held);
-          return [...say, ...this.advance(now)];
+          const out = this.advance(now);
+          this.viewNext(L);
+          return [...say, ...out];
         }
       } else if (this.holdStart >= 0) {
         // 범위를 벗어남: 처음부터 다시 센다
@@ -357,8 +368,9 @@ export class GuideRun {
         this.counted = 0;
       }
     } else if (reached(s, L, d, this.arcTurned) && now - this.enteredAt > 0.3) {
-      this.lastView = this.view(s, d, status, 0);
-      return [...say, ...this.advance(now)];
+      const out = this.advance(now);
+      this.viewNext(L);
+      return [...say, ...out];
     }
 
     // 교정 안내: 벗어난 상태가 잠깐 이어지고, 앞 안내와 간격이 있을 때만
@@ -394,6 +406,12 @@ export class GuideRun {
     }
     this.lastView = this.view(s, d, status, held);
     return say;
+  }
+
+  /** 단계를 넘긴 바로 그때 화면도 새 단계로(말과 화면이 어긋나지 않게) */
+  private viewNext(L: LiveState) {
+    const n = this.step;
+    if (n && !this.finished) this.lastView = this.view(n, deviation(n, L), "ok", 0);
   }
 
   private view(s: GuideStep, d: Deviation, status: Status, held: number): GuideView {

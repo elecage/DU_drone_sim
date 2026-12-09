@@ -27,7 +27,7 @@ import {
   type SprayGoal,
   type SpraySiteId,
 } from "./spray/site";
-import { SprayHud, SprayPanel, SprayResult, sprayWarnings } from "./ui/Spray";
+import { SprayHud, SprayPanel, SprayResult, overflyZoneAt, sprayWarnings } from "./ui/Spray";
 import { SprayAnalysis, type SprayGridData } from "./ui/SprayAnalysis";
 import { Minimap } from "./ui/Minimap";
 import { drawPoly, type GridInfo, type TrailPt } from "./map2d/map2d";
@@ -207,6 +207,8 @@ interface Hud {
   alt: number;
   heading: number;
   speed: number;
+  /** 수직 속도(m/s, 위 +) */
+  vz: number;
   onGround: boolean;
   armed: boolean;
   windX: number;
@@ -267,6 +269,7 @@ function hudFrom(s: Float64Array): Hud {
     alt: Math.max(0, s[STATE.skidAlt]),
     heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
     speed: Math.hypot(s[STATE.vx], s[STATE.vy]),
+    vz: s[STATE.vz],
     onGround: s[STATE.onGround] > 0.5,
     armed: s[STATE.armed] > 0.5,
     windX: s[STATE.windX],
@@ -1358,6 +1361,9 @@ export default function App() {
     // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
     let lastArmed: boolean | null = null;
     let lastMode = "";
+    // 모드 알림은 0.6초 넘게 이어질 때만(GPS로 바꾸는 순간 한두 프레임 자세모드로 보이는 것을 알리지 않게)
+    let seenMode = "";
+    let seenAt = 0;
     let throttleWhileOff = 0;
     let sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
     const obs = scene.scene.onBeforeRenderObservable.add(() => {
@@ -1516,10 +1522,16 @@ export default function App() {
                 ? "atti-demo"
                 : "gps-none"
             : "atti";
-          if (lastMode && mode !== lastMode) {
+          const nowMs = performance.now();
+          if (mode !== seenMode) {
+            seenMode = mode;
+            seenAt = nowMs;
+          }
+          const stable = nowMs - seenAt >= 600;
+          if (lastMode && stable && mode !== lastMode) {
             if (mode === "gps") toastRef.current("GPS 모드 — 스틱을 놓으면 그 자리에 멈춥니다", "ok");
             else if (mode === "atti-demo")
-              toastRef.current("데모: 정상접근 및 착륙은 자세모드(ATTI)로 합니다 — GPS에서 바꿈", "info");
+              toastRef.current("GPS를 골랐지만 아직 자세모드(ATTI)로 동작합니다 — 잠시 기다리세요", "info");
             else if (mode === "gps-none")
               toastRef.current(
                 s[STATE.gpsSignal] > 0.5
@@ -1529,7 +1541,7 @@ export default function App() {
               );
             else toastRef.current("자세모드(ATTI) — 스틱을 놓아도 바람에 밀립니다", "warn");
           }
-          lastMode = mode;
+          if (!lastMode || stable) lastMode = mode;
           // 시동이 꺼진 채 스로틀만 올리고 있으면 시동 방법을 알려 준다
           throttleWhileOff = !armed && onGround && sticks.throttle > 0.2 ? throttleWhileOff + dt : 0;
           if (throttleWhileOff > 0.8) {
@@ -1956,6 +1968,8 @@ export default function App() {
           {
             noSpray: inNoSpray(hud.x, hud.y),
             wireDist: hud.onGround ? undefined : wireDistAt(hud.x, hud.y, hud.alt + 0.5),
+            overZone: hud.onGround ? undefined : overflyZoneAt(hud.x, hud.y),
+            climb: hud.vz,
           },
         )[0]
       : undefined;
@@ -2891,6 +2905,8 @@ export default function App() {
     setRecorded(null);
     setSaveState({ busy: false });
     simRef.current?.rth(false);
+    // 시험은 GPS 모드로 시작한다(정상접근 및 착륙 전에 지상에서 자세모드로 바꾼다)
+    setGps(true);
     simRef.current?.reset(coursePoint("H"));
     sceneRef.current?.overlay?.clearTrails();
     // 시험관이 정하듯 코스 방향을 정한다(무작위 또는 지금 설정)
@@ -3040,6 +3056,8 @@ export default function App() {
       setRecorded(null);
       setLesson(null);
       setDemoTitle(`시험 코스 전체 · ${variantShort(variant)}`);
+      // 시험은 GPS 모드로 시작한다(정상접근 및 착륙만 자세모드로 바꿔 난다)
+      setGps(true);
       setShowChecklist(false);
       setInspect(null);
       // 실제 비행처럼 기체 점검부터 하고, 바람 안내를 다 듣고 나서 날기 시작한다(첫 구호가 안내에 묻히지 않게)
@@ -3047,7 +3065,7 @@ export default function App() {
       setBriefing(true);
       void runDemoInspection(gen).then(() => {
         if (gen !== briefingGen.current) return;
-        const brief = windBriefing(wind, gps);
+        const brief = windBriefing(wind, true);
         speak(`이번 데모는 ${variantSpeech(variant)} ${brief ?? ""}`, { mode: "interrupt" });
         startAfterBriefing(() => simRef.current?.demo(true));
       });
@@ -5334,9 +5352,9 @@ export default function App() {
         <>
           {sprayHeat && (
             <span className="muted">
-              색 = 이 밭 목표 {site().q.target_rate_lpha}L/ha 대비(
+              색 = 목표 살포량 {site().q.target_rate_lpha}L/ha 대비(
               <span style={{ color: "#3cc850" }}>초록 75~125%</span> ·{" "}
-              <span style={{ color: "#50c8e6" }}>하늘·파랑 적게</span> ·{" "}
+              <span style={{ color: "#50c8e6" }}>하늘·파랑 적게·미살포</span> ·{" "}
               <span style={{ color: "#f0c832" }}>노랑·빨강 많이</span>) ·{" "}
             </span>
           )}
@@ -6523,6 +6541,8 @@ export default function App() {
           tankL={sprayHud?.[SPRAY.tankL] ?? 10}
           swath={sprayPlanSwath}
           site={spraySiteOf(scenario)}
+          rateLpha={site().q.target_rate_lpha}
+          fieldM2={sprayStats?.field_area_m2 || undefined}
           passed={sprayQuiz.calc}
           onPassed={() => setSprayQuiz((q) => ({ ...q, calc: true }))}
           onClose={() => setSprayTool(null)}

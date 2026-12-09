@@ -15,6 +15,14 @@ export const flowFor = (rateLpha: number, speed: number, swath: number) => (rate
 /** 점이 다각형 안에 있는지(짝홀 규칙) */
 export const inside = insidePoly;
 
+/** 날면 안 되는 민감 시설(양봉장·집·물) 위인지: 그 이름(아니면 undefined) — sim-core NO_OVERFLY_KINDS와 같다 */
+export function overflyZoneAt(x: number, y: number): string | undefined {
+  const z = (site().map.zones ?? []).find(
+    (q) => ["apiary", "house", "water"].includes(q.kind) && insidePoly(q.polygon, x, y),
+  );
+  return z?.name;
+}
+
 export interface SprayWarn {
   key: string;
   /** 화면 문구 */
@@ -31,7 +39,7 @@ export function sprayWarnings(
   inField: boolean,
   pilotDist?: number,
   /** 다랑이 연습장: 살포 제외 구역(전선 아래) 위인지, 가장 가까운 전선까지 거리(m) */
-  extra: { noSpray?: boolean; wireDist?: number } = {},
+  extra: { noSpray?: boolean; wireDist?: number; overZone?: string; climb?: number } = {},
 ): SprayWarn[] {
   const { ops: OPS, crop, field } = site();
   const out: SprayWarn[] = [];
@@ -46,6 +54,13 @@ export function sprayWarnings(
           : `전선까지 ${extra.wireDist.toFixed(1)} m — ${WIRE_NEAR_M}m 안으로 들어가면 위반입니다. 멀어지세요`,
       say: "전선이 가깝습니다. 멀어지세요.",
     });
+  // 민감 시설(양봉장·집·물) 위 비행: 살포와 상관없이 위반으로 기록된다(sim-core spray.rs overfly_s)
+  if (extra.overZone)
+    out.push({
+      key: "overfly",
+      text: `${extra.overZone} 위를 날고 있습니다 — 민감 시설 위 비행은 위반입니다. 바로 벗어나세요`,
+      say: `${extra.overZone} 위입니다. 벗어나세요.`,
+    });
   if (on && sp[SPRAY.liquidL] <= 0.01)
     out.push({
       key: "empty",
@@ -53,6 +68,12 @@ export function sprayWarnings(
       say: "약액이 떨어졌습니다. 돌아와 착륙하세요.",
     });
   if (sp[SPRAY.flowing] < 0.5) return out;
+  if ((extra.climb ?? 0) > 0.8)
+    out.push({
+      key: "climb",
+      text: "살포하며 상승 중 — 높이를 바꿀 때는 살포를 멈추세요(비산·과다 살포)",
+      say: "살포하며 올라가고 있습니다. 높이를 바꿀 때는 살포를 멈추세요.",
+    });
   const h = sp[SPRAY.heightAboveCrop];
   const [lo, hi] = OPS.alt_above_crop_m;
   if (wind > OPS.wind_max_mps)
@@ -454,7 +475,9 @@ export function SprayResult({
           </div>
         </>
       )}
-      <div className="small">운용 기준 위반(살포하는 동안, 총 살포 {sec(lg.spraying_s)})</div>
+      <div className="small">
+        운용 기준 위반(살포하는 동안 · 민감 시설 위 비행은 살포와 상관없이, 총 살포 {sec(lg.spraying_s)})
+      </div>
       <ul className="spray-viol">
         {viol.map(([t, v, lim]) => (
           <li key={t} className={v > lim ? "bad" : "ok"}>
