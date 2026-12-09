@@ -936,6 +936,8 @@ export default function App() {
       if (g.info) {
         scene.search?.setTerrain(g.info, g.heights);
         scene.spray?.setTerrain(g.info, g.heights);
+        // 원경 배경도 지형 가장자리를 이어 받아(산림 산줄기·해안 바다와 섬·강줄기)
+        if (scene.search || scene.spray) scene.terrainBackdrop(g.info, g.heights);
       }
     };
     sim.onReconStats = (st) => {

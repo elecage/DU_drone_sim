@@ -37,6 +37,8 @@ import { QuadDroneModel } from "./quaddrone";
 import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { ReconField, floorAt, type ReconMap } from "./reconfield";
 import { CityField } from "./cityfield";
+import { Backdrop, type BackdropSpec } from "./backdrop";
+import { heightAt, type TerrainInfo } from "./terrainview";
 import type { CityMap } from "../scenario/cityGen";
 import { BlackAndWhitePostProcess } from "@babylonjs/core/PostProcesses/blackAndWhitePostProcess";
 
@@ -310,6 +312,8 @@ export class SimScene {
     this.inspectCam.panningSensibility = 0;
     this.inspectCam.pinchPrecision = 120;
     this.setView("pilot");
+    // 원경 배경(시험장 둘레 들·마을·산)
+    this.examBackdrop();
 
     this.scene.onBeforeRenderObservable.add(() => {
       const now = performance.now();
@@ -424,6 +428,9 @@ export class SimScene {
     this.course.setExamVisible(false);
     this.course.placeWindsock(map.pilot[0] - 4, map.pilot[1] + 2);
     this.searchField = new SearchField(this.scene, map, this.shadows);
+    // 지형이면 지형을 받은 뒤(terrainBackdrop) 배경을 깐다
+    if (!map.terrain) this.examBackdrop();
+    else this.setBackdrop(null);
     // 지형(산림·해안·갯벌·강)이면 평평한 바닥을 숨기고 지형을 그린다(setTerrain)
     this.course.setBaseGroundVisible(!map.terrain);
     this.placeObservers(map.pilot[0], map.pilot[1]);
@@ -456,6 +463,18 @@ export class SimScene {
       "city" in map
         ? new CityField(this.scene, map as CityMap, this.shadows)
         : new ReconField(this.scene, map, this.shadows);
+    // 배경: 시가지면 밖으로도 길·건물이 이어지고(시험장 풀밭 바닥은 숨김), 그 뒤에 산
+    if ("city" in map) {
+      const c = (map as CityMap).city;
+      const uniq = (v: number[]) => [...new Set(v.map((x) => Math.round(x * 10) / 10))];
+      this.course.setBaseGroundVisible(false);
+      this.setBackdrop({
+        kind: "city",
+        rect: [-120, -27, 120, 203],
+        edgeZ: 0,
+        city: { xs: uniq(c.junctions.map((j) => j[0])), ys: uniq(c.junctions.map((j) => j[1])) },
+      });
+    } else this.examBackdrop();
     // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다
     this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1]));
     this.openGimbal();
@@ -468,6 +487,29 @@ export class SimScene {
     this.backToExam();
   }
 
+  // ── 원경 배경 ──
+  private backdrop: Backdrop | null = null;
+  /** 배경을 바꾼다(null이면 없앤다) */
+  setBackdrop(spec: BackdropSpec | null) {
+    this.backdrop?.dispose();
+    this.backdrop = spec ? new Backdrop(this.scene, spec) : null;
+  }
+  /** 평평한 연습장(시험장 바닥 400m × 400m) 둘레의 들·마을·산 */
+  private examBackdrop() {
+    this.setBackdrop({ kind: "rural", rect: [-200, -190, 200, 210], edgeZ: -0.02 });
+  }
+  /** 지형 연습장(산림·해안·갯벌·강): 지형 가장자리를 이어 받아 산·바다·섬·강줄기 */
+  terrainBackdrop(info: TerrainInfo, heights: Float32Array) {
+    const kind = info.kind === "coast" || info.kind === "tidal" || info.kind === "river" ? info.kind : "forest";
+    this.setBackdrop({
+      kind,
+      rect: [info.x0, info.y0, info.x0 + info.nx * info.cell, info.y0 + info.ny * info.cell],
+      step: info.cell,
+      edge: (x, y) => heightAt(info, heights, x, y),
+      waterLevel: info.water?.level0,
+    });
+  }
+
   /** 다른 연습장을 모두 정리한다(시험장으로 돌리지는 않음) */
   private leaveFields() {
     this.exitSearch();
@@ -478,6 +520,7 @@ export class SimScene {
   private backToExam() {
     this.course.setExamVisible(true);
     this.course.setBaseGroundVisible(true);
+    this.examBackdrop();
     this.course.placeWindsock(6, 18);
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);
@@ -635,6 +678,7 @@ export class SimScene {
     this.course.setExamVisible(false);
     this.course.placeWindsock(course.pilot[0] - 4, course.pilot[1] + 2);
     this.fpvField = new FpvField(this.scene, course, this.shadows);
+    this.examBackdrop();
     this.placeObservers(course.pilot[0], course.pilot[1]);
   }
   exitFpv() {
@@ -642,6 +686,7 @@ export class SimScene {
     this.fpvField.dispose();
     this.fpvField = null;
     this.course.setExamVisible(true);
+    this.examBackdrop();
     this.course.placeWindsock(6, 18);
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);
@@ -658,6 +703,8 @@ export class SimScene {
     this.course.setExamVisible(false);
     if (map.windsock) this.course.placeWindsock(...map.windsock);
     this.sprayField = new SprayField(this.scene, map, this.shadows);
+    if (!map.terrain) this.examBackdrop();
+    else this.setBackdrop(null);
     // 산림 방제: 평평한 바닥을 숨기고 지형을 그린다(SprayField.setTerrain)
     this.course.setBaseGroundVisible(!map.terrain);
     this.placeObservers(map.pilot[0], map.pilot[1]);
@@ -669,6 +716,7 @@ export class SimScene {
     this.sprayField = null;
     this.course.setExamVisible(true);
     this.course.setBaseGroundVisible(true);
+    this.examBackdrop();
     this.course.placeWindsock(6, 18);
     const [px, py] = coursePoint("P");
     this.placeObservers(px, py);

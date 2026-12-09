@@ -152,7 +152,7 @@ export class TerrainView {
 
   private buildWater() {
     if (!this.info.water) return;
-    const water = CreateGround("terrainWater", { width: 2000, height: 2000 }, this.scene);
+    const water = CreateGround("terrainWater", { width: 14000, height: 14000 }, this.scene); // 원경 바다까지
     const m = new StandardMaterial("waterMat", this.scene);
     const deep = this.info.kind === "river" ? new Color3(0.2, 0.33, 0.32) : new Color3(0.13, 0.3, 0.42);
     const tidal = this.info.kind === "tidal" ? new Color3(0.33, 0.36, 0.32) : deep;
