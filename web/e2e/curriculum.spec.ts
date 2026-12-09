@@ -7,14 +7,15 @@ test("회차별 과정이 15회차로 보인다", async ({ page, errors }) => {
   await expect(page.locator(".cur-weeks > li")).toHaveCount(15);
 });
 
-test("측풍 데모는 바람 버팀 조작을 보여 주고 브리핑을 읽는다", async ({ page, errors }) => {
+test("측풍 데모는 GPS 모드로 바꿔 날고 브리핑을 읽는다", async ({ page, errors }) => {
   void errors;
   await open(page);
   await page.getByText("📚 회차별 과정").click();
   await page.locator(".cur-weeks button", { hasText: "측풍" }).click();
   await page.locator(".cur-actions button", { hasText: "데모 보기" }).click();
   // 긴 바람 안내를 다 읽은 뒤 날기 시작한다
-  await expect(page.locator(".demo-banner")).toContainText("바람 버팀", { timeout: 40_000 });
+  // 실기시험처럼 정상접근(자세모드)을 마친 뒤 GPS 모드로 되돌려 측풍접근한다
+  await expect(page.locator(".demo-banner")).toContainText("GPS 모드", { timeout: 40_000 });
   expect((await said(page)).join(" ")).toMatch(/바람/);
   await page.getByText("■ 데모 중지").click();
   await expect(page.locator(".demo-banner")).toHaveCount(0);

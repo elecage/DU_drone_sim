@@ -668,7 +668,7 @@ mod tests {
             score_exam(&course, log, &rules.tolerances, 0.1, &atti)
         }
 
-        /// GPS 모드로 시작한 데모: 정상접근 및 착륙에서 자세모드로 바꿔 모드 위반이 없다
+        /// GPS 모드로 시작한 데모: 정상접근 및 착륙은 자세모드로, 측풍접근은 다시 GPS로 — 모드 위반이 없다
         #[test]
         fn gps_demo_switches_to_atti_for_normal_landing() {
             use crate::input::FlightMode;
@@ -686,11 +686,11 @@ mod tests {
             sim.mode = FlightMode::Gps;
             let mut pilot = DemoPilot::new(course.clone());
             let mut rec = Recorder::new(DEFAULT_SAMPLE_HZ);
-            let mut switched = false;
+            let mut switches = vec![];
             while !pilot.finished() {
                 let k = pilot.step(&sim, DT);
                 if let Some(gps) = pilot.take_gps_switch() {
-                    switched = true;
+                    switches.push(gps);
                     sim.mode = if gps {
                         FlightMode::Gps
                     } else {
@@ -701,8 +701,9 @@ mod tests {
                 sim.step();
                 rec.on_step(&sim);
             }
-            assert!(switched, "자세모드로 바꾸지 않음");
-            assert_eq!(sim.mode, FlightMode::Atti);
+            // 비상착륙장에서 자세모드로 → 이착륙장에 내려 측풍접근 전에 GPS로
+            assert_eq!(switches, vec![false, true], "모드 전환 순서");
+            assert_eq!(sim.mode, FlightMode::Gps);
             let s = score(&rec.data);
             assert_eq!(s.mode_faults, 0, "{s:?}");
             let _ = course;

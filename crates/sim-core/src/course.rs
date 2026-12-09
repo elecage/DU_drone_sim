@@ -622,6 +622,12 @@ impl Builder {
         self.maneuver = "normal_landing".into();
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_ground_at(c, c.f, "비상착륙장으로 이동");
+        // 비상착륙장에서 GPS 이상을 가정해 자세모드(ATTI)로 바꾼 뒤 다시 이륙해 이착륙장으로 돌아온다
+        if c.atti.iter().any(|a| a == "normal_landing") {
+            self.gps = Some(false);
+            self.say("자세 모드 전환")
+                .hover(2.0, "GPS → 자세모드(ATTI) 전환 확인");
+        }
         self.up(h, "비상착륙장에서 이륙(자세모드)");
         self.hover(hs, "호버링 5초");
         self.say("정상 접근")
@@ -635,6 +641,12 @@ impl Builder {
         self.maneuver = "crosswind_landing".into();
         let (h, hs, v) = (c.h, c.hs, c.v);
         self.ensure_ground_at(c, c.h_pt, "이륙지점으로 이동");
+        // 정상접근을 자세모드로 마쳤으면 이착륙장에서 GPS 모드로 되돌린 뒤 측풍접근
+        if c.atti.iter().any(|a| a == "normal_landing") {
+            self.gps = Some(true);
+            self.say("GPS 모드 전환")
+                .hover(2.0, "자세모드 → GPS 전환 확인(초록불)");
+        }
         self.face(0.0, "기수 전방");
         self.up(h, "이륙");
         // 바람이 불어오는 쪽 지점(오른쪽 D 또는 왼쪽 B)으로 가서 기수를 바람 쪽으로 돌린다
@@ -660,13 +672,6 @@ impl Builder {
     }
 
     fn maneuver_by_id(&mut self, c: &Ctx, id: &str) -> bool {
-        // 자세모드로 해야 하는 기동(정상접근 및 착륙): 시작할 때 GPS에서 자세모드(ATTI)로 바꾼다
-        if c.atti.iter().any(|a| a == id) {
-            self.gps = Some(false);
-            if self.note.is_none() {
-                self.note = Some("GPS 모드에서 자세모드(ATTI)로 바꿉니다".into());
-            }
-        }
         match id {
             "takeoff" => self.takeoff_to(c.h, c.hs),
             "hover" => self.m_hover(c),
