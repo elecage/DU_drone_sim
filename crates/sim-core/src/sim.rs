@@ -1003,6 +1003,52 @@ mod tests {
     }
 
     #[test]
+    fn structure_wind_speeds_up_at_corner_and_calms_in_wake() {
+        // 서쪽에서 동쪽(+x)으로 6m/s. 출발점(0, -7.5) 바로 북쪽에 높은 건물
+        let wind = WindConfig {
+            speed_mps: 6.0,
+            from_deg: 270.0,
+            gust_mps: 0.8,
+            ..Default::default()
+        };
+        // 모서리 띠: 건물 옆면 바로 바깥(가로 1.5m)
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        s.set_wind(wind);
+        s.wind_structures = vec![[0.0, 0.0, 20.0, 12.0, 0.0, 40.0]];
+        takeoff(&mut s, 4.0);
+        s.step_n(3000);
+        assert_eq!(s.wind_zone, crate::structwind::WindZone::Corner);
+        assert!(s.wind_here.x > 6.0 * 1.2, "모서리 가속 {:?}", s.wind_here);
+        // GPS로 버티지만 더 세게 기울어야 한다
+        let p0 = s.state.position.truncate();
+        let mut worst = 0.0f64;
+        for _ in 0..10 {
+            s.step_n(1000);
+            worst = worst.max((s.state.position.truncate() - p0).length());
+        }
+        assert!(worst < 2.0, "모서리에서도 GPS로 2m 안에 버팀 {worst}");
+        // 바람 그늘: 건물 뒤(동쪽)는 평균 바람이 약하고 가로로 흔든다
+        let mut s = sim();
+        s.mode = FlightMode::Gps;
+        s.set_wind(wind);
+        s.wind_structures = vec![[-15.0, -7.5, 10.0, 10.0, 0.0, 30.0]];
+        takeoff(&mut s, 4.0);
+        let mut ys = Vec::new();
+        let mut xs = 0.0;
+        for _ in 0..40 {
+            s.step_n(250);
+            assert_eq!(s.wind_zone, crate::structwind::WindZone::Wake);
+            ys.push(s.wind_here.y);
+            xs += s.wind_here.x / 40.0;
+        }
+        assert!(xs < 4.0, "그늘은 평균 바람이 약함 {xs}");
+        let spread = ys.iter().cloned().fold(f64::MIN, f64::max)
+            - ys.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 1.0, "소용돌이로 가로 바람이 흔들림 {spread}");
+    }
+
+    #[test]
     fn lands_and_disarms() {
         let mut s = sim();
         takeoff(&mut s, 3.0);
