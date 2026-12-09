@@ -51,8 +51,10 @@ export interface CityProp {
     | "busstop"
     | "hydrant"
     | "sign"
-    | "gantry";
-  /** 교통 표지판: 최고 속도(limit30·limit50)·횡단보도·일시정지·도로명판 / 문형 안내 표지(gantry: len = 폭, text) */
+    | "gantry"
+    | "overhead";
+  /** 교통 표지판: 최고 속도(limit30·limit50)·횡단보도·일시정지·도로명판 / 문형 안내 표지(gantry: len = 폭, text)
+   * / 내민식 방향 안내(overhead: 보도 기둥에서 차로 위로 len만큼 팔을 내밀고 "왼쪽|곧장|오른쪽" 파란 판) */
   sign?: "limit30" | "limit50" | "crosswalk" | "stop" | "name";
   text?: string;
   x: number;
@@ -394,6 +396,60 @@ export function generateCity(
           heading: 270,
           len: d + 3,
           text: `${NS_NAMES[2]} · 역|${NS_NAMES[0]} · 시청`,
+        });
+    }
+  }
+  // 내민식 방향 안내: 교차로 30m 앞, 오른쪽 보도에서 차로 위로. 왼쪽·오른쪽은 만나는 길 이름, 곧장은 그쪽 끝 이름
+  const AHEAD: Record<string, string> = { n: "중앙공원", s: "경찰서", e: "동부시장", w: "서부역" };
+  for (const st of streets) {
+    const [cx, cy, w, d] = st.rect;
+    const len = st.dir === "ns" ? d : w;
+    if (len < 45) continue;
+    const half = (st.dir === "ns" ? w : d) / 2;
+    if (st.dir === "ns") {
+      // 북쪽으로 가는 차(동쪽 반): 북쪽 끝 교차로 앞, 판은 남쪽을 본다
+      const jn = ys.findIndex((v) => Math.abs(v - (cy + d / 2 + yw[ys.indexOf(v)] / 2)) < 1);
+      if (jn >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx + w / 2 + 0.9,
+          y: cy + d / 2 - 30,
+          heading: 180,
+          len: half + 0.9,
+          text: `${ewName(jn)}|${AHEAD.n}|${ewName(jn)}`,
+        });
+      const js = ys.findIndex((v) => Math.abs(v - (cy - d / 2 - yw[ys.indexOf(v)] / 2)) < 1);
+      if (js >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx - w / 2 - 0.9,
+          y: cy - d / 2 + 30,
+          heading: 0,
+          len: half + 0.9,
+          text: `${ewName(js)}|${AHEAD.s}|${ewName(js)}`,
+        });
+    } else {
+      const jy = ys.findIndex((v) => Math.abs(v - cy) < 0.5);
+      // 동쪽으로 가는 차(남쪽 반): 동쪽 끝 교차로 앞, 판은 서쪽을 본다
+      const ie = xs.findIndex((v, k) => Math.abs(v - xw[k] / 2 - (cx + w / 2)) < 1);
+      if (ie >= 0 && jy >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx + w / 2 - 30,
+          y: cy - d / 2 - 0.9,
+          heading: 270,
+          len: half + 0.9,
+          text: `${NS_NAMES[ie]}|${AHEAD.e}|${NS_NAMES[ie]}`,
+        });
+      const iw = xs.findIndex((v, k) => Math.abs(v + xw[k] / 2 - (cx - w / 2)) < 1);
+      if (iw >= 0 && jy >= 0)
+        props.push({
+          kind: "overhead",
+          x: cx - w / 2 + 30,
+          y: cy + d / 2 + 0.9,
+          heading: 90,
+          len: half + 0.9,
+          text: `${NS_NAMES[iw]}|${AHEAD.w}|${NS_NAMES[iw]}`,
         });
     }
   }

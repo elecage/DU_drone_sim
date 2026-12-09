@@ -631,6 +631,34 @@ export class CityField {
         this.signPlate(kind, p.text ?? "", pw, ph, p.x, p.y, top - ph / 2, p.heading ?? 0);
         break;
       }
+      case "overhead": {
+        // 내민식 방향 안내: 보도 기둥(6.4m) + 차로 위로 내민 팔 + 파란 판(왼쪽·곧장·오른쪽)
+        const reach = p.len ?? 5;
+        const rot = ((p.heading ?? 0) * Math.PI) / 180;
+        const [nx, ny] = [Math.sin(rot), Math.cos(rot)];
+        // 팔 방향: 판이 보는 쪽에서 오른쪽으로 90°(오른쪽 통행 — 기둥은 오른쪽 보도, 팔은 차로 쪽)
+        const [ax, ay] = [ny, -nx];
+        const steel = this.mat("cGantry", new Color3(0.55, 0.58, 0.6));
+        const post = CreateCylinder("ohPost", { diameter: 0.3, height: 6.4, tessellation: 8 }, this.scene);
+        post.position = enu(p.x, p.y, 3.2);
+        this.bin(post, steel);
+        const arm = CreateBox("ohArm", { width: 0.18, height: 0.18, depth: reach }, this.scene);
+        arm.position = enu(p.x + (ax * reach) / 2, p.y + (ay * reach) / 2, 6.2);
+        arm.rotation.y = Math.atan2(ax, ay);
+        this.bin(arm, steel);
+        const pw = Math.min(reach * 0.95, 6);
+        this.signPlate(
+          "guide3",
+          p.text ?? "||",
+          pw,
+          1.7,
+          p.x + ax * (reach - pw / 2),
+          p.y + ay * (reach - pw / 2),
+          5.2,
+          p.heading ?? 0,
+        );
+        break;
+      }
       case "gantry": {
         // 문형 안내 표지: 길 양쪽 기둥 + 위 보(6m) + 방향 안내 판 두 장(오가는 쪽 각각)
         const span = p.len ?? 20;
@@ -664,7 +692,8 @@ export class CityField {
     const key = `cSign-${kind}-${text}`;
     let m = this.mats.get(key);
     if (!m) {
-      const W = 256;
+      // 넓은 안내판은 글이 흐리지 않게 더 크게 그린다
+      const W = kind.startsWith("guide") ? 768 : 256;
       const H = Math.round((W * h) / w);
       const tex = new DynamicTexture(key, { width: W, height: H }, this.scene, true);
       tex.hasAlpha = true;
@@ -721,9 +750,27 @@ export class CityField {
         g.arc(W * 0.5, H * 0.36, W * 0.05, 0, Math.PI * 2);
         g.fill();
         g.fillRect(W * 0.47, H * 0.42, W * 0.06, H * 0.18);
+      } else if (kind === "guide3") {
+        // 방향 안내(일반도로: 파랑 바탕 흰 글): 왼쪽 ← 이름 | 곧장 ↑ 이름 | 이름 → 오른쪽
+        const [l, c, r] = text.split("|");
+        g.fillStyle = "#1f4f9c";
+        g.fillRect(0, 0, W, H);
+        g.strokeStyle = "#fff";
+        g.lineWidth = Math.max(3, H * 0.04);
+        g.strokeRect(H * 0.05, H * 0.05, W - H * 0.1, H - H * 0.1);
+        g.fillStyle = "#fff";
+        const fs = Math.min(H * 0.26, W * 0.07);
+        g.font = font(fs * 1.25);
+        g.fillText("↑", W / 2, H * 0.3);
+        g.fillText("←", W * 0.13, H * 0.3);
+        g.fillText("→", W * 0.87, H * 0.3);
+        g.font = font(fs);
+        g.fillText(c, W / 2, H * 0.68);
+        g.fillText(l, W * 0.17, H * 0.68);
+        g.fillText(r, W * 0.83, H * 0.68);
       } else {
-        // 도로명판(파랑 바탕 흰 글)·방향 안내(초록 바탕 흰 글)
-        g.fillStyle = kind === "guide" ? "#1d6b3e" : "#1f4f9c";
+        // 도로명판·문형 방향 안내(일반도로라 둘 다 파랑 바탕 흰 글)
+        g.fillStyle = "#1f4f9c";
         g.fillRect(0, 0, W, H);
         g.strokeStyle = "#fff";
         g.lineWidth = Math.max(3, H * 0.05);
