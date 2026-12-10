@@ -43,8 +43,9 @@ export const TOOL_NAME: Record<Tool, string> = {
 
 /** 조립 실수가 남긴 결함(시험 비행에서 드러난다) */
 export type Fault =
-  | { kind: "loose_bolt"; where: string; motor?: number }
-  | { kind: "stripped"; where: string }
+  /** why: 왜 풀리는지(고정제 빠짐·토크 모자람·나사 짧음) */
+  | { kind: "loose_bolt"; where: string; motor?: number; why?: string }
+  | { kind: "stripped"; where: string; why?: string }
   | { kind: "long_screw"; motor: number }
   | { kind: "cold_joint"; motor: number }
   | { kind: "bridge"; motor: number }
@@ -69,7 +70,11 @@ export type Fault =
   /** 방제기: 호스 클램프를 덜 조였다 */
   | { kind: "hose_leak" }
   /** 방제기: 노즐을 덜 달았다 */
-  | { kind: "nozzle_missing"; missing: number; total: number };
+  | { kind: "nozzle_missing"; missing: number; total: number }
+  /** 변속기 신호선을 비행제어기 출력(M1~)에 엇갈려 꽂음: 출력 j → 실제 모터 map[j] */
+  | { kind: "motor_map"; map: number[] }
+  /** 모터 회전 방향과 나사 방향이 다른 모터를 그 자리에 달았다(셀프 타이트닝 너트가 풀린다) */
+  | { kind: "prop_nut"; motor: number };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -91,6 +96,9 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   pump_reversed: "펌프 입구·출구를 반대로 이었습니다 — 약을 빨아올리지 못해 거의 뿌려지지 않습니다",
   hose_leak: "호스 클램프를 덜 조였습니다 — 약이 새어 살포량이 줄고 기체·사람에 약이 묻습니다",
   nozzle_missing: "노즐을 덜 달았습니다 — 살포폭이 줄고 줄무늬(안 뿌려진 띠)가 생깁니다",
+  motor_map:
+    "변속기 신호선을 비행제어기 출력(M1~)에 번호와 다르게 꽂았습니다 — 비행제어기 명령이 다른 모터로 가서 이륙하자마자 뒤집힙니다(설정의 모터 시험에서 드러납니다)",
+  prop_nut: "회전 방향이 다른 모터(너트 색)를 달았습니다 — 돌수록 프롭 너트가 풀려 비행 중 프롭이 헛돕니다",
 };
 
 export interface BoltSpec {
@@ -127,7 +135,11 @@ export type Step =
   /** 방제기: 약통 → 펌프 → 유량계 → 노즐 호스 잇기 */
   | { id: string; title: string; group: PartGroup; kind: "plumb"; tip: string }
   /** 방제기: 노즐을 모터 아래마다 */
-  | { id: string; title: string; group: PartGroup; kind: "nozzles"; tip: string };
+  | { id: string; title: string; group: PartGroup; kind: "nozzles"; tip: string }
+  /** 중형: 모터선 3가닥을 변속기 바나나 커넥터에 꽂기(아무 순서나 돌지만, 두 가닥을 바꾸면 반대로 돈다) */
+  | { id: string; title: string; group: PartGroup; kind: "plug"; motor: number; tip: string }
+  /** 변속기 신호선 → 비행제어기 출력 M1~(harness: 4-in-1 변속기는 8핀 케이블 하나) */
+  | { id: string; title: string; group: PartGroup; kind: "signal"; harness: boolean; tip: string };
 
 /** 급별 나사·공구(일반적인 규격) */
 const HARDWARE: Record<PartClass, { arm: BoltSpec; motor: BoltSpec; stack: BoltSpec; armMm: number }> = {
@@ -255,6 +267,20 @@ export function assemblySteps(b: SavedBuild): Step[] {
     kind: "orient",
     tip: "비행제어기 위 화살표가 기체 앞을 봐야 합니다. 배선 때문에 돌려 달았다면 설정에서 보드 방향을 꼭 맞춥니다.",
   });
+  steps.push({
+    id: "escsig",
+    title:
+      b.class === "fpv5" && !single
+        ? "4-in-1 변속기 ↔ 비행제어기 8핀 케이블"
+        : `변속기 신호선 → 비행제어기 출력 M1~M${rotors}`,
+    group: "stack",
+    kind: "signal",
+    harness: b.class === "fpv5" && !single,
+    tip:
+      b.class === "fpv5" && !single
+        ? "4-in-1 변속기와 비행제어기는 8핀 케이블 하나로 잇습니다(전원·전류·모터 신호 1~4). 커넥터 방향(빨강 선 = 배터리 전압)을 보고 끝까지 꽂습니다."
+        : "변속기마다 나온 신호선(흰·노랑 + 검정 GND)을 비행제어기 출력에 꽂습니다. 변속기 번호 = 모터 번호 = 출력 번호(모터 1 → M1). 엇갈리면 비행제어기 명령이 다른 모터로 가서 이륙하자마자 뒤집힙니다.",
+  });
   const SOLDER_TIP =
     "패드에 플럭스 → 인두로 패드와 선을 함께 2~3초 데운 뒤 납을 녹여 넣습니다. 덜 데우면 냉납(회색·울퉁불퉁), 오래 데우면 패드가 들뜹니다.";
   if (b.class === "fpv5")
@@ -295,6 +321,16 @@ export function assemblySteps(b: SavedBuild): Step[] {
         tip: framePdb
           ? `이 프레임은 아래판이 분배 보드(PDB)입니다. 아래판 패드에 + · − 를 납땜하고, 끝나면 납땜 자리를 모두 절연(액상 절연제·실리콘)한 뒤 단락을 검사합니다. ${SOLDER_TIP}`
           : `모터와 변속기는 바나나 커넥터로 잇고, 변속기 전원선만 분배 보드에 납땜합니다. ${SOLDER_TIP}`,
+      });
+  if (b.class === "mid")
+    for (let i = 0; i < rotors; i++)
+      steps.push({
+        id: `plug${i}`,
+        title: `모터 ${i + 1} 선 3가닥 ↔ 변속기 ${i + 1} 바나나 커넥터`,
+        group: "wiring",
+        kind: "plug",
+        motor: i,
+        tip: "모터선 3가닥을 변속기 끝의 바나나 커넥터 3개에 끝까지 꽂습니다. 순서는 아무렇게나 꽂아도 돌지만, 어느 두 가닥을 바꾸느냐에 따라 회전 방향이 반대가 됩니다 — 설정의 모터 시험에서 확인하고 두 가닥을 바꾸거나 설정에서 역회전으로 바꿉니다.",
       });
   steps.push({
     id: "battlead",
@@ -393,7 +429,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
     title: "프롭 장착 — 회전 방향에 맞게",
     group: "props",
     kind: "props",
-    tip: "프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 모터마다 회전 방향(시계·반시계)을 보고, 날개의 두꺼운 앞전이 회전 방향을 향하는 프롭을 고릅니다.",
+    tip: "프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 기체 앞 오른쪽 모터 1이 시계(↻), 그 옆으로 번갈아 반시계(↺)·시계… 입니다. 모터 자리의 ↻·↺ 표시와 같은 프롭(날개 두꺼운 앞전이 회전 방향)을 모터 위에 놓고, 공구함의 프롭 렌치로 너트를 조입니다.",
   });
   // 실제로 하는 순서로 정렬(연습 모드 목록에 쓰인다. 실제 순서 제약은 kit.ts)
   const rank = (id: string) => {
@@ -408,6 +444,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
           "battlead",
           "stack",
           "orient",
+          "escsig",
           "rx",
           "top",
           "gps",
@@ -420,14 +457,16 @@ export function assemblySteps(b: SavedBuild): Step[] {
           "standoff",
           "motor",
           "solder",
+          "plug",
           "power",
           "battlead",
+          "gimbal",
           "top",
           "stack",
           "orient",
+          "escsig",
           "rx",
           "gps",
-          "gimbal",
           "vtx",
           "tank",
           "pump",
@@ -457,15 +496,23 @@ export function judgeBolt(
   if (s.bolt.lengths && pick.length !== undefined && s.motor !== undefined) {
     const [lo, hi] = s.bolt.lengths.good;
     if (pick.length > hi + 0.01) faults.push({ kind: "long_screw", motor: s.motor });
-    else if (pick.length < lo - 0.01) faults.push({ kind: "loose_bolt", where, motor: s.motor });
+    else if (pick.length < lo - 0.01)
+      faults.push({ kind: "loose_bolt", where, motor: s.motor, why: `나사가 짧음(${pick.length}mm < ${lo}mm)` });
   }
-  if (s.bolt.threadlock && !pick.threadlock) faults.push({ kind: "loose_bolt", where, motor: s.motor });
+  if (s.bolt.threadlock && !pick.threadlock)
+    faults.push({ kind: "loose_bolt", where, motor: s.motor, why: "토크는 맞지만 고정제(청색)를 바르지 않음" });
   if (!s.bolt.threadlock && pick.threadlock)
     notes.push("나일론 너트·방진 고무에는 고정제를 쓰지 않습니다(플라스틱이 상합니다)");
   const [tlo, thi] = s.bolt.torque;
-  if (pick.torque > thi * 1.25) faults.push({ kind: "stripped", where });
+  if (pick.torque > thi * 1.25)
+    faults.push({ kind: "stripped", where, why: `${pick.torque.toFixed(2)} N·m — 알맞은 범위 ${tlo}~${thi}보다 셈` });
   else if (pick.torque < tlo * 0.85 && !faults.some((f) => f.kind === "loose_bolt"))
-    faults.push({ kind: "loose_bolt", where, motor: s.motor });
+    faults.push({
+      kind: "loose_bolt",
+      where,
+      motor: s.motor,
+      why: `${pick.torque.toFixed(2)} N·m — 알맞은 범위 ${tlo}~${thi}보다 약함`,
+    });
   return { faults, notes };
 }
 

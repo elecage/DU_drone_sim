@@ -5,7 +5,7 @@ import { Preview } from "./BuildPreview";
 import { Workbench } from "./Workbench";
 import { SetupPanel } from "./SetupPanel";
 import { MaintPanel } from "./MaintPanel";
-import { wiredDirections } from "../build/assembly";
+import { wiredDirections, type Fault } from "../build/assembly";
 import {
   CLASS_NAME,
   EXAMPLE,
@@ -415,7 +415,13 @@ export function DroneBuilder({
           build={bench}
           userId={userId}
           onClose={() => setBench(null)}
-          onSave={(faults, minutes) => {
+          onSave={(faults, minutes, flips) => {
+            const rotors = ((bench.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
+            // 모터선 순서로 정해진 회전 방향: 기체마다 다르고, 두 가닥을 바꿔 꽂은 모터는 거꾸로
+            const base = new Set(wiredDirections(bench.id, rotors).map((f) => ("motor" in f ? f.motor : -1)));
+            const dirs = Array.from({ length: rotors }, (_, i) => i)
+              .filter((i) => base.has(i) !== flips.includes(i))
+              .map((i) => ({ kind: "motor_dir", motor: i }) as Fault);
             const b: SavedBuild = {
               ...bench,
               assembly: { faults, minutes, at: new Date().toISOString() },
@@ -425,10 +431,7 @@ export function DroneBuilder({
                 faults: [
                   ...faults,
                   // 모터선 순서로 정해진 회전 방향(설정의 모터 시험에서 바로잡는다)
-                  ...wiredDirections(
-                    bench.id,
-                    ((bench.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number,
-                  ),
+                  ...dirs,
                 ],
               },
             };

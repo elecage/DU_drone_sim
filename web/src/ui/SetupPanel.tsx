@@ -68,6 +68,7 @@ export function SetupPanel({
   const [busy, setBusy] = useState(false);
   const fcYaw = faults.find((f): f is Extract<Fault, { kind: "fc_yaw" }> => f.kind === "fc_yaw");
   const rxDead = faults.some((f) => f.kind === "rx_swap" || f.kind === "polarity");
+  const motorMap = faults.find((f): f is Extract<Fault, { kind: "motor_map" }> => f.kind === "motor_map")?.map ?? null;
   const reversed = (i: number) => faults.some((f) => f.kind === "motor_dir" && f.motor === i);
   const deadMotor = (i: number) => faults.some((f) => (f.kind === "bridge" || f.kind === "pad_lift") && f.motor === i);
   // 수신기 막대: 신호가 있으면 천천히 움직인다(스틱을 움직이는 셈)
@@ -96,7 +97,9 @@ export function SetupPanel({
       setBusy(false);
     }
   };
-  const setupLeft = faults.some((f) => ["fc_yaw", "motor_dir", "bridge", "pad_lift", "prop_wrong"].includes(f.kind));
+  const setupLeft = faults.some((f) =>
+    ["fc_yaw", "motor_dir", "motor_map", "bridge", "pad_lift", "prop_wrong", "prop_nut"].includes(f.kind),
+  );
   const verdict = (r: StepResponse) =>
     r.crashed && setupLeft
       ? "⛔ 뒤집혀 추락 — 이득보다 먼저 보드 방향·모터 방향(모터 시험)을 바로잡으세요"
@@ -187,15 +190,18 @@ export function SetupPanel({
         {tab === "motors" && (
           <div className="wb-task">
             <div className="warn small">⚠️ 모터 시험은 반드시 프롭을 뗀 채로 합니다.</div>
-            {Array.from({ length: rotors }, (_, i) => {
+            {Array.from({ length: rotors }, (_, j) => {
+              // 출력 M{j+1} 을 돌리면 신호선이 꽂힌 변속기의 모터가 돈다
+              const i = motorMap ? motorMap[j] : j;
               const want = motorSpinsCw(i);
               const actual = reversed(i) ? !want : want;
               return (
-                <div key={i} className="row small">
-                  <span style={{ width: 60 }}>모터 {i + 1}</span>
-                  <button onClick={() => setSpun((s) => new Set(s).add(i))}>돌려 보기</button>
-                  {spun.has(i) && (
-                    <span className={deadMotor(i) ? "bad" : ""}>
+                <div key={j} className="row small">
+                  <span style={{ width: 60 }}>모터 {j + 1}</span>
+                  <button onClick={() => setSpun((s) => new Set(s).add(j))}>돌려 보기</button>
+                  {spun.has(j) && (
+                    <span className={deadMotor(i) || i !== j ? "bad" : ""}>
+                      {i !== j ? `⚠️ 모터 ${i + 1}이(가) 돎! · ` : ""}
                       {deadMotor(i)
                         ? "안 돌아감(변속기 채널 고장)"
                         : `${actual ? "↻ 시계" : "↺ 반시계"}로 돎 (맞아야 할 방향 ${want ? "↻" : "↺"})`}
@@ -215,8 +221,19 @@ export function SetupPanel({
                 </div>
               );
             })}
+            {motorMap && (
+              <div className="row small">
+                <span className="warn">
+                  다른 자리 모터가 돕니다 — 변속기 신호선이 비행제어기 출력에 번호와 다르게 꽂혔습니다
+                </span>
+                <button onClick={() => setFaults((fs) => fs.filter((f) => f.kind !== "motor_map"))}>
+                  출력 순서 다시 정하기(설정에서 바로잡기)
+                </button>
+              </div>
+            )}
             <div className="muted small">
-              모터선 3가닥 중 두 가닥의 순서에 따라 방향이 정해집니다. 거꾸로 돌면 변속기 설정에서 역회전으로 바꿉니다.
+              모터선 3가닥 중 두 가닥의 순서에 따라 방향이 정해집니다. 거꾸로 돌면 두 가닥을 바꿔 꽂거나 변속기 설정에서
+              역회전으로 바꿉니다. 다른 자리 모터가 돌면 신호선을 번호대로 다시 꽂거나 설정에서 출력 순서를 바꿉니다.
             </div>
           </div>
         )}
