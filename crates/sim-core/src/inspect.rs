@@ -701,10 +701,10 @@ mod tests {
             let n = ((b - a).length() / 0.25).ceil() as usize + 1;
             for i in 0..=n {
                 let pos = a.lerp(b, i as f64 / n as f64);
-                for k in 0..r.defects.len() {
+                for (k, best) in seen.iter_mut().enumerate() {
                     if r.recognizable(pos, h, &r.defects[k]) {
                         let d = (DVec3::from(r.defects[k].pos) - pos).length();
-                        seen[k] = seen[k].min(d);
+                        *best = best.min(d);
                     }
                 }
             }
