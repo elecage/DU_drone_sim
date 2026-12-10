@@ -1,10 +1,8 @@
-// 정비 화면: 조립 기체의 비행 시간·마모를 보고, 항목마다 점검·측정해서 찾은 것을 교체·재조임하고, 정비 기록부에 남긴다.
-// 증상으로 원인 찾기(고장 진단) 연습도 한다.
-import { useMemo, useState } from "react";
-import { Preview } from "./BuildPreview";
-import type { BuildVisual } from "../scene/builtdrone";
+// 정비 화면: 정비 작업대(공구로 점검·분해·교체·조립, 연습·평가), 증상으로 원인 찾기(고장 진단), 정비 기록부.
+import { useState } from "react";
 import type { SavedBuild } from "../build/builds";
-import { checks, wearFaults, wearOf, type MaintLog, type Wear } from "../build/maintenance";
+import { wearOf } from "../build/maintenance";
+import { MaintBench } from "./MaintBench";
 
 /** 고장 진단 문제: 증상 → 가장 그럴듯한 원인 */
 const SYMPTOMS: { symptom: string; answer: string; options: string[]; why: string }[] = [
@@ -44,42 +42,31 @@ export function MaintPanel({
   build,
   onSave,
   onClose,
+  userId,
 }: {
   build: SavedBuild;
+  /** 로그인했으면 정비 결과를 반 현황(build_assessments)에 남긴다 */
+  userId?: string;
   onSave: (b: SavedBuild) => void;
   onClose: () => void;
 }) {
-  const rotors = ((build.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
-  const list = useMemo(() => checks(rotors), [rotors]);
-  const [wear, setWear] = useState<Wear>(() => wearOf(build));
-  const [seen, setSeen] = useState<Record<string, { ok: boolean; text: string }>>({});
-  const [done, setDone] = useState<string[]>([]);
+  const wear = wearOf(build);
   const [tab, setTab] = useState<"check" | "diag" | "log">("check");
   const [qi, setQi] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
   const [score, setScore] = useState(0);
-  const visual = (build.airframe as { build?: BuildVisual }).build ?? null;
-  const faultsLeft = wearFaults(wear).length;
-  const save = () => {
-    const entry: MaintLog = {
-      at: new Date().toISOString(),
-      flightMin: wear.flightMin,
-      items: [...Object.entries(seen).map(([id, f]) => `${list.find((c) => c.id === id)?.title}: ${f.text}`), ...done],
-    };
-    onSave({ ...build, wear, maintLog: [entry, ...(build.maintLog ?? [])].slice(0, 30) });
-  };
   const q = SYMPTOMS[qi % SYMPTOMS.length];
   return (
     <div className="panel builder wb" role="dialog" aria-label="정비" onKeyDown={(e) => e.stopPropagation()}>
       <div className="row builder-head">
         <strong>🧰 정비 — {build.name}</strong>
         <span className="muted small">
-          누적 비행 {wear.flightMin.toFixed(0)}분 · {wear.flights}회 · 남은 문제 {faultsLeft}
+          누적 비행 {wear.flightMin.toFixed(0)}분 · {wear.flights}회
         </span>
         <div className="row" role="tablist">
           {(
             [
-              ["check", "정기 점검"],
+              ["check", "🔧 정비 작업대"],
               ["diag", "증상으로 원인 찾기"],
               ["log", "정비 기록부"],
             ] as const
@@ -97,105 +84,69 @@ export function MaintPanel({
         </div>
         <button onClick={onClose}>닫기</button>
       </div>
-      <div className="builder-body">
-        <div className="builder-view">
-          <Preview visual={visual} airframe={build.airframe} />
-        </div>
-        <div className="builder-report" style={{ gridColumn: "span 2" }}>
-          {tab === "check" && (
-            <ul className="builder-saved small">
-              {list.map((c) => {
-                const f = seen[c.id];
-                return (
-                  <li key={c.id}>
-                    <strong>{c.title}</strong>
-                    <div className="muted">{c.how}</div>
-                    <div className="row">
-                      <button onClick={() => setSeen((s) => ({ ...s, [c.id]: c.finding(wear) }))}>🔍 점검·측정</button>
-                      {f && !f.ok && c.fix && (
-                        <button
-                          className="on"
-                          onClick={() => {
-                            setWear((w) => c.fix!.apply(w));
-                            setDone((d) => [...d, `${c.title} → ${c.fix!.label}`]);
-                            setSeen((s) => ({ ...s, [c.id]: { ok: true, text: `✓ ${c.fix!.label} 완료` } }));
-                          }}
-                        >
-                          🔧 {c.fix.label}
-                        </button>
-                      )}
-                    </div>
-                    {f && <div className={f.ok ? "ok" : "bad"}>{f.text}</div>}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {tab === "diag" && (
-            <div className="wb-task">
-              <div className="builder-status">증상: {q.symptom}</div>
-              <div className="row wrap">
-                {q.options.map((o) => (
+      {tab === "check" ? (
+        <MaintBench build={build} userId={userId} onSave={onSave} />
+      ) : (
+        <div className="builder-body">
+          <div className="builder-report" style={{ gridColumn: "1 / -1" }}>
+            {tab === "diag" && (
+              <div className="wb-task">
+                <div className="builder-status">증상: {q.symptom}</div>
+                <div className="row wrap">
+                  {q.options.map((o) => (
+                    <button
+                      key={o}
+                      className={pick === o ? (o === q.answer ? "on" : "bad") : ""}
+                      disabled={pick !== null}
+                      onClick={() => {
+                        setPick(o);
+                        if (o === q.answer) setScore((s) => s + 1);
+                      }}
+                    >
+                      {o}
+                    </button>
+                  ))}
+                </div>
+                {pick && (
+                  <div className={pick === q.answer ? "ok small" : "bad small"}>
+                    {pick === q.answer ? "✓ 맞습니다. " : `✗ 정답: ${q.answer}. `}
+                    {q.why}
+                  </div>
+                )}
+                <div className="row">
                   <button
-                    key={o}
-                    className={pick === o ? (o === q.answer ? "on" : "bad") : ""}
-                    disabled={pick !== null}
+                    disabled={!pick}
                     onClick={() => {
-                      setPick(o);
-                      if (o === q.answer) setScore((s) => s + 1);
+                      setQi((i) => i + 1);
+                      setPick(null);
                     }}
                   >
-                    {o}
+                    다음 증상
                   </button>
-                ))}
-              </div>
-              {pick && (
-                <div className={pick === q.answer ? "ok small" : "bad small"}>
-                  {pick === q.answer ? "✓ 맞습니다. " : `✗ 정답: ${q.answer}. `}
-                  {q.why}
+                  <span className="muted small">
+                    맞힌 수 {score}/{qi + (pick ? 1 : 0)}
+                  </span>
                 </div>
-              )}
-              <div className="row">
-                <button
-                  disabled={!pick}
-                  onClick={() => {
-                    setQi((i) => i + 1);
-                    setPick(null);
-                  }}
-                >
-                  다음 증상
-                </button>
-                <span className="muted small">
-                  맞힌 수 {score}/{qi + (pick ? 1 : 0)}
-                </span>
               </div>
-            </div>
-          )}
-          {tab === "log" && (
-            <ul className="builder-saved small">
-              {(build.maintLog ?? []).length === 0 && <li className="muted">아직 정비 기록이 없습니다</li>}
-              {(build.maintLog ?? []).map((l) => (
-                <li key={l.at}>
-                  <strong>{new Date(l.at).toLocaleString("ko-KR")}</strong> · 누적 {l.flightMin.toFixed(0)}분
-                  <ul>
-                    {l.items.map((t, i) => (
-                      <li key={i}>{t}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="row">
-            <button className="on" onClick={save}>
-              정비 마치고 기록부에 남기기
-            </button>
-            <span className="muted small">
-              남긴 정비는 그 기체로 날 때 그대로 적용됩니다(고치지 않은 마모는 진동·힘 부족으로)
-            </span>
+            )}
+            {tab === "log" && (
+              <ul className="builder-saved small">
+                {(build.maintLog ?? []).length === 0 && <li className="muted">아직 정비 기록이 없습니다</li>}
+                {(build.maintLog ?? []).map((l) => (
+                  <li key={l.at}>
+                    <strong>{new Date(l.at).toLocaleString("ko-KR")}</strong> · 누적 {l.flightMin.toFixed(0)}분
+                    <ul>
+                      {l.items.map((t, i) => (
+                        <li key={i}>{t}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

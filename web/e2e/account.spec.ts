@@ -590,7 +590,7 @@ test("교수 반 현황: 학생별 마친 회차 수", async ({ page, errors }) 
   await expect(overview.locator("tbody tr").first()).toContainText("3/15");
 });
 
-test("교수 반 현황: 학생별 조립 평가 결과", async ({ page, errors }) => {
+test("교수 반 현황: 학생별 조립·정비 평가 결과", async ({ page, errors }) => {
   void errors;
   const fake = new FakeSupabase(PROF);
   fake.classMembers = [
@@ -614,4 +614,6 @@ test("교수 반 현황: 학생별 조립 평가 결과", async ({ page, errors 
   const overview = page.locator("table.class-overview");
   await expect(overview.locator("thead")).toContainText("조립 평가");
   await expect(overview.locator("tbody tr").first()).toContainText("1/2 · 85점");
+  await expect(overview.locator("thead")).toContainText("정비 평가");
+  await expect(overview.locator("tbody tr").first()).toContainText("1/1 · 95점");
 });

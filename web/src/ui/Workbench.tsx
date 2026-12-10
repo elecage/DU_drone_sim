@@ -89,7 +89,7 @@ function Gauge({ v, max, band, unit }: { v: number; max: number; band: [number, 
   );
 }
 
-function BoltTask({
+export function BoltTask({
   step,
   tool,
   done,
@@ -244,7 +244,7 @@ function JointView({
   );
 }
 
-function SolderTask({
+export function SolderTask({
   step,
   tool,
   done,

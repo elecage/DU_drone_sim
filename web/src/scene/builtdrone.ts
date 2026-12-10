@@ -1345,6 +1345,8 @@ export class BuiltDroneModel {
         if (this.propPick[i] !== v) this.propAt.set(i, t);
         this.propPick[i] = v;
       }
+      // 정비: 떼어 낸 프롭은 사라진다
+      for (const k of Object.keys(this.propPick)) if (!(k in live.picks)) delete this.propPick[Number(k)];
     }
     const propsNow = current === "props";
     const propsDone = done.has("props");
@@ -1406,6 +1408,17 @@ export class BuiltDroneModel {
     const w = (p: Vector3) => Vector3.TransformCoordinates(p, this.root.computeWorldMatrix(true));
     let m: RegExpExecArray | null;
     if (id === "frame") return w(new Vector3(0, 0, 0));
+    // 정비: 암 볼트(첫 암의 가운데)·배터리
+    if (id === "arms") {
+      const r = this.rotors[0];
+      return r ? Vector3.Lerp(w(Vector3.Zero()), r.spin.getAbsolutePosition(), 0.45) : null;
+    }
+    if (id === "battery") {
+      const e = this.meshes.find((x) => x.name === "builtBattery");
+      if (!e) return null;
+      e.computeWorldMatrix(true);
+      return e.getAbsolutePosition().clone();
+    }
     if (id === "standoff" || id === "top") {
       const st = this.sites.get(id);
       return st ? w(new Vector3(st[0].p.x, id === "top" ? st[0].p.y : this.fcY * 0.5, st[0].p.z)) : null;

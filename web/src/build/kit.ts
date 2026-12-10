@@ -45,7 +45,8 @@ export interface Action {
 }
 
 export interface Mistake {
-  kind: "wrong_part" | "wrong_slot" | "order";
+  /** wrong_tool·unneeded: 정비(맞지 않는 공구로 점검, 멀쩡한 부품 교체) */
+  kind: "wrong_part" | "wrong_slot" | "order" | "wrong_tool" | "unneeded";
   text: string;
 }
 

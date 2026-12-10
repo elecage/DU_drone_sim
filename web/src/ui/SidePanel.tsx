@@ -643,6 +643,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
   /** 학생별 마친 회차 수 */
   const [progress, setProgress] = useState<Map<string, number>>(new Map());
   const [builds, setBuilds] = useState<Map<string, BuildSummary>>(new Map());
+  const [maint, setMaint] = useState<Map<string, BuildSummary>>(new Map());
   const [newName, setNewName] = useState("");
   const { busy, run, view } = useAsync();
 
@@ -662,9 +663,14 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
         setMembers(m);
         setFlights(f);
         const ids = m.filter((x) => x.status === "approved").map((x) => x.user_id);
-        const [p, b] = await Promise.all([classProgress(ids), classBuildAssessments(ids)]);
+        const [p, b, mt] = await Promise.all([
+          classProgress(ids),
+          classBuildAssessments(ids, "assembly"),
+          classBuildAssessments(ids, "maintenance"),
+        ]);
         setProgress(p);
         setBuilds(b);
+        setMaint(mt);
       }),
     [run],
   );
@@ -749,7 +755,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
             ))}
           </ul>
           <h4>반 현황</h4>
-          <ClassOverview members={members} flights={flights} progress={progress} builds={builds} />
+          <ClassOverview members={members} flights={flights} progress={progress} builds={builds} maint={maint} />
           <h4>최근 비행</h4>
           <FlightList
             rows={flights.slice(0, 50)}

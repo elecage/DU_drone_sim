@@ -325,6 +325,40 @@ export function ToolIcon({ tool }: { tool: Tool }) {
           <path d="M10,40 C20,10 44,10 54,40" stroke="#111" strokeWidth="4" fill="none" />
         </svg>
       );
+    case "hand":
+      return (
+        <svg {...S} aria-hidden>
+          <path
+            d="M22,58 L18,34 C17,30 22,29 23,33 L25,40 L25,12 C25,8 31,8 31,12 L31,32 L31,8 C31,4 37,4 37,8 L37,32 L37,11 C37,7 43,7 43,11 L43,34 L43,18 C43,14 49,14 49,18 L49,42 C49,52 44,58 40,58 Z"
+            fill="#f0c9a6"
+            stroke="#8a6248"
+            strokeWidth="1.5"
+          />
+        </svg>
+      );
+    case "cellcheck":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="12" y="12" width="40" height="40" rx="4" fill="#2b6cb0" />
+          <rect x="17" y="17" width="30" height="14" fill="#c8e6c9" />
+          <text x="32" y="28" fontSize="9" textAnchor="middle" fill="#1b1c1f">
+            4.12V
+          </text>
+          {[0, 1, 2, 3, 4, 5].map((k) => (
+            <rect key={k} x={16 + k * 5.5} y="44" width="3" height="10" fill="#e0e0e0" />
+          ))}
+        </svg>
+      );
+    case "charger":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="8" y="16" width="48" height="34" rx="4" fill="#3a3d42" />
+          <rect x="13" y="21" width="24" height="12" fill="#7fd1ff" />
+          <circle cx="46" cy="27" r="4" fill="#c8201e" />
+          <path d="M20,40 h24" stroke="#f2c230" strokeWidth="3" />
+          <path d="M30,4 l-5,10 h6 l-4,9" stroke="#f2c230" strokeWidth="2.5" fill="none" />
+        </svg>
+      );
   }
   return null;
 }

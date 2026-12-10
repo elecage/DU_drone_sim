@@ -378,6 +378,7 @@ export function DroneBuilder({
       {maint && (
         <MaintPanel
           build={maint}
+          userId={userId}
           onClose={() => setMaint(null)}
           onSave={(b) => {
             saveBuild(b);

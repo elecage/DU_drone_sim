@@ -15,7 +15,13 @@ export type Tool =
   | "threadlock"
   | "multimeter"
   | "propwrench"
-  | "zip";
+  | "zip"
+  /** 정비: 손끝·눈(프롭 훑기·모터 손으로 돌리기·커넥터 보기) */
+  | "hand"
+  /** 정비: 셀 체커(셀마다 전압·내부 저항) */
+  | "cellcheck"
+  /** 정비: 밸런스 충전기 */
+  | "charger";
 
 export const TOOL_NAME: Record<Tool, string> = {
   hex15: "육각렌치 1.5mm",
@@ -30,6 +36,9 @@ export const TOOL_NAME: Record<Tool, string> = {
   multimeter: "멀티미터",
   propwrench: "프롭 렌치",
   zip: "케이블 타이",
+  hand: "손끝·눈",
+  cellcheck: "셀 체커",
+  charger: "밸런스 충전기",
 };
 
 /** 조립 실수가 남긴 결함(시험 비행에서 드러난다) */
@@ -144,7 +153,7 @@ const HARDWARE: Record<PartClass, { arm: BoltSpec; motor: BoltSpec; stack: BoltS
 };
 
 const MOTOR_SOLDER: SolderSpec = { joints: ["A", "B", "C"], temp: [330, 380], heat: [1.5, 3.5] };
-const POWER_SOLDER: SolderSpec = { joints: ["+", "−"], temp: [360, 410], heat: [2.5, 5.0] };
+export const POWER_SOLDER: SolderSpec = { joints: ["+", "−"], temp: [360, 410], heat: [2.5, 5.0] };
 
 /** 저장한 기체로 조립 순서를 만든다 */
 export function assemblySteps(b: SavedBuild): Step[] {
