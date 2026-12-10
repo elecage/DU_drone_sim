@@ -2,9 +2,9 @@
 // 공구를 골라 볼트를 정해진 토크로 조이고(꾹 눌러 조이다 놓기), 인두 온도·가열 시간·납 양을 맞춰 납땜하고,
 // 비행제어기 방향·UART 배선(TX↔RX)·배터리 극성을 맞추고, 멀티미터로 단락을 검사한 뒤 프롭을 회전 방향에 맞게 단다.
 // 실수는 결함으로 남아(Fault) 시험 비행에서 드러난다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview } from "./BuildPreview";
-import type { BuildVisual, PartGroup } from "../scene/builtdrone";
+import type { BoltLive, BuildVisual, PartGroup } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
 import {
   FAULT_TEXT,
@@ -86,13 +86,33 @@ function Gauge({ v, max, band, unit }: { v: number; max: number; band: [number, 
 
 type Done = (r: { faults: Fault[]; notes: string[] }) => void;
 
-function BoltTask({ step, tool, done }: { step: Extract<Step, { kind: "bolt" }>; tool: Tool | null; done: Done }) {
+function BoltTask({
+  step,
+  tool,
+  done,
+  live,
+}: {
+  step: Extract<Step, { kind: "bolt" }>;
+  tool: Tool | null;
+  done: Done;
+  /** 3D 미리보기에 지금 나사(몇 번째·토크)를 알린다 */
+  live: MutableRefObject<BoltLive | null>;
+}) {
   const b = step.bolt;
   const [length, setLength] = useState<number | undefined>(undefined);
   const [lock, setLock] = useState(false);
   const max = b.torque[1] * 1.6;
   const hold = useHold(max / 3, max);
   const [n, setN] = useState(0);
+  useEffect(() => {
+    live.current = { step: step.id, n, torque: hold.v, band: b.torque, lengthMm: length };
+  }, [live, step.id, n, hold.v, b.torque, length]);
+  useEffect(
+    () => () => {
+      live.current = null;
+    },
+    [live],
+  );
   const [acc, setAcc] = useState<{ faults: Fault[]; notes: string[] }>({ faults: [], notes: [] });
   const needLen = !!b.lengths && length === undefined;
   const finishOne = () => {
@@ -455,6 +475,8 @@ export function Workbench({
   const [notes, setNotes] = useState<string[]>([]);
   const [tool, setTool] = useState<Tool | null>(null);
   const t0 = useRef(performance.now());
+  const live = useRef<BoltLive | null>(null);
+  const [follow, setFollow] = useState(true);
   const step = steps[idx] as Step | undefined;
   const finished = idx >= steps.length;
   const visual = (build.airframe as { build?: BuildVisual }).build ?? null;
@@ -465,6 +487,10 @@ export function Workbench({
     if (finished) ORDER.forEach((g) => set.add(g));
     return set;
   }, [steps, idx, finished]);
+  const doneIds = useMemo(
+    () => new Set((finished ? steps : steps.slice(0, idx)).map((s) => s.id)),
+    [steps, idx, finished],
+  );
   const done: Done = (r) => {
     setFaults((f) => [...f, ...r.faults]);
     setNotes((n) => [...n, ...r.notes]);
@@ -521,7 +547,24 @@ export function Workbench({
           ))}
         </ol>
         <div className="builder-view">
-          <Preview visual={visual} airframe={build.airframe} assembly={{ visible, highlight: step?.group ?? null }} />
+          <Preview
+            visual={visual}
+            airframe={build.airframe}
+            assembly={{
+              visible,
+              highlight: step?.group ?? null,
+              done: doneIds,
+              current: finished ? null : (step?.id ?? null),
+              live,
+              follow,
+            }}
+          />
+          <div className="row small muted">
+            <span>끌어서 돌리기 · 휠로 확대</span>
+            <button className={follow ? "on" : ""} aria-pressed={follow} onClick={() => setFollow((f) => !f)}>
+              🎯 작업 자리 따라 보기
+            </button>
+          </div>
           <div className="wb-tools" role="toolbar" aria-label="공구함">
             {TOOLS.map((t) => (
               <button key={t} className={tool === t ? "on" : ""} onClick={() => setTool(t)}>
@@ -535,7 +578,7 @@ export function Workbench({
             <>
               <div className="builder-status">{step.title}</div>
               <div className="muted small">💡 {step.tip}</div>
-              {step.kind === "bolt" && <BoltTask key={step.id + idx} step={step} tool={tool} done={done} />}
+              {step.kind === "bolt" && <BoltTask key={step.id + idx} step={step} tool={tool} done={done} live={live} />}
               {step.kind === "solder" && <SolderTask key={step.id + idx} step={step} tool={tool} done={done} />}
               {step.kind === "orient" && <OrientTask key={step.id + idx} done={done} />}
               {step.kind === "wire" && <WireTask key={step.id + idx} device={step.device} done={done} />}

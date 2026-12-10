@@ -18,6 +18,7 @@ import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
 import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { AirframeInfo } from "../sim/protocol";
 
 /** 모양을 짓는 데 쓰는 부품 치수(에디터가 고른 부품에서 뽑는다) */
@@ -197,6 +198,36 @@ export function partGroupOf(name: string): PartGroup | null {
   return null;
 }
 
+/** 나사 자리: 들어가는 곳(기체 기준)과 방향(위로 = 아래에서 올려 조임) */
+interface BoltSite {
+  p: Vector3;
+  up: boolean;
+  /** 나일론 너트(스택): 기둥 나사에 너트를 위에서 돌려 내린다 */
+  nut?: boolean;
+}
+
+/** 조립 작업대에서 지금 조이는 나사(꾹 누르는 동안 바뀐다) */
+export interface BoltLive {
+  /** 조립 단계 id(frame·motor0·stack…) */
+  step: string;
+  /** 몇 번째 나사(0부터) */
+  n: number;
+  torque: number;
+  band: [number, number];
+  /** 고른 나사 길이(mm, 모터) */
+  lengthMm?: number;
+}
+
+interface Screw {
+  node: TransformNode;
+  spin: TransformNode;
+  shank: Mesh | null;
+  stud: Mesh | null;
+  travel: number;
+  nut: boolean;
+  len: number;
+}
+
 interface Rotor {
   spin: TransformNode;
   blades: Mesh[];
@@ -212,6 +243,12 @@ export class BuiltDroneModel {
   private leds: { mesh: Mesh; front: boolean }[] = [];
   private blink = 0;
   private scene: Scene;
+  private sites = new Map<string, BoltSite[]>();
+  private screws = new Map<string, Screw[]>();
+  private lens = new Map<string, number>();
+  private hexKey: TransformNode | null = null;
+  private driver: TransformNode | null = null;
+  private mark: Mesh | null = null;
 
   constructor(scene: Scene, a: AirframeInfo, layout: number[], v: BuildVisual) {
     this.scene = scene;
@@ -311,6 +348,17 @@ export class BuiltDroneModel {
       arrow.position.set(0, standH + 0.0215, 0);
       this.add(arrow, mat("builtFcArrowMat", rgb("#111"), 0.1));
     }
+
+    // 스택 나사: 30.5mm 간격 기둥에 나일론 너트(위에서), 픽스호크는 윗판 방진 받침 나사
+    const stackSites: BoltSite[] = [];
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1])
+        stackSites.push(
+          v.fcBoard === "stack"
+            ? { p: new Vector3(sx * 0.01525, 0.019 + 0.00175, sz * 0.01525), up: false, nut: true }
+            : { p: new Vector3(sx * 0.03, standH + plateT / 2, sz * 0.03), up: false },
+        );
+    this.sites.set("stack", stackSites);
 
     // ── 배터리(라벨·스트랩·전선·커넥터) ──
     const [bl, bw, bh] = (v.battMm ?? (fpv ? [75, 35, 38] : agri ? [250, 200, 120] : [140, 45, 35])).map(
@@ -417,7 +465,8 @@ export class BuiltDroneModel {
     }
 
     // ── 암·모터·프롭 ──
-    const armMat = texMat("builtArm", carbonTex(scene, "builtArmTex", fpv ? [[0.5, 0.5, 0.18, 0.22]] : []), fpv);
+    // 암은 통짜 카본(구멍 없음) — 나사 구멍만 따로 뚫는다
+    const armMat = texMat("builtArm", carbonTex(scene, "builtArmTex"));
     const [sd, sh] = (() => {
       const m = /^(\d{2})(\d{2})/.exec(v.stator ?? "");
       if (m) return [Number(m[1]) / 1000, Number(m[2]) / 1000];
@@ -453,9 +502,22 @@ export class BuiltDroneModel {
       const holder = new TransformNode(`armHold${i}`, scene);
       holder.parent = this.root;
       holder.rotation.y = az;
+      // 암 기준(옆 x, 바깥쪽 z) → 기체 기준
+      const loc = (x: number, y: number, z: number) =>
+        new Vector3(x * Math.cos(az) + z * Math.sin(az), y, -x * Math.sin(az) + z * Math.cos(az));
+      const frameSites = this.sites.get("frame") ?? [];
+      this.sites.set("frame", frameSites);
+      const motorSites: BoltSite[] = [];
+      this.sites.set(`motor${i}`, motorSites);
+      // 모터 나사 구멍 간격(16×16mm 등): 스테이터 지름에 비례
+      const hs = fpv ? 0.008 : sd * 0.36;
       if (fpv) {
         // 넓적한 카본 암(두께 5mm), 모터 쪽 둥근 끝
         const armW = (v.armMm ?? 5) / 1000;
+        // 암 고정 나사 2개(아래판·암을 아래에서 위로), 모터 나사 4개(암 끝 아래에서 위로)
+        for (const d of [0.014, 0.028]) frameSites.push({ p: loc(0, -armW, d), up: true });
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1]) motorSites.push({ p: loc(sx * hs, -armW, r + sz * hs), up: true });
         const arm = CreateBox(`arm${i}`, { width: 0.024, height: armW, depth: r }, scene);
         arm.position.set(0, -armW / 2, r / 2);
         arm.parent = holder;
@@ -474,6 +536,23 @@ export class BuiltDroneModel {
         arm.material = armMat;
         this.meshes.push(arm);
         const joint = CreateBox(`armJoint${i}`, { width: tubeD * 1.8, height: tubeD * 1.6, depth: tubeD * 2.2 }, scene);
+        // 관절 고정 나사(위에서 아래로), 모터 마운트 나사(마운트 아래에서 위로)
+        const jTop = standH / 2 + tubeD * 0.8;
+        const jz = plateL * 0.55;
+        const offs = agri
+          ? [
+              [-0.5, -0.6],
+              [0.5, -0.6],
+              [-0.5, 0.6],
+              [0.5, 0.6],
+            ]
+          : [
+              [0, -0.6],
+              [0, 0.6],
+            ];
+        for (const [ox, oz] of offs) frameSites.push({ p: loc(ox * tubeD, jTop, jz + oz * tubeD), up: false });
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1]) motorSites.push({ p: loc(sx * hs, standH / 2 + tubeD / 2, r + sz * hs), up: true });
         joint.position.set(0, standH / 2, plateL * 0.55);
         joint.parent = holder;
         joint.material = baseMat;
@@ -555,6 +634,181 @@ export class BuiltDroneModel {
       this.add(blur, blurM);
       this.rotors.push({ spin, blades, blur, dir: cw ? 1 : -1, angle: (i * Math.PI) / 3 });
     }
+    this.buildScrews(agri, mat);
+  }
+
+  /** 나사 구멍·나사(머리 육각 홈·나사산)·나일론 너트, 조립 작업대용 육각렌치·너트 드라이버 */
+  private buildScrews(
+    agri: boolean,
+    mat: (name: string, c: Color3, spec?: number, emissive?: boolean) => StandardMaterial,
+  ) {
+    const scene = this.scene;
+    const shD = agri ? 0.004 : 0.003;
+    const headD = agri ? 0.007 : 0.0055;
+    const headH = agri ? 0.004 : 0.003;
+    const screwMat = mat("builtScrewMat", rgb("#2e3034"), 0.8);
+    const threadMat = mat("builtThreadMat", rgb("#9a9ea4"), 0.9);
+    const socketMat = mat("builtSocketMat", rgb("#040404"), 0);
+    const holeMat = mat("builtHoleMat", rgb("#050505"), 0);
+    const nutMat = mat("builtNutMat", rgb("#b9bec4"), 0.8);
+    const nylonMat = mat("builtNylonMat", rgb("#f0f0ea"), 0.2);
+    for (const [key, list] of this.sites) {
+      const out: Screw[] = [];
+      list.forEach((site, j) => {
+        const node = new TransformNode(`screwAt-${key}-${j}`, scene);
+        node.parent = this.root;
+        node.position.copyFrom(site.p);
+        // 노드의 +y = 나사가 들어가는 방향
+        if (!site.up) node.rotation.x = Math.PI;
+        const spin = new TransformNode(`screwSpin-${key}-${j}`, scene);
+        spin.parent = node;
+        const len = key.startsWith("motor") ? 0.008 : agri ? 0.012 : 0.01;
+        if (site.nut) {
+          // 스택 기둥 나사(끝이 보드 위로 솟음) + 나일론 너트
+          const stud = CreateCylinder("builtStud", { diameter: shD, height: 0.007, tessellation: 10 }, scene);
+          stud.position.y = -0.0035;
+          stud.parent = node;
+          stud.material = threadMat;
+          const nut = CreateCylinder("builtNut", { diameter: 0.0062, height: 0.0032, tessellation: 6 }, scene);
+          nut.position.y = -0.0016;
+          nut.parent = spin;
+          nut.material = nutMat;
+          const ny = CreateCylinder("builtNylon", { diameter: 0.0054, height: 0.0012, tessellation: 16 }, scene);
+          ny.position.y = -0.0038;
+          ny.parent = spin;
+          ny.material = nylonMat;
+          out.push({ node, spin, shank: null, stud, travel: 0.006, nut: true, len });
+          return;
+        }
+        // 나사 구멍(판·암에 뚫린 검은 구멍)
+        const hole = CreateCylinder("builtHole", { diameter: shD * 1.15, height: 0.0003, tessellation: 14 }, scene);
+        hole.position.y = -0.00012;
+        hole.parent = node;
+        hole.material = holeMat;
+        const head = CreateCylinder("builtScrewHead", { diameter: headD, height: headH, tessellation: 20 }, scene);
+        head.position.y = -headH / 2;
+        head.parent = spin;
+        head.material = screwMat;
+        const sock = CreateCylinder(
+          "builtScrewSocket",
+          { diameter: headD * 0.5, height: 0.0005, tessellation: 6 },
+          scene,
+        );
+        sock.position.y = -headH - 0.0001;
+        sock.parent = spin;
+        sock.material = socketMat;
+        const shank = CreateCylinder("builtScrewShank", { diameter: shD, height: len, tessellation: 10 }, scene);
+        shank.position.y = len / 2;
+        shank.parent = spin;
+        shank.material = threadMat;
+        out.push({ node, spin, shank, stud: null, travel: len, nut: false, len });
+      });
+      this.screws.set(key, out);
+    }
+    // 육각렌치(L자): 짧은 쪽을 나사 머리 홈에 꽂는다
+    const keyMat = mat("builtHexKeyMat", rgb("#1b1c1f"), 0.7);
+    const kd = agri ? 0.003 : 0.002;
+    const hk = new TransformNode("builtHexKey", scene);
+    hk.parent = this.root;
+    const shortLeg = CreateCylinder("builtHexKeyShort", { diameter: kd, height: 0.014, tessellation: 6 }, scene);
+    shortLeg.position.y = -headH - 0.006;
+    shortLeg.parent = hk;
+    shortLeg.material = keyMat;
+    const longLeg = CreateCylinder("builtHexKeyLong", { diameter: kd, height: 0.05, tessellation: 6 }, scene);
+    longLeg.rotation.z = Math.PI / 2;
+    longLeg.position.set(0.025, -headH - 0.013, 0);
+    longLeg.parent = hk;
+    longLeg.material = keyMat;
+    hk.setEnabled(false);
+    this.hexKey = hk;
+    // 너트 드라이버(빨간 손잡이)
+    const dr = new TransformNode("builtNutDriver", scene);
+    dr.parent = this.root;
+    const sleeve = CreateCylinder("builtDriverSleeve", { diameter: 0.0085, height: 0.03, tessellation: 6 }, scene);
+    sleeve.position.y = -0.0035 - 0.015;
+    sleeve.parent = dr;
+    sleeve.material = mat("builtDriverSleeveMat", rgb("#aeb3b8"), 0.8);
+    const handle = CreateCylinder("builtDriverHandle", { diameter: 0.016, height: 0.05, tessellation: 16 }, scene);
+    handle.position.y = -0.0035 - 0.03 - 0.025;
+    handle.parent = dr;
+    handle.material = mat("builtDriverHandleMat", rgb("#c0392b"), 0.3);
+    dr.setEnabled(false);
+    this.driver = dr;
+    // 지금 조일 구멍 표시(노란 고리)
+    const mk = CreateTorus("builtBoltMark", { diameter: headD * 1.9, thickness: 0.0008, tessellation: 24 }, scene);
+    mk.material = mat("builtBoltMarkMat", rgb("#ffd23f"), 0, true);
+    mk.isPickable = false;
+    mk.parent = this.root;
+    mk.setEnabled(false);
+    this.mark = mk;
+  }
+
+  /** 이 단계에 나사 자리가 있나 */
+  hasBolts(step: string) {
+    return (this.screws.get(step)?.length ?? 0) > 0;
+  }
+
+  /** n번째 나사 자리(세계 좌표)와 아래에서 올려 조이는지 */
+  boltFocus(step: string, n: number): { pos: Vector3; up: boolean } | null {
+    const list = this.screws.get(step);
+    if (!list?.length) return null;
+    const s = list[Math.min(n, list.length - 1)];
+    s.node.computeWorldMatrix(true);
+    return { pos: s.node.getAbsolutePosition().clone(), up: s.node.rotation.x === 0 };
+  }
+
+  /**
+   * 조립 작업대: 끝낸 단계의 나사는 박혀 있고, 지금 단계는 조인 만큼만 들어가며 돈다
+   * (토크가 알맞은 범위 아래 끝에 닿으면 다 들어감, 너무 세게 조이면 나사산이 뭉개져 헛돈다).
+   */
+  setBolts(live: BoltLive | null, done: Set<string>, t: number) {
+    if (live?.lengthMm) this.lens.set(live.step, live.lengthMm);
+    let active: Screw | null = null;
+    let activeProg = 1;
+    for (const [key, list] of this.screws) {
+      const isCur = live?.step === key;
+      const finished = done.has(key);
+      list.forEach((s, j) => {
+        let show = finished;
+        let prog = 1;
+        let extra = 0;
+        if (!finished && isCur && live) {
+          if (j < live.n) show = true;
+          else if (j === live.n) {
+            show = true;
+            prog = Math.min(1, live.torque / Math.max(1e-6, live.band[0]));
+            // 나사산이 뭉개지면 더 들어가지 않고 헛돈다
+            const strip = live.band[1] * 1.25;
+            if (live.torque > strip) extra = (live.torque - strip) * 80;
+            active = s;
+            activeProg = prog;
+          }
+        }
+        s.spin.setEnabled(show);
+        if (s.stud) s.stud.setEnabled(finished || isCur);
+        s.spin.position.y = -(1 - prog) * s.travel;
+        s.spin.rotation.y = prog * 10 * Math.PI + extra;
+        const L = this.lens.get(key);
+        if (s.shank && L) {
+          const l = L / 1000;
+          s.shank.scaling.y = l / s.len;
+          s.shank.position.y = l / 2;
+          s.travel = l;
+        }
+      });
+    }
+    const a = active as Screw | null;
+    if (this.hexKey && this.driver && this.mark) {
+      this.hexKey.setEnabled(!!a && !a.nut);
+      this.driver.setEnabled(!!a && a.nut);
+      if (a) {
+        (a.nut ? this.driver : this.hexKey).parent = a.spin;
+        this.mark.parent = a.node;
+        this.mark.position.y = -0.0004;
+        this.mark.scaling.setAll(1 + 0.15 * Math.sin(t * 6));
+      }
+      this.mark.setEnabled(!!a && activeProg < 1);
+    }
   }
 
   update(rpm: ArrayLike<number>, armed: boolean, dt: number, health?: ArrayLike<number>) {
@@ -597,17 +851,21 @@ export class BuiltDroneModel {
   }
 
   /** 조립 작업대: 부품 묶음을 보이거나 숨기고(조립한 만큼만), 지금 작업하는 묶음을 깜빡이게 */
-  setAssembly(visible: Set<PartGroup>, highlight: PartGroup | null, t: number) {
+  setAssembly(visible: Set<PartGroup>, highlight: PartGroup | null, t: number, done?: Set<string>, current?: string) {
     const pulse = 0.35 + 0.35 * Math.sin(t * 6);
     for (const m of this.meshes) {
       const g = partGroupOf(m.name);
       if (!g) continue;
-      const on = visible.has(g) || g === highlight;
+      let on = visible.has(g) || g === highlight;
+      // 모터는 하나씩 단다(단 것·지금 다는 것만 보인다)
+      const mi = /^motor(?:Base|Winding|Bell|Cap|Shaft)(\d+)$/.exec(m.name);
+      if (mi && done) on = done.has(`motor${mi[1]}`) || current === `motor${mi[1]}`;
       m.setEnabled(on);
       if (m.name.startsWith("blur")) m.setEnabled(false);
       const mat = m.material as StandardMaterial | null;
       if (!mat || !(mat instanceof StandardMaterial)) continue;
-      if (g === highlight) {
+      // 모터 재질은 함께 쓰므로 하나만 깜빡일 수 없다 — 모터는 나사 자리 고리·시점으로 보여 준다
+      if (g === highlight && !(g === "motors" && done)) {
         if (!(mat.metadata as { base?: Color3 } | null)?.base) mat.metadata = { base: mat.emissiveColor.clone() };
         mat.emissiveColor = new Color3(pulse, pulse * 0.8, 0.1);
       } else if ((mat.metadata as { base?: Color3 } | null)?.base) {

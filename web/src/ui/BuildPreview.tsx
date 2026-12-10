@@ -1,6 +1,6 @@
 // 조립한 기체 3D 미리보기(자체 엔진): 드론 만들기 에디터와 조립 작업대가 함께 쓴다.
 // assembly를 주면 조립한 묶음만 보이고 지금 작업하는 묶음이 깜빡인다.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -10,7 +10,7 @@ import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { BuiltDroneModel, type BuildVisual, type PartGroup } from "../scene/builtdrone";
+import { BuiltDroneModel, type BoltLive, type BuildVisual, type PartGroup } from "../scene/builtdrone";
 import type { AirframeInfo } from "../sim/protocol";
 
 /** 모터 배치(오른쪽 x, 앞 z, 시계 방향 여부): 시뮬레이터 motor_layout과 같은 규칙 */
@@ -24,7 +24,20 @@ export function layoutOf(n: number, arm: number, firstAzDeg: number): number[] {
   return out;
 }
 
-/** 3D 미리보기(자체 엔진): 천천히 돌고 끌어서 돌려 볼 수 있다 */
+/** 조립 작업대가 미리보기에 넘기는 상태 */
+export interface AssemblyView {
+  visible: Set<PartGroup>;
+  highlight: PartGroup | null;
+  /** 끝낸 단계 id·지금 단계 id */
+  done: Set<string>;
+  current: string | null;
+  /** 지금 조이는 나사(꾹 누르는 동안 매 프레임 바뀐다) */
+  live: MutableRefObject<BoltLive | null>;
+  /** 시점을 지금 조이는 나사 자리로 옮긴다 */
+  follow: boolean;
+}
+
+/** 3D 미리보기(자체 엔진): 끌어서 돌리고 휠로 확대한다(저절로 돌지 않는다) */
 export function Preview({
   visual,
   airframe,
@@ -32,15 +45,22 @@ export function Preview({
 }: {
   visual: BuildVisual | null;
   airframe: Record<string, unknown> | null;
-  /** 조립 작업대: 보일 묶음·깜빡일 묶음 */
-  assembly?: { visible: Set<PartGroup>; highlight: PartGroup | null };
+  /** 조립 작업대: 보일 묶음·깜빡일 묶음·나사 */
+  assembly?: AssemblyView;
 }) {
   const asm = useRef(assembly);
   asm.current = assembly;
   const canvas = useRef<HTMLCanvasElement>(null);
-  const ctx = useRef<{ engine: Engine; scene: Scene; cam: ArcRotateCamera; model: BuiltDroneModel | null } | null>(
-    null,
-  );
+  const ctx = useRef<{
+    engine: Engine;
+    scene: Scene;
+    cam: ArcRotateCamera;
+    model: BuiltDroneModel | null;
+    /** 전체 보기 시점 */
+    home: { target: Vector3; radius: number; alpha: number; beta: number } | null;
+    /** 시점이 바뀌어야 할 때 다시 잡는다 */
+    focusKey: string;
+  } | null>(null);
   useEffect(() => {
     const c = canvas.current!;
     const engine = new Engine(c, true, { preserveDrawingBuffer: true });
@@ -50,9 +70,8 @@ export function Preview({
     cam.attachControl(c, true);
     cam.wheelPrecision = 300;
     cam.minZ = 0.005;
-    cam.lowerRadiusLimit = 0.05;
-    cam.useAutoRotationBehavior = true;
-    if (cam.autoRotationBehavior) cam.autoRotationBehavior.idleRotationSpeed = 0.25;
+    cam.lowerRadiusLimit = 0.04;
+    // 저절로 돌면 작업하는 곳이 안 보인다 — 끌어서 돌린다
     const sky = new HemisphericLight("buildSky", new Vector3(0.2, 1, 0.1), scene);
     sky.intensity = 0.75;
     sky.groundColor = new Color3(0.35, 0.36, 0.4);
@@ -63,18 +82,64 @@ export function Preview({
     gm.diffuseColor = new Color3(0.78, 0.8, 0.83);
     gm.specularColor = Color3.Black();
     g.material = gm;
-    ctx.current = { engine, scene, cam, model: null };
+    ctx.current = { engine, scene, cam, model: null, home: null, focusKey: "" };
+    // 시점을 옮기는 중인 목표(사용자가 끌면 멈춘다)
+    let goal: { target: Vector3; radius: number; alpha: number; beta: number } | null = null;
+    const stopGoal = () => (goal = null);
+    c.addEventListener("pointerdown", stopGoal);
+    c.addEventListener("wheel", stopGoal);
     let t = 0;
     engine.runRenderLoop(() => {
-      t += engine.getDeltaTime() / 1000;
+      const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
+      t += dt;
       const a = asm.current;
-      if (a && ctx.current?.model) ctx.current.model.setAssembly(a.visible, a.highlight, t);
+      const k = ctx.current;
+      const model = k?.model;
+      if (a && k && model) {
+        model.setAssembly(a.visible, a.highlight, t, a.done, a.current ?? undefined);
+        const live = a.live.current;
+        model.setBolts(live, a.done, t);
+        // 시점: 나사 단계면 지금 나사 자리로(아래에서 조이면 아래에서 올려다본다), 아니면 전체
+        const cur = a.current && model.hasBolts(a.current) && a.follow ? a.current : null;
+        const key = cur ? `${cur}:${live?.step === cur ? live.n : 0}` : "home";
+        if (key !== k.focusKey) {
+          k.focusKey = key;
+          const f = cur ? model.boltFocus(cur, live?.step === cur ? live.n : 0) : null;
+          if (f && k.home) {
+            const out = Math.hypot(f.pos.x, f.pos.z) > 0.01;
+            goal = {
+              target: f.pos,
+              radius: Math.max(0.07, Math.min(0.5, k.home.radius * 0.33)),
+              alpha: out ? Math.atan2(f.pos.z, f.pos.x) : cam.alpha,
+              beta: f.up ? 2.2 : 0.8,
+            };
+          } else if (k.home) goal = { ...k.home, target: k.home.target.clone() };
+        }
+      }
+      if (goal) {
+        const w = 1 - Math.exp(-dt * 4);
+        cam.target = Vector3.Lerp(cam.target, goal.target, w);
+        cam.radius += (goal.radius - cam.radius) * w;
+        cam.beta += (goal.beta - cam.beta) * w;
+        let da = goal.alpha - cam.alpha;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        cam.alpha += da * w;
+        if (
+          Vector3.Distance(cam.target, goal.target) < 1e-4 &&
+          Math.abs(goal.radius - cam.radius) < 1e-3 &&
+          Math.abs(goal.beta - cam.beta) < 1e-3 &&
+          Math.abs(da) < 1e-3
+        )
+          goal = null;
+      }
       scene.render();
     });
     const onResize = () => engine.resize();
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
+      c.removeEventListener("pointerdown", stopGoal);
+      c.removeEventListener("wheel", stopGoal);
       engine.dispose();
       ctx.current = null;
     };
@@ -110,6 +175,8 @@ export function Preview({
     const span = arm * 2 + visual.propD * 0.0254;
     k.cam.radius = span * 1.35;
     k.cam.target = new Vector3(0, info.skid_height_m * 0.6, 0);
+    k.home = { target: k.cam.target.clone(), radius: k.cam.radius, alpha: k.cam.alpha, beta: k.cam.beta };
+    k.focusKey = "";
   }, [visual, airframe]);
   return <canvas ref={canvas} className="builder-canvas" aria-label="조립한 기체 3D 미리보기" />;
 }

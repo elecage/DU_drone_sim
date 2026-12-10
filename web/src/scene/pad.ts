@@ -8,8 +8,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { enu } from "./course";
 
-/** (x, y) 지면 높이 z에 한 변 `size` m 이착륙장을 깐다 */
-export function makePad(scene: Scene, parent: TransformNode, x: number, y: number, z = 0, size = 2): Mesh {
+/** (x, y) 지면 높이 z에 한 변 `size` m 이착륙장을 깐다. lift는 지면 위로 띄우는 높이(m) */
+export function makePad(scene: Scene, parent: TransformNode, x: number, y: number, z = 0, size = 2, lift = 0.1): Mesh {
   const tex = new DynamicTexture("padTex", { width: 128, height: 128 }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
   ctx.fillStyle = "#f2c230";
@@ -26,8 +26,9 @@ export function makePad(scene: Scene, parent: TransformNode, x: number, y: numbe
   m.diffuseTexture = tex;
   m.specularColor = Color3.Black();
   const pad = CreateGround("landingPad", { width: size, height: size }, scene);
-  // 지형 위 길(임도 0.05m)·지면 메시보다 위에 보이게 0.1m 띄운다
-  pad.position = enu(x, y, z + 0.1);
+  // 지형 위 길(임도 0.05m)·지면 메시보다 위에 보이게 띄운다(기본 0.1m).
+  // 평평한 바닥에서는 낮게 깔아야 FPV처럼 낮은 기체가 판에 묻히지 않는다.
+  pad.position = enu(x, y, z + lift);
   pad.material = m;
   pad.receiveShadows = true;
   pad.isPickable = false;
