@@ -10,7 +10,14 @@ import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { BuiltDroneModel, type BoltLive, type BuildVisual, type PartGroup } from "../scene/builtdrone";
+import {
+  BuiltDroneModel,
+  type BoltLive,
+  type BuildVisual,
+  type PartGroup,
+  type SolderLive,
+  type SolderQuality,
+} from "../scene/builtdrone";
 import type { AirframeInfo } from "../sim/protocol";
 
 /** 모터 배치(오른쪽 x, 앞 z, 시계 방향 여부): 시뮬레이터 motor_layout과 같은 규칙 */
@@ -33,6 +40,9 @@ export interface AssemblyView {
   current: string | null;
   /** 지금 조이는 나사(꾹 누르는 동안 매 프레임 바뀐다) */
   live: MutableRefObject<BoltLive | null>;
+  /** 지금 하는 납땜과 끝낸 패드 결과 */
+  solder: MutableRefObject<SolderLive | null>;
+  solderResults: Map<string, SolderQuality[]>;
   /** 시점을 지금 조이는 나사 자리로 옮긴다 */
   follow: boolean;
 }
@@ -70,7 +80,7 @@ export function Preview({
     cam.attachControl(c, true);
     cam.wheelPrecision = 300;
     cam.minZ = 0.005;
-    cam.lowerRadiusLimit = 0.04;
+    cam.lowerRadiusLimit = 0.02;
     // 저절로 돌면 작업하는 곳이 안 보인다 — 끌어서 돌린다
     const sky = new HemisphericLight("buildSky", new Vector3(0.2, 1, 0.1), scene);
     sky.intensity = 0.75;
@@ -99,13 +109,35 @@ export function Preview({
         model.setAssembly(a.visible, a.highlight, t, a.done, a.current ?? undefined);
         const live = a.live.current;
         model.setBolts(live, a.done, t);
-        // 시점: 나사 단계면 지금 나사 자리로(아래에서 조이면 아래에서 올려다본다), 아니면 전체
-        const cur = a.current && model.hasBolts(a.current) && a.follow ? a.current : null;
-        const key = cur ? `${cur}:${live?.step === cur ? live.n : 0}` : "home";
+        const sl = a.solder.current;
+        model.setSolder(sl, a.done, a.solderResults, t);
+        // 시점: 나사 단계면 지금 나사 자리로(아래에서 조이면 아래에서 올려다본다), 납땜이면 그 패드를 위에서, 아니면 전체
+        const cur = a.current && a.follow ? a.current : null;
+        const bolt = cur && model.hasBolts(cur) ? cur : null;
+        const sold = cur && model.hasSolder(cur) ? cur : null;
+        const sj = sl?.step === sold ? sl.joint : 0;
+        const key = bolt ? `${bolt}:${live?.step === bolt ? live.n : 0}` : sold ? `${sold}:${sj}` : "home";
         if (key !== k.focusKey) {
           k.focusKey = key;
-          const f = cur ? model.boltFocus(cur, live?.step === cur ? live.n : 0) : null;
-          if (f && k.home) {
+          const f = bolt
+            ? model.boltFocus(bolt, live?.step === bolt ? live.n : 0)
+            : sold
+              ? (() => {
+                  const pos = model.solderFocus(sold, sj);
+                  return pos ? { pos, up: false, solder: true } : null;
+                })()
+              : null;
+          if (f && k.home && "solder" in f) {
+            const out = Math.hypot(f.pos.x, f.pos.z) > 0.005;
+            goal = {
+              target: f.pos,
+              radius: Math.max(0.035, Math.min(0.2, k.home.radius * 0.12)),
+              // 바깥쪽에서 비스듬히(바로 바깥이면 모터·프롭이 가린다)
+              alpha: out ? Math.atan2(f.pos.z, f.pos.x) + 0.75 : cam.alpha,
+              // 윗판은 떼어 두었으니 위에서 내려다본다(옆에서 보면 암·다리가 가린다)
+              beta: 0.55,
+            };
+          } else if (f && k.home) {
             const out = Math.hypot(f.pos.x, f.pos.z) > 0.01;
             goal = {
               target: f.pos,
