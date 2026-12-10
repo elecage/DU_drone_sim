@@ -133,8 +133,8 @@ export class FpvField {
       flag.parent = this.root;
     });
 
-    // 출발·착륙 패드(이착륙장)
-    makePad(scene, this.root, course.start[0], course.start[1], 0, 1.4);
+    // 출발·착륙 패드(이착륙장). 바닥이 평평하니 1cm만 띄운다(FPV 몸체 높이 3.5cm라 0.1m면 판에 묻힌다)
+    makePad(scene, this.root, course.start[0], course.start[1], 0, 1.4, 0.01);
     // 다음 게이트 위 화살표(아래를 가리키는 원뿔)
     this.arrow = CreateCylinder(
       "gateArrow",
