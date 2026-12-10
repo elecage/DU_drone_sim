@@ -103,6 +103,8 @@ export class InspectPilot {
   /** 배터리를 바꾸러 돌아가는 중인지, 바꾼 횟수(긴 점검은 배터리 2~3개로 나눠 한다) */
   private swapAfter = false;
   private swaps = 0;
+  /** 구조물에서 마지막으로 물러난 때(같은 순간에 되풀이하지 않게) */
+  private backAt = -1e9;
   /** 배터리를 바꾸고 다시 뜬 뒤: 줄 시작점까지 돌아가는 길(via)부터 */
   private resumeFull = false;
 
@@ -358,6 +360,23 @@ export class InspectPilot {
       }
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 점검을 멈추고 돌아갑니다");
     }
+    // GPS 음영(자세모드)에서 결함을 맞추거나 답하는 동안 바람에 밀려 구조물에 1.8m보다 다가가면 곧바로 물러난다
+    if (
+      inp.gps === false &&
+      !inp.onGround &&
+      (s.k === "aim" || s.k === "answer") &&
+      inp.now - this.backAt > 2 &&
+      inspectNearest(this.map, inp.pos[0], inp.pos[1], inp.pos[2]) < 1.8
+    ) {
+      this.backAt = inp.now;
+      const def = st?.defects[s.d];
+      if (def) {
+        const [nx, ny, nz] = def.normal;
+        const away: XYZ = [def.pos[0] + nx * 3.2, def.pos[1] + ny * 3.2, def.pos[2] + nz * 3.2];
+        this.io.caption("바람에 밀려 구조물에 가까워졌습니다 — 물러나 거리를 다시 둡니다", true);
+        this.send(inp, [{ op: "fly", to: away, speed: 1.2, label: "구조물에서 물러남", face: false }, this.wait()]);
+      }
+    }
     switch (s.k) {
       case "takeoff":
         if (!this.sent) {
@@ -445,7 +464,8 @@ export class InspectPilot {
         if (q < 0 || !qs[q]) return this.resume(inp);
         this.io.caption(`문항 ${q + 1}: ${qs[q].text} → ${qs[q].options[qs[q].answer]}`);
         this.io.answer(s.d, q, qs[q].answer);
-        this.st = { k: "answer", d: s.d, next: inp.now + 1.6 };
+        // GPS 음영에서는 밀리기 전에 빨리 답한다
+        this.st = { k: "answer", d: s.d, next: inp.now + (inp.gps === false ? 0.5 : 1.6) };
         return;
       }
       case "return":
