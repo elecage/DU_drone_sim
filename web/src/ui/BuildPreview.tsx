@@ -90,8 +90,11 @@ export function Preview({
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.86, 0.9, 0.94, 1);
     const cam = new ArcRotateCamera("buildCam", -Math.PI / 3, 1.05, 0.6, Vector3.Zero(), scene);
-    cam.attachControl(c, true);
-    cam.wheelPrecision = 300;
+    // 휠이 페이지(대화상자)를 굴리지 않게 기본 동작을 막고, 확대는 지금 거리의 비율로(작은 FPV도 큰 방제기도 같은 느낌)
+    cam.attachControl(c, false);
+    cam.wheelDeltaPercentage = 0.08;
+    cam.pinchDeltaPercentage = 0.004;
+    cam.upperRadiusLimit = 8;
     cam.minZ = 0.005;
     cam.lowerRadiusLimit = 0.02;
     // 저절로 돌면 작업하는 곳이 안 보인다 — 끌어서 돌린다

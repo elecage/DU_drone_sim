@@ -1,6 +1,6 @@
 // 드론 만들기(에디터): 시중 부품을 칸마다 골라 조합하면 조립·비행 가능 여부와 성능을 바로 따지고(sim-core build.rs),
 // 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·정찰·점검)에서 그 기체로 날 수 있다.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Preview } from "./BuildPreview";
 import { Workbench } from "./Workbench";
 import { SetupPanel } from "./SetupPanel";
@@ -75,18 +75,21 @@ export function DroneBuilder({
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
+  const assessRef = useRef(assess);
+  assessRef.current = assess;
   // 부품을 바꿀 때마다 판정(sim-core)
   useEffect(() => {
     let live = true;
     void (async () => {
       const [cat, tpl] = await Promise.all([catalogJson(), templateJson(cls)]);
-      const json = await assess(cat, JSON.stringify(spec), tpl);
+      const json = await assessRef.current(cat, JSON.stringify(spec), tpl);
       if (live) setResult(JSON.parse(json) as Assessment);
     })().catch(() => live && setResult(null));
     return () => {
       live = false;
     };
-  }, [spec, cls, assess]);
+    // assess는 앱이 그릴 때마다 새 함수라(인라인) 의존성에 넣으면 매 프레임 다시 판정하며 결과를 버린다
+  }, [spec, cls]);
   const visual = useMemo(() => (parts.length ? toVisual(parts, spec) : null), [parts, spec]);
   const byCat = (cat: string) => parts.filter((p) => p.category === cat && fitsClass(p, cls));
   const pick = (key: keyof BuildSpec, id: string) => setSpec((s) => ({ ...s, [key]: id || undefined }));
@@ -154,6 +157,14 @@ export function DroneBuilder({
         <div className="builder-slots">
           {SLOTS.map((s) => {
             const opts = byCat(s.category);
+            const fcPart = parts.find((x) => x.id === spec.flight_controller);
+            if (s.key === "gps" && !opts.length && fcPart?.includes_gps)
+              return (
+                <div key={s.key} className="builder-slot">
+                  <span className="small">{s.label}</span>
+                  <span className="muted small">비행제어기 키트에 들어 있습니다({fcPart.model})</span>
+                </div>
+              );
             if (!opts.length && !spec[s.key]) return null;
             const chosen = parts.find((x) => x.id === spec[s.key]);
             return (

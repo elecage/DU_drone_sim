@@ -20,7 +20,10 @@ export type IconKey =
   | "prop_cw"
   | "prop_ccw"
   | "prop_big"
-  | "battery";
+  | "battery"
+  | "damper"
+  | "standoff"
+  | "topplate";
 
 export interface KitItem {
   id: string;
@@ -62,9 +65,15 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
       : single && v.pdb !== "frame" && b.class !== "agri"
         ? { id: "board", name: "분배 보드(PDB)", icon: "pdb", count: 1 }
         : null;
-  const items: KitItem[] = [{ id: "frame", name: "프레임(판·암)", icon: "frame", count: 1 }];
+  const items: KitItem[] = [
+    { id: "frame", name: "아래판·암", icon: "frame", count: 1 },
+    { id: "standoff", name: "스탠드오프 4개", icon: "standoff", count: 1 },
+    { id: "top", name: "윗판", icon: "topplate", count: 1 },
+  ];
   items.push({ id: "motor", name: "모터", icon: "motor", count: rotors });
   if (board) items.push(board);
+  // 비행제어기 방진(FPV: 고무 그로밋, 중형·방제기: 방진 받침)
+  items.push({ id: "damper", name: fpv ? "방진 고무(그로밋) 4개" : "방진 받침(댐퍼)", icon: "damper", count: 1 });
   items.push({
     id: "fc",
     name: "비행제어기",
@@ -124,27 +133,50 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
 
   const actions: Action[] = [];
   const add = (step: string, by: Action["by"], slot: string, needs: string[]) => {
-    if (ids.has(step) || step === "board")
-      actions.push({ step, by, slot, needs: needs.filter((n) => (n === "board" ? !!board : ids.has(n))) });
+    if (ids.has(step) || step === "board" || step === "damper")
+      actions.push({
+        step,
+        by,
+        slot,
+        needs: needs.filter((n) => (n === "board" ? !!board : n === "damper" || ids.has(n))),
+      });
   };
+  // 안쪽 보드에 하는 납땜·배터리 선(윗판·비행제어기를 덮기 전에 끝낸다)
+  const wiring = steps.filter((s) => /^(solder|power)\d|^battlead$/.test(s.id)).map((s) => s.id);
+  const boardWork = steps
+    .filter((s) => /^(solder|power)\d|^battlead$/.test(s.id) && (fpv || b.class === "mid"))
+    .map((s) => s.id);
   add("frame", { item: "frame" }, "frame", []);
+  add("standoff", { item: "standoff" }, "standoff", ["frame"]);
   for (let i = 0; i < rotors; i++) add(`motor${i}`, { item: "motor" }, `motor${i}`, ["frame"]);
-  if (board) add("board", { item: "board" }, "board", ["frame"]);
-  add("stack", { item: "fc" }, "stack", ["frame", "board"]);
+  if (board) add("board", { item: "board" }, "board", ["standoff"]);
   for (let i = 0; i < rotors; i++) {
-    if (fpv && !single) add(`solder${i}`, { tool: "iron" }, `pads:solder${i}`, [`motor${i}`, "stack", "orient"]);
+    // 4-in-1: 비행제어기를 올리기 전에 변속기 모서리 패드에 모터선 납땜
+    if (fpv && !single) add(`solder${i}`, { tool: "iron" }, `pads:solder${i}`, [`motor${i}`, "board"]);
     else if (fpv) {
       add(`solder${i}`, { item: "esc" }, `esc${i}`, [`motor${i}`]);
       add(`power${i}`, { tool: "iron" }, `pads:power${i}`, [`solder${i}`, "board"]);
-    } else if (b.class === "mid") add(`solder${i}`, { item: "esc" }, `esc${i}`, [`motor${i}`, "board", "stack"]);
+    } else if (b.class === "mid") add(`solder${i}`, { item: "esc" }, `esc${i}`, [`motor${i}`, "board"]);
   }
-  add("battlead", { item: "pigtail" }, "xt", ["stack"]);
-  add("rx", { item: "rx" }, "rx", ["stack"]);
-  add("gps", { item: "gps" }, "gps", ["stack"]);
-  add("vtx", { item: "vtx" }, "vtx", ["rx"]);
+  add("battlead", { item: "pigtail" }, "xt", [board ? "board" : "standoff"]);
+  if (fpv) {
+    // FPV: 변속기 판 → 납땜 → 방진 고무 → 비행제어기 → 수신기 → 윗판
+    add("damper", { item: "damper" }, "stack", ["board", ...boardWork]);
+    add("stack", { item: "fc" }, "stack", ["board", "damper", ...boardWork]);
+    add("rx", { item: "rx" }, "rx", ["stack", "orient"]);
+    add("top", { item: "top" }, "top", ["standoff", "stack", "orient", "rx"]);
+    add("vtx", { item: "vtx" }, "vtx", ["top"]);
+    add("gps", { item: "gps" }, "gps", ["top"]);
+  } else {
+    // 중형·방제기: 분배 보드·변속기 납땜 → 윗판 → 방진 받침 → 비행제어기(윗판 위) → 수신기·GPS
+    add("top", { item: "top" }, "top", ["standoff", ...boardWork]);
+    add("damper", { item: "damper" }, "stack", ["top"]);
+    add("stack", { item: "fc" }, "stack", ["top", "damper"]);
+    add("rx", { item: "rx" }, "rx", ["stack"]);
+    add("gps", { item: "gps" }, "gps", ["stack"]);
+  }
   add("gimbal", { item: "gimbal" }, "gimbal", ["frame"]);
   // 단락 검사는 납땜·배터리 선을 모두 마친 뒤, 프롭은 단락 검사(와 설정) 뒤에
-  const wiring = steps.filter((s) => /^(solder|power)\d|^battlead$/.test(s.id)).map((s) => s.id);
   add("short", { tool: "multimeter" }, "xt", wiring);
   for (let i = 0; i < rotors; i++) {
     add("props", { item: "prop_cw" }, `props${i}`, ["short", `motor${i}`]);

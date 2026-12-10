@@ -221,7 +221,8 @@ export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
             : null,
     fcBoard:
       fcName.includes("pixhawk") || fcName.includes("cube") ? "pixhawk" : frame.class === "agri" ? "box" : "stack",
-    gps: !!spec.gps,
+    // 비행제어기 키트에 GPS가 들어 있으면(농업용 K++ 등) 따로 고르지 않아도 GPS가 달린다
+    gps: !!spec.gps || !!fc?.includes_gps,
     gimbal: !!spec.gimbal_camera,
     fpvCam:
       !!spec.fpv_camera ||
@@ -307,11 +308,13 @@ export const EXAMPLE: Record<PartClass, BuildSpec> = {
     receiver: "rx-radiomaster-er6",
     gimbal_camera: "gimbal-siyi-a8-mini",
   },
+  // K++ V2 키트 입력이 3~12S(판매처 자료)라 12S 일체형 추진계(X8)·12S 배터리로 맞춘다
   agri: {
     frame: "frame-eft-e416p",
-    motor: "motor-hobbywing-x9-plus",
+    motor: "motor-hobbywing-x8-100kv",
+    propeller: "prop-hobbywing-3090",
     flight_controller: "fc-jiyi-kpp-v2",
-    battery: "batt-tattu-3-14s-22000-25c",
+    battery: "batt-tattu-plus-12s-16000-15c",
     spray_system: "spray-hobbywing-pump-5l",
   },
 };

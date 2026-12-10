@@ -55,8 +55,8 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   // 프레임보다 모터를 먼저 달려 하면 순서 실수
   await place(/^모터/, "motor0");
   await expect(wb.getByText(/아직 이릅니다/)).toBeVisible();
-  await place(/^프레임/, "frame");
-  await expect(wb.locator(".builder-status")).toContainText("프레임 조립");
+  await place(/^아래판/, "frame");
+  await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
   // 공구 없이는 조일 수 없다
   const hold = wb.getByRole("button", { name: "꾹 눌러 조이기" });
   await expect(hold).toBeDisabled();
@@ -111,6 +111,8 @@ test("변속기 구성: 개별 변속기는 분배 보드(PDB)가 있어야 하�
   // 부품함에 개별 변속기 4개와 분배 보드가 있다
   await expect(wb.getByRole("listitem", { name: "변속기(모터마다 하나) 4개" })).toBeVisible();
   await expect(wb.getByRole("listitem", { name: /^분배 보드\(PDB\)/ })).toBeVisible();
+  // 비행제어기 방진 고무도 부품으로 있다
+  await expect(wb.getByRole("listitem", { name: /^방진 고무/ })).toBeVisible();
   await wb.getByRole("button", { name: "닫기" }).click();
 });
 
@@ -137,9 +139,9 @@ test("조립 평가 모드: 안내·작업 목록 없이, 이 기체에 맞지 �
   await wb.locator("[data-slot]").first().click();
   await expect(wb.getByText("이 기체에 맞지 않는 부품입니다")).toBeVisible();
   // 평가 모드에서는 알맞은 토크 범위가 보이지 않는다
-  await wb.getByRole("listitem", { name: /^프레임/ }).click();
+  await wb.getByRole("listitem", { name: /^아래판/ }).click();
   await wb.locator('[data-slot*="frame"]').first().click();
-  await expect(wb.locator(".builder-status")).toContainText("프레임 조립");
+  await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
   await expect(wb.getByText(/알맞은 토크/)).toHaveCount(0);
   await wb.getByRole("button", { name: "닫기" }).click();
 });

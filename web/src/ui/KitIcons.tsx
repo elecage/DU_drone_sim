@@ -188,6 +188,49 @@ export function KitIcon({ icon }: { icon: IconKey }) {
           <Prop dir={1} big />
         </svg>
       );
+    case "standoff":
+      return (
+        <svg {...S} aria-hidden>
+          {[14, 26, 38, 50].map((x) => (
+            <g key={x}>
+              <polygon points={`${x - 4},12 ${x + 4},12 ${x + 4},52 ${x - 4},52`} fill="#8a3ad6" stroke="#5a1f99" />
+              <line x1={x} y1="12" x2={x} y2="52" stroke="#b98cf0" strokeWidth="1" />
+            </g>
+          ))}
+        </svg>
+      );
+    case "topplate":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="18" y="6" width="28" height="52" rx="3" fill="#2e3034" stroke="#666" />
+          {[
+            [22, 10],
+            [42, 10],
+            [22, 54],
+            [42, 54],
+          ].map(([x, y]) => (
+            <circle key={`${x}${y}`} cx={x} cy={y} r="2" fill="#0d1117" />
+          ))}
+          <ellipse cx="32" cy="24" rx="6" ry="8" fill="#0d1117" />
+          <ellipse cx="32" cy="42" rx="6" ry="8" fill="#0d1117" />
+        </svg>
+      );
+    case "damper":
+      return (
+        <svg {...S} aria-hidden>
+          {[
+            [20, 20],
+            [44, 20],
+            [20, 44],
+            [44, 44],
+          ].map(([x, y]) => (
+            <g key={`${x}${y}`}>
+              <circle cx={x} cy={y} r="9" fill="#2a2a2a" stroke="#555" />
+              <circle cx={x} cy={y} r="4" fill="#0d1117" />
+            </g>
+          ))}
+        </svg>
+      );
     case "battery":
       return (
         <svg {...S} aria-hidden>

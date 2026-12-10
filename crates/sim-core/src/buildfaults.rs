@@ -51,6 +51,8 @@ pub enum Fault {
     Bearing {
         motor: usize,
     },
+    /// 비행제어기를 방진 고무·받침 없이 단단히 고정: 모터 진동이 자이로에 그대로 들어간다
+    NoDamper {},
 }
 
 /// 비행 중 결함 상태
@@ -188,6 +190,8 @@ impl FaultRun {
                     }
                 }
                 Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
+                // 방진 없음: 돌기만 해도 진동이 자이로로(풀린 볼트보다 크다)
+                Fault::NoDamper {} => loose += 1.6,
                 // 불균형 프롭·닳은 베어링도 진동(돌고 있을 때)
                 Fault::PropChip { motor } | Fault::Bearing { motor }
                     if motor < n && s.motor_w[motor] > 50.0 =>
@@ -213,6 +217,12 @@ impl FaultRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_damper_parses_and_shakes() {
+        let f: Vec<Fault> = serde_json::from_str(r#"[{"kind":"no_damper"}]"#).unwrap();
+        assert_eq!(f, vec![Fault::NoDamper {}]);
+    }
 
     #[test]
     fn parses_the_web_fault_list() {

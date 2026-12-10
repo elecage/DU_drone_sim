@@ -2969,3 +2969,39 @@ button.mini {
   color: #6b7380;
   pointer-events: none;
 }
+.wb-drag {
+  width: 100%;
+  max-width: 320px;
+  align-self: center;
+  background: #0d1117;
+  border-radius: 8px;
+  touch-action: none;
+  user-select: none;
+}
+.wb-orient {
+  max-width: 220px;
+}
+.wb-meter {
+  position: relative;
+}
+.wb-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(63, 191, 111, 0.35);
+  border-left: 1px solid #3fbf6f;
+  border-right: 1px solid #3fbf6f;
+}
+.wb-joint {
+  width: 100%;
+  max-width: 300px;
+  align-self: center;
+  background: #0d1117;
+  border-radius: 6px;
+}
+.wb-joint.small {
+  width: 31%;
+}
+.wb-examples {
+  justify-content: space-between;
+}
