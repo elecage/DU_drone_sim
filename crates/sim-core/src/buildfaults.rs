@@ -43,6 +43,14 @@ pub enum Fault {
     MotorDir {
         motor: usize,
     },
+    /// 정비: 이가 빠지거나 금 간 프롭(힘이 조금 줄고 불균형 진동)
+    PropChip {
+        motor: usize,
+    },
+    /// 정비: 닳은 모터 베어링(진동·소음)
+    Bearing {
+        motor: usize,
+    },
 }
 
 /// 비행 중 결함 상태
@@ -107,6 +115,12 @@ impl FaultRun {
             |f| matches!(f, Fault::PropWrong { motor } | Fault::MotorDir { motor } if *motor == i),
         ) {
             0.15
+        } else if self
+            .faults
+            .iter()
+            .any(|f| matches!(f, Fault::PropChip { motor } if *motor == i))
+        {
+            0.88
         } else {
             1.0
         }
@@ -174,6 +188,12 @@ impl FaultRun {
                     }
                 }
                 Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
+                // 불균형 프롭·닳은 베어링도 진동(돌고 있을 때)
+                Fault::PropChip { motor } | Fault::Bearing { motor }
+                    if motor < n && s.motor_w[motor] > 50.0 =>
+                {
+                    loose += 0.7
+                }
                 _ => {}
             }
         }

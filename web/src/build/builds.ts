@@ -1,6 +1,7 @@
 // 드론 조립: 부품 카탈로그(public/parts/catalog.json) 읽기, 고른 부품(BuildSpec), 판정 결과(sim-core build.rs Assessment),
 // 만든 기체 저장(브라우저)·과정마다 쓸 기체 고르기, 3D 모양 치수(BuildVisual) 뽑기.
 import type { BuildVisual } from "../scene/builtdrone";
+import { flightAirframe } from "./maintenance";
 
 export type PartClass = "fpv5" | "mid" | "agri";
 
@@ -75,6 +76,9 @@ export interface SavedBuild {
   savedAt: string;
   /** 조립 작업대 결과(없으면 아직 조립 안 함): 결함·걸린 시간 */
   assembly?: { faults: import("./assembly").Fault[]; minutes: number; at: string };
+  /** 정비: 마모 상태와 정비 기록 */
+  wear?: import("./maintenance").Wear;
+  maintLog?: import("./maintenance").MaintLog[];
 }
 
 /** 부품 칸(에디터 왼쪽 목록 순서) */
@@ -256,7 +260,8 @@ export function activeBuildFor(c: PartClass): SavedBuild | null {
 /** 그 급 과정에서 쓸 조립 기체의 비행 제원(JSON). 고른 게 없으면 undefined(기본 기체) */
 export function activeAirframeJson(c: PartClass): string | undefined {
   const b = activeBuildFor(c);
-  return b ? JSON.stringify(b.airframe) : undefined;
+  // 마모(정비)·배터리 상태를 함께 싣는다
+  return b ? JSON.stringify(flightAirframe(b)) : undefined;
 }
 
 /** 급마다 예시 조합(처음 열 때·"예시 조합") */

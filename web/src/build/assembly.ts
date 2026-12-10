@@ -45,7 +45,10 @@ export type Fault =
   | { kind: "rx_swap" }
   | { kind: "prop_wrong"; motor: number }
   /** 모터선 순서로 정해진 회전 방향이 반대(실수 아님 — 설정의 모터 시험에서 역회전으로 바꾼다) */
-  | { kind: "motor_dir"; motor: number };
+  | { kind: "motor_dir"; motor: number }
+  /** 정비: 이 빠진 프롭·닳은 베어링(날수록 생긴다) */
+  | { kind: "prop_chip"; motor: number }
+  | { kind: "bearing"; motor: number };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -59,6 +62,8 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   rx_swap: "수신기 TX·RX를 엇갈리지 않고 같은 것끼리 이었습니다 — 조종 신호가 들어가지 않습니다",
   prop_wrong: "모터 회전 방향과 다른 프롭을 달았습니다 — 그 로터가 힘을 못 내 이륙 순간 뒤집힙니다",
   motor_dir: "모터가 거꾸로 돕니다 — 설정의 모터 시험에서 확인하고 역회전으로 바꾸세요",
+  prop_chip: "프롭에 이가 빠졌습니다 — 불균형 진동, 교체하세요",
+  bearing: "모터 베어링이 닳았습니다 — 진동·소음, 교체하세요",
 };
 
 export interface BoltSpec {
