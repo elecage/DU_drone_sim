@@ -148,7 +148,14 @@ export function assemblySteps(b: SavedBuild): Step[] {
   const visual =
     (
       b.airframe as {
-        build?: { gps?: boolean; vtx?: boolean; fpvCam?: boolean; escType?: string; pdb?: string | null };
+        build?: {
+          gps?: boolean;
+          vtx?: boolean;
+          fpvCam?: boolean;
+          gimbal?: boolean;
+          escType?: string;
+          pdb?: string | null;
+        };
       }
     ).build ?? {};
   // 예전에 저장한 기체(escType 없음): FPV는 4-in-1, 중형은 개별 변속기 + 분배 보드
@@ -258,6 +265,25 @@ export function assemblySteps(b: SavedBuild): Step[] {
       kind: "wire",
       device: "GPS",
       tip: "GPS도 TX → RX, RX → TX. 나침반(I²C)은 SDA·SCL을 같은 이름끼리 잇습니다.",
+    });
+  // 영상 송신기·카메라(FPV) / 짐벌 카메라(중형): 배선을 마친 뒤 단다
+  if (b.class === "fpv5" && visual.vtx)
+    steps.push({
+      id: "vtx",
+      title: "영상 송신기·FPV 카메라 장착 — 안테나 먼저",
+      group: "electronics",
+      kind: "bolt",
+      bolt: { screw: "M2 육각 소켓", hex: "hex15", count: 2, torque: [0.1, 0.2], threadlock: false },
+      tip: "영상 송신기는 안테나를 먼저 꽂은 뒤에 전원을 넣습니다(안테나 없이 켜면 송신 회로가 탑니다). M2 나사는 가늘어 세게 조이면 바로 뭉개집니다. 카메라는 기울기(약 25~35°)를 맞춥니다.",
+    });
+  if (b.class === "mid" && visual.gimbal)
+    steps.push({
+      id: "gimbal",
+      title: "짐벌 카메라 장착 — 방진 댐퍼",
+      group: "electronics",
+      kind: "bolt",
+      bolt: { screw: "M2.5 육각 소켓", hex: "hex20", count: 4, torque: [0.2, 0.35], threadlock: true },
+      tip: "짐벌은 방진 댐퍼(고무 볼)에 매달려 있어야 진동이 영상에 들어가지 않습니다. 받침 나사에 고정제를 바르고, 댐퍼가 눌리지 않게 조입니다.",
     });
   steps.push({
     id: "short",

@@ -39,6 +39,8 @@ export interface AssemblyView {
   /** 끝낸 단계 id·지금 단계 id */
   done: Set<string>;
   current: string | null;
+  /** 이 기체의 조립 단계 id 전부 */
+  steps: Set<string>;
   /** 지금 조이는 나사(꾹 누르는 동안 매 프레임 바뀐다) */
   live: MutableRefObject<BoltLive | null>;
   /** 지금 하는 납땜과 끝낸 패드 결과 */
@@ -109,7 +111,7 @@ export function Preview({
       const k = ctx.current;
       const model = k?.model;
       if (a && k && model) {
-        model.setAssembly(a.visible, a.highlight, t, a.done, a.current ?? undefined);
+        model.setAssembly(a.visible, a.highlight, t, a.done, a.current ?? undefined, a.steps);
         const live = a.live.current;
         model.setBolts(live, a.done, t);
         const sl = a.solder.current;

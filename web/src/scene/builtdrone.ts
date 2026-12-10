@@ -191,13 +191,12 @@ export type PartGroup = "frame" | "motors" | "stack" | "wiring" | "electronics" 
 
 /** 메시 이름으로 묶음을 정한다 */
 export function partGroupOf(name: string): PartGroup | null {
-  if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid|builtTank)/.test(name))
-    return "frame";
+  if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid)/.test(name)) return "frame";
   if (/^motor(Base|Winding|Bell|Cap|Shaft)/.test(name)) return "motors";
   if (/^(builtEsc|builtFc|builtCap|builtPdb|builtBattPad)/.test(name)) return "stack";
-  if (/^(motorWire|builtLead|builtXt)/.test(name)) return "wiring";
+  if (/^(motorWire|builtXt)/.test(name)) return "wiring";
   if (/^(builtGps|builtMast|builtVtx|builtFpv|builtGimbal|builtLed|builtRx)/.test(name)) return "electronics";
-  if (/^(builtBattery|builtStrap)/.test(name)) return "battery";
+  if (/^(builtBattery|builtStrap|builtLead|builtTank)/.test(name)) return "battery";
   if (/^(blade|propHub|propNut|blur)/.test(name)) return "props";
   return null;
 }
@@ -637,6 +636,15 @@ export class BuiltDroneModel {
       this.add(lens, mat("builtFpvLensMat", rgb("#0a1330"), 0.9));
     }
     if (v.vtx) {
+      // 영상 송신기 본체(윗판 뒤쪽): 나사 2개로 고정
+      const unit = CreateBox("builtVtxUnit", { width: 0.03, height: 0.01, depth: 0.03 }, scene);
+      const uy = standH + plateT / 2 + 0.005;
+      unit.position.set(0, uy, -plateL * 0.22);
+      this.add(unit, mat("builtVtxUnitMat", rgb("#6d7176"), 0.5));
+      this.sites.set(
+        "vtx",
+        [-1, 1].map((sx) => ({ p: new Vector3(sx * 0.011, uy + 0.005, -plateL * 0.22 + 0.011), up: false })),
+      );
       const ant = CreateCylinder("builtVtxAnt", { diameter: 0.003, height: 0.05 }, scene);
       ant.position.set(0, standH + 0.02, -plateL / 2 - 0.015);
       ant.rotation.x = -0.6;
@@ -649,6 +657,13 @@ export class BuiltDroneModel {
       const mount = CreateBox("builtGimbalMount", { width: 0.04, height: 0.012, depth: 0.04 }, scene);
       mount.position.set(0, -0.012, plateL / 2 - 0.02);
       this.add(mount, mat("builtGimbalMountMat", rgb("#303236")));
+      // 짐벌 받침 나사 4개(아래판 위에서 아래로)
+      this.sites.set(
+        "gimbal",
+        [-1, 1].flatMap((sx) =>
+          [-1, 1].map((sz) => ({ p: new Vector3(sx * 0.014, plateT / 2, plateL / 2 - 0.02 + sz * 0.014), up: false })),
+        ),
+      );
       const cam = CreateBox("builtGimbalCam", { width: 0.045, height: 0.04, depth: 0.05 }, scene);
       cam.position.set(0, -0.045, plateL / 2 - 0.01);
       this.add(cam, mat("builtGimbalCamMat", rgb("#2b2d31"), 0.4));
@@ -1787,7 +1802,30 @@ export class BuiltDroneModel {
   }
 
   /** 조립 작업대: 부품 묶음을 보이거나 숨기고(조립한 만큼만), 지금 작업하는 묶음을 깜빡이게 */
-  setAssembly(visible: Set<PartGroup>, highlight: PartGroup | null, t: number, done?: Set<string>, current?: string) {
+  /** 이 부품을 다는 조립 단계(단계마다 하나씩 보이게) */
+  private static ownerStep(name: string): string | null {
+    let m: RegExpExecArray | null;
+    if ((m = /^motor(?:Base|Winding|Bell|Cap|Shaft)(\d+)$/.exec(name))) return `motor${m[1]}`;
+    if ((m = /^builtLed(?:Mat)?(\d+)$/.exec(name))) return `motor${m[1]}`;
+    if ((m = /^builtEsc(?:Arm|Tie)(\d+)$/.exec(name))) return `solder${m[1]}`;
+    if ((m = /^motorWire(\d+)$/.exec(name))) return `solder${m[1]}`;
+    if ((m = /^motorWire-(\w+?)-\d+$/.exec(name))) return m[1];
+    if (/^builtXt$/.test(name)) return "battlead";
+    if (/^builtRx/.test(name)) return "rx";
+    if (/^builtGps/.test(name)) return "gps";
+    if (/^(builtVtx|builtFpv)/.test(name)) return "vtx";
+    if (/^builtGimbal/.test(name)) return "gimbal";
+    return null;
+  }
+
+  setAssembly(
+    visible: Set<PartGroup>,
+    highlight: PartGroup | null,
+    t: number,
+    done?: Set<string>,
+    current?: string,
+    steps?: Set<string>,
+  ) {
     const pulse = 0.35 + 0.35 * Math.sin(t * 6);
     // 납땜·배선하는 동안은 윗판·비행제어기를 잠시 떼어 둔다(실제로도 배선을 마치고 덮는다)
     this.fcLifted = !!current && /^(solder|power)\d|^battlead$/.test(current);
@@ -1798,12 +1836,9 @@ export class BuiltDroneModel {
       const g = partGroupOf(m.name);
       if (!g) continue;
       let on = visible.has(g) || g === highlight;
-      // 모터는 하나씩 단다(단 것·지금 다는 것만 보인다)
-      const mi = /^motor(?:Base|Winding|Bell|Cap|Shaft)(\d+)$/.exec(m.name);
-      if (mi && done) on = done.has(`motor${mi[1]}`) || current === `motor${mi[1]}`;
-      // 납땜 단계의 전선: 그 단계를 하는 중이거나 끝냈을 때만
-      const wi = /^motorWire-(\w+?)-\d+$/.exec(m.name);
-      if (wi && done) on = done.has(wi[1]) || current === wi[1];
+      // 부품은 그것을 다는 단계부터 보인다(모터는 하나씩, 전선은 그 납땜 단계부터, 수신기·GPS·영상 송신기는 그 단계부터)
+      const owner = BuiltDroneModel.ownerStep(m.name);
+      if (owner && done && (!steps || steps.has(owner))) on = done.has(owner) || current === owner;
       // FPV 4-in-1 납땜 중에는 비행제어기를 들어 둔다(아래 패드가 보이게)
       if (this.fcLifted && /^builtFc/.test(m.name)) on = false;
       if (this.topOff && /^builtPlateTop/.test(m.name)) on = false;

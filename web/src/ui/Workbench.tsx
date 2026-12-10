@@ -587,6 +587,7 @@ export function Workbench({
     if (finished) ORDER.forEach((g) => set.add(g));
     return set;
   }, [steps, idx, finished]);
+  const allIds = useMemo(() => new Set(steps.map((s) => s.id)), [steps]);
   const doneIds = useMemo(
     () => new Set((finished ? steps : steps.slice(0, idx)).map((s) => s.id)),
     [steps, idx, finished],
@@ -655,6 +656,7 @@ export function Workbench({
               visible,
               highlight: step?.group ?? null,
               done: doneIds,
+              steps: allIds,
               current: finished ? null : (step?.id ?? null),
               live,
               solder: solderLive,
