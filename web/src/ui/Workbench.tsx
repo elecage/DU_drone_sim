@@ -959,7 +959,12 @@ export function Workbench({
                   ))}
                   {faults.map((f, i) => (
                     <li key={i} className="bad">
-                      ⛔ {"motor" in f && f.motor !== undefined ? `모터 ${f.motor + 1}: ` : ""}
+                      ⛔{" "}
+                      {"where" in f
+                        ? `${f.where}: `
+                        : "motor" in f && f.motor !== undefined
+                          ? `모터 ${f.motor + 1}: `
+                          : ""}
                       {FAULT_TEXT[f.kind]}
                     </li>
                   ))}
