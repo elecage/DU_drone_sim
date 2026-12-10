@@ -48,6 +48,10 @@ const WINDSOCK_TRUST: f64 = 0.8;
 const HAND_TAU_S: f64 = 0.06;
 /// 눈에 띈 위치 오차를 고치는 세기(1/s²)
 const HAND_KP: f64 = 2.2;
+/// 자세모드에서 위치 오차를 고치러 가는 속도의 한계(m/s): 사람도 밀려난 자리로 천천히 되돌아간다
+const ATTI_CATCHUP_MPS: f64 = 0.6;
+/// 바람 버팀(적분)을 찾는 거리(m): 이보다 멀리 밀려나 있으면 쌓지 않는다
+const ATTI_I_ZONE_M: f64 = 1.0;
 
 #[derive(Debug, Clone)]
 pub struct DemoPilot {
@@ -350,10 +354,11 @@ impl DemoPilot {
         let then = self.course.sample((r.t - lag).max(0.0));
         let e = DVec2::new(then.pos[0], then.pos[1]) - p;
         let ev = DVec2::new(then.vel[0], then.vel[1]) - v;
-        if skid_alt > 0.3 {
-            self.integral = (self.integral + e * dt).clamp_length_max(6.0);
-        } else {
+        // 바람을 버티는 몫(적분)은 자리 가까이에서만 찾는다: 멀리 밀려나 있는 동안 쌓으면 돌아와서 넘쳐 흔들린다
+        if skid_alt <= 0.3 {
             self.integral = DVec2::ZERO;
+        } else if e.length() < ATTI_I_ZONE_M {
+            self.integral = (self.integral + e * dt).clamp_length_max(6.0);
         }
 
         // 계획대로 움직이는 데 드는 가속도(속도 변화 + 항력)
@@ -383,11 +388,11 @@ impl DemoPilot {
                     x * ((l - th) / l)
                 }
             };
-            let acc = (notice(e, SEE_POS_M) * HAND_KP
-                + notice(ev, SEE_VEL_MPS) * KD
-                + acc_plan
-                + drag(vplan)
-                + hold)
+            // 위치 오차는 '그쪽으로 천천히 가는 속도'로 고친다(오차가 커도 초속 ATTI_CATCHUP_MPS까지).
+            // 오차에 비례해 세게 기울이면 반응 지연과 겹쳐 기울기 한계에 걸린 채 빙빙 도는 진동이 굳어 버린다
+            let catchup =
+                (notice(e, SEE_POS_M) * (HAND_KP / KD)).clamp_length_max(ATTI_CATCHUP_MPS);
+            let acc = (catchup * KD + notice(ev, SEE_VEL_MPS) * KD + acc_plan + drag(vplan) + hold)
                 .clamp_length_max(0.45 * GRAVITY);
             self.target = tilt_stick(acc);
         }
@@ -982,6 +987,96 @@ mod tests {
             }
         }
         (sum_v / n, max_e)
+    }
+
+    /// 앱 8회차 거더교에서 본 상황 그대로: 바닥판 아래 5.2m에서 결함 정면으로 옮겨 정지.
+    /// 새 자동 비행의 시작 위치가 실제와 poff(m)만큼 어긋나 있을 때, 정지 뒤 30초의 (평균, 최대) 속도
+    fn shadow_restart(yaw0: f64, hoff: f64, poff: f64) -> (f64, f64) {
+        use crate::course::{lesson_course, DemoOp};
+        let map = crate::inspect::InspectMap::from_json(include_str!(
+            "../../../maps/inspect-bridge.json"
+        ))
+        .unwrap();
+        let af = crate::airframe::AirframeConfig::from_json(include_str!(
+            "../../../web/public/airframes/quad-400mm.json"
+        ))
+        .unwrap();
+        let mut sim = Sim::new(af, [-36.8, 37.0], 0.0);
+        sim.mode = FlightMode::Gps;
+        sim.boxes = map.ground_boxes();
+        sim.slabs = map.slabs();
+        sim.wind_structures = map.structures.clone();
+        sim.set_wind(WindConfig {
+            speed_mps: 1.5,
+            from_deg: 200.0,
+            gust_mps: 0.4,
+            ..Default::default()
+        });
+        let run = |sim: &mut Sim, ops: String, secs: f64| -> Vec<f64> {
+            let ops: Vec<DemoOp> = serde_json::from_str(&ops).unwrap();
+            let mut p = DemoPilot::new(
+                lesson_course(&test_rules(), &ops, CourseOptions::default()).unwrap(),
+            );
+            let mut t = 0.0;
+            let mut v = vec![];
+            while t < secs {
+                let k = p.step(sim, DT);
+                sim.set_sticks(k);
+                sim.step();
+                t += DT;
+                v.push(sim.state.velocity.truncate().length());
+            }
+            v
+        };
+        run(
+            &mut sim,
+            format!(
+                r#"[{{"op":"start","xy":[-36.8,37.0],"z":0,"heading":{yaw0}}},{{"op":"takeoff","alt":5.16}},{{"op":"hover","s":900}}]"#
+            ),
+            20.0,
+        );
+        let p = sim.state.position;
+        let z = sim.skid_altitude_m();
+        let h = sim.state.heading_rad().to_degrees();
+        let v = run(
+            &mut sim,
+            format!(
+                r#"[{{"op":"start","xy":[{},{}],"z":{z},"heading":{}}},{{"op":"hover","s":1}},{{"op":"fly","to":[-36.4,38.0,5.16],"speed":1,"face":false}},{{"op":"yaw","deg":{}}},{{"op":"hover","s":1.5}},{{"op":"hover","s":900}}]"#,
+                p.x + poff,
+                p.y,
+                h + hoff,
+                h.round()
+            ),
+            60.0,
+        );
+        assert!(sim.gps.shadow, "바닥판 아래(GPS 음영)여야 한다");
+        let tail = &v[v.len() / 2..];
+        (
+            tail.iter().sum::<f64>() / tail.len() as f64,
+            tail.iter().cloned().fold(0.0, f64::max),
+        )
+    }
+
+    #[test]
+    fn atti_restart_off_position_settles_instead_of_circling() {
+        // 앱에서 조준할 때마다 새 자동 비행을 지금 자리(약간 어긋남)에서 시작한다: 1.5m 어긋나도 빙빙 돌지 않고 멈춘다
+        let (mean, max) = shadow_restart(-90.0, 0.0, 1.5);
+        assert!(mean < 0.35 && max < 0.8, "평균 {mean:.2} 최대 {max:.2} m/s");
+    }
+
+    #[test]
+    #[ignore]
+    fn print_app_shadow_orbit() {
+        for (yaw0, hoff, poff) in [
+            (-90.0, 0.0, 0.0),
+            (-90.0, 360.0, 0.0),
+            (-90.0, 0.0, 1.0),
+            (-90.0, 0.0, 2.0),
+            (0.0, 0.0, -1.5),
+        ] {
+            let (mean, max) = shadow_restart(yaw0, hoff, poff);
+            println!("yaw0 {yaw0} hoff {hoff} poff {poff}: mean v {mean:.2} max {max:.2}");
+        }
     }
 
     /// 점검 데모의 조준 순서를 바닥판 아래에서: 줄을 따라 날다 → 멈춤 → 결함 정면으로 → 기수 → 정지(조준). 정지 중 속도들
