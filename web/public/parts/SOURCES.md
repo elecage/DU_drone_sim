@@ -905,3 +905,38 @@ Extra keys: `pdb_integrated` (frame: the bottom plate is a PCB with ESC power pa
 ### fc-jiyi-kpp-v2 (flight_controller): `includes_gps` (added 2026-12-10)
 
 - The K++ V2 kit ships with GPS, LED, PMU and radar modules (see `notes` and the kit listings in `sources`), so a separate GPS part is not needed. The PMU input range could not be verified from a retrievable source; `input_voltage_range` stays as the kit listing (3-12S), which is why the agri example uses a 12S propulsion system and battery.
+
+## Hexacopter frames (added 2026-12-10)
+
+### frame-dji-f550 (frame): DJI Flame Wheel F550 (hexacopter)
+
+- Sources:
+  - https://www.amainhobbies.com/dji-flame-wheel-f550-arf-hexacopter-drone-kit-dji-fw550/p235234
+  - https://www.getfpv.com/dji-flamewheel-f550-arf-kit.html
+  - https://www.modelaviation.com/node/473
+  - https://dji.com/pr/newsroom/news/dji-releases-flamewheel-f550-arf-kit
+- from search summary: `mass_g`, `wheelbase_mm`, `arm_count`, `max_prop_in`, `max_takeoff_g`, `pdb_integrated`
+- Estimated, derived or conflicting:
+  - prop size differs between listings (10x4.5, 10x3.8, 8x4.5); `max_prop_in` 10 is the largest listed
+  - `max_takeoff_g` 2400 is the top of a retailer's 1200-2400 g range
+  - `pdb_integrated`: the F550 uses the same Flame Wheel bottom power board as the F450 (ESCs soldered to the board)
+
+### frame-tarot-680-pro (frame): Tarot 680 PRO folding hexacopter (TL68P00)
+
+- Sources:
+  - https://hobbyking.com/tarot-680pro-hexacopter-folding-frame-3k-carbon-kit.html
+  - https://www.robotshop.com/uk/tarot-680-pro-folding-hexacopter-frame.html
+  - https://st.robu.in/product/tarot-multi-rotor-frame-hexarotor-680pro-tl68p00
+- from search summary: `mass_g`, `wheelbase_mm`, `arm_count`, `max_prop_in`, `arm_thickness_mm`, `material`
+- Estimated, derived or conflicting:
+  - mass_g 810 (net) / 1050 (full) is a single retailer figure
+  - `max_prop_in` 13 from Tarot's recommended 12-13 inch props
+
+### pdb-matek-hex (pdb): Matek PDB-HEX 12S
+
+- Sources:
+  - https://www.flyingtech.co.uk/wp-content/uploads/2021/03/PDB-HEX_Manual.pdf
+  - https://openelab.io/products/mateksys-pdb-hex-12s
+- from search summary: `mass_g`, `dimensions_mm`, `input_voltage_range`, `continuous_a`, `max_current_a`, `pdb_outputs`, `mount_pattern_mm`
+- Estimated, derived or conflicting:
+  - per-pad rating (60 A in one listing) not confirmed in the manual text that was retrievable, so `pdb_pad_a` is null; BEC currents not confirmed
