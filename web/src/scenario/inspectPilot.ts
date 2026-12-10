@@ -299,7 +299,13 @@ export class InspectPilot {
       ...(via ? [{ op: "fly" as const, to: via, speed: 1, label: "부재를 피해 돌아서", face: false }] : []),
       { op: "fly", to: spot, speed: 1, label: "결함 정면으로(이격 거리 유지)", face: false },
       { op: "yaw", deg: Math.round(heading), label: "기수를 면과 직각으로" },
-      { op: "camera", pitch, zoom: ZOOMS[Math.min(z0 + tries, ZOOMS.length - 1)], thermal: false },
+      // 다시 맞출 때 줌을 올린다(GPS 음영에서는 밀리는 동안 화면이 좁아지면 더 못 맞추므로 그대로)
+      {
+        op: "camera",
+        pitch,
+        zoom: ZOOMS[Math.min(z0 + (inp.gps === false ? 0 : tries), ZOOMS.length - 1)],
+        thermal: false,
+      },
       // GPS 음영(자세모드)에서는 밀림이 잦아들 때까지 조금 더 버틴다
       { op: "hover", s: vertical ? 2.5 : 1.5, label: "조준선을 결함에 맞춤" },
       this.wait(),
@@ -417,8 +423,11 @@ export class InspectPilot {
           else if (!onTarget) this.io.caption("조준선이 결함에서 벗어나 있습니다 — 결함 위에 머물 때까지 맞춥니다");
         }
         // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
-        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 6;
+        // GPS 음영(자세모드)에서는 바람에 밀려 멈추기까지 오래 걸린다: 더 기다리고 더 여러 번 다시 맞춘다
+        const shadow = inp.gps === false;
+        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > (shadow ? 14 : 6);
         if (late) {
+          if (shadow && s.tries < 4) return this.aim(inp, s.d, s.tries + 1);
           if (s.tries < 2 && (st.noticeable ?? st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
           this.skip.add(s.d);
           this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다", true);
