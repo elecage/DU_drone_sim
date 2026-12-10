@@ -135,6 +135,7 @@ export function DroneBuilder({
     saveBuild(b);
     setSaved(listBuilds());
     setEditingId(b.id);
+    return b;
   };
   const totalMass = p?.mass_parts.reduce((s, [, m]) => s + m, 0) ?? 0;
   return (
@@ -290,7 +291,21 @@ export function DroneBuilder({
             <button className="on" disabled={!result?.can_assemble} onClick={save}>
               {editingId ? "다시 저장" : "저장"}
             </button>
+            {/* 조립하기는 저장한 기체로 한다: 찾기 쉽게 저장과 함께 바로 연다 */}
+            <button
+              disabled={!result?.can_assemble}
+              title="이 조합을 저장하고 바로 조립 작업대를 엽니다(부품함·공구로 실제 순서대로 조립)"
+              onClick={() => {
+                const b = save();
+                if (b) setBench(b);
+              }}
+            >
+              🔧 바로 조립하기
+            </button>
           </div>
+          {saved.length === 0 && result?.can_assemble && (
+            <div className="muted small">저장하면 아래에 기체가 생기고, 조립하기·설정·시험·정비를 할 수 있습니다.</div>
+          )}
           {saved.length > 0 && (
             <ul className="builder-saved small">
               {saved.map((b) => (

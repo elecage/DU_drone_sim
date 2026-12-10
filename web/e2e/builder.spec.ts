@@ -41,8 +41,8 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("실습기");
-  await dlg.getByRole("button", { name: "저장" }).click();
-  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  // 저장하지 않아도 '바로 조립하기'로 저장과 함께 작업대가 열린다
+  await dlg.getByRole("button", { name: "🔧 바로 조립하기" }).click();
   const wb = page.getByRole("dialog", { name: "조립 작업대" });
   await wb.getByRole("button", { name: /연습 모드/ }).click();
   // 부품함에서 부품을 들고(누르기) 기체의 자리(점)에 놓는다
