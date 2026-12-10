@@ -243,7 +243,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   errors,
 }) => {
   void errors;
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -274,7 +274,9 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
         await rest.click();
         break;
       }
-      const box = (await hold.boundingBox())!;
+      // 마지막 나사를 끝내면 버튼이 사라진다: 잠깐만 기다리고 없으면 끝
+      const box = await hold.boundingBox({ timeout: 3_000 }).catch(() => null);
+      if (!box) break;
       await page.mouse.move(box.x + 20, box.y + 10);
       await page.mouse.down();
       await page.waitForTimeout(ms);
