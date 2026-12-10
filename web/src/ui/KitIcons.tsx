@@ -215,6 +215,40 @@ export function KitIcon({ icon }: { icon: IconKey }) {
           <ellipse cx="32" cy="42" rx="6" ry="8" fill="#0d1117" />
         </svg>
       );
+    case "tank":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="14" y="10" width="36" height="46" rx="10" fill="#e9eef2" stroke="#9aa5ad" strokeWidth="2" />
+          <rect x="26" y="5" width="12" height="7" rx="2" fill="#3a78c2" />
+          <path d="M14,34 h36" stroke="#7fb3e0" strokeWidth="2" strokeDasharray="3 2" />
+        </svg>
+      );
+    case "pump":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="14" y="18" width="36" height="28" rx="4" fill="#2b2d31" />
+          <rect x="6" y="28" width="8" height="8" fill="#9aa5ad" />
+          <rect x="50" y="28" width="8" height="8" fill="#9aa5ad" />
+          <path d="M22,32 h16 m-5,-5 l5,5 l-5,5" stroke="#ffd36b" strokeWidth="2.5" fill="none" />
+        </svg>
+      );
+    case "flowmeter":
+      return (
+        <svg {...S} aria-hidden>
+          <path d="M4,44 C14,44 14,28 24,28" stroke="#e8e2c8" strokeWidth="5" fill="none" />
+          <path d="M42,28 C52,28 52,44 60,44" stroke="#e8e2c8" strokeWidth="5" fill="none" />
+          <rect x="22" y="20" width="22" height="16" rx="3" fill="#3a78c2" />
+          <path d="M27,28 h10 m-3,-3 l3,3 l-3,3" stroke="#fff" strokeWidth="2" fill="none" />
+        </svg>
+      );
+    case "nozzle":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="26" y="8" width="12" height="16" fill="#9aa5ad" />
+          <path d="M22,24 h20 l-4,14 h-12 z" fill="#d64541" />
+          <path d="M28,42 l-8,14 M32,42 v14 M36,42 l8,14" stroke="#7fb3e0" strokeWidth="2" />
+        </svg>
+      );
     case "damper":
       return (
         <svg {...S} aria-hidden>

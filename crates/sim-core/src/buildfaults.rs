@@ -6,6 +6,8 @@
 //! - 극성 반대·수신기 TX/RX: 시동이 걸리지 않는다(탔거나 조종 신호 없음)
 //! - 긴 모터 나사: 권선에 닿아 비행 중 모터가 탐
 //! - 볼트 풀림·나사산 뭉개짐: 진동(자세 흔들림)이 커진다
+//! - 방제기 접이식 암 잠금 덜 됨: 그 암이 처져 힘이 비스듬히(힘 부족)·흔들림
+//! - 방제기 살포 계통(펌프 거꾸로·호스 새는 곳·노즐 빠짐): 비행이 아니라 살포량·살포폭이 준다([`spray_with_faults`])
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +55,41 @@ pub enum Fault {
     },
     /// 비행제어기를 방진 고무·받침 없이 단단히 고정: 모터 진동이 자이로에 그대로 들어간다
     NoDamper {},
+    /// 방제기: 접이식 암을 펴고 잠금 슬리브를 끝까지 돌리지 않았다(비행 중 암이 처진다)
+    ArmUnlocked {
+        motor: usize,
+    },
+    /// 방제기: 펌프 입구·출구를 반대로 이었다(약이 거의 나오지 않는다)
+    PumpReversed {},
+    /// 방제기: 호스 클램프를 덜 조였다(새어 살포량이 준다)
+    HoseLeak {},
+    /// 방제기: 노즐을 덜 달았다(살포폭이 줄고 줄무늬가 생긴다)
+    NozzleMissing {
+        missing: usize,
+        total: usize,
+    },
+}
+
+/// 살포 계통 결함을 살포 장치 제원에 반영한다(방제 과정에서 살포 장치를 달 때)
+pub fn spray_with_faults(
+    mut cfg: crate::spray::SprayConfig,
+    faults: &[Fault],
+) -> crate::spray::SprayConfig {
+    for f in faults {
+        match *f {
+            // 거꾸로 단 펌프는 거의 빨아올리지 못한다
+            Fault::PumpReversed {} => cfg.max_flow_lpm *= 0.05,
+            // 새는 호스: 압력이 빠져 노즐로 가는 양이 준다
+            Fault::HoseLeak {} => cfg.max_flow_lpm *= 0.7,
+            Fault::NozzleMissing { missing, total } if total > 0 => {
+                let k = 1.0 - (missing.min(total) as f64 / total as f64);
+                cfg.swath_m *= k.max(0.2);
+                cfg.max_flow_lpm *= k.max(0.2);
+            }
+            _ => {}
+        }
+    }
+    cfg
 }
 
 /// 비행 중 결함 상태
@@ -117,6 +154,13 @@ impl FaultRun {
             |f| matches!(f, Fault::PropWrong { motor } | Fault::MotorDir { motor } if *motor == i),
         ) {
             0.15
+        } else if self
+            .faults
+            .iter()
+            .any(|f| matches!(f, Fault::ArmUnlocked { motor } if *motor == i))
+        {
+            // 처진 암: 힘이 비스듬히 나가 위로 미는 힘이 준다
+            0.8
         } else if self
             .faults
             .iter()
@@ -192,6 +236,8 @@ impl FaultRun {
                 Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
                 // 방진 없음: 돌기만 해도 진동이 자이로로(풀린 볼트보다 크다)
                 Fault::NoDamper {} => loose += 1.6,
+                // 잠기지 않은 접이식 암: 흔들린다
+                Fault::ArmUnlocked { motor } if motor < n => loose += 1.2,
                 // 불균형 프롭·닳은 베어링도 진동(돌고 있을 때)
                 Fault::PropChip { motor } | Fault::Bearing { motor }
                     if motor < n && s.motor_w[motor] > 50.0 =>
@@ -222,6 +268,22 @@ mod tests {
     fn no_damper_parses_and_shakes() {
         let f: Vec<Fault> = serde_json::from_str(r#"[{"kind":"no_damper"}]"#).unwrap();
         assert_eq!(f, vec![Fault::NoDamper {}]);
+    }
+
+    #[test]
+    fn spray_faults_cut_flow_and_swath() {
+        let f: Vec<Fault> = serde_json::from_str(
+            r#"[{"kind":"pump_reversed"},{"kind":"nozzle_missing","missing":1,"total":4},{"kind":"arm_unlocked","motor":2}]"#,
+        )
+        .unwrap();
+        let cfg: crate::spray::SprayConfig = serde_json::from_str(
+            r#"{"tank_l":16,"max_flow_lpm":5,"swath_m":5,"ref_height_m":2.5}"#,
+        )
+        .unwrap();
+        let c = spray_with_faults(cfg, &f);
+        assert!(c.max_flow_lpm < 0.3);
+        assert!((c.swath_m - 3.75).abs() < 1e-9);
+        assert!((FaultRun::new(f).rotor_eff(2) - 0.8).abs() < 1e-9);
     }
 
     #[test]

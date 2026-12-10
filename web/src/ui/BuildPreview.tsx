@@ -261,8 +261,9 @@ export function Preview({
     model.root.position.y = info.skid_height_m + 0.01;
     k.model = model;
     const span = arm * 2 + visual.propD * 0.0254;
-    k.cam.radius = span * 1.35;
+    // 목표를 먼저 옮긴다(목표를 바꾸면 카메라가 지금 위치에서 거리를 다시 잰다 — 큰 방제기는 너무 가까워진다)
     k.cam.target = new Vector3(0, info.skid_height_m * 0.6, 0);
+    k.cam.radius = span * 1.35;
     k.home = { target: k.cam.target.clone(), radius: k.cam.radius, alpha: k.cam.alpha, beta: k.cam.beta };
     k.focusKey = "";
   }, [visual, airframe]);

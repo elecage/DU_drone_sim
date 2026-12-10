@@ -59,7 +59,15 @@ export type Fault =
   | { kind: "prop_chip"; motor: number }
   | { kind: "bearing"; motor: number }
   /** 비행제어기를 방진 고무·받침 없이 달았다 */
-  | { kind: "no_damper" };
+  | { kind: "no_damper" }
+  /** 방제기: 접이식 암 잠금 슬리브를 끝까지 돌리지 않았다 */
+  | { kind: "arm_unlocked"; motor: number }
+  /** 방제기: 펌프 입구·출구를 반대로 이었다 */
+  | { kind: "pump_reversed" }
+  /** 방제기: 호스 클램프를 덜 조였다 */
+  | { kind: "hose_leak" }
+  /** 방제기: 노즐을 덜 달았다 */
+  | { kind: "nozzle_missing"; missing: number; total: number };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -77,6 +85,10 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   bearing: "모터 베어링이 닳았습니다 — 진동·소음, 교체하세요",
   no_damper:
     "비행제어기를 방진 고무(받침) 없이 달았습니다 — 모터 진동이 자이로에 그대로 들어가 기체가 떨고 제어가 흔들립니다",
+  arm_unlocked: "접이식 암을 끝까지 잠그지 않았습니다 — 비행 중 암이 처져 힘이 모자라고 기체가 흔들립니다",
+  pump_reversed: "펌프 입구·출구를 반대로 이었습니다 — 약을 빨아올리지 못해 거의 뿌려지지 않습니다",
+  hose_leak: "호스 클램프를 덜 조였습니다 — 약이 새어 살포량이 줄고 기체·사람에 약이 묻습니다",
+  nozzle_missing: "노즐을 덜 달았습니다 — 살포폭이 줄고 줄무늬(안 뿌려진 띠)가 생깁니다",
 };
 
 export interface BoltSpec {
@@ -107,7 +119,13 @@ export type Step =
   | { id: string; title: string; group: PartGroup; kind: "wire"; device: string; tip: string }
   | { id: string; title: string; group: PartGroup; kind: "polarity"; tip: string }
   | { id: string; title: string; group: PartGroup; kind: "short"; tip: string }
-  | { id: string; title: string; group: PartGroup; kind: "props"; tip: string };
+  | { id: string; title: string; group: PartGroup; kind: "props"; tip: string }
+  /** 방제기: 접이식 암 펴고 잠그기 */
+  | { id: string; title: string; group: PartGroup; kind: "lock"; motor: number; tip: string }
+  /** 방제기: 약통 → 펌프 → 유량계 → 노즐 호스 잇기 */
+  | { id: string; title: string; group: PartGroup; kind: "plumb"; tip: string }
+  /** 방제기: 노즐을 모터 아래마다 */
+  | { id: string; title: string; group: PartGroup; kind: "nozzles"; tip: string };
 
 /** 급별 나사·공구(일반적인 규격) */
 const HARDWARE: Record<PartClass, { arm: BoltSpec; motor: BoltSpec; stack: BoltSpec; armMm: number }> = {
@@ -319,6 +337,48 @@ export function assemblySteps(b: SavedBuild): Step[] {
       bolt: { screw: "M2.5 육각 소켓", hex: "hex20", count: 4, torque: [0.2, 0.35], threadlock: true },
       tip: "짐벌은 방진 댐퍼(고무 볼)에 매달려 있어야 진동이 영상에 들어가지 않습니다. 받침 나사에 고정제를 바르고, 댐퍼가 눌리지 않게 조입니다.",
     });
+  // 방제기 살포 계통: 약통(프레임 아래) → 펌프 → 호스·유량계 → 노즐, 그리고 접이식 암 잠금
+  if (b.class === "agri") {
+    steps.push({
+      id: "tank",
+      title: "약통 달기 — 착륙 다리 사이 받침에",
+      group: "battery",
+      kind: "bolt",
+      bolt: { screw: "M4 육각 소켓", hex: "hex30", count: 4, torque: [1.2, 1.8], threadlock: true },
+      tip: "약통은 가득 차면 10kg이 넘습니다. 받침 볼트 4개에 고정제를 바르고 정해진 토크로 조여야 비행 중 흔들리지 않습니다.",
+    });
+    steps.push({
+      id: "pump",
+      title: "살포 펌프 달기 — 약통 출구 옆",
+      group: "battery",
+      kind: "bolt",
+      bolt: { screw: "M3 육각 소켓", hex: "hex25", count: 2, torque: [0.5, 0.8], threadlock: true },
+      tip: "펌프는 약통 출구보다 낮게, 몸체의 화살표(흐름 방향)가 보이게 답니다. 펌프는 빨아올리는 힘이 약해 약통보다 높으면 공기를 먹습니다.",
+    });
+    steps.push({
+      id: "plumb",
+      title: "호스 잇기 — 약통 → 펌프 → 유량계 → 노즐",
+      group: "battery",
+      kind: "plumb",
+      tip: "펌프·유량계 몸체의 화살표가 약이 흐르는 방향입니다. 약통 출구는 펌프 입구(화살표 꼬리)에, 펌프 출구는 유량계 입구에, 유량계 출구는 노즐 분배관에. 이음마다 클램프를 조입니다.",
+    });
+    steps.push({
+      id: "nozzles",
+      title: "노즐 달기 — 모터마다 아래에",
+      group: "battery",
+      kind: "nozzles",
+      tip: "노즐은 프롭 하강풍이 약을 아래로 눌러 주도록 모터 바로 아래에 답니다. 하나라도 빠지면 그 줄은 약이 안 뿌려집니다.",
+    });
+    for (let i = 0; i < rotors; i++)
+      steps.push({
+        id: `armlock${i}`,
+        title: `암 ${i + 1} 펴고 잠그기 — 잠금 슬리브`,
+        group: "frame",
+        kind: "lock",
+        motor: i,
+        tip: "접이식 암을 끝까지 펴고 잠금 슬리브(관절 나사통)를 '딸깍' 할 때까지 손으로 돌려 잠급니다. 덜 잠그면 비행 중 암이 처집니다. 잠근 뒤 암을 잡고 흔들어 확인합니다.",
+      });
+  }
   steps.push({
     id: "short",
     title: "전원 넣기 전 단락 검사(멀티미터)",
@@ -367,7 +427,12 @@ export function assemblySteps(b: SavedBuild): Step[] {
           "gps",
           "gimbal",
           "vtx",
+          "tank",
+          "pump",
+          "plumb",
+          "nozzles",
           "short",
+          "armlock",
           "props",
         ];
     const k = order.indexOf(id.replace(/\d+$/, ""));

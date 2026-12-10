@@ -191,12 +191,14 @@ export type PartGroup = "frame" | "motors" | "stack" | "wiring" | "electronics" 
 
 /** 메시 이름으로 묶음을 정한다 */
 export function partGroupOf(name: string): PartGroup | null {
-  if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid)/.test(name)) return "frame";
+  if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|builtSleeve|motorMount|builtLeg|builtSkid)/.test(name))
+    return "frame";
   if (/^motor(Base|Winding|Bell|Cap|Shaft)/.test(name)) return "motors";
   if (/^(builtEsc|builtFc|builtCap|builtPdb|builtBattPad|builtDamper)/.test(name)) return "stack";
   if (/^(motorWire|builtXt)/.test(name)) return "wiring";
   if (/^(builtGps|builtMast|builtVtx|builtFpv|builtGimbal|builtLed|builtRx)/.test(name)) return "electronics";
-  if (/^(builtBattery|builtStrap|builtLead|builtTank)/.test(name)) return "battery";
+  if (/^(builtBattery|builtStrap|builtLead|builtTank|builtPump|builtFlow|builtHose|builtNozzle)/.test(name))
+    return "battery";
   if (/^(blade|propHub|propNut|blur)/.test(name)) return "props";
   return null;
 }
@@ -356,6 +358,12 @@ export class BuiltDroneModel {
   private dropH = 0.03;
   private gpsPos: Vector3 | null = null;
   private xtPos: Vector3 | null = null;
+  /** 방제기 살포 계통 자리(기체 기준): 약통·펌프·노즐, 접이식 암 잠금 슬리브 */
+  private tankPos: Vector3 | null = null;
+  private pumpPos: Vector3 | null = null;
+  private nozzlePos: Vector3[] = [];
+  private sleeves: { mesh: Mesh; pos: Vector3 }[] = [];
+  private sleeveMat: { open: StandardMaterial; locked: StandardMaterial } | null = null;
   private rxPos: Vector3 | null = null;
   private wasOn = new Map<AbstractMesh, boolean>();
   private topOff = false;
@@ -976,6 +984,70 @@ export class BuiltDroneModel {
       this.add(blur, blurM);
       this.rotors.push({ spin, blades, alt, hub, nut, blur, dir: cw ? 1 : -1, angle: (i * Math.PI) / 3 });
     }
+    // 방제기 살포 계통: 약통 아래 펌프 → 유량계 → 호스 → 모터 아래 노즐, 접이식 암 관절의 잠금 슬리브
+    if (agri) {
+      const tr = v.tankL ? Math.cbrt(v.tankL / 1000 / (Math.PI * 1.4)) : 0.12;
+      const tankY = -tr * 1.4 - 0.05;
+      this.tankPos = new Vector3(0, tankY, 0);
+      const pumpP = new Vector3(tr + 0.07, tankY - tr * 0.8, 0);
+      const flowP = new Vector3(tr + 0.07, tankY - tr * 0.8, 0.13);
+      this.pumpPos = pumpP;
+      const pump = CreateBox("builtPump", { width: 0.08, height: 0.06, depth: 0.12 }, scene);
+      pump.position.copyFrom(pumpP);
+      this.add(pump, mat("builtPumpMat", rgb("#2b2d31"), 0.4));
+      const flow = CreateCylinder("builtFlow", { diameter: 0.035, height: 0.06, tessellation: 16 }, scene);
+      flow.rotation.x = Math.PI / 2;
+      flow.position.copyFrom(flowP);
+      this.add(flow, mat("builtFlowMat", rgb("#3a78c2"), 0.4));
+      const hoseM = mat("builtHoseMat", rgb("#e8e2c8"), 0.2);
+      hoseM.alpha = 0.85;
+      const tube = (name: string, a: Vector3, b: Vector3, via?: Vector3[]) => {
+        const path = via ? [a, ...via, b] : [a, Vector3.Lerp(a, b, 0.5).add(new Vector3(0, -0.03, 0)), b];
+        this.add(CreateTube(name, { path, radius: 0.006, tessellation: 8 }, scene), hoseM);
+      };
+      tube("builtHose0", new Vector3(0, tankY - tr * 1.4, 0), pumpP.add(new Vector3(-0.04, 0, -0.04)));
+      tube("builtHose1", pumpP.add(new Vector3(0, 0, 0.06)), flowP.add(new Vector3(0, 0, -0.03)));
+      const nozM = mat("builtNozzleMat", rgb("#d64541"), 0.3);
+      const armD = (v.armMm ?? 30) / 1000;
+      const openM = mat("builtSleeveOpen", rgb("#d64541"), 0.3);
+      const lockM = mat("builtSleeveLock", rgb("#3fbf6f"), 0.3);
+      this.sleeveMat = { open: openM, locked: lockM };
+      for (let i = 0; i < n; i++) {
+        const mx = layout[i * 3];
+        const mz = layout[i * 3 + 1];
+        const p = new Vector3(mx * 0.9, standH / 2 - armD / 2 - 0.045, mz * 0.9);
+        const noz = CreateCylinder(
+          `builtNozzle${i}`,
+          { diameterTop: 0.014, diameterBottom: 0.022, height: 0.045, tessellation: 12 },
+          scene,
+        );
+        noz.position.copyFrom(p);
+        this.add(noz, nozM);
+        this.nozzlePos[i] = p;
+        // 노즐 호스: 유량계에서 위로 올라 판 아래로, 암 아래를 따라 노즐까지(공중을 가로지르지 않게)
+        const yu = standH / 2 - armD / 2 - 0.012;
+        const top = flowP.add(new Vector3(0, 0.03, 0));
+        tube(`builtHoseN${i}`, top, p.add(new Vector3(0, 0.022, 0)), [
+          new Vector3(flowP.x * 0.6, yu, flowP.z * 0.6),
+          new Vector3(mx * 0.3, yu, mz * 0.3),
+          new Vector3(mx * 0.88, yu, mz * 0.88),
+        ]);
+        // 잠금 슬리브: 관절(암 기준 z = 판 길이의 0.55) 바로 바깥
+        const az = Math.atan2(mx, mz);
+        const zj = plateL * 0.55 + armD * 1.6;
+        const sp = new Vector3(Math.sin(az) * zj, standH / 2, Math.cos(az) * zj);
+        const sl = CreateCylinder(
+          `builtSleeve${i}`,
+          { diameter: armD * 1.5, height: armD * 1.3, tessellation: 16 },
+          scene,
+        );
+        sl.rotation.x = Math.PI / 2;
+        sl.rotation.y = az;
+        sl.position.copyFrom(sp);
+        this.add(sl, lockM);
+        this.sleeves[i] = { mesh: sl, pos: sp };
+      }
+    }
     this.buildScrews(agri, mat);
     this.buildSolder(mat);
     this.buildBench(mat, skid, fpv, plateW, plateL, standH, propR);
@@ -1413,6 +1485,10 @@ export class BuiltDroneModel {
       const r = this.rotors[0];
       return r ? Vector3.Lerp(w(Vector3.Zero()), r.spin.getAbsolutePosition(), 0.45) : null;
     }
+    if (id === "tank" && this.tankPos) return w(this.tankPos);
+    if (id === "pump" && this.pumpPos) return w(this.pumpPos);
+    if ((m = /^nozzle(\d+)$/.exec(id)) && this.nozzlePos[Number(m[1])]) return w(this.nozzlePos[Number(m[1])]);
+    if ((m = /^arm(\d+)$/.exec(id)) && this.sleeves[Number(m[1])]) return w(this.sleeves[Number(m[1])].pos);
     if (id === "battery") {
       const e = this.meshes.find((x) => x.name === "builtBattery");
       if (!e) return null;
@@ -1899,6 +1975,10 @@ export class BuiltDroneModel {
     if (/^builtGps/.test(name)) return "gps";
     if (/^(builtVtx|builtFpv)/.test(name)) return "vtx";
     if (/^builtGimbal/.test(name)) return "gimbal";
+    if (/^builtTank/.test(name)) return "tank";
+    if (/^builtPump/.test(name)) return "pump";
+    if (/^(builtFlow|builtHose)/.test(name)) return "plumb";
+    if ((m = /^builtNozzle(\d+)$/.exec(name))) return `nozzle${m[1]}`;
     return null;
   }
 
@@ -1911,6 +1991,7 @@ export class BuiltDroneModel {
     steps?: Set<string>,
   ) {
     const pulse = 0.35 + 0.35 * Math.sin(t * 6);
+    this.paintSleeves(done, steps);
     // 납땜·배선하는 동안은 윗판·비행제어기를 잠시 떼어 둔다(실제로도 배선을 마치고 덮는다)
     // 순서를 실제대로(변속기 판 → 납땜 → 비행제어기 → 윗판) 바꿔 들어 두거나 떼어 둘 일이 없다
     this.fcLifted = false;
@@ -1951,6 +2032,16 @@ export class BuiltDroneModel {
         mat.emissiveColor = (mat.metadata as { base: Color3 }).base;
       }
     }
+  }
+
+  /** 방제기 접이식 암: 잠근 암은 슬리브가 초록, 아직이면 빨강 */
+  private paintSleeves(done?: Set<string>, steps?: Set<string>) {
+    if (!this.sleeveMat) return;
+    this.sleeves.forEach((s, i) => {
+      const id = `armlock${i}`;
+      const locked = !done || !steps?.has(id) || done.has(id);
+      s.mesh.material = locked ? this.sleeveMat!.locked : this.sleeveMat!.open;
+    });
   }
 
   private add(mesh: Mesh, m: StandardMaterial, parent: TransformNode = this.root) {
