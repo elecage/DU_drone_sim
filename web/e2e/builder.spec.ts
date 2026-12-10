@@ -30,12 +30,12 @@ test("드론 만들기: 예시 조합은 날 수 있고, 맞지 않는 배터리
   expect(active).toContain('"mid"');
 });
 
-test("조립 작업대: 저장한 기체를 순서대로 조립한다(공구·고정제·토크), 고정제를 빠뜨리면 결함으로 남는다", async ({
+test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서·공구·고정제·토크), 실수는 기록된다", async ({
   page,
   errors,
 }) => {
   void errors;
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -44,6 +44,18 @@ test("조립 작업대: 저장한 기체를 순서대로 조립한다(공구·�
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
   const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /연습 모드/ }).click();
+  // 부품함에서 부품을 들고(누르기) 기체의 자리(점)에 놓는다
+  const place = async (card: RegExp, slot: string) => {
+    await wb.getByRole("listitem", { name: card }).click();
+    const dot = wb.locator(`[data-slot*="${slot}"]`).first();
+    await expect(dot).toBeVisible();
+    await dot.click();
+  };
+  // 프레임보다 모터를 먼저 달려 하면 순서 실수
+  await place(/^모터/, "motor0");
+  await expect(wb.getByText(/아직 이릅니다/)).toBeVisible();
+  await place(/^프레임/, "frame");
   await expect(wb.locator(".builder-status")).toContainText("프레임 조립");
   // 공구 없이는 조일 수 없다
   const hold = wb.getByRole("button", { name: "꾹 눌러 조이기" });
@@ -54,12 +66,16 @@ test("조립 작업대: 저장한 기체를 순서대로 조립한다(공구·�
     const box = (await hold.boundingBox())!;
     await page.mouse.move(box.x + 20, box.y + 10);
     await page.mouse.down();
-    await page.waitForTimeout(1800);
+    // 0.64 N·m/s로 올라 1.4초면 약 0.9 N·m(알맞은 범위 0.8~1.2)
+    await page.waitForTimeout(1400);
     await page.mouse.up();
     await wb.getByRole("button", { name: "다음 나사로" }).click();
   }
+  // 프레임을 끝내면 다시 부품을 고를 차례, 실수 = 순서 1 + 고정제 빠뜨림 1
+  await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
+  await expect(wb.locator(".builder-head")).toContainText("실수 2");
+  await place(/^모터/, "motor0");
   await expect(wb.locator(".builder-status")).toContainText("모터 1 장착");
-  await expect(wb.locator(".builder-head")).toContainText("실수 1");
   await wb.getByRole("button", { name: "닫기" }).click();
   await expect(wb).toBeHidden();
   await expect(dlg).toBeVisible();
@@ -88,9 +104,43 @@ test("변속기 구성: 개별 변속기는 분배 보드(PDB)가 있어야 하�
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
   const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /연습 모드/ }).click();
   await expect(wb.locator(".wb-steps")).toContainText("모터 1 선 3가닥 → 변속기 1 납땜");
   await expect(wb.locator(".wb-steps")).toContainText("변속기 1 전원선(+·−) → 분배 보드 납땜");
   await expect(wb.locator(".wb-steps")).toContainText("분배 보드(PDB) 스택 장착");
+  // 부품함에 개별 변속기 4개와 분배 보드가 있다
+  await expect(wb.getByRole("listitem", { name: "변속기(모터마다 하나) 4개" })).toBeVisible();
+  await expect(wb.getByRole("listitem", { name: /^분배 보드\(PDB\)/ })).toBeVisible();
+  await wb.getByRole("button", { name: "닫기" }).click();
+});
+
+test("조립 평가 모드: 안내·작업 목록 없이, 이 기체에 맞지 않는 부품을 고르면 실수로 남는다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.setTimeout(120_000);
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await dlg.getByRole("tab", { name: /FPV/ }).click();
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("평가기");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /평가 모드/ }).click();
+  await expect(wb.locator(".wb-steps")).toHaveCount(0);
+  await expect(wb.locator(".builder-head")).toContainText("평가 모드");
+  // 6인치 프롭(이 프레임은 5인치까지)을 골라 놓는다
+  await wb.getByRole("listitem", { name: /^6인치 프롭/ }).click();
+  await wb.locator("[data-slot]").first().click();
+  await expect(wb.getByText("이 기체에 맞지 않는 부품입니다")).toBeVisible();
+  // 평가 모드에서는 알맞은 토크 범위가 보이지 않는다
+  await wb.getByRole("listitem", { name: /^프레임/ }).click();
+  await wb.locator('[data-slot*="frame"]').first().click();
+  await expect(wb.locator(".builder-status")).toContainText("프레임 조립");
+  await expect(wb.getByText(/알맞은 토크/)).toHaveCount(0);
   await wb.getByRole("button", { name: "닫기" }).click();
 });
 

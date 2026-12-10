@@ -2852,3 +2852,120 @@ button.mini {
 .wb-live {
   color: #ffcf6b;
 }
+
+/* ── 조립 작업대: 부품함·공구 벽·놓을 자리 ── */
+.wb-body {
+  grid-template-columns: minmax(170px, 210px) 1fr minmax(260px, 330px);
+}
+.wb-tray {
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 6px;
+}
+.wb-tray > b {
+  grid-column: 1 / -1;
+}
+.wb-card,
+.wb-toolcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #1a2029;
+  border: 1px solid #2c3542;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  text-align: center;
+  line-height: 1.2;
+}
+.wb-card.on,
+.wb-toolcard.on {
+  border-color: #ffd36b;
+  box-shadow: 0 0 0 2px rgba(255, 211, 107, 0.35);
+}
+.wb-card:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.wb-count {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  font-size: 12px;
+  color: #ffd36b;
+}
+.wb-tools .wb-toolcard {
+  width: 84px;
+  font-size: 11px;
+  padding: 2px;
+}
+.wb-toolcard svg {
+  width: 40px;
+  height: 40px;
+}
+.wb-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.wb-dot {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #ffd36b;
+  background: rgba(255, 211, 107, 0.25);
+  animation: wb-pulse 1.2s ease-in-out infinite;
+}
+@keyframes wb-pulse {
+  /* 크기는 그대로(누르기 쉽게), 빛만 번진다 */
+  50% {
+    box-shadow: 0 0 0 7px rgba(255, 211, 107, 0.35);
+    background: rgba(255, 211, 107, 0.5);
+  }
+}
+.wb-heldtag {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  background: rgba(16, 20, 26, 0.85);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.wb-ghost {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+}
+.wb-start {
+  padding: 24px;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wb-score td:last-child {
+  text-align: right;
+  color: #ff9a8a;
+  padding-left: 12px;
+}
+.wb-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b7380;
+  pointer-events: none;
+}

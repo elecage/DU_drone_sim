@@ -275,6 +275,8 @@ export type StepLive =
   | { kind: "wire"; device: string; links: Record<string, string> };
 
 interface Screw {
+  /** 나사 구멍(그 부품이 달리기 전에는 숨김) */
+  hole: Mesh | null;
   node: TransformNode;
   spin: TransformNode;
   shank: Mesh | null;
@@ -601,12 +603,13 @@ export class BuiltDroneModel {
     }
 
     // ── 수신기(작은 기판, 뒤쪽 윗판 위) ──
-    if (!agri) {
-      const rx = CreateBox("builtRx", { width: 0.012, height: 0.004, depth: 0.02 }, scene);
-      // FPV는 두 판 사이 스택 뒤(스탠드오프에 케이블 타이), 중형은 윗판 위
+    {
+      const k = agri ? 2.5 : 1;
+      const rx = CreateBox("builtRx", { width: 0.012 * k, height: 0.004 * k, depth: 0.02 * k }, scene);
+      // FPV는 두 판 사이 스택 뒤(스탠드오프에 케이블 타이), 중형·방제기는 윗판 위
       this.rxPos = fpv
         ? new Vector3(0.012, standH - 0.006, -plateL * 0.36)
-        : new Vector3(0.035, standH + plateT / 2 + 0.002, -plateL * 0.32);
+        : new Vector3(agri ? 0.1 : 0.035, standH + plateT / 2 + 0.002 * k, -plateL * 0.32);
       rx.position.copyFrom(this.rxPos);
       this.add(rx, texMat("builtRxMat", pcbTex(scene, "builtRxTex", "#1d1d6b", "RX"), false, 0.4));
     }
@@ -1380,6 +1383,40 @@ export class BuiltDroneModel {
     return null;
   }
 
+  /** 부품·공구를 놓는 자리(세계 좌표): 조립 작업대의 끌어다 놓기 */
+  slotWorld(id: string): Vector3 | null {
+    const w = (p: Vector3) => Vector3.TransformCoordinates(p, this.root.computeWorldMatrix(true));
+    let m: RegExpExecArray | null;
+    if (id === "frame") return w(new Vector3(0, 0, 0));
+    if ((m = /^(motor|props)(\d+)$/.exec(id))) {
+      const r = this.rotors[Number(m[2])];
+      return r ? r.spin.getAbsolutePosition().clone() : null;
+    }
+    if (id === "stack" || id === "board") return w(new Vector3(0, this.fcY || 0.02, 0));
+    if ((m = /^esc(\d+)$/.exec(id))) {
+      const e = this.meshes.find((x) => x.name === `builtEscArm${m![1]}`);
+      if (!e) return null;
+      e.computeWorldMatrix(true);
+      return e.getAbsolutePosition().clone();
+    }
+    if ((m = /^pads?:(\w+)$/.exec(id))) {
+      const st = this.solderSites.get(m[1]);
+      if (!st) return null;
+      const c = st.pads.reduce((a, b) => a.add(b), Vector3.Zero()).scale(1 / st.pads.length);
+      return w(c);
+    }
+    if (id === "xt" && this.xtPos) return w(this.xtPos);
+    if (id === "rx" && this.rxPos) return w(this.rxPos);
+    if (id === "gps" && this.gpsPos) return w(this.gpsPos);
+    if (id === "vtx" || id === "gimbal") {
+      const e = this.meshes.find((x) => x.name === (id === "vtx" ? "builtVtxUnit" : "builtGimbalCam"));
+      if (!e) return null;
+      e.computeWorldMatrix(true);
+      return e.getAbsolutePosition().clone();
+    }
+    return null;
+  }
+
   /** 이 단계에 납땜 자리가 있나 */
   hasSolder(step: string) {
     return this.solderPads.has(step);
@@ -1578,7 +1615,7 @@ export class BuiltDroneModel {
           ny.position.y = -0.0038;
           ny.parent = spin;
           ny.material = nylonMat;
-          out.push({ node, spin, shank: null, lockBand: null, stud, travel: 0.006, nut: true, len });
+          out.push({ hole: null, node, spin, shank: null, lockBand: null, stud, travel: 0.006, nut: true, len });
           return;
         }
         // 나사 구멍(판·암에 뚫린 검은 구멍)
@@ -1612,7 +1649,7 @@ export class BuiltDroneModel {
         lockBand.parent = shank.parent;
         lockBand.material = lockMat;
         lockBand.setEnabled(false);
-        out.push({ node, spin, shank, lockBand, stud: null, travel: len, nut: false, len });
+        out.push({ hole, node, spin, shank, lockBand, stud: null, travel: len, nut: false, len });
       });
       this.screws.set(key, out);
     }
@@ -1694,7 +1731,7 @@ export class BuiltDroneModel {
    * 조립 작업대: 끝낸 단계의 나사는 박혀 있고, 지금 단계는 조인 만큼만 들어가며 돈다
    * (토크가 알맞은 범위 아래 끝에 닿으면 다 들어감, 너무 세게 조이면 나사산이 뭉개져 헛돈다).
    */
-  setBolts(live: BoltLive | null, done: Set<string>, t: number) {
+  setBolts(live: BoltLive | null, done: Set<string>, t: number, current?: string | null) {
     if (live?.lengthMm) this.lens.set(live.step, live.lengthMm);
     if (live && live.lock !== undefined) this.locks.set(live.step, live.lock);
     let active: Screw | null = null;
@@ -1717,6 +1754,11 @@ export class BuiltDroneModel {
             active = s;
             activeProg = prog;
           }
+        }
+        // 구멍은 그것이 뚫린 부품(프레임·영상 송신기)이 달린 뒤에 보인다
+        if (s.hole) {
+          const host = key === "vtx" ? "vtx" : "frame";
+          s.hole.setEnabled(done.has(host) || current === host);
         }
         // 비행제어기를 들어 둔 동안 스택 너트도 함께 치운다
         const away = s.nut && this.fcLifted;
@@ -1810,6 +1852,8 @@ export class BuiltDroneModel {
     if ((m = /^builtEsc(?:Arm|Tie)(\d+)$/.exec(name))) return `solder${m[1]}`;
     if ((m = /^motorWire(\d+)$/.exec(name))) return `solder${m[1]}`;
     if ((m = /^motorWire-(\w+?)-\d+$/.exec(name))) return m[1];
+    // 변속기·분배 보드(스택 아래 판): 비행제어기보다 먼저 올린다
+    if (/^(builtEsc$|builtEscPad|builtPdb|builtCap|builtBattPad)/.test(name)) return "board";
     if (/^builtXt$/.test(name)) return "battlead";
     if (/^builtRx/.test(name)) return "rx";
     if (/^builtGps/.test(name)) return "gps";
