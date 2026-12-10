@@ -181,7 +181,8 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   } else {
     // 중형·방제기: 분배 보드·변속기 납땜 → 윗판 → 방진 받침 → 비행제어기(윗판 위) → 수신기·GPS
     // 방제기는 배터리 선(전원 배선)까지 마친 뒤 윗판을 덮는다
-    add("top", { item: "top" }, "top", ["standoff", ...boardWork, ...(b.class === "agri" ? ["battlead"] : [])]);
+    // 짐벌 받침 나사는 아래판 위에서 조이므로 윗판을 덮기 전에 단다
+    add("top", { item: "top" }, "top", ["standoff", ...boardWork, ...(b.class === "agri" ? ["battlead"] : ["gimbal"])]);
     add("damper", { item: "damper" }, "stack", ["top"]);
     add("stack", { item: "fc" }, "stack", ["top", "damper"]);
     add("rx", { item: "rx" }, "rx", ["stack"]);

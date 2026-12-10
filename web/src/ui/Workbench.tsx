@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
-import { LockTask, OrientTask, PlumbTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
+import { LockTask, OrientTask, PlumbTask, WireTask, useStepLive, type Done } from "./DragTasks";
+import { POWER_SOLDER } from "../build/assembly";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import { pushAssessment } from "../data/assessments";
 import { josa } from "../build/maintbench";
@@ -463,6 +464,95 @@ function ShortTask({
   );
 }
 
+type Pad = "+" | "-";
+
+/**
+ * 배터리 선(XT 피그테일)·콘덴서: 다른 조립처럼 3D 보드 위 + · − 패드 점에 선 끝을 대고, 인두로 두 이음을 납땜한다.
+ * 빨강을 − 에, 콘덴서 띠(−)를 + 쪽에 대면 극성 결함(전원을 넣는 순간 변속기가 탐)
+ */
+function BattLeadTask({
+  pol,
+  pick,
+  setPick,
+  flipCap,
+  tool,
+  hint,
+  live,
+  results,
+  stepLive,
+  done,
+}: {
+  pol: { red: Pad | null; blk: Pad | null; cap: Pad | null };
+  pick: "red" | "blk" | "cap" | null;
+  setPick: (p: "red" | "blk" | "cap" | null) => void;
+  flipCap: () => void;
+  tool: Tool | null;
+  hint: boolean;
+  live: MutableRefObject<SolderLive | null>;
+  results: MutableRefObject<Map<string, SolderQuality[]>>;
+  stepLive: MutableRefObject<StepLive | null>;
+  done: Done;
+}) {
+  const [soldering, setSoldering] = useState(false);
+  // 3D: 선·콘덴서를 댄 대로 보여 준다
+  useStepLive(stepLive, { kind: "polarity", red: pol.red, blk: pol.blk, cap: pol.cap });
+  const placed = pol.red && pol.blk && pol.cap;
+  const same = pol.red && pol.blk && pol.red === pol.blk;
+  const padName = (p: Pad | null) => (p === "+" ? "+ 패드" : p === "-" ? "− 패드" : "아직 안 댐");
+  const polarityFaults = (): Fault[] => [
+    ...(pol.red !== "+" ? [{ kind: "polarity" as const, where: "배터리 선" }] : []),
+    ...(pol.cap !== "-" ? [{ kind: "polarity" as const, where: "콘덴서" }] : []),
+  ];
+  if (soldering)
+    return (
+      <SolderTask
+        step={{
+          id: "battlead",
+          title: "배터리 선 납땜(+ · −)",
+          group: "wiring",
+          kind: "solder",
+          solder: { ...POWER_SOLDER, joints: ["빨강 선", "검정 선"] },
+          tip: "굵은 전원선은 인두를 충분히 데워 패드와 선을 함께 달군 뒤 납을 넉넉히. 끝나면 콘덴서 다리도 같은 패드에.",
+        }}
+        tool={tool}
+        hint={hint}
+        live={live}
+        results={results}
+        done={(r) => done({ faults: [...polarityFaults(), ...r.faults], notes: r.notes })}
+      />
+    );
+  const btn = (k: "red" | "blk" | "cap", label: string) => (
+    <button className={pick === k ? "on" : ""} onClick={() => setPick(pick === k ? null : k)}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="wb-task">
+      <div className="small muted">
+        선 끝(또는 콘덴서)을 집어 3D 보드 뒤의 패드 점에 대세요. 보드에 + 는 빨강, − 는 흰 표시가 있습니다
+      </div>
+      <div className="row wrap">
+        {btn("red", "🔴 빨강 선 끝 집기")}
+        {btn("blk", "⚫ 검정 선 끝 집기")}
+        {btn("cap", "🥫 콘덴서 집기")}
+        <button onClick={flipCap} disabled={!pol.cap}>
+          ⇄ 콘덴서 뒤집기
+        </button>
+      </div>
+      {pick && <div className="small ok">집었습니다 — 3D 화면의 패드 점을 누르세요</div>}
+      <ul className="small">
+        <li>빨강 선 → {padName(pol.red)}</li>
+        <li>검정 선 → {padName(pol.blk)}</li>
+        <li>콘덴서 띠(−) → {padName(pol.cap)}</li>
+      </ul>
+      {same && <div className="warn small">두 선을 한 패드에 댈 수 없습니다</div>}
+      <button className="on" disabled={!placed || !!same} onClick={() => setSoldering(true)}>
+        인두로 납땜하기
+      </button>
+    </div>
+  );
+}
+
 /** 놓을 자리 이름(부품끼리의 자리로): 연습 모드 이름표·읽어 주기 */
 function slotName(id: string): string {
   let m: RegExpExecArray | null;
@@ -483,6 +573,8 @@ function slotName(id: string): string {
     gimbal: "앞 아래(짐벌)",
     tank: "착륙 다리 사이",
     pump: "약통 옆",
+    "batt+": "+ 패드(빨강 표시)",
+    "batt-": "− 패드(흰 표시)",
   };
   return named[id] ?? id;
 }
@@ -522,6 +614,13 @@ export function Workbench({
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
+  /** 배터리 선 단계: 3D 패드 점에 댈 것(빨강·검정 선 끝·콘덴서)과 댄 자리 */
+  const [polPick, setPolPick] = useState<"red" | "blk" | "cap" | null>(null);
+  const [pol, setPol] = useState<{ red: Pad | null; blk: Pad | null; cap: Pad | null }>({
+    red: null,
+    blk: null,
+    cap: null,
+  });
   const [drag, setDrag] = useState<{ x: number; y: number; moved: boolean } | null>(null);
   const [dots, setDots] = useState<{ ids: string[]; x: number; y: number }[]>([]);
   const [picks, setPicks] = useState<Record<number, "cw" | "ccw">>({});
@@ -709,6 +808,7 @@ export function Workbench({
 
   // 놓을 자리(아직 끝내지 않은 자리) 화면 좌표: 부품·공구를 들고 있는 동안
   const openSlots = useMemo(() => {
+    if (polPick) return ["batt+", "batt-"];
     if (!held) return [];
     const tools = held.kind === "tool";
     const set = new Set<string>();
@@ -728,9 +828,9 @@ export function Workbench({
       set.add(a.slot);
     }
     return [...set];
-  }, [held, kit.actions, done, picks, nozz, hint]);
+  }, [held, kit.actions, done, picks, nozz, hint, polPick]);
   useEffect(() => {
-    if (!held) return setDots([]);
+    if (!held && !polPick) return setDots([]);
     let raf = 0;
     const tick = () => {
       // 같은 곳(화면에서 16px 안)의 자리는 하나로: 놓으면 그중 맞는 자리에 단다
@@ -748,7 +848,7 @@ export function Workbench({
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [held, openSlots]);
+  }, [held, openSlots, polPick]);
   // 끌기: 놓은 자리의 점(가까운 점)에 놓는다
   useEffect(() => {
     if (!drag || !held) return;
@@ -936,7 +1036,16 @@ export function Workbench({
                     data-slot={d.ids.join(",")}
                     aria-label={`놓을 자리 ${k + 1}: ${slotLabel(d.ids)}`}
                     style={{ left: d.x, top: d.y }}
-                    onClick={() => held && drop(held, d.ids)}
+                    onClick={() => {
+                      if (polPick) {
+                        // 배터리 선 단계: 든 것(선 끝·콘덴서)을 그 패드에
+                        const pad: Pad = d.ids[0] === "batt+" ? "+" : "-";
+                        setPol((q) => ({ ...q, [polPick]: pad }));
+                        setPolPick(null);
+                        return;
+                      }
+                      if (held) drop(held, d.ids);
+                    }}
                   />
                   {/* 연습 모드: 어느 부품의 어디인지 이름표(평가 모드는 점만) */}
                   {hint && (
@@ -1004,7 +1113,24 @@ export function Workbench({
                 )}
                 {step.kind === "orient" && <OrientTask key={step.id} done={done_} step={stepLive} />}
                 {step.kind === "wire" && <WireTask key={step.id} device={step.device} done={done_} step={stepLive} />}
-                {step.kind === "polarity" && <PolarityTask key={step.id} done={done_} step={stepLive} />}
+                {step.kind === "polarity" && (
+                  <BattLeadTask
+                    key={step.id}
+                    pol={pol}
+                    pick={polPick}
+                    setPick={setPolPick}
+                    flipCap={() => setPol((q) => ({ ...q, cap: q.cap === "+" ? "-" : q.cap === "-" ? "+" : null }))}
+                    tool={tool}
+                    hint={hint}
+                    live={solderLive}
+                    results={solderResults}
+                    stepLive={stepLive}
+                    done={(r) => {
+                      setPol({ red: null, blk: null, cap: null });
+                      done_(r);
+                    }}
+                  />
+                )}
                 {step.kind === "short" && (
                   <ShortTask key={step.id} tool={tool} faults={faults} rework={rework} done={done_} step={stepLive} />
                 )}
@@ -1130,6 +1256,8 @@ export function Workbench({
                       setTool(null);
                       setHeld(null);
                       setMsg(null);
+                      setPol({ red: null, blk: null, cap: null });
+                      setPolPick(null);
                     }}
                   >
                     처음부터 다시 조립

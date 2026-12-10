@@ -273,7 +273,7 @@ export type StepLive =
   | { kind: "orient"; deg: number }
   | { kind: "props"; picks: Record<number, "cw" | "ccw">; last: number | null }
   | { kind: "short"; probing: boolean; beep: boolean }
-  | { kind: "polarity"; red: "+" | "-" | null; cap: "+" | "-" | null }
+  | { kind: "polarity"; red: "+" | "-" | null; blk?: "+" | "-" | null; cap: "+" | "-" | null }
   | { kind: "wire"; device: string; links: Record<string, string> };
 
 interface Screw {
@@ -570,7 +570,7 @@ export class BuiltDroneModel {
     strap.position.copyFrom(bat.position);
     this.add(strap, mat("builtStrapMat", rgb("#222"), 0.05));
     const leadMat = mat("builtLeadRed", rgb("#c8201e"), 0.4);
-    const leadBlk = mat("builtLeadBlk", rgb("#151515"), 0.4);
+    const leadBlk = mat("builtLeadBlk", rgb("#3a3d42"), 0.9);
     for (const [dx, m] of [
       [-0.004, leadMat],
       [0.004, leadBlk],
@@ -614,7 +614,7 @@ export class BuiltDroneModel {
         this.add(dot, mark[k]);
       });
       this.pigRed = mat("builtPigRed", rgb("#c8201e"), 0.4);
-      this.pigBlk = mat("builtPigBlk", rgb("#151515"), 0.4);
+      this.pigBlk = mat("builtPigBlk", rgb("#3a3d42"), 0.9);
       this.battPads.forEach((pp, k) => {
         const end = xt.position.add(new Vector3((k ? 1 : -1) * 0.004, 0, 0.008));
         const mid = Vector3.Lerp(pp, end, 0.5).add(new Vector3(0, 0.006, 0));
@@ -927,7 +927,7 @@ export class BuiltDroneModel {
           });
           const start = loc(0, ey, d - escL / 2);
           const red = mat("builtEscLeadRed", rgb("#c8201e"), 0.4);
-          const blk = mat("builtEscLeadBlk", rgb("#151515"), 0.4);
+          const blk = mat("builtEscLeadBlk", rgb("#3a3d42"), 0.9);
           pads.forEach((pp, k) =>
             wireTo(
               `motorWire-${key}-${k}`,
@@ -1174,7 +1174,7 @@ export class BuiltDroneModel {
     ptr.rotation.y = -0.6;
     ptr.parent = meter;
     ptr.material = mat("builtMeterPtrMat", rgb("#f2f2f2"), 0.2);
-    const jackM = [mat("builtJackR", rgb("#c8201e"), 0.4), mat("builtJackB", rgb("#151515"), 0.4)];
+    const jackM = [mat("builtJackR", rgb("#c8201e"), 0.4), mat("builtJackB", rgb("#3a3d42"), 0.9)];
     this.meterJacks = [];
     [-0.012, 0.012].forEach((x, k) => {
       const j = CreateCylinder(`builtMeterJack${k}`, { diameter: 0.008, height: 0.004, tessellation: 14 }, scene);
@@ -1193,7 +1193,7 @@ export class BuiltDroneModel {
     meter.setEnabled(false);
     this.meter = meter;
     // 탐침(빨강·검정): 끝이 원점, 손잡이는 +y
-    const probeM = [mat("builtProbeR", rgb("#c8201e"), 0.3), mat("builtProbeB", rgb("#151515"), 0.3)];
+    const probeM = [mat("builtProbeR", rgb("#c8201e"), 0.3), mat("builtProbeB", rgb("#3a3d42"), 0.9)];
     const tipM = mat("builtProbeTip", rgb("#d6d9dd"), 0.9);
     this.probes = [0, 1].map((k) => {
       const pr = new TransformNode(`builtProbe${k}`, scene);
@@ -1309,7 +1309,7 @@ export class BuiltDroneModel {
         ? base.add(new Vector3(-0.0045 + k * 0.003, -0.002, -0.004))
         : base.add(new Vector3(-0.0045 + k * 0.003, 0.002, 0.009)),
     );
-    const cols = ["#f1c40f", "#f2f2f2", "#c8201e", "#151515"];
+    const cols = ["#f1c40f", "#f2f2f2", "#c8201e", "#3a3d42"];
     const wires = pins.map((pp, k) => {
       const w = CreateTube(
         `uart-${device}-${k}`,
@@ -1347,12 +1347,21 @@ export class BuiltDroneModel {
     }
     // 배터리 선 극성·콘덴서
     if (live?.kind === "polarity") this.polarity = { red: live.red, cap: live.cap };
-    const showPig = live?.kind === "polarity" ? live.red !== null : true;
     if (this.pigtail.length === 2 && this.pigRed && this.pigBlk) {
-      const redOnMinus = this.polarity.red === "-";
-      this.pigtail[0].material = redOnMinus ? this.pigBlk : this.pigRed;
-      this.pigtail[1].material = redOnMinus ? this.pigRed : this.pigBlk;
-      if (live?.kind === "polarity" && !showPig) this.pigtail.forEach((w) => w.setEnabled(false));
+      if (live?.kind === "polarity") {
+        // 댄 선만 보인다: 패드 k 에 빨강·검정 중 무엇을 댔나
+        const blk = live.blk ?? null;
+        (["+", "-"] as const).forEach((pad, k) => {
+          const w = this.pigtail[k];
+          const on = live.red === pad ? "red" : blk === pad ? "blk" : null;
+          w.setEnabled(on !== null);
+          if (on) w.material = on === "red" ? this.pigRed! : this.pigBlk!;
+        });
+      } else {
+        const redOnMinus = this.polarity.red === "-";
+        this.pigtail[0].material = redOnMinus ? this.pigBlk : this.pigRed;
+        this.pigtail[1].material = redOnMinus ? this.pigRed : this.pigBlk;
+      }
     }
     if (this.capBand) {
       // 띠가 + 패드 쪽이면 거꾸로 단 것
@@ -1496,6 +1505,12 @@ export class BuiltDroneModel {
     if (id === "arms") {
       const r = this.rotors[0];
       return r ? Vector3.Lerp(w(Vector3.Zero()), r.spin.getAbsolutePosition(), 0.45) : null;
+    }
+    // 배터리 선 패드(+ 빨강 표시·− 흰 표시). 패드가 없는 기체는 커넥터 양옆
+    if (id === "batt+" || id === "batt-") {
+      const k = id === "batt+" ? 0 : 1;
+      if (this.battPads[k]) return w(this.battPads[k]);
+      return this.xtPos ? w(this.xtPos.add(new Vector3(k ? 0.01 : -0.01, 0.01, 0))) : null;
     }
     if (id === "tank" && this.tankPos) return w(this.tankPos);
     if (id === "pump" && this.pumpPos) return w(this.pumpPos);
