@@ -1067,3 +1067,73 @@ mod tests {
         assert_eq!(run.stats().kits_left, 0);
     }
 }
+
+#[cfg(test)]
+mod demo_seed {
+    use super::*;
+    use glam::DVec3;
+
+    /// 회차 데모가 쓰는 지도별 실종자 배치 seed(web/src/App.tsx SEARCH_DEMO_SEEDS와 같게)
+    const DEMO_SEEDS: [(&str, u64); 5] = [
+        ("search-river", 4),
+        ("search-tidal", 1),
+        ("search-coast", 13),
+        ("search-forest", 7),
+        ("search-field", 1),
+    ];
+
+    /// 데모처럼(1.5m 남쪽, 나무·지형 위 7m에서 짐벌로 내려다보면) 앞 3명이 다 보이는가
+    fn demo_sees_all(name: &str, seed: u64) -> bool {
+        let s = std::fs::read_to_string(format!(
+            "{}/../../maps/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let map = SearchMap::from_json(&s).unwrap();
+        let terrain = map.terrain.as_ref().map(|spec| {
+            let mut spec = spec.clone();
+            spec.start = map.start;
+            std::sync::Arc::new(crate::terrain::Terrain::generate(&spec))
+        });
+        let mut run = SearchRun::with_terrain(map, seed, terrain.clone());
+        (0..run.targets.len().min(3)).all(|k| {
+            let p = run.targets[k].pos_at(0.0);
+            let (gz, top) = match &terrain {
+                Some(t) => (
+                    t.height(p[0], p[1]),
+                    t.canopy_top(p[0], p[1]).unwrap_or(t.height(p[0], p[1])),
+                ),
+                None => (0.0, 0.0),
+            };
+            let alt = (top + 7.0).max(gz + 12.0);
+            let d = if terrain.is_some() { 1.5 } else { 10.0 };
+            run.camera.pitch_deg = (alt + 0.2 - (gz + 0.3)).atan2(d).to_degrees();
+            run.camera.zoom = 2.0;
+            // 숲 회차 데모는 열화상으로 찾는다(잎 사이로 열이 보임)
+            run.camera.thermal = name == "search-forest";
+            run.target_visible(k, DVec3::new(p[0], p[1] - d, alt), 0.0)
+        })
+    }
+
+    /// 데모 배치가 지형·후보가 바뀌어도 여전히 보이는지(바뀌면 아래 찾기로 새 seed를 고른다)
+    #[test]
+    fn demo_seeds_show_their_targets() {
+        for (name, seed) in DEMO_SEEDS {
+            assert!(demo_sees_all(name, seed), "{name} seed {seed}");
+        }
+    }
+
+    /// 새 seed 찾기: `cargo test -p sim-core find_demo_seeds -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn find_demo_seeds() {
+        for (name, _) in DEMO_SEEDS {
+            let good: Vec<u64> = (1..=400).filter(|&s| demo_sees_all(name, s)).collect();
+            println!(
+                "{name}: {} good, first {:?}",
+                good.len(),
+                &good[..good.len().min(12)]
+            );
+        }
+    }
+}

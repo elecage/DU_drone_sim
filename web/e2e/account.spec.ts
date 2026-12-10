@@ -3,6 +3,10 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
+// 개발 서버(그때그때 번역) 위에 3D 앱까지 떠 있어 회원 관리 한 번이 혼자서도 20초 넘게 걸린다.
+// CI에서 여러 작업과 함께 돌면 기본 60초를 넘기므로 시간을 넉넉히(3배) 준다
+test.beforeEach(() => test.slow());
+
 const API = "http://supabase.e2e.test";
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const PROF = "00000000-0000-0000-0000-00000000000b";

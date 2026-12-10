@@ -834,6 +834,15 @@ export default function App() {
   const [searchCover, setSearchCover] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const searchSeedRef = useRef(1);
+  /** 수색 회차 데모가 쓰는 지도별 실종자 배치 seed(지도에 정해진 지형과 함께).
+   * 데모가 날아가 내려다보는 자리에서 앞 3명이 다 보이는 배치(sim-core search.rs demo_seed 테스트가 지킨다) */
+  const SEARCH_DEMO_SEEDS: Record<string, number> = {
+    "search-river": 4,
+    "search-tidal": 1,
+    "search-coast": 13,
+    "search-forest": 7,
+    "search-field": 1,
+  };
   /** 무작위 지형 seed(0이면 지도에 정해진 지형). 새 수색마다 실종자 자리와 함께 바꾼다 */
   const searchTerrainSeedRef = useRef(0);
   const [searchRandom, setSearchRandomState] = useState(() => localStorage.getItem(SEARCH_RANDOM_KEY) !== "0");
@@ -2263,9 +2272,9 @@ export default function App() {
   }, [inspectEnded]);
   const missionRef = useRef<MissionEnd | null>(null);
   missionRef.current = mission;
-  const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 });
+  const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0, byDemo: false });
   const resetMission = () => {
-    missionRt.current = { over: false, flew: false, armed: false, takeoffT: -1, lastT: 0 };
+    missionRt.current = { over: false, flew: false, armed: false, takeoffT: -1, lastT: 0, byDemo: false };
     setMission(null);
   };
   useEffect(() => {
@@ -2281,6 +2290,17 @@ export default function App() {
     m.lastT = hud.t;
     const justShutDown = m.armed && !hud.armed && hud.onGround;
     m.armed = hud.armed;
+    // 데모가 띄운 비행은 학생 임무가 아니다: 데모를 멈춰 기체가 떨어지거나 내려앉아도 임무 종료로 치지 않고,
+    // 땅에 내려 시동이 꺼진 뒤부터 다시 센다
+    if (demo) m.byDemo = true;
+    if (m.byDemo) {
+      if (!demo && hud.onGround && !hud.armed) {
+        m.byDemo = false;
+        m.flew = false;
+        m.takeoffT = -1;
+      }
+      return;
+    }
     if (scenario === "exam1" || rp || demo || exam || lesson || guideView) return;
     if (!hud.onGround) {
       m.flew = true;
@@ -3216,7 +3236,7 @@ export default function App() {
 
   // ── 회차별 과정 ──
   /** 회차 설정을 맞춘다. fresh: 수색이면 실종자 자리를 새로(연습 시작). 데모는 지금 자리를 그대로 쓴다 */
-  const applySetup = (w: Week, opts: { fresh?: boolean } = {}) => {
+  const applySetup = (w: Week, opts: { fresh?: boolean; demo?: boolean } = {}) => {
     endIncidentDemo();
     resetHeli();
     heliDemoAfter.current = undefined;
@@ -3263,9 +3283,15 @@ export default function App() {
         );
       // 수색 과정: 회차 지형으로 바꾼다(바꾸면 실종자 자리도 새로)
       const tm = searchModeRef.current ? searchMapById(w.setup.terrain) : undefined;
-      if (tm && tm.id !== searchMapRef.current.id) chooseSearchMap(tm);
-      else if (searchModeRef.current && opts.fresh) {
-        rollSearch();
+      const mapChanged = !!tm && tm.id !== searchMapRef.current.id;
+      if (mapChanged) chooseSearchMap(tm);
+      if (searchModeRef.current && ((opts.fresh && !mapChanged) || opts.demo)) {
+        if (opts.demo) {
+          // 회차 데모는 늘 같은 배치(지도에 정해진 지형 + 고정 실종자 자리)로 난다:
+          // 무작위 자리(빽빽한 수관 아래·먼 곳)에 따라 데모가 오보를 내거나 늦게 찾지 않게, 학생 연습 자리도 미리 보여 주지 않게
+          searchSeedRef.current = SEARCH_DEMO_SEEDS[searchMapRef.current.id] ?? 1;
+          searchTerrainSeedRef.current = 0;
+        } else rollSearch();
         searchTargetsKey.current = "";
         // 지난 자리의 수색 기록은 버린다(데모가 옛 자리로 가지 않게)
         setSearchStats(null);
@@ -3341,7 +3367,7 @@ export default function App() {
     // 안내를 듣는 동안 앞 데모가 계속 날지 않게 먼저 멈춘다
     if (demo) simRef.current?.demo(false);
     simRef.current?.orbit(false);
-    applySetup(w);
+    applySetup(w, { demo: true });
     // 정찰: 회차가 꼭 필요로 하는 상황(도주 차량 등)이 지금 시가지에 없으면 새로 만든다
     if (reconModeRef.current && w.setup.must?.length) {
       const has = reconMapRef.current.pois.map((p) => p.id);
