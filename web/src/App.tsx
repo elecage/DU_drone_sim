@@ -79,6 +79,7 @@ import {
   isInspectSite,
   inspectNearest,
   type InspectSiteId,
+  weekInspectSite,
 } from "./scenario/inspectSites";
 import type { InspectMap } from "./scene/inspectfield";
 import { InspectBar, InspectCard, InspectResult, InspectSites, inspectWhere } from "./ui/Inspect";
@@ -1851,6 +1852,7 @@ export default function App() {
         fly: (ops) => simRef.current?.autoStart(JSON.stringify(ops)),
         report: () => simRef.current?.inspectReport(),
         answer: (k, q, c) => simRef.current?.inspectAnswer(k, q, c),
+        swapBattery: () => simRef.current?.inspectSwapBattery(),
         caption: (t, sp) => {
           setPilotCaption(t);
           if (sp) speak(t, { mode: "queue" });
@@ -3273,7 +3275,7 @@ export default function App() {
     }
     // 시설물 점검 과정: 회차 현장(교량·건물), 결함 새로, 짐벌 수평
     if (inspectModeRef.current) {
-      loadInspect(w.setup.inspect_site ?? inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
+      loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), Math.floor(Math.random() * 1e6) + 1);
       setGimbal({ pitch: 0, zoom: 1 });
     }
     // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
@@ -3362,7 +3364,7 @@ export default function App() {
           : w.setup.start === "recon"
             ? reconMapRef.current.start
             : w.setup.start === "inspect"
-              ? INSPECT_SITES[w.setup.inspect_site ?? inspectSiteRef.current].start
+              ? INSPECT_SITES[weekInspectSite(w.setup.inspect_site, inspectSiteRef.current)].start
               : coursePoint(w.setup.start);
   const lessonDemo = (base: Week) => {
     const w = scenarioRef.current === "exam1" ? weekForVariant(base, variant) : base;
@@ -6613,6 +6615,14 @@ export default function App() {
           s={inspectStats}
           siteName={INSPECT_SITE_NAME[inspectSite]}
           near={hud && !hud.onGround ? nearStructure(INSPECT_SITES[inspectSite], hud.x, hud.y, hud.alt) : null}
+          onSwap={
+            hud && hud.onGround && !hud.armed && !demo
+              ? () => {
+                  simRef.current?.inspectSwapBattery();
+                  toastRef.current("배터리를 새것으로 바꿨습니다 — 남은 점검을 이어 가세요", "ok");
+                }
+              : undefined
+          }
         />
       )}
       {inspectMode && inspectCard !== null && inspectStats && !rp && (

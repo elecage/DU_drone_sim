@@ -51,11 +51,14 @@ export function InspectBar({
   s,
   siteName,
   near,
+  onSwap,
 }: {
   s: InspectStats | null;
   siteName: string;
   /** 가장 가까운 구조물까지 거리(m) */
   near: number | null;
+  /** 출발점에 내려 시동을 껐을 때만: 배터리 교체(없으면 버튼을 숨김) */
+  onSwap?: () => void;
 }) {
   return (
     <div className="panel search-bar" role="status" aria-label="점검 상태">
@@ -76,6 +79,15 @@ export function InspectBar({
         </span>
       )}
       {s && <span className={s.battery_pct < 30 ? "warn" : ""}>🔋 {Math.round(s.battery_pct)}%</span>}
+      {s && onSwap && s.landed_home && s.battery_pct < 95 && (
+        <button
+          onClick={onSwap}
+          title="출발점에 내려 시동을 끈 채로 배터리를 새것으로 바꿉니다(긴 점검은 배터리 여러 개로 나눠 합니다)"
+        >
+          🔋 배터리 교체
+        </button>
+      )}
+      {!!s?.battery_swaps && <span className="muted">배터리 {s.battery_swaps + 1}개째</span>}
     </div>
   );
 }

@@ -253,6 +253,10 @@ async function handle(msg: ToWorker) {
       case "inspectStats":
         if (sim) post({ type: "inspectStats", stats: JSON.parse(sim.inspect_stats()) });
         break;
+      case "inspectSwapBattery":
+        sim?.inspect_swap_battery();
+        if (sim) post({ type: "inspectStats", stats: JSON.parse(sim.inspect_stats()) });
+        break;
       case "reconCamera":
         sim?.recon_camera(msg.pitch, msg.zoom, msg.thermal);
         break;

@@ -50,6 +50,8 @@ export interface InspectPilotIO {
   /** 지금 조준점으로 결함 보고(F) */
   report(): void;
   answer(k: number, q: number, choice: number): void;
+  /** 출발점에 내려 배터리 교체 */
+  swapBattery(): void;
   caption(text: string, speak?: boolean): void;
   finish(text: string): void;
 }
@@ -78,6 +80,8 @@ type State =
     }
   | { k: "answer"; d: number; next: number }
   | { k: "return" }
+  /** 출발점에 내려 배터리를 바꾸는 중(바꾼 뒤 남은 줄부터 다시 이륙) */
+  | { k: "swap"; at: number }
   | { k: "done" };
 
 export class InspectPilot {
@@ -94,6 +98,11 @@ export class InspectPilot {
   /** 지난번 알린 구조물 바람 구역(같은 구역을 되풀이해 말하지 않게) */
   private zoneSaid = 0;
   private zoneAt = -1e9;
+  /** 배터리를 바꾸러 돌아가는 중인지, 바꾼 횟수(긴 점검은 배터리 2~3개로 나눠 한다) */
+  private swapAfter = false;
+  private swaps = 0;
+  /** 배터리를 바꾸고 다시 뜬 뒤: 줄 시작점까지 돌아가는 길(via)부터 */
+  private resumeFull = false;
 
   constructor(
     private map: InspectMap,
@@ -323,8 +332,17 @@ export class InspectPilot {
       this.zoneAt = inp.now;
       this.io.caption(ZONE_CAPTION[zone] ?? "", false);
     } else if (zone === 0) this.zoneSaid = 0;
-    if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8)
+    if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8) {
+      // 남은 점검이 있으면 돌아가 배터리를 바꾸고 이어 간다(실제로도 긴 점검은 배터리 여러 개로 나눠 한다)
+      if (this.swaps < 2 && !this.enough(st) && this.legIdx < this.legs.length) {
+        this.swapAfter = true;
+        return this.startReturn(
+          inp,
+          "배터리가 귀환 기준에 가까워 출발점으로 돌아가 배터리를 바꿉니다 — 바꾼 뒤 남은 줄부터 이어 갑니다",
+        );
+      }
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 점검을 멈추고 돌아갑니다");
+    }
     switch (s.k) {
       case "takeoff":
         if (!this.sent) {
@@ -333,7 +351,10 @@ export class InspectPilot {
           this.io.caption(`이륙 — 점검 계획의 첫 줄 높이(${Math.round(alt)}m)까지`, true);
           this.send(inp, [{ op: "takeoff", alt, label: `수직 상승(고도 ${Math.round(alt)}m)` }, this.wait()]);
         } else if (this.legDone(inp)) {
-          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, this.legIdx > 0);
+          // 배터리를 바꾸고 다시 떴으면 돌아가는 길부터(출발점에서 곧장 가면 구조물에 걸린다)
+          const full = this.resumeFull;
+          this.resumeFull = false;
+          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, !full && this.legIdx > 0);
           else this.startReturn(inp, "출발점으로 귀환");
         }
         return;
@@ -408,9 +429,28 @@ export class InspectPilot {
         return;
       }
       case "return":
+        if (this.legDone(inp) && inp.onGround && this.swapAfter) {
+          this.swapAfter = false;
+          this.swaps += 1;
+          this.io.swapBattery();
+          this.io.caption(
+            `시동을 끄고 배터리를 새것으로 바꿉니다(${this.swaps}번째) — 찾은 결함 ${st?.found_n ?? 0}곳, 남은 줄부터 이어 갑니다`,
+            true,
+          );
+          this.st = { k: "swap", at: inp.now };
+          return;
+        }
         if (this.legDone(inp) && inp.onGround) {
           this.st = { k: "done" };
           this.io.finish(`착륙했습니다 — 데모를 마칩니다(결함 ${st?.total ?? 0}곳 중 ${st?.found_n ?? 0}곳 찾음)`);
+        }
+        return;
+      case "swap":
+        // 배터리를 바꾸는 시간(몇 초) 뒤 다시 이륙
+        if (inp.now - s.at > 4) {
+          this.st = { k: "takeoff" };
+          this.sent = false;
+          this.resumeFull = true;
         }
         return;
       case "done":

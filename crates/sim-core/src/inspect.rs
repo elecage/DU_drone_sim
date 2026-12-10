@@ -296,6 +296,8 @@ pub struct InspectStats {
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
+    /// 출발점에 내려 배터리를 바꾼 횟수(긴 점검은 배터리 여러 개로 나눠 한다)
+    pub battery_swaps: u32,
     pub elapsed: f64,
     /// 지금 자리의 구조물 바람 구역(0 없음, 1 모서리 가속, 2 후류·소용돌이, 3 바닥판 아래, 4 옥상 위)·받는 풍속(m/s)
     pub wind_zone: u8,
@@ -357,6 +359,7 @@ pub struct InspectRun {
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
+    pub battery_swaps: u32,
     /// 시뮬레이터가 매 스텝 채운다(구조물 바람)
     pub wind_zone: u8,
     pub wind_speed: f64,
@@ -405,6 +408,7 @@ impl InspectRun {
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
+            battery_swaps: 0,
             wind_zone: 0,
             wind_speed: 0.0,
             was_airborne: false,
@@ -542,6 +546,16 @@ impl InspectRun {
         }
     }
 
+    /// 출발점에 내려 있을 때만 배터리를 새것으로 바꾼다(바꿨으면 true). 귀환 기준 아래로 내려갔던 기록은 남는다
+    pub fn swap_battery(&mut self) -> bool {
+        if !self.landed_home {
+            return false;
+        }
+        self.used_wh = 0.0;
+        self.battery_swaps += 1;
+        true
+    }
+
     /// 매 스텝: 시간·배터리·이격 거리·GPS 음영·착륙
     pub fn step(&mut self, pos: DVec3, airborne: bool, crashed: bool, power_w: f64, dt: f64) {
         self.elapsed += dt;
@@ -621,6 +635,7 @@ impl InspectRun {
             used_wh: self.used_wh,
             below_reserve: self.below_reserve,
             landed_home: self.landed_home,
+            battery_swaps: self.battery_swaps,
             wind_zone: self.wind_zone,
             wind_speed: self.wind_speed,
             elapsed: self.elapsed,
@@ -634,6 +649,21 @@ mod tests {
 
     fn bridge() -> InspectMap {
         InspectMap::from_json(include_str!("../../../maps/inspect-bridge.json")).unwrap()
+    }
+
+    #[test]
+    fn battery_swaps_only_when_landed_home() {
+        let m = bridge();
+        let home = DVec3::new(m.start[0], m.start[1], 0.0);
+        let mut r = InspectRun::new(m, 1);
+        r.step(home + DVec3::new(0.0, 0.0, 5.0), true, false, 900.0, 60.0);
+        let low = r.battery_pct();
+        assert!(low < 90.0);
+        assert!(!r.swap_battery(), "날고 있으면 바꿀 수 없다");
+        r.step(home, false, false, 0.0, 0.1);
+        assert!(r.swap_battery());
+        assert!((r.battery_pct() - 100.0).abs() < 1e-9);
+        assert_eq!(r.stats().battery_swaps, 1);
     }
 
     #[test]

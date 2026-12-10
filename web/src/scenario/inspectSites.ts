@@ -59,3 +59,14 @@ export function inspectNearest(m: InspectMap, x: number, y: number, z: number): 
   }
   return best;
 }
+
+/**
+ * 회차가 정한 현장 종류(교량·건물)를 지키되, 학생이 고른 현장이 같은 종류면 그대로 쓴다
+ * (교량 회차에 현수교를 골랐으면 현수교에서, 건물 회차에 상가를 골랐으면 상가에서)
+ */
+export function weekInspectSite(want: InspectSiteId | undefined, current: InspectSiteId): InspectSiteId {
+  if (!want) return current;
+  const bridges: InspectSiteId[] = ["bridge", "suspension", "cablestayed"];
+  const family = bridges.includes(want) ? bridges : (["tower", "office", "shop"] as InspectSiteId[]);
+  return family.includes(current) ? current : want;
+}
