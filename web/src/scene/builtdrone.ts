@@ -890,7 +890,7 @@ export class BuiltDroneModel {
           scene,
         );
         nut.position.set(mx, baseY + bellH * 1.25, mz);
-        this.add(nut, i % 2 === 0 ? mat("builtNutCw", rgb("#1a1a1a"), 0.6) : mat("builtNutCcw", rgb("#d9dde2"), 0.9));
+        this.add(nut, i % 2 === 0 ? mat("builtNutCw", rgb("#0c0c0c"), 0.15) : mat("builtNutCcw", rgb("#e3e6ea"), 1));
       }
       // ── 변속기·납땜 자리·전선 ──
       // 바깥쪽 방향과 그에 수직인 방향(패드가 늘어선 방향)
@@ -1421,7 +1421,8 @@ export class BuiltDroneModel {
           Object.entries(live.links).map(([k, sk]) => [
             from.add(new Vector3(0, 0.001 * (Number(k) - 1), 0)),
             to[sk],
-            ["#222", "#2b2b2b", "#333"][Number(k)] ?? "#222",
+            // 어두운 배경에서도 보이게 밝은 회색 세 가지
+            ["#c9ccd1", "#8d9299", "#6a6f77"][Number(k)] ?? "#c9ccd1",
           ]),
           0.0012,
         );
@@ -1572,7 +1573,8 @@ export class BuiltDroneModel {
       return { pos: w(Vector3.Lerp(this.battPads[0], this.battPads[1], 0.5)), beta: 0.6, scale: 0.18 };
     const plug = /^plug(\d+)$/.exec(current);
     if (plug && this.bullets[Number(plug[1])])
-      return { pos: w(this.bullets[Number(plug[1])][1]), beta: 0.7, scale: 0.2 };
+      // 변속기는 관 암 아래에 있으니 옆·아래에서 본다
+      return { pos: w(this.bullets[Number(plug[1])][1]), beta: 1.75, scale: 0.22 };
     if (current === "escsig" && this.fcNode) return { pos: w(new Vector3(0, this.fcY, 0)), beta: 0.75, scale: 0.55 };
     if ((current === "rx" || current === "gps") && this.uartPads.length) {
       const m = current === "gps" ? this.gpsPos : this.rxPos;
