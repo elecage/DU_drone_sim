@@ -60,7 +60,7 @@ export function MaintPanel({
     <div className="panel builder wb" role="dialog" aria-label="정비" onKeyDown={(e) => e.stopPropagation()}>
       <div className="row builder-head">
         <strong>🧰 정비 — {build.name}</strong>
-        <span className="muted small">
+        <span className="muted small" style={{ marginLeft: 8 }}>
           누적 비행 {wear.flightMin.toFixed(0)}분 · {wear.flights}회
         </span>
         <div className="row" role="tablist">

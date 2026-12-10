@@ -2755,6 +2755,17 @@ button.mini {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
 }
+/* 정비 기록부 항목 안의 목록은 카드가 아니라 글머리표로 */
+.builder-saved li ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.builder-saved li li {
+  padding: 1px 0;
+  background: none;
+  border-radius: 0;
+}
 @media (max-width: 900px) {
   .builder-body {
     grid-template-columns: 1fr;
