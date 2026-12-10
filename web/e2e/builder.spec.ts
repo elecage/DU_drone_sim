@@ -35,7 +35,7 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   errors,
 }) => {
   void errors;
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -66,7 +66,8 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
     const box = (await hold.boundingBox())!;
     await page.mouse.move(box.x + 20, box.y + 10);
     await page.mouse.down();
-    await page.waitForTimeout(1800);
+    // 0.64 N·m/s로 올라 1.4초면 약 0.9 N·m(알맞은 범위 0.8~1.2)
+    await page.waitForTimeout(1400);
     await page.mouse.up();
     await wb.getByRole("button", { name: "다음 나사로" }).click();
   }

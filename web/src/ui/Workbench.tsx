@@ -673,7 +673,10 @@ export function Workbench({
     const tick = () => {
       // 같은 곳(화면에서 16px 안)의 자리는 하나로: 놓으면 그중 맞는 자리에 단다
       const merged: { ids: string[]; x: number; y: number }[] = [];
+      const box = stage.current?.getBoundingClientRect();
       for (const p of api.current?.project(openSlots) ?? []) {
+        // 3D 화면 밖으로 나간 자리는 그리지 않는다
+        if (box && (p.x < 6 || p.y < 6 || p.x > box.width - 6 || p.y > box.height - 6)) continue;
         const m = merged.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 16);
         if (m) m.ids.push(p.id);
         else merged.push({ ids: [p.id], x: p.x, y: p.y });
