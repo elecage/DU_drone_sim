@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
+import { OrientTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
@@ -86,8 +87,6 @@ function Gauge({ v, max, band, unit }: { v: number; max: number; band: [number, 
     </svg>
   );
 }
-
-type Done = (r: { faults: Fault[]; notes: string[] }) => void;
 
 function BoltTask({
   step,
@@ -186,6 +185,64 @@ function BoltTask({
   );
 }
 
+/**
+ * 납땜 이음을 옆에서 본 모양: 패드(금)·선(구리)과 그 위로 녹아 퍼진 납.
+ * 적으면 패드·선 끝이 드러나고, 알맞으면 선을 감싼 오목한 원뿔(반짝임), 많으면 볼록한 덩어리가 이웃 패드까지.
+ * 덜 데우면 납이 녹지 않고 회색 공으로 얹히고, 너무 데우면 패드가 타서 들뜬다.
+ */
+function JointView({
+  amount,
+  melted,
+  burnt = false,
+  small = false,
+}: {
+  amount: number;
+  melted: boolean;
+  burnt?: boolean;
+  small?: boolean;
+}) {
+  const a = Math.min(amount, 2.2);
+  const label = small ? (a < 0.6 ? "적음" : a <= 1.35 ? "알맞음" : "넘침") : null;
+  // 오목한 원뿔(알맞음) → 볼록(넘침)으로: 가운데 높이와 퍼짐
+  const h = 6 + 16 * Math.min(1, a);
+  const spread = 16 + 22 * Math.min(1, a) + Math.max(0, a - 1.35) * 60;
+  const bulge = a > 1.35 ? -12 : 10; // 음수면 볼록
+  return (
+    <svg viewBox="0 0 160 70" className={small ? "wb-joint small" : "wb-joint"} aria-label={label ?? "이음 모양"}>
+      {/* 기판·패드 두 개(이웃 패드는 오른쪽) */}
+      <rect x="0" y="52" width="160" height="18" fill="#16351f" />
+      <rect
+        x="40"
+        y="48"
+        width="44"
+        height="5"
+        fill={burnt ? "#5a3a1e" : "#d4a83c"}
+        transform={burnt ? "rotate(-6 62 50)" : undefined}
+      />
+      <rect x="112" y="48" width="40" height="5" fill="#d4a83c" />
+      {/* 선(피복 + 구리 끝) */}
+      <rect x="0" y="38" width="46" height="9" rx="3" fill="#151515" />
+      <rect x="44" y="40" width="34" height="6" rx="2" fill="#b8692a" />
+      {a > 0.02 &&
+        (melted ? (
+          <path
+            d={`M${62 - spread},48 Q${62 - spread / 2},${48 - h + bulge} 62,${48 - h} Q${62 + spread / 2},${48 - h + bulge} ${62 + spread},48 Z`}
+            fill="#d9dde2"
+            stroke="#9aa0a6"
+          />
+        ) : (
+          <circle cx="62" cy={38 - 4 * a} r={4 + 5 * a} fill="#8c8f93" stroke="#666" />
+        ))}
+      {melted && a > 0.3 && <ellipse cx="56" cy={48 - h * 0.6} rx="4" ry="2" fill="#fff" opacity="0.7" />}
+      {label && (
+        <text x="80" y="14" fontSize="14" fill="#ddd" textAnchor="middle">
+          {label}
+        </text>
+      )}
+    </svg>
+  );
+}
+
 function SolderTask({
   step,
   tool,
@@ -208,7 +265,8 @@ function SolderTask({
   const [temp, setTemp] = useState(300);
   const [flux, setFlux] = useState(false);
   const heat = useHold(1, 12);
-  const feed = useHold(0.8, 3);
+  // 납은 천천히 들어간다(알맞은 양 0.6~1.35를 손으로 맞출 수 있게: 약 1.5초 폭)
+  const feed = useHold(0.5, 2.2);
   const [joint, setJoint] = useState(0);
   const [faults, setFaults] = useState<Fault[]>([]);
   const [last, setLast] = useState<string | null>(null);
@@ -309,138 +367,38 @@ function SolderTask({
         </button>
       </div>
       {!canWork && <span className="warn small">공구함에서 인두를 드세요(플럭스는 먼저 바릅니다)</span>}
+      <JointView
+        amount={feed.v}
+        melted={heat.v >= need && temp >= sp.temp[0] - 40}
+        burnt={heat.v > sp.heat[1] * 1.6 || temp > sp.temp[1] + 40}
+      />
+      <div className="small muted">가열</div>
       <div className="wb-meter">
+        {hint && (
+          <i
+            className="wb-band"
+            style={{
+              left: `${(sp.heat[0] / (sp.heat[1] * 1.6)) * 100}%`,
+              width: `${((sp.heat[1] - sp.heat[0]) / (sp.heat[1] * 1.6)) * 100}%`,
+            }}
+          />
+        )}
         <span style={{ width: `${Math.min(100, (heat.v / (sp.heat[1] * 1.6)) * 100)}%` }} className="heat" />
       </div>
+      <div className="small muted">납 양</div>
       <div className="wb-meter">
-        <span style={{ width: `${Math.min(100, (feed.v / 1.6) * 100)}%` }} className="feed" />
+        {hint && <i className="wb-band" style={{ left: `${(0.6 / 2.2) * 100}%`, width: `${(0.75 / 2.2) * 100}%` }} />}
+        <span style={{ width: `${Math.min(100, (feed.v / 2.2) * 100)}%` }} className="feed" />
       </div>
+      {hint && (
+        <div className="row small muted wb-examples">
+          <JointView amount={0.3} melted small />
+          <JointView amount={1} melted small />
+          <JointView amount={1.8} melted small />
+        </div>
+      )}
       {hint && state && <div className="small wb-live">{state}</div>}
       {last && <div className="small">{last}</div>}
-    </div>
-  );
-}
-
-/** 3D 미리보기에 이 단계 상태를 알린다(단계가 바뀌면 비운다) */
-function useStepLive(step: MutableRefObject<StepLive | null>, v: StepLive) {
-  const key = JSON.stringify(v);
-  useEffect(() => {
-    step.current = JSON.parse(key) as StepLive;
-  }, [step, key]);
-  useEffect(
-    () => () => {
-      step.current = null;
-    },
-    [step],
-  );
-}
-
-function OrientTask({ done, step }: { done: Done; step: MutableRefObject<StepLive | null> }) {
-  const [deg, setDeg] = useState(90);
-  useStepLive(step, { kind: "orient", deg });
-  return (
-    <div className="wb-task">
-      <svg viewBox="-60 -60 120 120" className="wb-fc" aria-label={`비행제어기 화살표 ${deg}도`}>
-        <text x="0" y="-50" textAnchor="middle" fontSize="9" fill="#9fc">
-          ▲ 기체 앞
-        </text>
-        <g transform={`rotate(${deg})`}>
-          <rect x="-30" y="-30" width="60" height="60" rx="4" fill="#151515" stroke="#666" />
-          <path d="M0,-22 L10,0 L3,0 L3,20 L-3,20 L-3,0 L-10,0 Z" fill="#e8762b" />
-        </g>
-      </svg>
-      <div className="row">
-        <button onClick={() => setDeg((d) => (d + 270) % 360)}>⟲ 90° 돌리기</button>
-        <button onClick={() => setDeg((d) => (d + 90) % 360)}>⟳ 90° 돌리기</button>
-        <button className="on" onClick={() => done({ faults: deg ? [{ kind: "fc_yaw", deg }] : [], notes: [] })}>
-          이 방향으로 고정
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const PINS = ["TX", "RX", "5V", "GND"] as const;
-function WireTask({ device, done, step }: { device: string; done: Done; step: MutableRefObject<StepLive | null> }) {
-  const [from, setFrom] = useState<string | null>(null);
-  const [links, setLinks] = useState<Record<string, string>>({});
-  useStepLive(step, { kind: "wire", device, links });
-  const complete = PINS.every((p) => links[p]);
-  const check = () => {
-    const faults: Fault[] = [];
-    const notes: string[] = [];
-    if (links.TX === "TX" || links.RX === "RX") faults.push({ kind: "rx_swap" });
-    if (links["5V"] !== "5V" || links.GND !== "GND") {
-      faults.push({ kind: "polarity" });
-      notes.push("전원(5V)과 접지(GND)를 바꿔 이으면 장치가 탑니다");
-    }
-    done({ faults, notes });
-  };
-  return (
-    <div className="wb-task">
-      <div className="small">{device} 핀을 누른 뒤 비행제어기 UART 핀을 누르세요</div>
-      <div className="wb-wire">
-        <div className="col">
-          <b className="small">{device}</b>
-          {PINS.map((p) => (
-            <button key={p} className={from === p ? "on" : links[p] ? "ok" : ""} onClick={() => setFrom(p)}>
-              {p} {links[p] ? `→ ${links[p]}` : ""}
-            </button>
-          ))}
-        </div>
-        <div className="col">
-          <b className="small">비행제어기 UART2</b>
-          {PINS.map((p) => (
-            <button
-              key={p}
-              disabled={!from}
-              onClick={() => {
-                if (!from) return;
-                setLinks((l) => ({ ...l, [from]: p }));
-                setFrom(null);
-              }}
-            >
-              {p === "TX" ? "TX2" : p === "RX" ? "RX2" : p}
-            </button>
-          ))}
-        </div>
-      </div>
-      <button className="on" disabled={!complete} onClick={check}>
-        배선 끝
-      </button>
-    </div>
-  );
-}
-
-function PolarityTask({ done, step }: { done: Done; step: MutableRefObject<StepLive | null> }) {
-  const [red, setRed] = useState<"+" | "-" | null>(null);
-  const [cap, setCap] = useState<"+" | "-" | null>(null);
-  useStepLive(step, { kind: "polarity", red, cap });
-  return (
-    <div className="wb-task">
-      <div className="row wrap">
-        <span className="small">빨강 선을</span>
-        {(["+", "-"] as const).map((p) => (
-          <button key={p} className={red === p ? "on" : ""} onClick={() => setRed(p)}>
-            {p === "+" ? "+ 패드" : "− 패드"}
-          </button>
-        ))}
-      </div>
-      <div className="row wrap">
-        <span className="small">콘덴서 띠(−) 쪽을</span>
-        {(["+", "-"] as const).map((p) => (
-          <button key={p} className={cap === p ? "on" : ""} onClick={() => setCap(p)}>
-            {p === "+" ? "+ 패드" : "− 패드"}
-          </button>
-        ))}
-      </div>
-      <button
-        className="on"
-        disabled={!red || !cap}
-        onClick={() => done({ faults: red !== "+" || cap !== "-" ? [{ kind: "polarity" }] : [], notes: [] })}
-      >
-        납땜하고 수축 튜브 씌우기
-      </button>
     </div>
   );
 }
@@ -552,10 +510,17 @@ export function Workbench({
     if (finished) ORDER.forEach((g) => set.add(g));
     return set;
   }, [steps, done, finished]);
-  const allIds = useMemo(() => new Set([...steps.map((s) => s.id), ...(hasBoard ? ["board"] : [])]), [steps, hasBoard]);
+  const allIds = useMemo(
+    () => new Set([...steps.map((s) => s.id), "damper", ...(hasBoard ? ["board"] : [])]),
+    [steps, hasBoard],
+  );
   const say = (text: string, bad = false) => setMsg({ text, bad });
   const titleOf = (id: string) =>
-    id === "board" ? "스택 아래 판(변속기·분배 보드) 올리기" : (byId.get(id)?.title ?? id);
+    id === "board"
+      ? "스택 아래 판(변속기·분배 보드) 올리기"
+      : id === "damper"
+        ? "방진 고무(받침) 끼우기"
+        : (byId.get(id)?.title ?? id);
 
   const done_: Done = (r) => {
     const id = active;
@@ -609,7 +574,14 @@ export function Workbench({
       return say(hint ? `✗ ${item.name}은(는) 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
     }
     if (active && !(active === "props" && a.step === "props")) return say("지금 하는 작업을 먼저 끝내세요", true);
-    const missing = a.needs.filter((n) => !done.has(n));
+    let missing = a.needs.filter((n) => !done.has(n));
+    // 평가 모드: 방진 고무를 빠뜨리고 비행제어기를 달 수는 있다 — 결함으로 남아 비행에서 떤다
+    if (!hint && a.step === "stack" && missing.length === 1 && missing[0] === "damper") {
+      const f: Fault = { kind: "no_damper" };
+      faultStep.current.set(f, "stack");
+      setFaults((x) => [...x, f]);
+      missing = [];
+    }
     if (missing.length) {
       setMistakes((m) => [
         ...m,
@@ -627,6 +599,10 @@ export function Workbench({
     if (a.step === "board") {
       setDone((d) => new Set(d).add("board"));
       return say("스택 아래 판을 올렸습니다 — 이제 비행제어기를 위에 올립니다");
+    }
+    if (a.step === "damper") {
+      setDone((d) => new Set(d).add("damper"));
+      return say("방진 고무(받침)를 끼웠습니다 — 비행제어기가 진동에서 떠 있게 됩니다");
     }
     if (a.step === "props") {
       const i = Number(slot.replace("props", ""));

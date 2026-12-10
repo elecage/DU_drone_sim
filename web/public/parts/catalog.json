@@ -3034,7 +3034,8 @@
       "uarts": null,
       "gyro": null,
       "has_baro": null,
-      "has_osd": false
+      "has_osd": false,
+      "includes_gps": true
     },
     {
       "id": "batt-tattu-3-14s-22000-25c",

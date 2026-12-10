@@ -901,3 +901,7 @@ Extra keys: `pdb_integrated` (frame: the bottom plate is a PCB with ESC power pa
 ### pdb-holybro-60a, pm-holybro-pm06-v2: `pdb_outputs`
 
 - from search summary: 4 ESC outputs each (PM06 V2: "integrated distribution for 4 ESCs"; X500 V2 kit PDB feeds the kit's 4 ESCs)
+
+### fc-jiyi-kpp-v2 (flight_controller): `includes_gps` (added 2026-12-10)
+
+- The K++ V2 kit ships with GPS, LED, PMU and radar modules (see `notes` and the kit listings in `sources`), so a separate GPS part is not needed. The PMU input range could not be verified from a retrievable source; `input_voltage_range` stays as the kit listing (3-12S), which is why the agri example uses a 12S propulsion system and battery.

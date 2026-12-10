@@ -411,9 +411,9 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
     let fc = pick(&spec.flight_controller);
     let battery = pick(&spec.battery);
     let integrated = motor.is_some_and(|m| {
+        // 카탈로그에는 true 또는 {continuous_a, type} 객체로 적혀 있다
         m.get("integrated_esc")
-            .and_then(|x| x.as_bool())
-            .unwrap_or(false)
+            .is_some_and(|x| x.as_bool().unwrap_or(false) || x.is_object())
     });
     for (part, label) in [
         (frame, "프레임"),
@@ -744,7 +744,12 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
 
     // ── 장비 ──
     let fw = strings(fc, "firmware_support").join(",");
-    if spec.gps.is_none() {
+    // 비행제어기 키트에 GPS가 들어 있으면(농업용 K++ 등) 따로 고르지 않아도 된다
+    let fc_gps = fc
+        .get("includes_gps")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    if spec.gps.is_none() && !fc_gps {
         push(
             Level::Info,
             "no_gps",
@@ -754,6 +759,8 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         && !fw.contains("ArduPilot")
         && !fw.contains("PX4")
         && !fw.contains("INAV")
+        // 농업용 전용 비행제어기(JIYI 등)는 GPS 위치 유지·자동 비행을 한다
+        && !fc_gps
     {
         push(Level::Warn, "fw_gps", format!("비행제어기 펌웨어({fw})는 GPS 위치 유지를 하지 않습니다 — GPS는 구조용 귀환에만 쓰입니다"));
     }
@@ -889,6 +896,7 @@ mod tests {
                 "gps" => s.gps = v,
                 "bec" => s.bec_pdb = v,
                 "pdb" => s.pdb = v,
+                "spray" => s.spray_system = v,
                 _ => panic!("{k}"),
             }
         }
@@ -1019,6 +1027,25 @@ mod tests {
             "{}",
             p.hover_time_min
         );
+    }
+
+    #[test]
+    fn agri_example_assesses() {
+        let a = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-eft-e416p"),
+                ("motor", "motor-hobbywing-x8-100kv"),
+                ("propeller", "prop-hobbywing-3090"),
+                ("fc", "fc-jiyi-kpp-v2"),
+                ("battery", "batt-tattu-plus-12s-16000-15c"),
+                ("spray", "spray-hobbywing-pump-5l"),
+            ]),
+            &tpl("agri"),
+        );
+        println!("{:#?}", a.issues);
+        println!("{:?}", a.perf.auw_g);
+        assert!(a.can_fly, "{:?}", a.issues);
     }
 
     #[test]

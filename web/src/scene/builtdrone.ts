@@ -193,7 +193,7 @@ export type PartGroup = "frame" | "motors" | "stack" | "wiring" | "electronics" 
 export function partGroupOf(name: string): PartGroup | null {
   if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid)/.test(name)) return "frame";
   if (/^motor(Base|Winding|Bell|Cap|Shaft)/.test(name)) return "motors";
-  if (/^(builtEsc|builtFc|builtCap|builtPdb|builtBattPad)/.test(name)) return "stack";
+  if (/^(builtEsc|builtFc|builtCap|builtPdb|builtBattPad|builtDamper)/.test(name)) return "stack";
   if (/^(motorWire|builtXt)/.test(name)) return "wiring";
   if (/^(builtGps|builtMast|builtVtx|builtFpv|builtGimbal|builtLed|builtRx)/.test(name)) return "electronics";
   if (/^(builtBattery|builtStrap|builtLead|builtTank)/.test(name)) return "battery";
@@ -358,8 +358,6 @@ export class BuiltDroneModel {
   private xtPos: Vector3 | null = null;
   private rxPos: Vector3 | null = null;
   private wasOn = new Map<AbstractMesh, boolean>();
-  /** 스택형 비행제어기(FPV): 윗판은 배선을 마친 뒤 덮는다 */
-  private stackFc = false;
   private topOff = false;
   /** 납땜·배선 중에는 윗판·비행제어기를 떼어 둔다(아래 패드가 보이게) */
   private fcLifted = false;
@@ -394,7 +392,6 @@ export class BuiltDroneModel {
     // 예전에 저장한 기체(escType 없음): 중형은 개별 변속기 + 분배 보드였다
     const single = v.escType ? v.escType === "single" : v.class === "mid";
     this.dropH = fpv ? 0.03 : agri ? 0.15 : 0.06;
-    this.stackFc = v.fcBoard === "stack";
     if (v.class === "mid" && v.pdb === undefined) v = { ...v, pdb: "board" };
     const R = (v.wheelbaseMm / 2000) * 1; // 모터 중심 반지름(m)
     const propR = a.rotors.prop_diameter_m / 2;
@@ -441,6 +438,16 @@ export class BuiltDroneModel {
         s.position.set(sx * plateW * 0.42, standH / 2, sz * plateL * 0.42);
         this.add(s, standMat);
       }
+    // 스탠드오프 나사(아래판 아래에서 위로), 윗판 나사(위에서 아래로)
+    const posts = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [sx * plateW * 0.42, sz * plateL * 0.42]));
+    this.sites.set(
+      "standoff",
+      posts.map(([x, z]) => ({ p: new Vector3(x, -plateT / 2, z), up: true })),
+    );
+    this.sites.set(
+      "top",
+      posts.map(([x, z]) => ({ p: new Vector3(x, standH + plateT / 2, z), up: false })),
+    );
 
     // ── 비행제어기·변속기 스택 ──
     // 납땜 패드가 놓일 판(윗면 높이·모서리 반폭): 4-in-1 변속기 또는 분배 보드
@@ -531,6 +538,17 @@ export class BuiltDroneModel {
             : { p: new Vector3(sx * 0.03, standH + plateT / 2, sz * 0.03), up: false },
         );
     this.sites.set("stack", stackSites);
+    // 방진 고무(그로밋, 보드 구멍에 끼움) / 방진 받침(비행제어기 아래 네 모서리)
+    const rubber = mat("builtDamperMat", rgb("#262626"), 0.05);
+    stackSites.forEach((st, k) => {
+      const d = CreateCylinder(
+        `builtDamper${k}`,
+        { diameter: st.nut ? 0.0065 : 0.009, height: st.nut ? 0.0035 : 0.005, tessellation: 14 },
+        scene,
+      );
+      d.position.set(st.p.x, st.nut ? this.fcY - 0.00175 : st.p.y + 0.0025, st.p.z);
+      this.add(d, rubber);
+    });
 
     // ── 배터리(라벨·스트랩·전선·커넥터) ──
     const [bl, bw, bh] = (v.battMm ?? (fpv ? [75, 35, 38] : agri ? [250, 200, 120] : [140, 45, 35])).map(
@@ -1388,6 +1406,10 @@ export class BuiltDroneModel {
     const w = (p: Vector3) => Vector3.TransformCoordinates(p, this.root.computeWorldMatrix(true));
     let m: RegExpExecArray | null;
     if (id === "frame") return w(new Vector3(0, 0, 0));
+    if (id === "standoff" || id === "top") {
+      const st = this.sites.get(id);
+      return st ? w(new Vector3(st[0].p.x, id === "top" ? st[0].p.y : this.fcY * 0.5, st[0].p.z)) : null;
+    }
     if ((m = /^(motor|props)(\d+)$/.exec(id))) {
       const r = this.rotors[Number(m[2])];
       return r ? r.spin.getAbsolutePosition().clone() : null;
@@ -1757,7 +1779,7 @@ export class BuiltDroneModel {
         }
         // 구멍은 그것이 뚫린 부품(프레임·영상 송신기)이 달린 뒤에 보인다
         if (s.hole) {
-          const host = key === "vtx" ? "vtx" : "frame";
+          const host = key === "vtx" ? "vtx" : key === "top" ? "top" : "frame";
           s.hole.setEnabled(done.has(host) || current === host);
         }
         // 비행제어기를 들어 둔 동안 스택 너트도 함께 치운다
@@ -1765,7 +1787,9 @@ export class BuiltDroneModel {
         s.spin.setEnabled(show && !away);
         if (s.stud) s.stud.setEnabled((finished || isCur) && !away);
         s.spin.position.y = -(1 - prog) * s.travel;
-        s.spin.rotation.y = prog * 10 * Math.PI + extra;
+        // 머리 쪽에서 보아 시계 방향으로 돌며 들어간다(오른나사 조이기). 노드 +y가 들어가는 방향이라
+        // 왼손 좌표계(Babylon)에서는 음의 회전이 머리 쪽에서 본 시계 방향
+        s.spin.rotation.y = -(prog * 10 * Math.PI + extra);
         // 고정제: 바른 단계의 나사 끝이 파랗다(끝낸 단계는 바른 그대로 남는다)
         if (s.lockBand) s.lockBand.setEnabled(show && (this.locks.get(key) ?? false));
         const L = this.lens.get(key);
@@ -1854,6 +1878,9 @@ export class BuiltDroneModel {
     if ((m = /^motorWire-(\w+?)-\d+$/.exec(name))) return m[1];
     // 변속기·분배 보드(스택 아래 판): 비행제어기보다 먼저 올린다
     if (/^(builtEsc$|builtEscPad|builtPdb|builtCap|builtBattPad)/.test(name)) return "board";
+    if (/^builtDamper/.test(name)) return "damper";
+    if (/^builtPlateTop/.test(name)) return "top";
+    if (/^builtStandoff/.test(name)) return "standoff";
     if (/^builtXt$/.test(name)) return "battlead";
     if (/^builtRx/.test(name)) return "rx";
     if (/^builtGps/.test(name)) return "gps";
@@ -1872,10 +1899,10 @@ export class BuiltDroneModel {
   ) {
     const pulse = 0.35 + 0.35 * Math.sin(t * 6);
     // 납땜·배선하는 동안은 윗판·비행제어기를 잠시 떼어 둔다(실제로도 배선을 마치고 덮는다)
-    this.fcLifted = !!current && /^(solder|power)\d|^battlead$/.test(current);
+    // 순서를 실제대로(변속기 판 → 납땜 → 비행제어기 → 윗판) 바꿔 들어 두거나 떼어 둘 일이 없다
+    this.fcLifted = false;
     // FPV 스택: 스택을 올릴 때부터 수신기 배선까지 윗판을 떼어 둔다(비행제어기 화살표·UART 패드가 보이게)
-    this.topOff =
-      this.fcLifted || (this.stackFc && !!current && /^(stack|orient|solder\d|power\d|battlead|rx)$/.test(current));
+    this.topOff = false;
     for (const m of this.meshes) {
       const g = partGroupOf(m.name);
       if (!g) continue;

@@ -48,7 +48,9 @@ export type Fault =
   | { kind: "motor_dir"; motor: number }
   /** 정비: 이 빠진 프롭·닳은 베어링(날수록 생긴다) */
   | { kind: "prop_chip"; motor: number }
-  | { kind: "bearing"; motor: number };
+  | { kind: "bearing"; motor: number }
+  /** 비행제어기를 방진 고무·받침 없이 달았다 */
+  | { kind: "no_damper" };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -64,6 +66,8 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   motor_dir: "모터가 거꾸로 돕니다 — 설정의 모터 시험에서 확인하고 역회전으로 바꾸세요",
   prop_chip: "프롭에 이가 빠졌습니다 — 불균형 진동, 교체하세요",
   bearing: "모터 베어링이 닳았습니다 — 진동·소음, 교체하세요",
+  no_damper:
+    "비행제어기를 방진 고무(받침) 없이 달았습니다 — 모터 진동이 자이로에 그대로 들어가 기체가 떨고 제어가 흔들립니다",
 };
 
 export interface BoltSpec {
@@ -165,11 +169,32 @@ export function assemblySteps(b: SavedBuild): Step[] {
   const steps: Step[] = [];
   steps.push({
     id: "frame",
-    title: "프레임 조립 — 암을 아래판에 고정",
+    title: "아래판·암 조립 — 암을 아래판에 고정",
     group: "frame",
     kind: "bolt",
     bolt: hw.arm,
     tip: "암은 금속 볼트·카본 판이라 진동에 풀리기 쉽습니다. 나사산 끝에 청색 고정제를 조금 바르고 정해진 토크로 조입니다.",
+  });
+  // 스탠드오프(두 판 사이 기둥): 아래판에 세운다. 윗판은 안쪽 작업(납땜·배선)을 모두 마친 뒤에 덮는다
+  const m3 = b.class === "fpv5" ? "hex20" : "hex25";
+  steps.push({
+    id: "standoff",
+    title: "스탠드오프 세우기 — 아래판에",
+    group: "frame",
+    kind: "bolt",
+    bolt: { screw: "M3 육각 소켓(아래에서)", hex: m3, count: 4, torque: [0.4, 0.7], threadlock: true },
+    tip: "알루미늄 스탠드오프를 아래판에 아래쪽에서 나사로 고정합니다. 금속끼리라 고정제를 바릅니다.",
+  });
+  steps.push({
+    id: "top",
+    title: "윗판 덮기 — 안쪽 작업을 마친 뒤",
+    group: "frame",
+    kind: "bolt",
+    bolt: { screw: "M3 육각 소켓(위에서)", hex: m3, count: 4, torque: [0.4, 0.7], threadlock: true },
+    tip:
+      b.class === "fpv5"
+        ? "스택·납땜·수신기 배선을 모두 마친 뒤 윗판을 덮습니다. 덮고 나면 안쪽 보드에 인두가 들어가지 않습니다."
+        : "분배 보드·변속기 납땜을 마친 뒤 윗판을 덮습니다. 비행제어기는 윗판 위에 방진 받침으로 답니다.",
   });
   for (let i = 0; i < rotors; i++)
     steps.push({
@@ -299,7 +324,47 @@ export function assemblySteps(b: SavedBuild): Step[] {
     kind: "props",
     tip: "프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 모터마다 회전 방향(시계·반시계)을 보고, 날개의 두꺼운 앞전이 회전 방향을 향하는 프롭을 고릅니다.",
   });
-  return steps;
+  // 실제로 하는 순서로 정렬(연습 모드 목록에 쓰인다. 실제 순서 제약은 kit.ts)
+  const rank = (id: string) => {
+    const fpv = b.class === "fpv5";
+    const order = fpv
+      ? [
+          "frame",
+          "standoff",
+          "motor",
+          "solder",
+          "power",
+          "battlead",
+          "stack",
+          "orient",
+          "rx",
+          "top",
+          "gps",
+          "vtx",
+          "short",
+          "props",
+        ]
+      : [
+          "frame",
+          "standoff",
+          "motor",
+          "solder",
+          "power",
+          "battlead",
+          "top",
+          "stack",
+          "orient",
+          "rx",
+          "gps",
+          "gimbal",
+          "vtx",
+          "short",
+          "props",
+        ];
+    const k = order.indexOf(id.replace(/\d+$/, ""));
+    return (k < 0 ? 99 : k) * 100 + Number(/\d+$/.exec(id)?.[0] ?? 0);
+  };
+  return steps.sort((a, c) => rank(a.id) - rank(c.id));
 }
 
 /** 볼트 단계 판정: 공구·나사 길이·고정제·토크 → 결함 */
