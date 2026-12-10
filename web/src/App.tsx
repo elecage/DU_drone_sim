@@ -7304,6 +7304,7 @@ export default function App() {
       {builderOpen && (
         <DroneBuilder
           startClass={fpvMode ? "fpv5" : "mid"}
+          userId={account.session?.user.id}
           assess={(c, sp, t) => simRef.current!.assessBuild(c, sp, t)}
           pidStep={(a) => simRef.current!.pidStep(a)}
           onClose={() => setBuilderOpen(false)}

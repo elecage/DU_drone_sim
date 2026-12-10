@@ -28,6 +28,7 @@ import {
 import { authRedirectError, configError, explainAuthError, supabase } from "../supabase";
 import { ClassOverview } from "./ClassOverview";
 import { classProgress } from "../data/progress";
+import { classBuildAssessments, type BuildSummary } from "../data/assessments";
 import { autoPassed } from "./classStats";
 import { MembersTab, ROLE_LABEL } from "./MembersAdmin";
 import { useAsync } from "./useAsync";
@@ -641,6 +642,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
   const [flights, setFlights] = useState<FlightRow[]>([]);
   /** 학생별 마친 회차 수 */
   const [progress, setProgress] = useState<Map<string, number>>(new Map());
+  const [builds, setBuilds] = useState<Map<string, BuildSummary>>(new Map());
   const [newName, setNewName] = useState("");
   const { busy, run, view } = useAsync();
 
@@ -659,7 +661,10 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
         const [m, f] = await Promise.all([classMembers(id), classFlights(id, 1000)]);
         setMembers(m);
         setFlights(f);
-        setProgress(await classProgress(m.filter((x) => x.status === "approved").map((x) => x.user_id)));
+        const ids = m.filter((x) => x.status === "approved").map((x) => x.user_id);
+        const [p, b] = await Promise.all([classProgress(ids), classBuildAssessments(ids)]);
+        setProgress(p);
+        setBuilds(b);
       }),
     [run],
   );
@@ -744,7 +749,7 @@ function ClassesTab({ account, onReplay }: { account: ReturnType<typeof useAccou
             ))}
           </ul>
           <h4>반 현황</h4>
-          <ClassOverview members={members} flights={flights} progress={progress} />
+          <ClassOverview members={members} flights={flights} progress={progress} builds={builds} />
           <h4>최근 비행</h4>
           <FlightList
             rows={flights.slice(0, 50)}

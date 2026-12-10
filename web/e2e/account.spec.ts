@@ -46,6 +46,10 @@ class FakeSupabase {
   progress: { user_id: string; course: string; week_id: string; done_at: string }[] = [];
   /** 회차 진도 올리기 요청 */
   progressUpserts: Record<string, unknown>[] = [];
+  /** 조립 평가 결과(build_assessments) */
+  assessments: { user_id: string; kind: string; mode: string; score: number; passed: boolean }[] = [];
+  /** 조립 평가 결과 올리기 요청 */
+  assessmentInserts: Record<string, unknown>[] = [];
   /** 0004_member_admin.sql을 아직 실행하지 않은 DB처럼 군다 */
   noMigration = false;
 
@@ -124,6 +128,23 @@ class FakeSupabase {
       const uid = url.searchParams.get("user_id") ?? "";
       const ids = uid.startsWith("eq.") ? [uid.slice(3)] : uid.replace(/^in\.\(|\)$/g, "").split(",");
       return json(this.progress.filter((p) => ids.includes(p.user_id)));
+    }
+    if (path === "/rest/v1/build_assessments") {
+      if (req.method() === "POST") {
+        const body = req.postDataJSON() as Record<string, unknown> | Record<string, unknown>[];
+        this.assessmentInserts.push(...(Array.isArray(body) ? body : [body]));
+        return route.fulfill({ status: 201 });
+      }
+      const uid = url.searchParams.get("user_id") ?? "";
+      const ids = uid.startsWith("eq.") ? [uid.slice(3)] : uid.replace(/^in\.\(|\)$/g, "").split(",");
+      const eq = (k: string) => url.searchParams.get(k)?.replace(/^eq\./, "");
+      const mode = eq("mode");
+      const kind = eq("kind");
+      return json(
+        this.assessments.filter(
+          (a) => ids.includes(a.user_id) && (!mode || a.mode === mode) && (!kind || a.kind === kind),
+        ),
+      );
     }
     if (path === "/storage/v1/object/flight-logs" && req.method() === "DELETE") {
       const { prefixes } = req.postDataJSON() as { prefixes: string[] };
@@ -567,4 +588,30 @@ test("교수 반 현황: 학생별 마친 회차 수", async ({ page, errors }) 
   const overview = page.locator("table.class-overview");
   await expect(overview.locator("thead")).toContainText("회차");
   await expect(overview.locator("tbody tr").first()).toContainText("3/15");
+});
+
+test("교수 반 현황: 학생별 조립 평가 결과", async ({ page, errors }) => {
+  void errors;
+  const fake = new FakeSupabase(PROF);
+  fake.classMembers = [
+    {
+      class_id: "c1",
+      user_id: STU,
+      status: "approved",
+      requested_at: "2026-03-02T00:00:00Z",
+      profiles: { display_name: "김학생", student_no: "2024001" },
+    },
+  ];
+  fake.assessments = [
+    { user_id: STU, kind: "assembly", mode: "eval", score: 62, passed: false },
+    { user_id: STU, kind: "assembly", mode: "eval", score: 85, passed: true },
+    { user_id: STU, kind: "assembly", mode: "practice", score: 99, passed: true },
+    { user_id: STU, kind: "maintenance", mode: "eval", score: 95, passed: true },
+  ];
+  await fake.attach(page);
+  await openPanel(page, /박교수/);
+  await page.getByRole("button", { name: "반 관리" }).click();
+  const overview = page.locator("table.class-overview");
+  await expect(overview.locator("thead")).toContainText("조립 평가");
+  await expect(overview.locator("tbody tr").first()).toContainText("1/2 · 85점");
 });

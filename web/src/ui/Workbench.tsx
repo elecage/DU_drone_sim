@@ -7,6 +7,7 @@ import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
 import { OrientTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
+import { pushAssessment } from "../data/assessments";
 import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
 import {
@@ -459,8 +460,11 @@ export function Workbench({
   build,
   onSave,
   onClose,
+  userId,
 }: {
   build: SavedBuild;
+  /** 로그인했으면 끝낸 조립 결과를 반 현황(build_assessments)에 남긴다 */
+  userId?: string;
   /** 조립 결과(결함)를 기체에 남긴다 */
   onSave: (faults: Fault[], minutes: number) => void;
   onClose: () => void;
@@ -713,6 +717,25 @@ export function Workbench({
   }, [onClose, held]);
   const minutes = (performance.now() - t0.current) / 60000;
   const report = finished ? scoreAssembly(faults, mistakes, notes) : null;
+  // 조립을 끝내면 한 번 서버에 남긴다(로그인했을 때만)
+  const [saved, setSaved] = useState<"no" | "ok" | "fail" | null>(null);
+  const pushedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!report || !mode || pushedFor.current === t0.current) return;
+    pushedFor.current = t0.current;
+    if (!userId) return setSaved("no");
+    void pushAssessment(userId, {
+      kind: "assembly",
+      mode,
+      build_class: build.class,
+      frame: (build.airframe as { build?: { frameName?: string } }).build?.frameName ?? null,
+      score: report.score,
+      passed: report.pass,
+      minutes: Math.round(((performance.now() - t0.current) / 60000) * 10) / 10,
+      faults,
+      mistakes,
+    }).then((ok) => setSaved(ok ? "ok" : "fail"));
+  }, [report, mode, userId, build, faults, mistakes]);
   const heldName = held
     ? held.kind === "tool"
       ? TOOL_NAME[held.id]
@@ -911,6 +934,15 @@ export function Workbench({
                   </div>
                 )}
                 <div className="small">걸린 시간 {minutes.toFixed(1)}분</div>
+                {saved && (
+                  <div className={`small ${saved === "ok" ? "ok" : "muted"}`}>
+                    {saved === "ok"
+                      ? "✓ 결과를 반 현황에 남겼습니다(교수님이 볼 수 있습니다)"
+                      : saved === "no"
+                        ? "로그인하면 결과가 반 현황에 남습니다"
+                        : "반 현황에 남기지 못했습니다(연결을 확인하세요)"}
+                  </div>
+                )}
                 {report && (
                   <table className="wb-score small">
                     <tbody>
@@ -970,6 +1002,7 @@ export function Workbench({
                       stepLive.current = null;
                       setMode(null);
                       t0.current = performance.now();
+                      setSaved(null);
                     }}
                   >
                     처음부터 다시 조립
