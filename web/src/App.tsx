@@ -2487,7 +2487,13 @@ export default function App() {
   const flightLogRef = useRef<{ t0: number; flew: boolean; dmg0: number } | null>(null);
   useEffect(() => {
     if (!hud) return;
-    const cls: PartClass | null = fpvMode ? "fpv5" : searchMode || reconMode || inspectMode ? "mid" : null;
+    const cls: PartClass | null = fpvMode
+      ? "fpv5"
+      : searchMode || reconMode || inspectMode
+        ? "mid"
+        : sprayMode && sprayBuiltRef.current
+          ? "agri"
+          : null;
     if (hud.armed) {
       flightLogRef.current ??= { t0: hud.t, flew: false, dmg0: damage.length };
       if (!hud.onGround) flightLogRef.current.flew = true;
@@ -3811,6 +3817,14 @@ export default function App() {
     );
   };
 
+  /** 방제 과정에서 만든 방제기를 쓰고 있나(나갈 때 기본 기체로 돌린다) */
+  const sprayBuiltRef = useRef(false);
+  /** 고른 방제기의 비행 제원(살포 장치가 있을 때만) */
+  const sprayBuildJson = (): string | undefined => {
+    const j = activeAirframeJson("agri");
+    if (!j) return undefined;
+    return (JSON.parse(j) as { spray?: unknown }).spray ? j : undefined;
+  };
   /** 방제 실무(논)·산림 방제로: 하던 연습·데모·가이드를 멈추고 그 연습장으로 옮긴다. 기록 중에 취소하면 false */
   /** 방제 연습장(평지 논·산림·다랑이)을 바꿔 올린다: 시뮬레이터 살포 장치·지도, 장면, 지형(있으면) */
   const loadSpraySite = (id: SpraySiteId) => {
@@ -3841,6 +3855,10 @@ export default function App() {
     setShowCurriculum(false);
     setOpenPanel(null);
     sceneRef.current?.overlay?.clearTrails();
+    // 만든 방제기(드론 만들기에서 고른 기체)가 있으면 그 기체로: 살포 장치가 있어야 한다
+    const built = sprayBuildJson();
+    if (built) simRef.current?.setAirframe(MAIN_AIRFRAME_URL, built);
+    sprayBuiltRef.current = !!built;
     loadSpraySite(id);
     sprayModeRef.current = true;
     setScenario(course);
@@ -3879,6 +3897,9 @@ export default function App() {
     setShowCurriculum(false);
     setSprayTool(null);
     simRef.current?.sprayOff(coursePoint("H"));
+    // 만든 방제기로 날았으면 기본 기체로 돌려놓는다
+    if (sprayBuiltRef.current) simRef.current?.setAirframe(MAIN_AIRFRAME_URL);
+    sprayBuiltRef.current = false;
     sceneRef.current?.exitSpray();
     searchTerrainRef.current = null;
     sceneRef.current?.overlay?.clearTrails();
@@ -7303,7 +7324,7 @@ export default function App() {
       </div>
       {builderOpen && (
         <DroneBuilder
-          startClass={fpvMode ? "fpv5" : "mid"}
+          startClass={fpvMode ? "fpv5" : sprayMode ? "agri" : "mid"}
           userId={account.session?.user.id}
           assess={(c, sp, t) => simRef.current!.assessBuild(c, sp, t)}
           pidStep={(a) => simRef.current!.pidStep(a)}
@@ -7311,16 +7332,31 @@ export default function App() {
           onFly={(b: SavedBuild) => {
             setActiveBuild(b.class, b.id);
             // 지금 그 급의 과정이면 바로 기체를 바꾼다(아니면 그 과정에 들어갈 때)
-            const now: PartClass | null = fpvMode ? "fpv5" : searchMode || reconMode || inspectMode ? "mid" : null;
+            const now: PartClass | null = fpvMode
+              ? "fpv5"
+              : searchMode || reconMode || inspectMode
+                ? "mid"
+                : sprayMode
+                  ? "agri"
+                  : null;
+            const json = JSON.stringify(flightAirframe(b));
+            if (b.class === "agri" && !(flightAirframe(b) as { spray?: unknown }).spray) {
+              toastRef.current(`「${b.name}」에는 살포 장치(펌프)가 없어 방제 과정에서 쓸 수 없습니다`, "warn");
+              return;
+            }
             if (now === b.class) {
-              simRef.current?.setAirframe(
-                b.class === "fpv5" ? FPV_AIRFRAME_URL : QUAD_AIRFRAME_URL,
-                JSON.stringify(flightAirframe(b)),
-              );
+              if (b.class === "agri") {
+                // 기체를 바꾸면 살포 장치를 다시 단다(연습장은 그대로)
+                simRef.current?.setAirframe(MAIN_AIRFRAME_URL, json);
+                sprayBuiltRef.current = true;
+                loadSpraySite(site().id);
+              } else simRef.current?.setAirframe(b.class === "fpv5" ? FPV_AIRFRAME_URL : QUAD_AIRFRAME_URL, json);
               toastRef.current(`「${b.name}」으로 바꿨습니다`, "ok");
             } else
               toastRef.current(
-                `「${b.name}」을 ${CLASS_NAME[b.class]} 기체로 정했습니다 — ${b.class === "fpv5" ? "FPV" : "수색·정찰·시설물 점검"} 과정에서 이 기체로 납니다`,
+                `「${b.name}」을 ${CLASS_NAME[b.class]} 기체로 정했습니다 — ${
+                  b.class === "fpv5" ? "FPV" : b.class === "agri" ? "방제" : "수색·정찰·시설물 점검"
+                } 과정에서 이 기체로 납니다`,
                 "ok",
               );
           }}

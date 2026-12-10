@@ -23,7 +23,11 @@ export type IconKey =
   | "battery"
   | "damper"
   | "standoff"
-  | "topplate";
+  | "topplate"
+  | "tank"
+  | "pump"
+  | "flowmeter"
+  | "nozzle";
 
 export interface KitItem {
   id: string;
@@ -88,6 +92,12 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   if (ids.has("gps")) items.push({ id: "gps", name: "GPS", icon: "gps", count: 1 });
   if (ids.has("vtx")) items.push({ id: "vtx", name: "영상 송신기·카메라", icon: "vtx", count: 1 });
   if (ids.has("gimbal")) items.push({ id: "gimbal", name: "짐벌 카메라", icon: "gimbal", count: 1 });
+  if (ids.has("tank")) {
+    items.push({ id: "tank", name: "약통", icon: "tank", count: 1 });
+    items.push({ id: "pump", name: "살포 펌프", icon: "pump", count: 1 });
+    items.push({ id: "flowmeter", name: "호스·유량계 묶음", icon: "flowmeter", count: 1 });
+    items.push({ id: "nozzle", name: "노즐", icon: "nozzle", count: rotors });
+  }
   const half = Math.ceil(rotors / 2);
   items.push({ id: "prop_cw", name: `${PROP_NAME[b.class]} 프롭 ↻ 시계용`, icon: "prop_cw", count: half });
   items.push({ id: "prop_ccw", name: `${PROP_NAME[b.class]} 프롭 ↺ 반시계용`, icon: "prop_ccw", count: rotors - half });
@@ -177,6 +187,14 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     add("gps", { item: "gps" }, "gps", ["stack"]);
   }
   add("gimbal", { item: "gimbal" }, "gimbal", ["frame"]);
+  // 방제기: 약통 → 펌프 → 호스·유량계 → 노즐(모터마다), 접이식 암은 손으로 펴고 잠근다
+  add("tank", { item: "tank" }, "tank", ["frame"]);
+  add("pump", { item: "pump" }, "pump", ["tank"]);
+  add("plumb", { item: "flowmeter" }, "pump", ["pump"]);
+  for (let i = 0; i < rotors; i++) {
+    add("nozzles", { item: "nozzle" }, `nozzle${i}`, ["plumb", `motor${i}`]);
+    add(`armlock${i}`, { tool: "hand" }, `arm${i}`, [`motor${i}`]);
+  }
   // 단락 검사는 납땜·배터리 선을 모두 마친 뒤, 프롭은 단락 검사(와 설정) 뒤에
   add("short", { tool: "multimeter" }, "xt", wiring);
   for (let i = 0; i < rotors; i++) {

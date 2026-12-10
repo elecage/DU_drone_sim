@@ -742,6 +742,14 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         0.0
     };
 
+    // 방제기인데 살포 장치(펌프)가 없으면 방제 과정에서 살포할 수 없다
+    if text(frame, "class") == Some("agri") && spec.spray_system.is_none() {
+        push(
+            Level::Info,
+            "no_spray",
+            "살포 장치(펌프)가 없습니다 — 방제 과정에서 약을 뿌릴 수 없습니다".into(),
+        );
+    }
     // ── 장비 ──
     let fw = strings(fc, "firmware_support").join(",");
     // 비행제어기 키트에 GPS가 들어 있으면(농업용 K++ 등) 따로 고르지 않아도 된다
@@ -815,6 +823,11 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
     let airframe = can_assemble.then(|| {
         let mut a = to_airframe(template, frame, prop, &perf, pr.max_rpm, d_in);
         a.electrical = Some(elec);
+        a.spray = spray_of(template, frame, pick(&spec.spray_system), &perf, cap_ah);
+        if let Some(sp) = &a.spray {
+            // 방제기 비행 제원의 무게는 약통을 가득 채운 이륙 중량(살포하며 가벼워진다)
+            a.mass_kg = (perf.auw_g - spec.payload_g) / 1000.0 + sp.tank_l;
+        }
         a
     });
     Assessment {
@@ -824,6 +837,38 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         perf,
         airframe,
     }
+}
+
+/// 방제기 살포 장치 제원: 약통(프레임)·펌프 유량(살포 장치)·살포폭(축간 거리)·배터리 에너지.
+/// 펌프가 없으면 살포 장치가 없는 기체(None)
+fn spray_of(
+    t: &AirframeConfig,
+    frame: &Value,
+    pump: Option<&Value>,
+    perf: &Perf,
+    cap_ah: f64,
+) -> Option<crate::spray::SprayConfig> {
+    let base = t.spray?;
+    let pump = pump?;
+    let mut c = base;
+    if let Some(l) = num(frame, "tank_l") {
+        c.tank_l = l;
+    }
+    if let Some(f) = num(pump, "pump_lpm") {
+        c.max_flow_lpm = f;
+    }
+    // 살포폭은 기체 크기(로터 하강풍 폭)에 비례: 기본 기체 축간 거리 기준
+    let wb = num(frame, "wheelbase_mm").map(|w| w / 1000.0);
+    if let Some(wb) = wb {
+        c.swath_m = base.swath_m * wb / (t.rotors.arm_length_m * 2.0);
+    }
+    if perf.voltage_v > 0.0 && cap_ah > 0.0 {
+        c.battery_wh = Some(cap_ah * perf.voltage_v);
+    }
+    if let Some(w) = num(pump, "power_w") {
+        c.electronics_w = base.electronics_w.max(w + 40.0);
+    }
+    Some(c)
 }
 
 /// 같은 급 기본 제원을 바탕으로 무게·크기·추력에 맞춰 비행 제원을 만든다
@@ -1108,6 +1153,27 @@ mod tests {
         println!("{:#?}", a.issues);
         println!("{:?}", a.perf.auw_g);
         assert!(a.can_fly, "{:?}", a.issues);
+        // 만든 방제기의 살포 장치: 약통은 프레임(16L), 유량은 펌프(5L/min), 무게는 약통을 채운 이륙 중량
+        let af = a.airframe.expect("비행 제원");
+        let sp = af.spray.expect("살포 장치 제원");
+        assert_eq!(sp.tank_l, 16.0);
+        assert_eq!(sp.max_flow_lpm, 5.0);
+        assert!(sp.swath_m > 4.0 && sp.swath_m < 6.0, "{}", sp.swath_m);
+        assert!((af.mass_kg - (a.perf.auw_g / 1000.0 + 16.0)).abs() < 1e-6);
+        // 펌프가 없으면 살포 장치가 없고, 그렇다고 알려 준다
+        let b = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-eft-e416p"),
+                ("motor", "motor-hobbywing-x8-100kv"),
+                ("propeller", "prop-hobbywing-3090"),
+                ("fc", "fc-jiyi-kpp-v2"),
+                ("battery", "batt-tattu-plus-12s-16000-15c"),
+            ]),
+            &tpl("agri"),
+        );
+        assert!(b.airframe.unwrap().spray.is_none());
+        assert!(b.issues.iter().any(|i| i.code == "no_spray"));
     }
 
     #[test]

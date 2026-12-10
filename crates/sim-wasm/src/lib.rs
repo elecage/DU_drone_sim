@@ -1020,6 +1020,8 @@ impl WasmSim {
             .airframe
             .spray
             .ok_or_else(|| JsError::new("이 기체에는 살포 장치 제원(spray)이 없습니다"))?;
+        // 조립한 방제기: 살포 계통 결함(펌프 거꾸로·호스 샘·노즐 빠짐)이 살포량·살포폭을 줄인다
+        let cfg = sim_core::buildfaults::spray_with_faults(cfg, &self.sim.airframe.faults);
         let map = SprayMap::from_json(map_json)?;
         let rules = SprayRules::from_json(rules_json)?;
         let full = match &self.sim.spray {

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
-import { OrientTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
+import { LockTask, OrientTask, PlumbTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import { pushAssessment } from "../data/assessments";
 import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
@@ -489,6 +489,8 @@ export function Workbench({
   const [drag, setDrag] = useState<{ x: number; y: number; moved: boolean } | null>(null);
   const [dots, setDots] = useState<{ ids: string[]; x: number; y: number }[]>([]);
   const [picks, setPicks] = useState<Record<number, "cw" | "ccw">>({});
+  /** 방제기: 노즐을 단 모터 */
+  const [nozz, setNozz] = useState<Set<number>>(new Set());
   const t0 = useRef(performance.now());
   const api = useRef<PreviewApi | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -515,9 +517,18 @@ export function Workbench({
     return set;
   }, [steps, done, finished]);
   const allIds = useMemo(
-    () => new Set([...steps.map((s) => s.id), "damper", ...(hasBoard ? ["board"] : [])]),
-    [steps, hasBoard],
+    () =>
+      new Set([
+        ...steps.map((s) => s.id),
+        "damper",
+        ...(hasBoard ? ["board"] : []),
+        // 방제기 노즐: 하나씩 단 대로 보인다
+        ...(steps.some((s) => s.id === "nozzles") ? Array.from({ length: rotors }, (_, i) => `nozzle${i}`) : []),
+      ]),
+    [steps, hasBoard, rotors],
   );
+  // 공구함: 손(방제기 접이식 암 잠금)은 쓰는 기체에만
+  const tools = useMemo(() => (toolSlots.has("hand") ? [...TOOLS, "hand" as Tool] : TOOLS), [toolSlots]);
   const say = (text: string, bad = false) => setMsg({ text, bad });
   const titleOf = (id: string) =>
     id === "board"
@@ -577,7 +588,8 @@ export function Workbench({
       setMistakes((m) => [...m, { kind: "wrong_slot", text: `${item.name}을(를) 맞지 않는 자리에 놓음` }]);
       return say(hint ? `✗ ${item.name}은(는) 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
     }
-    if (active && !(active === "props" && a.step === "props")) return say("지금 하는 작업을 먼저 끝내세요", true);
+    if (active && !(active === a.step && (a.step === "props" || a.step === "nozzles")))
+      return say("지금 하는 작업을 먼저 끝내세요", true);
     let missing = a.needs.filter((n) => !done.has(n));
     // 평가 모드: 방진 고무를 빠뜨리고 비행제어기를 달 수는 있다 — 결함으로 남아 비행에서 떤다
     if (!hint && a.step === "stack" && missing.length === 1 && missing[0] === "damper") {
@@ -597,6 +609,20 @@ export function Workbench({
       );
     }
     if (done.has(a.step) && a.step !== "props") return say("이미 끝낸 작업입니다", true);
+    if (a.step === "nozzles") {
+      const i = Number(slot.replace("nozzle", ""));
+      if (nozz.has(i)) return say("그 자리에는 이미 노즐을 달았습니다", true);
+      setLeft((l) => ({ ...l, [h.id]: (l[h.id] ?? 1) - 1 }));
+      const nn = new Set(nozz).add(i);
+      setNozz(nn);
+      setActive(nn.size >= rotors ? null : "nozzles");
+      setDone((d) => {
+        const x = new Set(d).add(`nozzle${i}`);
+        if (nn.size >= rotors) x.add("nozzles");
+        return x;
+      });
+      return say(nn.size >= rotors ? "노즐을 모두 달았습니다" : `노즐 ${nn.size}/${rotors}`);
+    }
     if (h.kind === "item") setLeft((l) => ({ ...l, [h.id]: (l[h.id] ?? 1) - 1 }));
     else setTool(h.id);
     setMsg(null);
@@ -643,10 +669,11 @@ export function Workbench({
       if ("tool" in a.by !== tools) continue;
       if (done.has(a.step) && a.step !== "props") continue;
       if (a.step === "props" && picks[Number(a.slot.replace("props", ""))]) continue;
+      if (a.step === "nozzles" && nozz.has(Number(a.slot.replace("nozzle", "")))) continue;
       set.add(a.slot);
     }
     return [...set];
-  }, [held, kit.actions, done, picks]);
+  }, [held, kit.actions, done, picks, nozz]);
   useEffect(() => {
     if (!held) return setDots([]);
     let raf = 0;
@@ -848,7 +875,7 @@ export function Workbench({
               </button>
             </div>
             <div className="wb-tools" role="toolbar" aria-label="공구함">
-              {TOOLS.map((t) => (
+              {tools.map((t) => (
                 <button
                   key={t}
                   className={`wb-toolcard ${tool === t ? "on" : ""}`}
@@ -891,6 +918,13 @@ export function Workbench({
                 {step.kind === "polarity" && <PolarityTask key={step.id} done={done_} step={stepLive} />}
                 {step.kind === "short" && (
                   <ShortTask key={step.id} tool={tool} faults={faults} rework={rework} done={done_} step={stepLive} />
+                )}
+                {step.kind === "lock" && <LockTask key={step.id} motor={step.motor} done={done_} hint={hint} />}
+                {step.kind === "plumb" && <PlumbTask key={step.id} done={done_} hint={hint} />}
+                {step.kind === "nozzles" && (
+                  <div className="wb-task small">
+                    노즐을 부품함에서 끌어 모터 아래 자리에 놓으세요 ({nozz.size}/{rotors})
+                  </div>
                 )}
                 {step.kind === "props" && (
                   <div className="wb-task small">
@@ -997,6 +1031,7 @@ export function Workbench({
                       setNotes([]);
                       setMistakes([]);
                       setPicks({});
+                      setNozz(new Set());
                       setLeft(Object.fromEntries(kit.items.map((it) => [it.id, it.count])));
                       solderResults.current = new Map();
                       stepLive.current = null;

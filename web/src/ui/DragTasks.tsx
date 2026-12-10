@@ -406,3 +406,240 @@ export function PolarityTask({ done, step }: { done: Done; step: MutableRefObjec
     </div>
   );
 }
+
+/**
+ * 방제기 접이식 암: 암을 펴고 잠금 슬리브를 손으로 돌려 잠근다(꾹 누르는 동안 돈다).
+ * 1바퀴 반쯤에서 '딸깍' — 그 전에 멈추면 덜 잠겨 비행 중 암이 처진다.
+ */
+export function LockTask({ motor, done, hint = true }: { motor: number; done: Done; hint?: boolean }) {
+  const LOCK = 540;
+  const [deg, setDeg] = useState(0);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!held) return;
+    let last = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      // 잠긴 뒤에는 더 돌지 않는다(손으로 돌리는 슬리브)
+      setDeg((d) => Math.min(LOCK + 30, d + 240 * dt));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [held]);
+  const locked = deg >= LOCK;
+  const a = (deg * Math.PI) / 180;
+  return (
+    <div className="wb-task">
+      <div className="small muted">
+        암 {motor + 1}을(를) 끝까지 편 뒤 잠금 슬리브를 돌려 잠그세요{hint ? " — '딸깍' 할 때까지(약 1바퀴 반)" : ""}
+      </div>
+      <div className="row">
+        <svg viewBox="0 0 100 100" className="wb-gauge" aria-label={`잠금 슬리브 ${Math.round(deg)}도`}>
+          <circle cx="50" cy="50" r="34" fill={locked ? "#2f7d4f" : "#8c2b28"} stroke="#ccc" strokeWidth="3" />
+          <line
+            x1="50"
+            y1="50"
+            x2={50 + 30 * Math.sin(a)}
+            y2={50 - 30 * Math.cos(a)}
+            stroke="#fff"
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+          <text x="50" y="96" fontSize="10" fill="#ddd" textAnchor="middle">
+            {(deg / 360).toFixed(1)}바퀴
+          </text>
+        </svg>
+        <div className="col">
+          <button
+            className="wb-hold"
+            aria-label="꾹 눌러 슬리브 돌리기"
+            onPointerDown={(e) => {
+              (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+              setHeld(true);
+            }}
+            onPointerUp={() => setHeld(false)}
+            onPointerLeave={() => setHeld(false)}
+          >
+            🔒 꾹 눌러 슬리브 돌리기
+          </button>
+          {locked && <b className="ok small">딸깍! 잠겼습니다</b>}
+          <button
+            disabled={deg <= 0 || held}
+            onClick={() =>
+              done({
+                faults: locked ? [] : [{ kind: "arm_unlocked", motor }],
+                notes: [],
+              })
+            }
+          >
+            암을 흔들어 확인하고 끝내기
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Port = "T" | "P1" | "P2" | "F1" | "F2" | "B";
+const PORT_AT: Record<Port, { x: number; y: number }> = {
+  T: { x: 60, y: 70 },
+  P1: { x: 100, y: 70 },
+  P2: { x: 160, y: 70 },
+  F1: { x: 190, y: 132 },
+  F2: { x: 240, y: 132 },
+  B: { x: 284, y: 132 },
+};
+const PORT_NAME: Record<Port, string> = {
+  T: "약통 출구",
+  P1: "펌프 왼쪽 구멍",
+  P2: "펌프 오른쪽 구멍",
+  F1: "유량계 왼쪽 구멍",
+  F2: "유량계 오른쪽 구멍",
+  B: "노즐 분배관",
+};
+
+/**
+ * 방제기 호스 잇기: 구멍에서 구멍으로 호스를 끌어 잇는다(약통 → 펌프 → 유량계 → 노즐 분배관).
+ * 펌프·유량계 몸체의 화살표가 흐름 방향(기체마다 다는 방향이 달라 화살표를 봐야 한다). 이음마다 클램프.
+ */
+export function PlumbTask({ done, hint = true }: { done: Done; hint?: boolean }) {
+  const [flip] = useState(() => ({ pump: Math.random() < 0.5, flow: Math.random() < 0.5 }));
+  const [links, setLinks] = useState<[Port, Port][]>([]);
+  const [clamp, setClamp] = useState<boolean[]>([]);
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const svg = useRef<SVGSVGElement | null>(null);
+  const used = (p: Port) => links.some(([a, b]) => a === p || b === p);
+  const nearest = (q: { x: number; y: number }) =>
+    (Object.keys(PORT_AT) as Port[]).find((p) => Math.hypot(PORT_AT[p].x - q.x, PORT_AT[p].y - q.y) < 14) ?? null;
+  const { dragging, start } = useDrag<Port>(
+    svg,
+    (_, p) => setTip(p),
+    (from, p) => {
+      setTip(null);
+      const to = nearest(p);
+      if (!to || to === from || used(to) || used(from)) return;
+      setLinks((l) => [...l, [from, to]]);
+      setClamp((c) => [...c, false]);
+    },
+  );
+  const unlink = (p: Port) => {
+    const k = links.findIndex(([a, b]) => a === p || b === p);
+    if (k < 0) return;
+    setLinks((l) => l.filter((_, i) => i !== k));
+    setClamp((c) => c.filter((_, i) => i !== k));
+  };
+  const pumpIn: Port = flip.pump ? "P2" : "P1";
+  const pumpOut: Port = flip.pump ? "P1" : "P2";
+  const flowIn: Port = flip.flow ? "F2" : "F1";
+  const flowOut: Port = flip.flow ? "F1" : "F2";
+  const linked = (a: Port, b: Port) => links.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const complete = links.length === 3;
+  const check = () => {
+    const faults: Fault[] = [];
+    const notes: string[] = [];
+    if (!linked("T", pumpIn)) {
+      faults.push({ kind: "pump_reversed" });
+      if (!linked("T", pumpOut)) notes.push("약통 출구는 펌프 입구로 — 펌프를 거치지 않으면 약이 나오지 않습니다");
+    }
+    if (!linked(pumpOut, flowIn) || !linked(flowOut, "B")) {
+      if (linked(pumpOut, flowOut) || linked(pumpIn, flowOut) || linked(flowIn, "B"))
+        notes.push("유량계를 거꾸로 이으면 유량을 잘못 잽니다(살포량 표시가 틀림)");
+      else notes.push("유량계를 거치지 않으면 살포량을 잴 수 없습니다");
+    }
+    if (clamp.some((c) => !c)) faults.push({ kind: "hose_leak" });
+    done({ faults, notes });
+  };
+  const arrow = (x: number, y: number, left: boolean) => (
+    <path
+      d={left ? `M${x + 12},${y} h-24 m6,-6 l-6,6 l6,6` : `M${x - 12},${y} h24 m-6,-6 l6,6 l-6,6`}
+      stroke="#ffd36b"
+      strokeWidth="3"
+      fill="none"
+    />
+  );
+  return (
+    <div className="wb-task">
+      <div className="small muted">
+        구멍에서 구멍으로 끌어 호스를 잇고, 이음 가운데 ◯를 눌러 클램프를 조이세요
+        {hint ? " — 몸체의 화살표가 약이 흐르는 방향(화살표 꼬리 쪽이 입구)" : ""}
+      </div>
+      <svg ref={svg} viewBox="0 0 320 170" className="wb-drag" aria-label="호스 잇기">
+        <rect x="10" y="30" width="50" height="80" rx="12" fill="#e9eef2" stroke="#9aa5ad" />
+        <text x="35" y="24" fontSize="10" fill="#ddd" textAnchor="middle">
+          약통
+        </text>
+        <rect x="100" y="50" width="60" height="40" rx="5" fill="#2b2d31" stroke="#666" />
+        <text x="130" y="44" fontSize="10" fill="#ddd" textAnchor="middle">
+          펌프
+        </text>
+        {arrow(130, 70, flip.pump)}
+        <rect x="190" y="117" width="50" height="30" rx="5" fill="#3a78c2" stroke="#666" />
+        <text x="215" y="111" fontSize="10" fill="#ddd" textAnchor="middle">
+          유량계
+        </text>
+        {arrow(215, 132, flip.flow)}
+        <rect x="284" y="100" width="22" height="64" rx="4" fill="#d64541" />
+        <text x="295" y="94" fontSize="10" fill="#ddd" textAnchor="middle">
+          노즐
+        </text>
+        {links.map(([a, b], k) => {
+          const p = PORT_AT[a];
+          const q = PORT_AT[b];
+          const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 + 14 };
+          return (
+            <g key={`${a}${b}`}>
+              <path
+                d={`M${p.x},${p.y} Q${m.x},${m.y + 14} ${q.x},${q.y}`}
+                stroke="#e8e2c8"
+                strokeWidth="5"
+                fill="none"
+              />
+              <circle
+                cx={m.x}
+                cy={m.y + 7}
+                r="7"
+                fill={clamp[k] ? "#3fbf6f" : "#555"}
+                stroke="#ddd"
+                aria-label={`${PORT_NAME[a]}–${PORT_NAME[b]} 클램프`}
+                style={{ cursor: "pointer" }}
+                onClick={() => setClamp((c) => c.map((v, i) => (i === k ? !v : v)))}
+              />
+            </g>
+          );
+        })}
+        {dragging && tip && (
+          <path
+            d={`M${PORT_AT[dragging].x},${PORT_AT[dragging].y} L${tip.x},${tip.y}`}
+            stroke="#e8e2c8"
+            strokeWidth="5"
+            opacity="0.7"
+          />
+        )}
+        {(Object.keys(PORT_AT) as Port[]).map((p) => (
+          <circle
+            key={p}
+            cx={PORT_AT[p].x}
+            cy={PORT_AT[p].y}
+            r="7"
+            fill={used(p) ? "#e8e2c8" : "#9aa5ad"}
+            stroke="#ffd36b"
+            strokeWidth="1.5"
+            aria-label={PORT_NAME[p]}
+            style={{ cursor: "grab" }}
+            onPointerDown={used(p) ? undefined : start(p)}
+            onDoubleClick={() => unlink(p)}
+          />
+        ))}
+      </svg>
+      <div className="row">
+        <span className="small muted">이은 호스 {links.length}/3 · 잘못 이었으면 구멍을 두 번 눌러 떼세요</span>
+        <button disabled={!complete} onClick={check}>
+          호스 잇기 끝내기
+        </button>
+      </div>
+    </div>
+  );
+}

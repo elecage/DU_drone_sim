@@ -324,8 +324,8 @@ export function DroneBuilder({
                     </button>
                     <button
                       className="on"
-                      disabled={!b.canFly || b.class === "agri"}
-                      title={b.class === "agri" ? "방제 과정 기체는 다음 단계에서 고를 수 있습니다" : ""}
+                      disabled={!b.canFly}
+                      title={b.class === "agri" ? "방제 과정에서 이 기체로 납니다(살포 장치가 있어야 함)" : ""}
                       onClick={() => {
                         onFly(b);
                         setActive(activeBuilds());
@@ -333,11 +333,7 @@ export function DroneBuilder({
                     >
                       이 기체로 날기
                     </button>
-                    <button
-                      disabled={b.class === "agri"}
-                      onClick={() => setBench(b)}
-                      title="실제 순서대로 공구를 골라 조립합니다"
-                    >
+                    <button onClick={() => setBench(b)} title="실제 순서대로 공구를 골라 조립합니다">
                       🔧 조립하기
                     </button>
                     <button
