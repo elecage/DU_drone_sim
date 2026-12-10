@@ -276,13 +276,14 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
       }
       // 마지막 나사를 끝내면 버튼이 사라진다: 잠깐만 기다리고 없으면 끝
       const box = await hold.boundingBox({ timeout: 3_000 }).catch(() => null);
-      if (!box) break;
+      if (!box) continue; // 잠깐 다시 그리는 중이면 다시 확인(끝났으면 위 조건에서 빠진다)
       await page.mouse.move(box.x + 20, box.y + 10);
       await page.mouse.down();
       await page.waitForTimeout(ms);
       await page.mouse.up();
       await wb.getByRole("button", { name: "다음 나사로" }).click();
     }
+    await expect(hold).toBeHidden({ timeout: 20_000 });
   };
   // 약통은 프레임보다 먼저 달 수 없다
   await place(/^약통/, "bench");
