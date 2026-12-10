@@ -1122,7 +1122,8 @@ export function Workbench({
       for (const p of api.current?.project(openSlots) ?? []) {
         // 3D 화면 밖으로 나간 자리는 그리지 않는다
         if (box && (p.x < 6 || p.y < 6 || p.x > box.width - 6 || p.y > box.height - 6)) continue;
-        const m = merged.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 16);
+        // 선 끝을 대는 중(패드·커넥터·출력 핀)에는 자리마다 따로 — 하나로 합치면 엉뚱한 핀에 꽂힌다
+        const m = !pickCtx && merged.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 16);
         if (m) m.ids.push(p.id);
         else merged.push({ ids: [p.id], x: p.x, y: p.y });
       }

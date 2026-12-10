@@ -345,6 +345,8 @@ export class BuiltDroneModel {
   private sigFrom: Vector3[] = [];
   /** 지금 그린 모터선 꽂기·신호선(바뀔 때만 다시 그린다) */
   private linkKey = new Map<string, string>();
+  /** 비행제어기 출력 핀이 옆면(픽스호크류 뒤쪽 핀 줄)인가 — FPV는 보드 위 패드 */
+  private fcOutSide = false;
   private linkMeshes = new Map<string, Mesh[]>();
   private pigtail: Mesh[] = [];
   private pigRed: StandardMaterial | null = null;
@@ -780,6 +782,7 @@ export class BuiltDroneModel {
           scene,
         );
         const x = (j - (n - 1) / 2) * gap;
+        this.fcOutSide = !fpv;
         if (fpv) pin.position.set(x, this.fcY, 0.0155);
         else pin.position.set(x, standH + 0.006, -0.0405);
         this.add(pin, outM, this.fcNode);
@@ -1575,7 +1578,17 @@ export class BuiltDroneModel {
     if (plug && this.bullets[Number(plug[1])])
       // 변속기는 관 암 아래에 있으니 옆·아래에서 본다
       return { pos: w(this.bullets[Number(plug[1])][1]), beta: 1.75, scale: 0.22 };
-    if (current === "escsig" && this.fcNode) return { pos: w(new Vector3(0, this.fcY, 0)), beta: 0.75, scale: 0.55 };
+    if (current === "escsig") {
+      // 출력 핀 줄 가운데를 가까이(핀이 화면에서 서로 떨어져 보이게)
+      const pins = this.meshes.filter((x) => /^builtFcOut\d+$/.test(x.name));
+      if (pins.length) {
+        const c = pins
+          .map((x) => (x.computeWorldMatrix(true), x.getAbsolutePosition()))
+          .reduce((a, b) => a.add(b), Vector3.Zero())
+          .scale(1 / pins.length);
+        return { pos: c, beta: this.fcOutSide ? 1.2 : 0.55, scale: 0.14 };
+      }
+    }
     if ((current === "rx" || current === "gps") && this.uartPads.length) {
       const m = current === "gps" ? this.gpsPos : this.rxPos;
       const c = m ? Vector3.Lerp(m, this.uartPads[1], 0.5) : this.uartPads[1];
