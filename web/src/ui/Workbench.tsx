@@ -4,7 +4,7 @@
 // 실수는 결함으로 남아(Fault) 시험 비행에서 드러난다.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview } from "./BuildPreview";
-import type { BoltLive, BuildVisual, PartGroup } from "../scene/builtdrone";
+import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
 import {
   FAULT_TEXT,
@@ -12,6 +12,7 @@ import {
   assemblySteps,
   judgeBolt,
   judgeSolder,
+  solderNeed,
   motorSpinsCw,
   type Fault,
   type Step,
@@ -171,7 +172,21 @@ function BoltTask({
   );
 }
 
-function SolderTask({ step, tool, done }: { step: Extract<Step, { kind: "solder" }>; tool: Tool | null; done: Done }) {
+function SolderTask({
+  step,
+  tool,
+  done,
+  live,
+  results,
+}: {
+  step: Extract<Step, { kind: "solder" }>;
+  tool: Tool | null;
+  done: Done;
+  /** 3D 미리보기에 지금 납땜(온도·가열·납 양)을 알린다 */
+  live: MutableRefObject<SolderLive | null>;
+  /** 패드마다 납땜 결과(미리보기가 결과 모양으로 그린다) */
+  results: MutableRefObject<Map<string, SolderQuality[]>>;
+}) {
   const sp = step.solder;
   const [temp, setTemp] = useState(300);
   const [flux, setFlux] = useState(false);
@@ -181,8 +196,49 @@ function SolderTask({ step, tool, done }: { step: Extract<Step, { kind: "solder"
   const [faults, setFaults] = useState<Fault[]>([]);
   const [last, setLast] = useState<string | null>(null);
   const canWork = tool === "iron";
+  const need = solderNeed(sp, temp, flux);
+  useEffect(() => {
+    // 다시 하는 단계(단락 검사에서 돌아옴)는 결과를 처음부터
+    if (joint === 0) results.current.set(step.id, []);
+  }, [results, step.id, joint]);
+  useEffect(() => {
+    live.current = {
+      step: step.id,
+      joint,
+      temp,
+      heat: heat.v,
+      heating: heat.held,
+      feed: feed.v,
+      feeding: feed.held,
+      flux,
+      iron: canWork,
+      need,
+      temps: sp.temp,
+      heats: sp.heat,
+    };
+  }, [live, step.id, joint, temp, heat.v, heat.held, feed.v, feed.held, flux, canWork, need, sp.temp, sp.heat]);
+  useEffect(
+    () => () => {
+      live.current = null;
+    },
+    [live],
+  );
+  // 지금 이음 상태(눈으로 보는 것과 같은 말)
+  const state =
+    heat.v <= 0
+      ? null
+      : heat.v > sp.heat[1] * 1.6 || temp > sp.temp[1] + 40
+        ? "🔥 너무 오래·뜨겁게 — 패드가 타서 들뜹니다"
+        : heat.v < need || temp < sp.temp[0] - 40
+          ? "패드가 아직 덜 데워졌습니다 — 납을 대도 녹지 않고 뭉칩니다"
+          : feed.v > 1.35
+            ? "납이 넘칩니다 — 이웃 패드로 흘러 붙습니다"
+            : feed.v >= 0.6
+              ? "납이 패드와 선을 감싸며 퍼졌습니다 — 인두를 뗄 때입니다"
+              : "녹을 만큼 데워졌습니다 — 납을 넣으세요";
   const lift = () => {
     const r = judgeSolder(sp, step.motor ?? 0, { temp, heat: heat.v, flux, solderAmount: feed.v });
+    results.current.set(step.id, [...(results.current.get(step.id) ?? []).slice(0, joint), r.quality]);
     setLast(
       r.quality === "good"
         ? "✓ 매끈하고 반짝이는 원뿔 — 잘 됐습니다"
@@ -242,6 +298,7 @@ function SolderTask({ step, tool, done }: { step: Extract<Step, { kind: "solder"
       <div className="wb-meter">
         <span style={{ width: `${Math.min(100, (feed.v / 1.6) * 100)}%` }} className="feed" />
       </div>
+      {state && <div className="small wb-live">{state}</div>}
       {last && <div className="small">{last}</div>}
     </div>
   );
@@ -476,6 +533,10 @@ export function Workbench({
   const [tool, setTool] = useState<Tool | null>(null);
   const t0 = useRef(performance.now());
   const live = useRef<BoltLive | null>(null);
+  const solderLive = useRef<SolderLive | null>(null);
+  const solderResults = useRef(new Map<string, SolderQuality[]>());
+  // 결함이 어느 단계에서 났는지(단락 검사에서 그 단계로 돌아가려고)
+  const faultStep = useRef(new WeakMap<Fault, string>());
   const [follow, setFollow] = useState(true);
   const step = steps[idx] as Step | undefined;
   const finished = idx >= steps.length;
@@ -492,6 +553,7 @@ export function Workbench({
     [steps, idx, finished],
   );
   const done: Done = (r) => {
+    if (step) for (const f of r.faults) faultStep.current.set(f, step.id);
     setFaults((f) => [...f, ...r.faults]);
     setNotes((n) => [...n, ...r.notes]);
     setIdx((i) => i + 1);
@@ -499,7 +561,7 @@ export function Workbench({
   };
   // 단락 검사에서 찾은 브릿지·극성: 그 단계로 돌아가 다시 작업(그 결함은 지운다)
   const rework = (f: Fault) => {
-    const id = f.kind === "bridge" ? `solder${f.motor}` : "battlead";
+    const id = faultStep.current.get(f) ?? (f.kind === "bridge" ? `solder${f.motor}` : "battlead");
     const at = steps.findIndex((s) => s.id === id);
     setFaults((all) => all.filter((x) => x !== f));
     // 그 단계를 지금 자리(단락 검사 바로 앞)로 옮겨 다시 하고, 끝나면 단락 검사를 다시 한다
@@ -556,6 +618,8 @@ export function Workbench({
               done: doneIds,
               current: finished ? null : (step?.id ?? null),
               live,
+              solder: solderLive,
+              solderResults: solderResults.current,
               follow,
             }}
           />
@@ -579,7 +643,16 @@ export function Workbench({
               <div className="builder-status">{step.title}</div>
               <div className="muted small">💡 {step.tip}</div>
               {step.kind === "bolt" && <BoltTask key={step.id + idx} step={step} tool={tool} done={done} live={live} />}
-              {step.kind === "solder" && <SolderTask key={step.id + idx} step={step} tool={tool} done={done} />}
+              {step.kind === "solder" && (
+                <SolderTask
+                  key={step.id + idx}
+                  step={step}
+                  tool={tool}
+                  done={done}
+                  live={solderLive}
+                  results={solderResults}
+                />
+              )}
               {step.kind === "orient" && <OrientTask key={step.id + idx} done={done} />}
               {step.kind === "wire" && <WireTask key={step.id + idx} device={step.device} done={done} />}
               {step.kind === "polarity" && <PolarityTask key={step.id + idx} done={done} />}

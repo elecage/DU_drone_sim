@@ -65,6 +65,35 @@ test("조립 작업대: 저장한 기체를 순서대로 조립한다(공구·�
   await expect(dlg).toBeVisible();
 });
 
+test("변속기 구성: 개별 변속기는 분배 보드(PDB)가 있어야 하고, 조립 순서에 전원선 납땜이 들어간다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.setTimeout(120_000);
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await dlg.getByRole("tab", { name: /FPV/ }).click();
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  // 4-in-1 → 개별 변속기 4개: PDB가 없으면 조립할 수 없다
+  await dlg.getByLabel("변속기(ESC)").selectOption("esc-tmotor-f45a-single");
+  await expect(dlg.locator(".builder-status")).toContainText("조립할 수 없습니다");
+  await expect(dlg.locator(".builder-issues")).toContainText("분배 보드(PDB)가 없습니다");
+  await dlg.getByLabel("분배 보드(PDB)").selectOption("pdb-matek-fchub-6s");
+  // 날 수는 있지만 45A 변속기가 PDB 패드(30A)보다 커서 경고
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있");
+  await expect(dlg.locator(".builder-issues")).toContainText("PDB 패드 하나는 30A");
+  await dlg.getByLabel("기체 이름").fill("개별변속기");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await expect(wb.locator(".wb-steps")).toContainText("모터 1 선 3가닥 → 변속기 1 납땜");
+  await expect(wb.locator(".wb-steps")).toContainText("변속기 1 전원선(+·−) → 분배 보드 납땜");
+  await expect(wb.locator(".wb-steps")).toContainText("분배 보드(PDB) 스택 장착");
+  await wb.getByRole("button", { name: "닫기" }).click();
+});
+
 test("정비: 날며 닳은 기체를 점검해 이 빠진 프롭을 찾아 교체하고, 정비 기록부에 남긴다", async ({ page, errors }) => {
   void errors;
   test.setTimeout(120_000);

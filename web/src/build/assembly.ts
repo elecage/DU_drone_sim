@@ -145,7 +145,15 @@ const POWER_SOLDER: SolderSpec = { joints: ["+", "−"], temp: [360, 410], heat:
 /** 저장한 기체로 조립 순서를 만든다 */
 export function assemblySteps(b: SavedBuild): Step[] {
   const hw = HARDWARE[b.class];
-  const visual = (b.airframe as { build?: { gps?: boolean; vtx?: boolean; fpvCam?: boolean } }).build ?? {};
+  const visual =
+    (
+      b.airframe as {
+        build?: { gps?: boolean; vtx?: boolean; fpvCam?: boolean; escType?: string; pdb?: string | null };
+      }
+    ).build ?? {};
+  // 예전에 저장한 기체(escType 없음): FPV는 4-in-1, 중형은 개별 변속기 + 분배 보드
+  const single = visual.escType ? visual.escType === "single" : b.class === "mid";
+  const framePdb = visual.pdb === "frame";
   const rotors = ((b.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
   const steps: Step[] = [];
   steps.push({
@@ -168,7 +176,12 @@ export function assemblySteps(b: SavedBuild): Step[] {
     });
   steps.push({
     id: "stack",
-    title: "비행제어기·변속기 스택 장착 — 방진 고무",
+    title:
+      b.class === "fpv5" && single
+        ? "비행제어기·분배 보드(PDB) 스택 장착 — 방진 고무"
+        : b.class === "fpv5"
+          ? "비행제어기·변속기 스택 장착 — 방진 고무"
+          : "비행제어기 장착 — 방진 받침",
     group: "stack",
     kind: "bolt",
     bolt: hw.stack,
@@ -181,16 +194,46 @@ export function assemblySteps(b: SavedBuild): Step[] {
     kind: "orient",
     tip: "비행제어기 위 화살표가 기체 앞을 봐야 합니다. 배선 때문에 돌려 달았다면 설정에서 보드 방향을 꼭 맞춥니다.",
   });
-  if (b.class !== "agri")
+  const SOLDER_TIP =
+    "패드에 플럭스 → 인두로 패드와 선을 함께 2~3초 데운 뒤 납을 녹여 넣습니다. 덜 데우면 냉납(회색·울퉁불퉁), 오래 데우면 패드가 들뜹니다.";
+  if (b.class === "fpv5")
+    for (let i = 0; i < rotors; i++) {
+      steps.push({
+        id: `solder${i}`,
+        title: single ? `모터 ${i + 1} 선 3가닥 → 변속기 ${i + 1} 납땜` : `모터 ${i + 1} 선 3가닥 납땜(4-in-1 변속기)`,
+        group: "wiring",
+        kind: "solder",
+        solder: MOTOR_SOLDER,
+        motor: i,
+        tip: single
+          ? `개별 변속기는 암 위에 케이블 타이로 고정하고, 모터선 3가닥을 변속기 바깥 끝 패드에 납땜합니다. ${SOLDER_TIP}`
+          : `4-in-1 변속기 모서리의 모터 패드 3개에 납땜합니다(비행제어기는 납땜 뒤에 올립니다). ${SOLDER_TIP}`,
+      });
+      if (single)
+        steps.push({
+          id: `power${i}`,
+          title: `변속기 ${i + 1} 전원선(+·−) → 분배 보드 납땜`,
+          group: "wiring",
+          kind: "solder",
+          solder: POWER_SOLDER,
+          motor: i,
+          tip: "굵은 전원선은 열을 많이 빼앗아 온도를 더 올리고 오래 데웁니다. 빨강은 +, 검정은 − 패드 — 분배 보드(PDB)가 배터리 전원을 변속기 넷에 나눠 줍니다.",
+        });
+    }
+  else if (b.class === "mid")
     for (let i = 0; i < rotors; i++)
       steps.push({
         id: `solder${i}`,
-        title: b.class === "fpv5" ? `모터 ${i + 1} 선 3가닥 납땜` : `변속기 ${i + 1} 전원선 납땜(분배 보드)`,
+        title: framePdb
+          ? `변속기 ${i + 1} 전원선 → 프레임 아래판(PDB) 패드 납땜`
+          : `변속기 ${i + 1} 전원선 납땜(분배 보드)`,
         group: "wiring",
         kind: "solder",
-        solder: b.class === "fpv5" ? MOTOR_SOLDER : POWER_SOLDER,
+        solder: POWER_SOLDER,
         motor: i,
-        tip: "패드에 플럭스 → 인두로 패드와 선을 함께 2~3초 데운 뒤 납을 녹여 넣습니다. 덜 데우면 냉납(회색·울퉁불퉁), 오래 데우면 패드가 들뜹니다.",
+        tip: framePdb
+          ? `이 프레임은 아래판이 분배 보드(PDB)입니다. 아래판 패드에 + · − 를 납땜하고, 끝나면 납땜 자리를 모두 절연(액상 절연제·실리콘)한 뒤 단락을 검사합니다. ${SOLDER_TIP}`
+          : `모터와 변속기는 바나나 커넥터로 잇고, 변속기 전원선만 분배 보드에 납땜합니다. ${SOLDER_TIP}`,
       });
   steps.push({
     id: "battlead",
@@ -258,6 +301,11 @@ export function judgeBolt(
   return { faults, notes };
 }
 
+/** 이 온도·플럭스에서 납이 녹기까지 데울 시간(s): 온도가 낮으면 더 오래, 플럭스가 없으면 젖음이 나빠 더 */
+export function solderNeed(spec: SolderSpec, temp: number, flux: boolean) {
+  return spec.heat[0] * (spec.temp[0] / Math.max(200, temp)) ** 2 * (flux ? 1 : 1.6);
+}
+
 /** 납땜 판정: 온도·가열 시간·납 양 */
 export function judgeSolder(
   spec: SolderSpec,
@@ -265,9 +313,8 @@ export function judgeSolder(
   pick: { temp: number; heat: number; flux: boolean; solderAmount: number },
 ): { faults: Fault[]; quality: "good" | "cold" | "bridge" | "lifted" } {
   const [t0, t1] = spec.temp;
-  const [h0, h1] = spec.heat;
-  // 온도가 낮으면 더 오래 데워야 녹는다(플럭스가 없으면 젖음이 나빠 더)
-  const need = h0 * (t0 / Math.max(200, pick.temp)) ** 2 * (pick.flux ? 1 : 1.6);
+  const h1 = spec.heat[1];
+  const need = solderNeed(spec, pick.temp, pick.flux);
   if (pick.temp > t1 + 40 || pick.heat > h1 * 1.6) return { faults: [{ kind: "pad_lift", motor }], quality: "lifted" };
   if (pick.solderAmount > 1.35) return { faults: [{ kind: "bridge", motor }], quality: "bridge" };
   if (pick.heat < need || pick.solderAmount < 0.6 || pick.temp < t0 - 40)

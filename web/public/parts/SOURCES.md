@@ -867,3 +867,37 @@ Conventions in catalog.json:
 - from search summary: `mass_g`, `dimensions_mm`, `pump_lpm`, `mass_empty_g`, `power_v_range`, `power_w`
 - Estimated, derived or conflicting:
   - another listing: 745 g / 60 W / 0.5 MPa (older version?); a distributor table: 626 g
+
+## ESC layouts and power distribution (added 2026-12-10)
+
+Extra keys: `pdb_integrated` (frame: the bottom plate is a PCB with ESC power pads), `pdb_continuous_a` (that built-in PDB's rating), `pdb_outputs` (number of ESC power pad pairs on a PDB or power module) and `pdb_pad_a` (rating per pad pair).
+
+### esc-tmotor-f45a-single (esc): T-Motor F45A 3-6S BLHeli_32 (single)
+
+- Sources:
+  - https://www.getfpv.com/t-motor-f45a-3-6s-blheli-32-esc.html
+  - https://team-blacksheep.com/products/prod:f45a_blheli32_1
+- from search summary: `mass_g`, `dimensions_mm`, `continuous_a`, `burst_a`, `cell_range`, `firmware`
+- Estimated, derived or conflicting:
+  - mass_g 10 is a single retailer figure (GetFPV), not on T-Motor's own site
+
+### pdb-matek-fchub-6s (bec_pdb): Matek FCHUB-6S
+
+- Sources:
+  - https://www.getfpv.com/matek-fchub-6s-pdb.html
+  - https://hobbyking.com/jp_jp/matek-fchub-6s-w-current-sensor-184a-bec-5v-10v.html
+- from search summary: `mass_g`, `dimensions_mm`, `input_voltage_range`, `outputs`, `has_current_sensor`, `max_current_a`, `continuous_a`, `pdb_outputs`, `pdb_pad_a`, `mount_pattern_mm`
+
+### frame-dji-f450 (frame): `pdb_integrated`
+
+- Source: https://ardupilot.org/copter/docs/dji-f330-flamewheel.html and the DJI FlameWheel manual (ESCs are soldered to the power pads on the bottom board; insulate every joint and check for shorts).
+- from search summary: `pdb_integrated`
+
+### frame-holybro-s500-v2 (frame): `pdb_integrated`, `pdb_continuous_a`
+
+- Source: https://holybro.com/products/s500-v2-kit ("The bottom plate also has a power distribution board (PDB) build-in").
+- from search summary: `pdb_integrated`; `pdb_continuous_a` 60 is a reseller figure (60 A continuous, 100 A burst)
+
+### pdb-holybro-60a, pm-holybro-pm06-v2: `pdb_outputs`
+
+- from search summary: 4 ESC outputs each (PM06 V2: "integrated distribution for 4 ESCs"; X500 V2 kit PDB feeds the kit's 4 ESCs)

@@ -38,6 +38,8 @@ pub struct BuildSpec {
     pub battery: Option<String>,
     pub gps: Option<String>,
     pub bec_pdb: Option<String>,
+    /// 분배 보드(PDB): 개별 변속기에 배터리 전원을 나눠 준다
+    pub pdb: Option<String>,
     pub gimbal_camera: Option<String>,
     pub fpv_camera: Option<String>,
     pub vtx: Option<String>,
@@ -515,6 +517,57 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         }
     }
 
+    // ── 전원 분배: 개별 변속기는 분배 보드(PDB)나 PDB가 내장된 프레임 아래판에서 배터리 전원을 나눠 받는다 ──
+    // 분배 보드 칸 또는 분배를 겸하는 전원 모듈(PM06 등)
+    let pdb =
+        pick(&spec.pdb).or_else(|| pick(&spec.bec_pdb).filter(|p| num(p, "pdb_outputs").is_some()));
+    let pdb_outputs = pdb.and_then(|p| num(p, "pdb_outputs"));
+    let frame_pdb = frame
+        .get("pdb_integrated")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    if let (Some(e), false, false) = (esc, integrated, esc_4in1) {
+        let k = rotors as f64;
+        if frame_pdb {
+            // 프레임 아래판이 PDB — 따로 살 것 없음
+        } else if let Some(outs) = pdb_outputs {
+            if outs < k {
+                assemble_ok = false;
+                push(
+                    Level::Error,
+                    "pdb_outputs",
+                    format!("분배 보드(PDB)의 변속기 자리가 {outs}개인데 모터가 {rotors}개입니다 — 변속기를 다 이을 수 없습니다"),
+                );
+            }
+            if let (Some(pad), Some(a)) = (
+                pdb.and_then(|p| num(p, "pdb_pad_a")),
+                num(e, "continuous_a"),
+            ) {
+                if a > pad {
+                    push(
+                        Level::Warn,
+                        "pdb_pad_a",
+                        format!("PDB 패드 하나는 {pad}A까지인데 변속기는 {a}A용입니다 — 세게 날면 패드가 뜨거워집니다"),
+                    );
+                }
+            }
+        } else {
+            assemble_ok = false;
+            push(
+                Level::Error,
+                "pdb_missing",
+                format!("개별 변속기 {rotors}개에 배터리 전원을 나눠 줄 분배 보드(PDB)가 없습니다 — 분배 보드 칸에서 PDB를 고르거나 PDB가 내장된 프레임을 쓰세요"),
+            );
+        }
+    }
+    if esc_4in1 && pdb_outputs.is_some() {
+        push(
+            Level::Info,
+            "pdb_unneeded",
+            "4-in-1 변속기가 전원을 나눠 주므로 분배 보드(PDB)는 없어도 됩니다 — 무게만 늘어납니다(전류 센서·BEC가 필요하면 둡니다)".into(),
+        );
+    }
+
     // ── 전압: 배터리 셀 수가 모터·변속기·비행제어기 허용 범위 안인지 ──
     let bat_name = format!("{cells}S({volt:.1}V)");
     if let Some((lo, hi)) = cell_range(motor, "cell_range") {
@@ -584,6 +637,7 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
     for (label, id) in [
         ("GPS", &spec.gps),
         ("전원 모듈·BEC", &spec.bec_pdb),
+        ("분배 보드", &spec.pdb),
         ("짐벌 카메라", &spec.gimbal_camera),
         ("FPV 카메라", &spec.fpv_camera),
         ("영상 송신기", &spec.vtx),
@@ -834,6 +888,7 @@ mod tests {
                 "battery" => s.battery = v,
                 "gps" => s.gps = v,
                 "bec" => s.bec_pdb = v,
+                "pdb" => s.pdb = v,
                 _ => panic!("{k}"),
             }
         }
@@ -942,6 +997,7 @@ mod tests {
                 ("battery", "batt-tattu-5200-4s-35c"),
                 ("gps", "gps-holybro-m10-standard"),
                 ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-holybro-60a"),
             ]),
             &tpl("mid"),
         );
@@ -963,6 +1019,73 @@ mod tests {
             "{}",
             p.hover_time_min
         );
+    }
+
+    #[test]
+    fn single_escs_need_power_distribution() {
+        let c = cat();
+        let fpv = |extra: &[(&'static str, &'static str)]| {
+            let mut ids = vec![
+                ("frame", "frame-geprc-mark5"),
+                ("motor", "motor-tmotor-f60-pro-v-1950kv"),
+                ("propeller", "prop-tmotor-t5147"),
+                ("esc", "esc-tmotor-f45a-single"),
+                ("fc", "fc-holybro-kakute-h7-v2"),
+                ("battery", "batt-tattu-rline-v5-1200-6s"),
+            ];
+            ids.extend_from_slice(extra);
+            assess(&c, &spec(&ids), &tpl("fpv"))
+        };
+        let codes = |a: &Assessment| a.issues.iter().map(|i| i.code).collect::<Vec<_>>();
+        // 개별 변속기 4개 + PDB 없음: 조립할 수 없다
+        let a = fpv(&[]);
+        assert!(
+            !a.can_assemble && codes(&a).contains(&"pdb_missing"),
+            "{:?}",
+            a.issues
+        );
+        // FCHUB-6S(패드 30A): 조립되고, 45A 변속기는 패드 전류 경고
+        let a = fpv(&[("pdb", "pdb-matek-fchub-6s")]);
+        assert!(a.can_assemble && a.can_fly, "{:?}", a.issues);
+        assert!(codes(&a).contains(&"pdb_pad_a"), "{:?}", a.issues);
+        // 변속기 4개 무게(10g×4)가 들어간다
+        assert!(a
+            .perf
+            .mass_parts
+            .iter()
+            .any(|(l, m)| l == "변속기" && (*m - 40.0).abs() < 0.1));
+        // 4-in-1에 PDB를 달면 필요 없다는 안내
+        let mut ids = vec![
+            ("frame", "frame-geprc-mark5"),
+            ("motor", "motor-tmotor-f60-pro-v-1950kv"),
+            ("propeller", "prop-tmotor-t5147"),
+            ("esc", "esc-tmotor-f55a-pro-ii-4in1"),
+            ("fc", "fc-holybro-kakute-h7-v2"),
+            ("battery", "batt-tattu-rline-v5-1200-6s"),
+        ];
+        ids.push(("pdb", "pdb-matek-fchub-6s"));
+        let a = assess(&c, &spec(&ids), &tpl("fpv"));
+        assert!(codes(&a).contains(&"pdb_unneeded"), "{:?}", a.issues);
+        // F450: 아래판이 PDB라 분배 보드 없이 조립된다
+        let f450 = |frame: &'static str| {
+            assess(
+                &c,
+                &spec(&[
+                    ("frame", frame),
+                    ("motor", "motor-tmotor-air2216-ii-kv920"),
+                    ("propeller", "prop-tmotor-t1045"),
+                    ("esc", "esc-holybro-blheli-s-20a"),
+                    ("fc", "fc-holybro-pixhawk-6c"),
+                    ("battery", "batt-tattu-5200-4s-35c"),
+                    ("bec", "pm-holybro-pm02-v3"),
+                ]),
+                &tpl("mid"),
+            )
+        };
+        let a = f450("frame-dji-f450");
+        assert!(!codes(&a).contains(&"pdb_missing"), "{:?}", a.issues);
+        let a = f450("frame-holybro-x500-v2");
+        assert!(codes(&a).contains(&"pdb_missing"), "{:?}", a.issues);
     }
 
     #[test]
@@ -1002,6 +1125,7 @@ mod tests {
                 ("fc", "fc-holybro-pixhawk-6c"),
                 ("battery", "batt-tattu-10000-6s-25c"),
                 ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-holybro-60a"),
             ]),
             &tpl("mid"),
         );
@@ -1050,6 +1174,7 @@ mod tests {
                     ("battery", "batt-tattu-5200-4s-35c"),
                     ("gps", "gps-holybro-m10-standard"),
                     ("bec", "pm-holybro-pm02-v3"),
+                    ("pdb", "pdb-holybro-60a"),
                 ]),
                 tpl("mid"),
             ),
@@ -1104,6 +1229,7 @@ mod tests {
                 ("fc", "fc-holybro-pixhawk-6c"),
                 ("battery", "batt-tattu-5200-4s-35c"),
                 ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-holybro-60a"),
             ]),
             &tpl("mid"),
         );
@@ -1150,6 +1276,7 @@ mod tests {
                 ("fc", "fc-holybro-pixhawk-6c"),
                 ("battery", "batt-tattu-5200-4s-35c"),
                 ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-holybro-60a"),
             ]),
             &tpl("mid"),
         )

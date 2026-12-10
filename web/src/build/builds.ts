@@ -27,6 +27,8 @@ export interface BuildSpec {
   battery?: string;
   gps?: string;
   bec_pdb?: string;
+  /** 분배 보드(PDB): 개별 변속기에 전원을 나눠 준다 */
+  pdb?: string;
   gimbal_camera?: string;
   fpv_camera?: string;
   vtx?: string;
@@ -90,6 +92,7 @@ export const SLOTS: { key: keyof BuildSpec; category: string; label: string; req
   { key: "flight_controller", category: "flight_controller", label: "비행제어기(FC)", required: true },
   { key: "battery", category: "battery", label: "배터리", required: true },
   { key: "bec_pdb", category: "bec_pdb", label: "전원 모듈·BEC" },
+  { key: "pdb", category: "pdb", label: "분배 보드(PDB)" },
   { key: "gps", category: "gps", label: "GPS" },
   { key: "receiver", category: "receiver", label: "수신기" },
   { key: "gimbal_camera", category: "gimbal_camera", label: "짐벌 카메라" },
@@ -189,6 +192,12 @@ export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
       : undefined;
   };
   const fcName = `${fc?.model ?? ""}`.toLowerCase();
+  const esc = get(spec.esc);
+  const escType: BuildVisual["escType"] = motor?.integrated_esc
+    ? "integrated"
+    : esc?.type === "single"
+      ? "single"
+      : "4in1";
   return {
     class: frame.class,
     frameName: frame.model,
@@ -201,6 +210,15 @@ export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
     battMm: dims(batt),
     battCells: num(batt, "cells_s") ?? 4,
     battMah: num(batt, "capacity_mah") ?? 0,
+    escType,
+    pdb:
+      escType !== "single"
+        ? null
+        : frame.pdb_integrated
+          ? "frame"
+          : spec.pdb || typeof get(spec.bec_pdb)?.pdb_outputs === "number"
+            ? "board"
+            : null,
     fcBoard:
       fcName.includes("pixhawk") || fcName.includes("cube") ? "pixhawk" : frame.class === "agri" ? "box" : "stack",
     gps: !!spec.gps,
@@ -285,6 +303,7 @@ export const EXAMPLE: Record<PartClass, BuildSpec> = {
     battery: "batt-tattu-5200-4s-35c",
     gps: "gps-holybro-m10-standard",
     bec_pdb: "pm-holybro-pm02-v3",
+    pdb: "pdb-holybro-60a",
     receiver: "rx-radiomaster-er6",
     gimbal_camera: "gimbal-siyi-a8-mini",
   },

@@ -39,6 +39,10 @@ export interface BuildVisual {
   battCells: number;
   battMah: number;
   fcBoard: "stack" | "pixhawk" | "box";
+  /** 변속기: 4-in-1 한 장 / 모터마다 하나 / 모터에 내장 */
+  escType?: "4in1" | "single" | "integrated";
+  /** 개별 변속기 전원 분배: 분배 보드 / 프레임 아래판 내장 PDB */
+  pdb?: "board" | "frame" | null;
   gps: boolean;
   gimbal: boolean;
   fpvCam: boolean;
@@ -190,7 +194,7 @@ export function partGroupOf(name: string): PartGroup | null {
   if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid|builtTank)/.test(name))
     return "frame";
   if (/^motor(Base|Winding|Bell|Cap|Shaft)/.test(name)) return "motors";
-  if (/^(builtEsc|builtFc|builtCap)/.test(name)) return "stack";
+  if (/^(builtEsc|builtFc|builtCap|builtPdb)/.test(name)) return "stack";
   if (/^(motorWire|builtLead|builtXt)/.test(name)) return "wiring";
   if (/^(builtGps|builtMast|builtVtx|builtFpv|builtGimbal|builtLed)/.test(name)) return "electronics";
   if (/^(builtBattery|builtStrap)/.test(name)) return "battery";
@@ -216,6 +220,47 @@ export interface BoltLive {
   band: [number, number];
   /** 고른 나사 길이(mm, 모터) */
   lengthMm?: number;
+}
+
+/** 납땜 결과(작업대 판정과 같은 말) */
+export type SolderQuality = "good" | "cold" | "bridge" | "lifted";
+
+/** 조립 작업대에서 지금 하는 납땜(꾹 누르는 동안 바뀐다) */
+export interface SolderLive {
+  step: string;
+  joint: number;
+  temp: number;
+  /** 데운 시간(s)·꾹 누르는 중인지 */
+  heat: number;
+  heating: boolean;
+  /** 넣은 납 양(1 = 알맞음)·넣는 중인지 */
+  feed: number;
+  feeding: boolean;
+  flux: boolean;
+  /** 인두를 손에 들었나(공구함) */
+  iron: boolean;
+  /** 이 온도·플럭스에서 납이 녹기까지 데울 시간(s) */
+  need: number;
+  /** 알맞은 온도·가열 시간 */
+  temps: [number, number];
+  heats: [number, number];
+}
+
+interface SolderPad {
+  pad: Mesh;
+  padMat: StandardMaterial;
+  blob: Mesh;
+  blobMat: StandardMaterial;
+  rest: Vector3;
+}
+
+interface SolderSite {
+  pads: Vector3[];
+  /** 패드가 늘어선 방향 */
+  along: Vector3;
+  /** 패드 크기 배율·패드 이름(묶음) */
+  size: number;
+  prefix: string;
 }
 
 interface Screw {
@@ -249,6 +294,14 @@ export class BuiltDroneModel {
   private hexKey: TransformNode | null = null;
   private driver: TransformNode | null = null;
   private mark: Mesh | null = null;
+  private solderSites = new Map<string, SolderSite>();
+  private solderPads = new Map<string, SolderPad[]>();
+  private iron: TransformNode | null = null;
+  private solderWire: TransformNode | null = null;
+  private flux: Mesh | null = null;
+  private smoke: Mesh[] = [];
+  /** 납땜·배선 중에는 윗판·비행제어기를 떼어 둔다(아래 패드가 보이게) */
+  private fcLifted = false;
 
   constructor(scene: Scene, a: AirframeInfo, layout: number[], v: BuildVisual) {
     this.scene = scene;
@@ -277,6 +330,9 @@ export class BuiltDroneModel {
     };
     const fpv = v.class === "fpv5";
     const agri = v.class === "agri";
+    // 예전에 저장한 기체(escType 없음): 중형은 개별 변속기 + 분배 보드였다
+    const single = v.escType ? v.escType === "single" : v.class === "mid";
+    if (v.class === "mid" && v.pdb === undefined) v = { ...v, pdb: "board" };
     const R = (v.wheelbaseMm / 2000) * 1; // 모터 중심 반지름(m)
     const propR = a.rotors.prop_diameter_m / 2;
     const rotorH = a.rotor_height_m;
@@ -324,10 +380,21 @@ export class BuiltDroneModel {
       }
 
     // ── 비행제어기·변속기 스택 ──
+    // 납땜 패드가 놓일 판(윗면 높이·모서리 반폭): 4-in-1 변속기 또는 분배 보드
+    let padBoard: { y: number; hx: number; hz: number } | null = null;
     if (v.fcBoard === "stack") {
-      const esc = CreateBox("builtEsc", { width: 0.036, height: 0.004, depth: 0.036 }, scene);
-      esc.position.y = 0.009;
-      this.add(esc, texMat("builtEscMat", pcbTex(scene, "builtEscTex", "#16351f", "ESC 4in1"), false, 0.4));
+      if (single) {
+        // 분배 보드(FCHUB-6S급 36×46mm): 모서리마다 변속기 전원 패드 한 쌍
+        const pdb = CreateBox("builtPdb", { width: 0.036, height: 0.004, depth: 0.046 }, scene);
+        pdb.position.y = 0.009;
+        this.add(pdb, texMat("builtPdbMat", pcbTex(scene, "builtPdbTex", "#141414", "PDB"), false, 0.4));
+        padBoard = { y: 0.011, hx: 0.013, hz: 0.019 };
+      } else {
+        const esc = CreateBox("builtEsc", { width: 0.036, height: 0.004, depth: 0.036 }, scene);
+        esc.position.y = 0.009;
+        this.add(esc, texMat("builtEscMat", pcbTex(scene, "builtEscTex", "#16351f", "ESC 4in1"), false, 0.4));
+        padBoard = { y: 0.011, hx: 0.0125, hz: 0.0125 };
+      }
       const fc = CreateBox("builtFc", { width: 0.036, height: 0.0035, depth: 0.036 }, scene);
       fc.position.y = 0.019;
       this.add(fc, texMat("builtFcMat", pcbTex(scene, "builtFcTex", "#151515", "FC H7"), false, 0.4));
@@ -337,6 +404,13 @@ export class BuiltDroneModel {
       cap.position.set(0, 0.004, -0.03);
       this.add(cap, mat("builtCapMat", rgb("#2a2a33"), 0.6));
     } else {
+      if (single && v.pdb === "board") {
+        // 분배 보드(아래판 위, 두 판 사이)
+        const pdb = CreateBox("builtPdb", { width: 0.045, height: 0.003, depth: 0.045 }, scene);
+        pdb.position.y = plateT / 2 + 0.003;
+        this.add(pdb, texMat("builtPdbMat", pcbTex(scene, "builtPdbTex", "#1d2a4a", "PDB 60A"), false, 0.4));
+        padBoard = { y: plateT / 2 + 0.0045, hx: 0.017, hz: 0.017 };
+      }
       // 픽스호크류: 알루미늄 케이스 + 진동 흡수 받침
       const box = CreateBox("builtFc", { width: 0.05, height: 0.018, depth: 0.08 }, scene);
       box.position.y = standH + 0.012;
@@ -590,17 +664,94 @@ export class BuiltDroneModel {
       );
       shaft.position.set(mx, baseY + bellH * 1.2, mz);
       this.add(shaft, steel);
-      // 모터선 3가닥(암을 따라 몸체로)
-      const wire = CreateTube(
-        `motorWire${i}`,
-        {
-          path: [new Vector3(mx * 0.97, baseY + 0.002, mz * 0.97), new Vector3(mx * 0.2, standH * 0.3, mz * 0.2)],
-          radius: fpv ? 0.0012 : 0.002,
-          tessellation: 6,
-        },
-        scene,
-      );
-      this.add(wire, wireMat);
+      // ── 변속기·납땜 자리·전선 ──
+      // 바깥쪽 방향과 그에 수직인 방향(패드가 늘어선 방향)
+      const out = new Vector3(mx, 0, mz).normalize();
+      const along = new Vector3(-out.z, 0, out.x);
+      const row = (c: Vector3, k: number, gap: number) =>
+        Array.from({ length: k }, (_, j) => c.add(along.scale((j - (k - 1) / 2) * gap)));
+      const corner = (b: { y: number; hx: number; hz: number }) =>
+        new Vector3(Math.sign(mx || 1) * b.hx, b.y, Math.sign(mz || 1) * b.hz);
+      const wireTo = (name: string, a: Vector3, b: Vector3, rad: number, m: StandardMaterial) => {
+        const mid = Vector3.Lerp(a, b, 0.5).add(new Vector3(0, 0.003, 0));
+        const w = CreateTube(name, { path: [a, mid, b], radius: rad, tessellation: 6 }, scene);
+        this.add(w, m);
+      };
+      const motorEnd = new Vector3(mx * 0.97 - out.x * bellD * 0.4, baseY + 0.002, mz * 0.97 - out.z * bellD * 0.4);
+      if (fpv && !single && padBoard) {
+        // 4-in-1: 모터선 3가닥을 변속기 모서리 패드에
+        const pads = row(corner(padBoard), 3, 0.0034);
+        this.solderSites.set(`solder${i}`, { pads, along, size: 1, prefix: "builtEscPad" });
+        pads.forEach((pp, k) =>
+          wireTo(`motorWire-solder${i}-${k}`, motorEnd, pp.add(new Vector3(0, 0.0006, 0)), 0.0007, wireMat),
+        );
+      } else if (single && !agri) {
+        // 개별 변속기: 암 위(FPV) 또는 관 아래(중형)에 케이블 타이로
+        const tubeD = (v.armMm ?? 16) / 1000;
+        const d = r * 0.55;
+        const escL = fpv ? 0.033 : 0.05;
+        const escH = fpv ? 0.006 : 0.008;
+        const ey = fpv ? escH / 2 + 0.0005 : standH / 2 - tubeD / 2 - escH / 2 - 0.001;
+        const ec = loc(0, ey, d);
+        const esc = CreateBox(`builtEscArm${i}`, { width: fpv ? 0.016 : 0.022, height: escH, depth: escL }, scene);
+        esc.position.copyFrom(ec);
+        esc.rotation.y = az;
+        this.add(esc, mat(`builtEscArmMat${i}`, rgb(fpv ? "#20262e" : "#1d3c8c"), 0.5));
+        const tie = CreateBox(`builtEscTie${i}`, { width: 0.002, height: escH + 0.004, depth: 0.0025 }, scene);
+        tie.position.copyFrom(ec);
+        tie.rotation.y = az;
+        this.add(tie, mat(`builtEscTieMat${i}`, rgb("#111"), 0.1));
+        if (fpv) {
+          // 모터선은 변속기 바깥 끝 패드 3개에 납땜
+          const pads = row(loc(0, escH + 0.0005, d + escL / 2 - 0.003), 3, 0.0045);
+          this.solderSites.set(`solder${i}`, { pads, along, size: 1, prefix: "builtEscPad" });
+          pads.forEach((pp, k) =>
+            wireTo(`motorWire-solder${i}-${k}`, motorEnd, pp.add(new Vector3(0, 0.0006, 0)), 0.0007, wireMat),
+          );
+        } else {
+          // 중형: 모터와 변속기는 바나나 커넥터(납땜 없음)
+          wireTo(`motorWire${i}`, motorEnd, loc(0, ey, d + escL / 2), 0.002, wireMat);
+        }
+        // 변속기 전원선(빨강·검정)을 분배 보드 / 프레임 아래판 패드에
+        const key = fpv ? `power${i}` : `solder${i}`;
+        // 중형은 관 암이 패드 위를 지나가므로 암 옆(두 암 사이 쪽)으로 비켜 둔다
+        const pads =
+          padBoard && v.pdb !== "frame"
+            ? row(corner(padBoard).add(fpv ? Vector3.Zero() : along.scale(0.012)), 2, fpv ? 0.0042 : 0.006)
+            : v.pdb === "frame"
+              ? row(
+                  out
+                    .scale(plateW * 0.3)
+                    .add(along.scale(plateW * 0.17))
+                    .add(new Vector3(0, plateT / 2, 0)),
+                  2,
+                  0.007,
+                )
+              : null;
+        if (pads) {
+          this.solderSites.set(key, {
+            pads,
+            along,
+            size: fpv ? 1.2 : 1.7,
+            prefix: v.pdb === "frame" ? "builtPlatePad" : "builtPdbPad",
+          });
+          const start = loc(0, ey, d - escL / 2);
+          const red = mat("builtEscLeadRed", rgb("#c8201e"), 0.4);
+          const blk = mat("builtEscLeadBlk", rgb("#151515"), 0.4);
+          pads.forEach((pp, k) =>
+            wireTo(
+              `motorWire-${key}-${k}`,
+              start.add(along.scale((k - 0.5) * 0.004)),
+              pp.add(new Vector3(0, 0.0008, 0)),
+              fpv ? 0.0011 : 0.0018,
+              k === 0 ? red : blk,
+            ),
+          );
+        }
+      } else {
+        // 모터선 3가닥(암을 따라 몸체로)
+        wireTo(`motorWire${i}`, motorEnd, new Vector3(mx * 0.2, standH * 0.3, mz * 0.2), fpv ? 0.0012 : 0.002, wireMat);
+      }
       // LED(앞 초록·뒤 빨강)
       const front = mz > 0;
       const led = CreateSphere(`builtLed${i}`, { diameter: fpv ? 0.006 : 0.012, segments: 6 }, scene);
@@ -635,6 +786,227 @@ export class BuiltDroneModel {
       this.rotors.push({ spin, blades, blur, dir: cw ? 1 : -1, angle: (i * Math.PI) / 3 });
     }
     this.buildScrews(agri, mat);
+    this.buildSolder(mat);
+  }
+
+  /** 납땜 패드(금도금)·납(방울)·인두·실납·플럭스·연기 */
+  private buildSolder(mat: (name: string, c: Color3, spec?: number, emissive?: boolean) => StandardMaterial) {
+    const scene = this.scene;
+    for (const [key, site] of this.solderSites) {
+      const list: SolderPad[] = [];
+      const ang = Math.atan2(site.along.x, site.along.z) - Math.PI / 2;
+      site.pads.forEach((pp, j) => {
+        const k = site.size;
+        const pad = CreateBox(
+          `${site.prefix}-${key}-${j}`,
+          { width: 0.0026 * k, height: 0.0003, depth: 0.0036 * k },
+          scene,
+        );
+        pad.position.copyFrom(pp);
+        pad.rotation.y = ang;
+        const padMat = mat(`builtPadMat-${key}-${j}`, rgb("#d4a83c"), 0.9);
+        this.add(pad, padMat);
+        const blob = CreateSphere(`solderBlob-${key}-${j}`, { diameter: 0.0028 * k, segments: 10 }, scene);
+        blob.position.copyFrom(pp).addInPlace(new Vector3(0, 0.0007 * k, 0));
+        blob.rotation.y = ang;
+        blob.scaling.set(1.05, 0.55, 1.25);
+        const blobMat = mat(`solderBlobMat-${key}-${j}`, rgb("#d9dde2"), 1);
+        blobMat.specularPower = 64;
+        blob.parent = this.root;
+        blob.material = blobMat;
+        list.push({ pad, padMat, blob, blobMat, rest: pp.clone() });
+      });
+      this.solderPads.set(key, list);
+    }
+    // 인두: 원뿔 팁 → 쇠 대 → 손잡이(고무 손잡이). 팁 끝이 원점
+    const iron = new TransformNode("builtIron", scene);
+    iron.parent = this.root;
+    const tipMat = mat("builtIronTip", rgb("#c9ccd0"), 0.9);
+    const tip = CreateCylinder("builtIronTipM", { diameterTop: 0.0026, diameterBottom: 0.0004, height: 0.007 }, scene);
+    tip.position.y = 0.0035;
+    tip.parent = iron;
+    tip.material = tipMat;
+    const shaft = CreateCylinder("builtIronShaft", { diameter: 0.0045, height: 0.03, tessellation: 14 }, scene);
+    shaft.position.y = 0.007 + 0.015;
+    shaft.parent = iron;
+    shaft.material = mat("builtIronShaftMat", rgb("#8f9399"), 0.8);
+    const grip = CreateCylinder("builtIronGrip", { diameter: 0.012, height: 0.07, tessellation: 18 }, scene);
+    grip.position.y = 0.037 + 0.035;
+    grip.parent = iron;
+    grip.material = mat("builtIronGripMat", rgb("#2b6cb0"), 0.2);
+    iron.setEnabled(false);
+    this.iron = iron;
+    // 실납(가는 은색 선): 끝이 원점
+    const sw = new TransformNode("builtSolderWire", scene);
+    sw.parent = this.root;
+    const swm = CreateCylinder("builtSolderWireM", { diameter: 0.0008, height: 0.06, tessellation: 8 }, scene);
+    swm.position.y = 0.03;
+    swm.parent = sw;
+    swm.material = mat("builtSolderWireMat", rgb("#cfd2d6"), 0.8);
+    sw.setEnabled(false);
+    this.solderWire = sw;
+    // 플럭스(호박색 반투명 웅덩이)
+    const fm = mat("builtFluxMat", rgb("#c98a1c"), 0.6);
+    fm.alpha = 0.55;
+    const flux = CreateCylinder("builtFlux", { diameter: 0.0045, height: 0.0002, tessellation: 18 }, scene);
+    flux.parent = this.root;
+    flux.material = fm;
+    flux.setEnabled(false);
+    this.flux = flux;
+    // 연기(플럭스가 타며 오르는 흰 김)
+    const sm = mat("builtSmokeMat", rgb("#e8e8e8"), 0, true);
+    sm.alpha = 0.35;
+    for (let k = 0; k < 5; k++) {
+      const p = CreateSphere(`builtSmoke${k}`, { diameter: 0.003, segments: 6 }, scene);
+      p.parent = this.root;
+      p.material = sm;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.smoke.push(p);
+    }
+  }
+
+  /** 이 단계에 납땜 자리가 있나 */
+  hasSolder(step: string) {
+    return this.solderPads.has(step);
+  }
+
+  /** j번째 패드 자리(세계 좌표) */
+  solderFocus(step: string, j: number): Vector3 | null {
+    const list = this.solderPads.get(step);
+    if (!list?.length) return null;
+    const p = list[Math.min(j, list.length - 1)].pad;
+    p.computeWorldMatrix(true);
+    return p.getAbsolutePosition().clone();
+  }
+
+  /**
+   * 조립 작업대 납땜: 끝낸 패드는 결과대로(매끈한 원뿔·회색 냉납·이웃에 붙은 브릿지·들뜬 패드),
+   * 지금 패드는 인두가 닿아 데워지고(패드가 달아오름) 납이 녹을 만큼 데워졌을 때만 납이 녹아 퍼진다.
+   */
+  setSolder(live: SolderLive | null, done: Set<string>, results: Map<string, SolderQuality[]>, t: number) {
+    let activePad: SolderPad | null = null;
+    let site: SolderSite | null = null;
+    for (const [key, list] of this.solderPads) {
+      const cur = live?.step === key;
+      const finished = done.has(key);
+      const res = results.get(key) ?? [];
+      const st = this.solderSites.get(key)!;
+      list.forEach((sp, j) => {
+        const q: SolderQuality | undefined = res[j] ?? (finished ? "good" : undefined);
+        // 패드 기본 모양
+        sp.pad.position.copyFrom(sp.rest);
+        sp.pad.rotation.z = 0;
+        sp.padMat.diffuseColor = rgb("#d4a83c");
+        sp.padMat.emissiveColor = Color3.Black();
+        sp.blob.position.copyFrom(sp.rest).addInPlace(new Vector3(0, 0.0007 * st.size, 0));
+        if (q) {
+          this.blobLook(sp, q, st);
+          sp.blob.setEnabled(true);
+          return;
+        }
+        if (cur && live && j === live.joint) {
+          activePad = sp;
+          site = st;
+          const [h0, h1] = live.heats;
+          // 패드가 달아오름(데운 시간에 따라), 너무 오래·뜨거우면 갈색으로 타 들뜬다
+          const hot = Math.min(1, live.heat / Math.max(0.1, h1));
+          sp.padMat.emissiveColor = new Color3(0.55 * hot, 0.18 * hot, 0.02 * hot);
+          const over = live.heat > h1 * 1.6 || live.temp > live.temps[1] + 40;
+          if (over) {
+            sp.padMat.diffuseColor = rgb("#5a3a1e");
+            sp.pad.position.y += 0.0006;
+            sp.pad.rotation.z = 0.3;
+          }
+          const melted = live.heat >= live.need && live.temp >= live.temps[0] - 40;
+          if (live.feed > 0.02) {
+            sp.blob.setEnabled(true);
+            if (melted) {
+              // 녹은 납: 양만큼 커지고, 넘치면 이웃 패드로 퍼진다
+              const a = Math.min(live.feed, 1.8);
+              const k = 0.4 + 0.6 * Math.min(1, a);
+              sp.blob.scaling.set(1.05 * k * (a > 1.35 ? 1 + (a - 1.35) * 3 : 1), 0.55 * k, 1.25 * k);
+              sp.blobMat.diffuseColor = rgb("#d9dde2");
+              sp.blobMat.specularColor = new Color3(1, 1, 1);
+              sp.blobMat.emissiveColor = new Color3(0.12, 0.12, 0.12);
+            } else {
+              // 덜 데워져 녹지 않음: 작은 회색 덩어리
+              sp.blob.scaling.set(0.5, 0.5, 0.5);
+              sp.blobMat.diffuseColor = rgb("#8c8f93");
+              sp.blobMat.specularColor = new Color3(0.1, 0.1, 0.1);
+              sp.blobMat.emissiveColor = Color3.Black();
+            }
+          } else sp.blob.setEnabled(false);
+          void h0;
+          return;
+        }
+        // 아직 안 한 패드: 납 없음(비행 화면처럼 setSolder를 부르지 않으면 다 납땜된 모양)
+        sp.blob.setEnabled(false);
+      });
+    }
+    const ap = activePad as SolderPad | null;
+    const ss = site as SolderSite | null;
+    if (this.iron && this.solderWire && this.flux) {
+      this.iron.setEnabled(!!ap && !!live?.iron);
+      this.solderWire.setEnabled(!!ap && !!live && live.feeding);
+      this.flux.setEnabled(!!ap && !!live && live.flux);
+      if (ap && ss && live) {
+        const p = ap.rest;
+        const out = new Vector3(p.x, 0, p.z);
+        if (out.lengthSquared() < 1e-8) out.set(0, 0, 1);
+        out.normalize();
+        // 인두: 바깥쪽 위에서 45°로 패드에 댄다(데우는 중이 아니면 살짝 들려 있음)
+        // 한 번 댄 인두는 '인두 떼기' 전까지 패드에 머문다
+        const lift = live.heating || live.heat > 0 ? 0 : 0.005;
+        this.iron.position.set(p.x - ss.along.x * 0.0012, p.y + 0.0006 * ss.size + lift, p.z - ss.along.z * 0.0012);
+        // 시점(바깥쪽)에서 옆모습이 보이게 패드 줄 방향으로 눕힌다
+        this.iron.rotation.set(0.8, Math.atan2(ss.along.x, ss.along.z), 0);
+        // 실납: 반대쪽에서 이음 자리로
+        this.solderWire.position.set(p.x + ss.along.x * 0.0012, p.y + 0.001 * ss.size, p.z + ss.along.z * 0.0012);
+        this.solderWire.rotation.set(0.9, Math.atan2(-ss.along.x, -ss.along.z) + 0.3, 0);
+        this.flux.position.set(p.x, p.y + 0.0003, p.z);
+        this.flux.scaling.setAll(ss.size);
+        // 연기: 데우는 동안 피어오른다(플럭스가 있으면 더)
+        const smoking = live.heating && live.heat > 0.3;
+        this.smoke.forEach((m, k) => {
+          const ph = (t * 0.7 + k / this.smoke.length) % 1;
+          m.setEnabled(smoking && (live.flux || k < 2));
+          m.position.set(p.x + Math.sin(k * 2.1 + t) * 0.002, p.y + 0.002 + ph * 0.02, p.z + Math.cos(k * 1.7) * 0.002);
+          m.scaling.setAll(0.6 + ph * 2);
+          m.visibility = (1 - ph) * 0.8;
+        });
+      } else this.smoke.forEach((m) => m.setEnabled(false));
+    }
+  }
+
+  private blobLook(sp: SolderPad, q: SolderQuality, st: SolderSite) {
+    const m = sp.blobMat;
+    m.emissiveColor = Color3.Black();
+    if (q === "good") {
+      // 매끈하고 반짝이는 원뿔
+      sp.blob.scaling.set(1.05, 0.55, 1.25);
+      m.diffuseColor = rgb("#d9dde2");
+      m.specularColor = new Color3(1, 1, 1);
+    } else if (q === "cold") {
+      // 회색·울퉁불퉁(덜 녹아 공처럼 뭉침)
+      sp.blob.scaling.set(0.75, 0.85, 0.8);
+      m.diffuseColor = rgb("#85888c");
+      m.specularColor = new Color3(0.05, 0.05, 0.05);
+    } else if (q === "bridge") {
+      // 넘친 납이 이웃 패드까지
+      sp.blob.scaling.set(2.6, 0.6, 1.1);
+      sp.blob.position.addInPlace(st.along.scale(0.0017 * st.size));
+      m.diffuseColor = rgb("#d9dde2");
+      m.specularColor = new Color3(1, 1, 1);
+    } else {
+      // 패드가 타서 들뜸
+      sp.pad.position.y += 0.0006;
+      sp.pad.rotation.z = 0.3;
+      sp.padMat.diffuseColor = rgb("#5a3a1e");
+      sp.blob.scaling.set(0.8, 0.6, 0.9);
+      m.diffuseColor = rgb("#6b6258");
+      m.specularColor = new Color3(0.1, 0.1, 0.1);
+    }
   }
 
   /** 나사 구멍·나사(머리 육각 홈·나사산)·나일론 너트, 조립 작업대용 육각렌치·너트 드라이버 */
@@ -784,8 +1156,10 @@ export class BuiltDroneModel {
             activeProg = prog;
           }
         }
-        s.spin.setEnabled(show);
-        if (s.stud) s.stud.setEnabled(finished || isCur);
+        // 비행제어기를 들어 둔 동안 스택 너트도 함께 치운다
+        const away = s.nut && this.fcLifted;
+        s.spin.setEnabled(show && !away);
+        if (s.stud) s.stud.setEnabled((finished || isCur) && !away);
         s.spin.position.y = -(1 - prog) * s.travel;
         s.spin.rotation.y = prog * 10 * Math.PI + extra;
         const L = this.lens.get(key);
@@ -853,6 +1227,8 @@ export class BuiltDroneModel {
   /** 조립 작업대: 부품 묶음을 보이거나 숨기고(조립한 만큼만), 지금 작업하는 묶음을 깜빡이게 */
   setAssembly(visible: Set<PartGroup>, highlight: PartGroup | null, t: number, done?: Set<string>, current?: string) {
     const pulse = 0.35 + 0.35 * Math.sin(t * 6);
+    // 납땜·배선하는 동안은 윗판·비행제어기를 잠시 떼어 둔다(실제로도 배선을 마치고 덮는다)
+    this.fcLifted = !!current && /^(solder|power)\d|^battlead$/.test(current);
     for (const m of this.meshes) {
       const g = partGroupOf(m.name);
       if (!g) continue;
@@ -860,12 +1236,17 @@ export class BuiltDroneModel {
       // 모터는 하나씩 단다(단 것·지금 다는 것만 보인다)
       const mi = /^motor(?:Base|Winding|Bell|Cap|Shaft)(\d+)$/.exec(m.name);
       if (mi && done) on = done.has(`motor${mi[1]}`) || current === `motor${mi[1]}`;
+      // 납땜 단계의 전선: 그 단계를 하는 중이거나 끝냈을 때만
+      const wi = /^motorWire-(\w+?)-\d+$/.exec(m.name);
+      if (wi && done) on = done.has(wi[1]) || current === wi[1];
+      // FPV 4-in-1 납땜 중에는 비행제어기를 들어 둔다(아래 패드가 보이게)
+      if (this.fcLifted && /^(builtFc|builtPlateTop)/.test(m.name)) on = false;
       m.setEnabled(on);
       if (m.name.startsWith("blur")) m.setEnabled(false);
       const mat = m.material as StandardMaterial | null;
       if (!mat || !(mat instanceof StandardMaterial)) continue;
-      // 모터 재질은 함께 쓰므로 하나만 깜빡일 수 없다 — 모터는 나사 자리 고리·시점으로 보여 준다
-      if (g === highlight && !(g === "motors" && done)) {
+      // 모터·전선 재질은 함께 쓰므로 하나만 깜빡일 수 없다 — 나사 자리 고리·인두·시점으로 보여 준다
+      if (g === highlight && !((g === "motors" || g === "wiring") && done)) {
         if (!(mat.metadata as { base?: Color3 } | null)?.base) mat.metadata = { base: mat.emissiveColor.clone() };
         mat.emissiveColor = new Color3(pulse, pulse * 0.8, 0.1);
       } else if ((mat.metadata as { base?: Color3 } | null)?.base) {
