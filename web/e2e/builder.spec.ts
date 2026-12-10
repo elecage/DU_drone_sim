@@ -64,3 +64,47 @@ test("조립 작업대: 저장한 기체를 순서대로 조립한다(공구·�
   await expect(wb).toBeHidden();
   await expect(dlg).toBeVisible();
 });
+
+test("정비: 날며 닳은 기체를 점검해 이 빠진 프롭을 찾아 교체하고, 정비 기록부에 남긴다", async ({ page, errors }) => {
+  void errors;
+  test.setTimeout(120_000);
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  let dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("정비 실습기");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "닫기" }).click();
+  // 조립을 마치고 40분 날아 2번 프롭이 깨진 기체로 만든다
+  await page.evaluate(() => {
+    const k = "du-drone-sim.builds";
+    const all = JSON.parse(localStorage.getItem(k)!);
+    all[0].assembly = { faults: [], minutes: 10, at: "" };
+    all[0].wear = {
+      flightMin: 40,
+      flights: 6,
+      props: [0, 0.8, 0, 0],
+      bearings: [0.1, 0.1, 0.1, 0.1],
+      battCycles: 6,
+      battIr: 1.02,
+      cellDiff: 12,
+      sinceBoltCheck: 40,
+      connector: 0.05,
+    };
+    localStorage.setItem(k, JSON.stringify(all));
+  });
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-saved")).toContainText("누적 비행 40분");
+  await dlg.getByRole("button", { name: "🧰 정비" }).click();
+  const mp = page.getByRole("dialog", { name: "정비" });
+  const prop2 = mp.locator("li", { hasText: "프롭 2 육안" });
+  await prop2.getByRole("button", { name: "🔍 점검·측정" }).click();
+  await expect(prop2).toContainText("이가 빠지고");
+  await prop2.getByRole("button", { name: /새 프롭으로 교체/ }).click();
+  await expect(prop2).toContainText("교체 완료");
+  await expect(mp.locator(".builder-head")).toContainText("남은 문제 0");
+  await mp.getByRole("button", { name: "정비 마치고 기록부에 남기기" }).click();
+  await expect(mp).toBeHidden();
+  await expect(dlg.locator(".builder-saved")).toContainText("마지막 정비");
+});

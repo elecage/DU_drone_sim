@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Preview } from "./BuildPreview";
 import { Workbench } from "./Workbench";
 import { SetupPanel } from "./SetupPanel";
+import { MaintPanel } from "./MaintPanel";
 import { wiredDirections } from "../build/assembly";
 import {
   CLASS_NAME,
@@ -54,6 +55,7 @@ export function DroneBuilder({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [bench, setBench] = useState<SavedBuild | null>(null);
   const [setup, setSetup] = useState<SavedBuild | null>(null);
+  const [maint, setMaint] = useState<SavedBuild | null>(null);
   useEffect(() => {
     void loadParts().then(setParts);
   }, []);
@@ -282,6 +284,14 @@ export function DroneBuilder({
                   <strong>{b.name}</strong> <span className="muted">({CLASS_NAME[b.class]})</span>
                   {active[b.class] === b.id && <span className="ok"> · 사용 중</span>}
                   <div className="muted">{b.canFly ? b.summary : "날 수 없는 조합"}</div>
+                  {b.wear && (
+                    <div className="muted">
+                      ✈ 누적 비행 {b.wear.flightMin.toFixed(0)}분 · {b.wear.flights}회
+                      {b.maintLog?.length
+                        ? ` · 마지막 정비 ${new Date(b.maintLog[0].at).toLocaleDateString("ko-KR")}`
+                        : " · 정비 기록 없음"}
+                    </div>
+                  )}
                   {b.assembly && (
                     <div className={b.assembly.faults.length ? "warn" : "ok"}>
                       🔧 조립함({b.assembly.minutes.toFixed(0)}분) · 결함 {b.assembly.faults.length}곳
@@ -324,6 +334,13 @@ export function DroneBuilder({
                       ⚙ 설정·시험
                     </button>
                     <button
+                      disabled={!b.assembly}
+                      onClick={() => setMaint(b)}
+                      title="날고 난 뒤: 점검·측정·교체·정비 기록"
+                    >
+                      🧰 정비
+                    </button>
+                    <button
                       onClick={() => {
                         deleteBuild(b.id);
                         setSaved(listBuilds());
@@ -344,6 +361,17 @@ export function DroneBuilder({
           </div>
         </div>
       </div>
+      {maint && (
+        <MaintPanel
+          build={maint}
+          onClose={() => setMaint(null)}
+          onSave={(b) => {
+            saveBuild(b);
+            setSaved(listBuilds());
+            setMaint(null);
+          }}
+        />
+      )}
       {setup && (
         <SetupPanel
           build={setup}

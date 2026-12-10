@@ -212,7 +212,15 @@ import { SPLIT_VIEWS } from "./scene/scene";
 import { APP_NAME, SPLASH_KEY } from "./appInfo";
 import { Splash } from "./ui/Splash";
 import { DroneBuilder } from "./ui/DroneBuilder";
-import { activeAirframeJson, setActiveBuild, CLASS_NAME, type PartClass, type SavedBuild } from "./build/builds";
+import {
+  activeAirframeJson,
+  activeBuildFor,
+  setActiveBuild,
+  CLASS_NAME,
+  type PartClass,
+  type SavedBuild,
+} from "./build/builds";
+import { recordFlight, flightAirframe } from "./build/maintenance";
 
 interface Hud {
   t: number;
@@ -2454,6 +2462,31 @@ export default function App() {
     if (hud?.armed && hud.onGround) takeoffAltRef.current = hud.alt;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.armed]);
+
+  // 조립 기체: 시동을 켠 동안의 비행 시간·경착륙·충돌을 그 기체 마모로 남긴다(정비)
+  const flightLogRef = useRef<{ t0: number; flew: boolean; dmg0: number } | null>(null);
+  useEffect(() => {
+    if (!hud) return;
+    const cls: PartClass | null = fpvMode ? "fpv5" : searchMode || reconMode || inspectMode ? "mid" : null;
+    if (hud.armed) {
+      flightLogRef.current ??= { t0: hud.t, flew: false, dmg0: damage.length };
+      if (!hud.onGround) flightLogRef.current.flew = true;
+      return;
+    }
+    const f = flightLogRef.current;
+    flightLogRef.current = null;
+    if (!f?.flew || !cls || rpLive.current.session) return;
+    const b = activeBuildFor(cls);
+    if (!b) return;
+    const ev = damage.slice(f.dmg0);
+    recordFlight(
+      b.id,
+      Math.max(0, hud.t - f.t0) / 60,
+      ev.filter((e) => e.kind === "hard_landing").length,
+      ev.filter((e) => e.kind === "collision" || e.kind === "prop_strike").length,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.armed, hud?.onGround]);
 
   // 살포한 뒤 착륙해 시동을 끄면 결과를 보여 준다
   const sprayArmedRef = useRef(false);
@@ -7255,7 +7288,7 @@ export default function App() {
             if (now === b.class) {
               simRef.current?.setAirframe(
                 b.class === "fpv5" ? FPV_AIRFRAME_URL : QUAD_AIRFRAME_URL,
-                JSON.stringify(b.airframe),
+                JSON.stringify(flightAirframe(b)),
               );
               toastRef.current(`「${b.name}」으로 바꿨습니다`, "ok");
             } else
