@@ -23,6 +23,7 @@ import { wearOf, type MaintLog, type Wear } from "../build/maintenance";
 import {
   batteryDead,
   inspectTool,
+  josa,
   mulberry,
   problemsOf,
   scoreMaint,
@@ -112,11 +113,16 @@ function observe(t: Target, w: Wear, cells: number, seed: string): Seen {
     const v = cellVolts(w, cells, seed);
     const ir = Math.round((w.battIr - 1) * 100);
     const text = `셀 ${v.map((x) => x.toFixed(2)).join(" / ")} V · 내부 저항 +${ir}% · 충방전 ${w.battCycles}회`;
-    return batteryDead(w)
-      ? { ok: false, text, advice: "셀 차이 100mV 넘음·내부 저항 +35% 넘음 — 배터리 교체" }
-      : w.cellDiff > 30
-        ? { ok: false, text, advice: "셀 차이 30mV 넘음 — 밸런스 충전" }
-        : { ok: true, text, advice: "셀 차이 30mV 안 — 정상" };
+    if (batteryDead(w)) {
+      // 실제로 넘은 기준만 말한다
+      const why = [w.cellDiff > 100 ? "셀 차이 100mV 넘음" : "", w.battIr > 1.35 ? "내부 저항 +35% 넘음" : ""]
+        .filter(Boolean)
+        .join("·");
+      return { ok: false, text, advice: `${why} — 배터리 교체(충전해도 다시 벌어짐)` };
+    }
+    return w.cellDiff > 30
+      ? { ok: false, text, advice: "셀 차이 30mV 넘음 — 밸런스 충전" }
+      : { ok: true, text, advice: "셀 차이 30mV 이하 — 정상" };
   }
   if (t === "xt")
     return w.connector > 0.6
@@ -176,8 +182,23 @@ export function MaintBench({
   const [motors, setMotors] = useState<("on" | "wires_off" | "off")[]>([]);
   const [xtOn, setXtOn] = useState<"on" | "off" | "new">("on");
   const [tray, setTray] = useState<TrayItem[]>([]);
-  /** 떼어 낸 부품의 마모(다시 달면 그대로) */
-  const removed = useRef(new Map<string, number>());
+  /** 떼어 낸 부품(떼어 낼 때마다 따로): 마모·방향 — 다시 달면 그대로 */
+  const removed = useRef(new Map<string, { wear: number; dir?: "cw" | "ccw" }>());
+  const seq = useRef(0);
+  /** 시작할 때 자리마다 달려 있던 부품의 마모(불필요한 교체 판정: 원래 멀쩡했는데 새것으로 바꿈) */
+  const orig = useRef<{ props: number[]; bearings: number[]; connector: number }>({
+    props: [],
+    bearings: [],
+    connector: 0,
+  });
+  /** 새 부품을 이미 단 자리(같은 자리를 바로잡느라 두 번 바꿔도 한 번만 따진다) */
+  const newUsed = useRef(new Set<string>());
+  /** 정비 기록부: 점검에서 찾은 이상과 한 일 */
+  const findings = useRef(new Map<string, string>());
+  const actions = useRef<string[]>([]);
+  const act = (t: string) => {
+    if (!actions.current.includes(t)) actions.current.push(t);
+  };
   const [faults, setFaults] = useState<Fault[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState<Mistake[]>([]);
@@ -237,6 +258,11 @@ export function MaintBench({
     setSaved(null);
     setMsg(null);
     removed.current = new Map();
+    seq.current = 0;
+    orig.current = { props: [...w.props], bearings: [...w.bearings], connector: w.connector };
+    newUsed.current = new Set();
+    findings.current = new Map();
+    actions.current = [];
     redone.current = new Set();
     checked.current = new Set();
     solderResults.current = new Map();
@@ -281,7 +307,9 @@ export function MaintBench({
   const checked = useRef(new Set<Target>());
   const look = (t: Target) => {
     checked.current.add(t);
-    setSeen((s) => ({ ...s, [t]: observe(t, wear, cells, seedRef.current) }));
+    const o = observe(t, wear, cells, seedRef.current);
+    if (!o.ok && !findings.current.has(t)) findings.current.set(t, `${targetName(t)}: ${o.text}`);
+    setSeen((s) => ({ ...s, [t]: o }));
   };
   /** 겹친 자리(프롭·모터는 같은 곳): 든 것에 맞는 자리로 */
   const pickSlot = (h: Held, ids: string[]) => {
@@ -320,14 +348,15 @@ export function MaintBench({
             delete n[i];
             return n;
           });
-          removed.current.set(`old_prop${i}`, wear.props[i]);
+          const id = `old_prop${i}_${++seq.current}`;
+          removed.current.set(id, { wear: wear.props[i], dir });
           put({
-            id: `old_prop${i}`,
-            name: `떼어 낸 프롭 ${i + 1}`,
+            id,
+            name: `떼어 낸 프롭 ${i + 1} ${dir === "cw" ? "↻" : "↺"}`,
             icon: dir === "cw" ? "prop_cw" : "prop_ccw",
             count: 1,
           });
-          return say(`${targetName(t)}을(를) 떼어 부품함에 두었습니다`);
+          return say(`${josa(targetName(t), "을를")} 떼어 부품함에 두었습니다`);
         }
         mistake("wrong_tool", `${targetName(t)}에 ${TOOL_NAME[tl]}`);
         return say(hint ? `✗ 프롭은 손끝으로 점검하고 프롭 렌치로 뗍니다` : "✗ 맞지 않는 공구입니다", true);
@@ -359,7 +388,13 @@ export function MaintBench({
           setMotors((x) => x.map((v, k) => (k === i ? "wires_off" : v)));
           return say(`${targetName(t)} 선 3가닥을 인두로 녹여 뗐습니다 — 이제 모터 볼트를 풉니다`);
         }
-        if (tl === hex || tl === "torque") {
+        if (tl === "torque") {
+          // 토크 드라이버는 조임 확인(떼는 것은 맞는 육각렌치로)
+          return say(
+            `${targetName(t)} 볼트에 토크를 걸어 보았습니다 — 돌아가는 볼트가 없습니다${hint ? "(모터를 떼려면 맞는 육각렌치로 풉니다)" : ""}`,
+          );
+        }
+        if (tl === hex) {
           if (props[i]) {
             mistake("order", `${targetName(t)} 떼기 — 먼저 프롭을 떼야 함`);
             return say(hint ? "✗ 프롭을 먼저 떼세요" : "✗ 아직 그 작업을 할 순서가 아닙니다", true);
@@ -369,8 +404,9 @@ export function MaintBench({
             return say(hint ? "✗ 모터선(납땜)을 먼저 인두로 떼세요" : "✗ 아직 그 작업을 할 순서가 아닙니다", true);
           }
           setMotors((x) => x.map((v, k) => (k === i ? "off" : v)));
-          removed.current.set(`old_motor${i}`, wear.bearings[i]);
-          put({ id: `old_motor${i}`, name: `떼어 낸 모터 ${i + 1}`, icon: "motor", count: 1 });
+          const id = `old_motor${i}_${++seq.current}`;
+          removed.current.set(id, { wear: wear.bearings[i] });
+          put({ id, name: `떼어 낸 모터 ${i + 1}`, icon: "motor", count: 1 });
           return say(
             `${targetName(t)} 볼트를 풀어 떼어 냈습니다${motorSolder(i) ? "" : "(총알 커넥터도 뽑음)"} — 부품함에 두었습니다`,
           );
@@ -394,7 +430,10 @@ export function MaintBench({
           setTask({ kind: "bolt", step: { ...frameStep, title: "암·모터 볼트 다시 조이기" }, arms: true });
           return say("풀린 볼트를 다시 조입니다");
         }
-        return say("암·모터 볼트에 토크를 걸어 보았습니다");
+        // 이상이 없어도 확인했으면 점검 주기를 새로 센다
+        setWear((w) => ({ ...w, sinceBoltCheck: 0 }));
+        act("암·모터 볼트: 토크 확인(이상 없음)");
+        return say("암·모터 볼트에 토크를 걸어 보았습니다 — 돌아가는 볼트가 없습니다");
       }
       if (t === "battery") {
         if (tl === "cellcheck") {
@@ -417,6 +456,7 @@ export function MaintBench({
             delete n.battery;
             return n;
           });
+          act("배터리: 밸런스 충전");
           return say("밸런스 충전으로 셀 전압을 맞췄습니다 — 다시 재 보세요");
         }
         mistake("wrong_tool", `배터리에 ${TOOL_NAME[tl]}`);
@@ -429,9 +469,10 @@ export function MaintBench({
         }
         if (xtOn === "on" && tl === "iron") {
           setXtOn("off");
-          removed.current.set("old_xt", wear.connector);
-          put({ id: "old_xt", name: "떼어 낸 XT 커넥터", icon: "pigtail", count: 1 });
-          return say("인두로 커넥터를 떼었습니다 — 새 커넥터를 끌어다 놓고 납땜합니다");
+          const id = `old_xt_${++seq.current}`;
+          removed.current.set(id, { wear: wear.connector });
+          put({ id, name: "떼어 낸 XT 커넥터", icon: "pigtail", count: 1 });
+          return say("인두로 커넥터를 뗐습니다 — 새 커넥터를 끌어다 놓고 납땜합니다");
         }
         if (xtOn === "new" && tl === "iron") {
           setTask({
@@ -466,17 +507,21 @@ export function MaintBench({
       if (motors[i] !== "on") return say("모터를 먼저 달고 선을 이으세요", true);
       const dir: "cw" | "ccw" = it.icon === "prop_cw" ? "cw" : "ccw";
       const isNew = it.id.startsWith("new_");
-      const old = removed.current.get(`old_prop${i}`) ?? 0;
-      if (isNew && old <= 0.5 && removed.current.has(`old_prop${i}`))
+      // 원래 멀쩡했던 프롭을 새것으로(같은 자리를 바로잡느라 다시 바꾸는 것은 한 번만 따진다)
+      if (isNew && !newUsed.current.has(t) && (orig.current.props[i] ?? 0) <= 0.5)
         mistake("unneeded", `${targetName(t)}: 멀쩡한 프롭을 바꿈`);
-      if (tool !== "propwrench")
-        setNotes((n) => [...n, "프롭 너트는 프롭 렌치로 조입니다(손으로 조이면 비행 중 풀립니다)"]);
+      if (isNew) newUsed.current.add(t);
+      if (hint && dir !== natural(i))
+        say(
+          `⚠ ${josa(targetName(t), "은는")} ${natural(i) === "cw" ? "시계" : "반시계"} 방향 — 반대 프롭입니다(다시 떼고 바꾸세요)`,
+          true,
+        );
       take(it.id);
       redone.current.add(`props${i}`);
       setProps((p) => ({ ...p, [i]: dir }));
       setWear((w) => {
         const x = structuredClone(w);
-        x.props[i] = isNew ? 0 : (removed.current.get(it.id) ?? x.props[i]);
+        x.props[i] = isNew ? 0 : (removed.current.get(it.id)?.wear ?? x.props[i]);
         return x;
       });
       setSeen((s) => {
@@ -484,18 +529,22 @@ export function MaintBench({
         delete n[t];
         return n;
       });
-      return say(`${targetName(t)}에 ${it.name}을(를) 달았습니다`);
+      act(isNew ? `${targetName(t)}: 새 프롭으로 교체` : `${targetName(t)}: 떼었다가 다시 닮`);
+      if (hint && dir !== natural(i)) return;
+      return say(`${targetName(t)}에 ${josa(it.name.replace(/ [↻↺].*$/, ""), "을를")} 프롭 렌치로 조여 달았습니다`);
     }
     if ((m = /^motor(\d+)$/.exec(t)) && /motor/.test(it.id)) {
       const i = Number(m[1]);
       if (motors[i] !== "off") return say("모터가 아직 달려 있습니다 — 먼저 떼어 내세요", true);
       const isNew = it.id === "new_motor";
-      const old = removed.current.get(`old_motor${i}`) ?? 0;
-      if (isNew && old <= 0.7) mistake("unneeded", `${targetName(t)}: 멀쩡한 모터를 바꿈`);
+      if (isNew && !newUsed.current.has(t) && (orig.current.bearings[i] ?? 0) <= 0.7)
+        mistake("unneeded", `${targetName(t)}: 멀쩡한 모터를 바꿈`);
+      if (isNew) newUsed.current.add(t);
       take(it.id);
+      act(isNew ? `${targetName(t)}: 새 모터로 교체` : `${targetName(t)}: 떼었다가 다시 닮`);
       setWear((w) => {
         const x = structuredClone(w);
-        x.bearings[i] = isNew ? 0 : (removed.current.get(it.id) ?? x.bearings[i]);
+        x.bearings[i] = isNew ? 0 : (removed.current.get(it.id)?.wear ?? x.bearings[i]);
         return x;
       });
       setSeen((s) => {
@@ -514,9 +563,19 @@ export function MaintBench({
         kind: "bolt",
         step: ms,
         motor: i,
-        then: sd ? { kind: "solder", step: sd, motor: i } : undefined,
+        then: sd
+          ? {
+              kind: "solder",
+              step: {
+                ...sd,
+                title: `${targetName(t)} 선 3가닥 다시 납땜`,
+                tip: "떼어 낸 순서대로 3가닥을 다시 납땜합니다(순서가 바뀌면 모터가 반대로 돌아 설정에서 바로잡아야 합니다). 패드에 플럭스 → 인두로 2~3초 데운 뒤 납.",
+              },
+              motor: i,
+            }
+          : undefined,
       });
-      return say(`${it.name}을(를) 암에 올렸습니다 — 볼트를 정해진 토크로 조이세요`);
+      return say(`${josa(it.name, "을를")} 암에 올렸습니다 — 볼트를 정해진 토크로 조이세요`);
     }
     if (t === "battery" && it.id === "new_battery") {
       if (!batteryDead(wear)) mistake("unneeded", "배터리: 충전으로 맞출 수 있는(또는 멀쩡한) 배터리를 바꿈");
@@ -527,19 +586,24 @@ export function MaintBench({
         delete n.battery;
         return n;
       });
+      act("배터리: 새것으로 교체");
       return say("새 배터리로 바꿨습니다");
     }
     if (t === "xt" && /xt/.test(it.id)) {
       if (xtOn !== "off") return say("커넥터가 아직 달려 있습니다 — 인두로 먼저 떼세요", true);
-      if (it.id === "new_xt" && (removed.current.get("old_xt") ?? 0) <= 0.6)
+      if (it.id === "new_xt" && !newUsed.current.has("xt") && orig.current.connector <= 0.6)
         mistake("unneeded", "전원 커넥터: 멀쩡한 커넥터를 바꿈");
+      if (it.id === "new_xt") newUsed.current.add("xt");
       take(it.id);
       setXtOn("new");
-      setWear((w) => ({ ...w, connector: it.id === "new_xt" ? 0 : (removed.current.get("old_xt") ?? w.connector) }));
+      setWear((w) => ({
+        ...w,
+        connector: it.id === "new_xt" ? 0 : (removed.current.get(it.id)?.wear ?? w.connector),
+      }));
       return say("커넥터를 선 끝에 대었습니다 — 인두로 납땜하세요");
     }
-    mistake("wrong_slot", `${it.name}을(를) ${targetName(t)}에 놓음`);
-    return say(hint ? `✗ ${it.name}은(는) 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
+    mistake("wrong_slot", `${josa(it.name, "을를")} ${targetName(t)}에 놓음`);
+    return say(hint ? `✗ ${josa(it.name, "은는")} 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
   };
 
   /** 볼트·납땜 과제를 끝냈다 */
@@ -557,6 +621,7 @@ export function MaintBench({
         arms: { ok: true, text: "고정제를 바르고 다시 조였습니다", advice: "다음 점검 주기까지 정상" },
       }));
       setTask(null);
+      act("암·모터 볼트: 고정제 바르고 다시 조임");
       return say("암·모터 볼트를 다시 조였습니다");
     }
     if (tk.kind === "bolt" && tk.then) {
@@ -568,13 +633,20 @@ export function MaintBench({
       setMotors((x) => x.map((v, k) => (k === i ? "on" : v)));
       setTask(null);
       return say(
-        `${targetName(`motor${i}`)}을(를) 달았습니다${fpv ? "" : "(총알 커넥터를 꽂음)"} — 프롭을 다시 다세요`,
+        `${josa(targetName(`motor${i}`), "을를")} 달았습니다${fpv ? "" : "(총알 커넥터를 꽂음)"} — 프롭을 다시 다세요`,
       );
     }
     if (tk.kind === "solder" && tk.xt) {
       setXtOn("on");
       setTask(null);
-      return say("새 커넥터를 납땜했습니다");
+      redone.current.add("xt");
+      setSeen((s) => {
+        const n = { ...s };
+        delete n.xt;
+        return n;
+      });
+      act("전원 커넥터: 새로 납땜");
+      return say("커넥터를 납땜했습니다 — 다시 점검해 보세요");
     }
     setTask(null);
   };
@@ -610,8 +682,14 @@ export function MaintBench({
       }
       if (held) {
         const merged: { ids: string[]; x: number; y: number }[] = [];
+        // 같은 모터의 프롭·모터만 한 점으로(다른 자리 — 커넥터 등 — 는 겹쳐 보여도 따로)
+        const rotorOf = (id: string) => /^(?:props|motor)(\d+)$/.exec(id)?.[1];
         for (const p of pts) {
-          const q = merged.find((x) => Math.hypot(x.x - p.x, x.y - p.y) < 14);
+          const r = rotorOf(p.id);
+          const q =
+            r !== undefined
+              ? merged.find((x) => rotorOf(x.ids[0]) === r && Math.hypot(x.x - p.x, x.y - p.y) < 14)
+              : undefined;
           if (q) q.ids.push(p.id);
           else merged.push({ ids: [p.id], x: p.x, y: p.y });
         }
@@ -698,8 +776,8 @@ export function MaintBench({
       at: new Date().toISOString(),
       flightMin: wear.flightMin,
       items: [
-        ...Object.entries(seen).map(([t, s]) => `${targetName(t)}: ${s.text}`),
-        ...[...redone.current].map((t) => `${targetName(t)}: 다시 조립`),
+        ...[...findings.current.values()].map((t) => `찾음 · ${t}`),
+        ...actions.current.map((t) => `한 일 · ${t}`),
         ...(report ? [`정비 점수 ${report.score}점`] : []),
       ],
     };
@@ -774,6 +852,7 @@ export function MaintBench({
           />
           {!held &&
             !report &&
+            !task &&
             tags.map((p) => {
               const s = seen[p.id];
               if (!s) return null;
@@ -781,7 +860,8 @@ export function MaintBench({
                 <span
                   key={p.id}
                   className={`mb-tag small ${hint ? (s.ok ? "ok" : "bad") : ""}`}
-                  style={{ left: p.x, top: p.y }}
+                  // 모터 표시는 프롭 표시 아래에(같은 자리라 겹치지 않게)
+                  style={{ left: p.x, top: p.y + (/^motor/.test(p.id) ? 18 : 0) }}
                   aria-hidden
                 >
                   {hint ? (s.ok ? "✓" : "✗") : "🔍"}

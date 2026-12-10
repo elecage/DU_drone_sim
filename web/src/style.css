@@ -2755,6 +2755,17 @@ button.mini {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
 }
+/* 정비 기록부 항목 안의 목록은 카드가 아니라 글머리표로 */
+.builder-saved li ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.builder-saved li li {
+  padding: 1px 0;
+  background: none;
+  border-radius: 0;
+}
 @media (max-width: 900px) {
   .builder-body {
     grid-template-columns: 1fr;
@@ -2772,7 +2783,7 @@ button.mini {
 }
 .wb-steps {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 28px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2925,6 +2936,25 @@ button.mini {
   border: 2px solid #ffd36b;
   background: rgba(255, 211, 107, 0.25);
   animation: wb-pulse 1.2s ease-in-out infinite;
+}
+.wb-dot-label {
+  position: absolute;
+  transform: translate(14px, -9px);
+  pointer-events: none;
+  white-space: nowrap;
+  background: rgba(16, 20, 26, 0.8);
+  color: #ffd36b;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.wb-bench {
+  position: absolute;
+  inset: 12% 12% 18% 12%;
+  border: 2px dashed #ffd36b;
+  border-radius: 12px;
+  background: rgba(255, 211, 107, 0.08);
+  color: #ffd36b;
+  font-size: 1.05em;
 }
 @keyframes wb-pulse {
   /* 크기는 그대로(누르기 쉽게), 빛만 번진다 */

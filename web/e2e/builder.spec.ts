@@ -41,8 +41,8 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("실습기");
-  await dlg.getByRole("button", { name: "저장" }).click();
-  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  // 저장하지 않아도 '바로 조립하기'로 저장과 함께 작업대가 열린다
+  await dlg.getByRole("button", { name: "🔧 바로 조립하기" }).click();
   const wb = page.getByRole("dialog", { name: "조립 작업대" });
   await wb.getByRole("button", { name: /연습 모드/ }).click();
   // 부품함에서 부품을 들고(누르기) 기체의 자리(점)에 놓는다
@@ -53,9 +53,10 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
     await dot.click();
   };
   // 프레임보다 모터를 먼저 달려 하면 순서 실수
-  await place(/^모터/, "motor0");
+  // 아래판을 놓기 전에는 부품 자리 점이 없고 작업대 어디에나 놓는다 — 모터를 먼저 놓으면 순서 실수
+  await place(/^모터/, "bench");
   await expect(wb.getByText(/아직 이릅니다/)).toBeVisible();
-  await place(/^아래판/, "frame");
+  await place(/^아래판/, "bench");
   await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
   // 공구 없이는 조일 수 없다
   const hold = wb.getByRole("button", { name: "꾹 눌러 조이기" });
@@ -77,6 +78,8 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   await place(/^모터/, "motor0");
   await expect(wb.locator(".builder-status")).toContainText("모터 1 장착");
   await wb.getByRole("button", { name: "닫기" }).click();
+  // 조립하던 중에 닫으면 한 번 더 묻는다
+  await wb.getByRole("button", { name: "그래도 닫기" }).click();
   await expect(wb).toBeHidden();
   await expect(dlg).toBeVisible();
 });
@@ -140,7 +143,7 @@ test("조립 평가 모드: 안내·작업 목록 없이, 이 기체에 맞지 �
   await expect(wb.getByText("이 기체에 맞지 않는 부품입니다")).toBeVisible();
   // 평가 모드에서는 알맞은 토크 범위가 보이지 않는다
   await wb.getByRole("listitem", { name: /^아래판/ }).click();
-  await wb.locator('[data-slot*="frame"]').first().click();
+  await wb.locator('[data-slot="bench"]').click();
   await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
   await expect(wb.getByText(/알맞은 토크/)).toHaveCount(0);
   await wb.getByRole("button", { name: "닫기" }).click();
@@ -240,7 +243,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   errors,
 }) => {
   void errors;
-  test.setTimeout(420_000);
+  test.setTimeout(360_000);
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -264,19 +267,28 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
     await wb.getByRole("toolbar", { name: "공구함" }).getByRole("button", { name: tool }).click();
     await wb.getByLabel(/고정제/).check();
     const hold = wb.getByRole("button", { name: "꾹 눌러 조이기" });
+    // 두 개를 조인 뒤에는 나머지를 같은 토크로 한 번에
+    const rest = wb.getByRole("button", { name: /^나머지 \d+개도 같은 토크로/ });
     while (await hold.isVisible()) {
-      const box = (await hold.boundingBox())!;
+      if (await rest.isVisible()) {
+        await rest.click();
+        break;
+      }
+      // 마지막 나사를 끝내면 버튼이 사라진다: 잠깐만 기다리고 없으면 끝
+      const box = await hold.boundingBox({ timeout: 3_000 }).catch(() => null);
+      if (!box) continue; // 잠깐 다시 그리는 중이면 다시 확인(끝났으면 위 조건에서 빠진다)
       await page.mouse.move(box.x + 20, box.y + 10);
       await page.mouse.down();
       await page.waitForTimeout(ms);
       await page.mouse.up();
       await wb.getByRole("button", { name: "다음 나사로" }).click();
     }
+    await expect(hold).toBeHidden({ timeout: 20_000 });
   };
   // 약통은 프레임보다 먼저 달 수 없다
-  await place(/^약통/, "tank");
+  await place(/^약통/, "bench");
   await expect(wb.getByText(/아직 이릅니다/)).toBeVisible();
-  await place(/^아래판/, "frame");
+  await place(/^아래판/, "bench");
   await tighten("토크 드라이버", 1400);
   await place(/^약통/, "tank");
   await expect(wb.locator(".builder-status")).toContainText("약통 달기");
@@ -326,6 +338,8 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   // 실수: 순서 1 + 클램프 빠뜨림(호스 샘) + 덜 잠근 암 (+ 펌프 방향은 그 기체 화살표에 따라 0~1)
   await expect(wb.locator(".builder-head")).toContainText(/실수 [34]/);
   await wb.getByRole("button", { name: "닫기" }).click();
+  // 조립하던 중에 닫으면 한 번 더 묻는다
+  await wb.getByRole("button", { name: "그래도 닫기" }).click();
 });
 
 test("만든 방제기로 방제 연습장: 약통·무게가 그 기체 것으로, 이륙해 살포한다", async ({ page, errors }) => {

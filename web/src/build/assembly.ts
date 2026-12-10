@@ -49,9 +49,11 @@ export type Fault =
   | { kind: "cold_joint"; motor: number }
   | { kind: "bridge"; motor: number }
   | { kind: "pad_lift"; motor: number }
-  | { kind: "polarity" }
+  /** where: 어디의 극성인지(배터리 선·콘덴서·수신기 5V/GND) — 없으면 배터리 선 */
+  | { kind: "polarity"; where?: string }
   | { kind: "fc_yaw"; deg: number }
-  | { kind: "rx_swap" }
+  /** device: TX·RX를 같은 것끼리 이은 장치(수신기·GPS) */
+  | { kind: "rx_swap"; device?: string }
   | { kind: "prop_wrong"; motor: number }
   /** 모터선 순서로 정해진 회전 방향이 반대(실수 아님 — 설정의 모터 시험에서 역회전으로 바꾼다) */
   | { kind: "motor_dir"; motor: number }

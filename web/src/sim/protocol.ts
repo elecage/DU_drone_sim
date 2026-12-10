@@ -148,6 +148,8 @@ export type ToWorker =
   | { type: "inspectCamera"; pitch: number; zoom: number }
   | { type: "inspectReport" }
   | { type: "inspectAnswer"; k: number; q: number; choice: number }
+  /** 출발점에 내려 시동을 끈 채로 배터리 교체 */
+  | { type: "inspectSwapBattery" }
   | { type: "inspectStats" }
   | { type: "searchGrid" }
   /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
@@ -492,12 +494,16 @@ export interface InspectStats {
   used_wh: number;
   below_reserve: boolean;
   landed_home: boolean;
+  /** 출발점에 내려 배터리를 바꾼 횟수 */
+  battery_swaps?: number;
   /** 지금 자리의 구조물 바람: 0 없음, 1 모서리 가속, 2 후류·소용돌이, 3 바닥판 아래, 4 옥상 위 · 받는 풍속(m/s) */
   wind_zone?: number;
   wind_speed?: number;
   elapsed: number;
   questions?: { text: string; options: string[]; answer: number }[][];
   visible?: number[];
+  /** 줌을 올리면 알아볼 수 있는(가는 균열 등) 못 찾은 결함 — 데모 조종사가 멈춰 줌으로 확인 */
+  noticeable?: number[];
   aim?: [number, number, number] | null;
   shadow?: boolean;
 }

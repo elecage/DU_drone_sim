@@ -20,10 +20,10 @@ export interface Problem {
 export function problemsOf(w: Wear): Problem[] {
   const out: Problem[] = [];
   w.props.forEach((d, i) => {
-    if (d > 0.5) out.push({ key: `prop${i}`, target: `props${i}`, text: `프롭 ${i + 1} 이 빠짐·금`, crit: true });
+    if (d > 0.5) out.push({ key: `prop${i}`, target: `props${i}`, text: `프롭 ${i + 1}: 이 빠짐·금`, crit: true });
   });
   w.bearings.forEach((d, i) => {
-    if (d > 0.7) out.push({ key: `motor${i}`, target: `motor${i}`, text: `모터 ${i + 1} 베어링 마모`, crit: false });
+    if (d > 0.7) out.push({ key: `motor${i}`, target: `motor${i}`, text: `모터 ${i + 1}: 베어링 마모`, crit: false });
   });
   if (w.sinceBoltCheck > 300) out.push({ key: "bolts", target: "arms", text: "암·모터 볼트 풀림", crit: true });
   if (batteryDead(w))
@@ -58,7 +58,12 @@ export function withProblems(base: Wear, seed: number, n = 3): Wear {
   const r = mulberry(seed);
   const w = structuredClone(base);
   const rotors = w.props.length;
-  const kinds = [...POOL].sort(() => r() - 0.5);
+  // 고르게 섞는다(Fisher–Yates: sort(무작위)는 앞쪽 종류가 훨씬 자주 뽑힌다)
+  const kinds: string[] = [...POOL];
+  for (let i = kinds.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
+  }
   // 배터리 고장은 하나만(밸런스·수명 끝 중)
   const picked: string[] = [];
   for (const k of kinds) {
@@ -147,4 +152,23 @@ export function scoreMaint(o: {
     pass: score >= 70 && crit.length === 0 && fcrit === 0 && o.missing.length === 0,
     lines,
   };
+}
+
+/** 받침에 맞는 조사(을/를·은/는·이/가·으로/로). 숫자로 끝나면 읽는 소리로(1 일, 2 이 …) */
+export function josa(word: string, pair: "을를" | "은는" | "이가" | "으로로"): string {
+  // 끝의 괄호 설명은 빼고 본다: "새 모터(같은 모델)" → "모터"
+  const last = word
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .trim()
+    .slice(-1);
+  let jong = -1; // -1 모름, 0 받침 없음, 8 ㄹ, 그 밖 받침
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code <= 11171) jong = code % 28;
+  else if (/[0-9]/.test(last)) jong = [21, 8, 0, 16, 0, 0, 1, 8, 8, 0][Number(last)];
+  else if (/[a-zA-Z]/.test(last)) jong = /[lmnr]/i.test(last) ? 8 : 0;
+  const [a, b] =
+    pair === "을를" ? ["을", "를"] : pair === "은는" ? ["은", "는"] : pair === "이가" ? ["이", "가"] : ["으로", "로"];
+  if (jong < 0) return `${word}${a}(${b})`;
+  if (pair === "으로로") return word + (jong === 0 || jong === 8 ? "로" : "으로");
+  return word + (jong === 0 ? b : a);
 }

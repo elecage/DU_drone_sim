@@ -18,6 +18,8 @@ const ZONE_CAPTION: Record<number, string> = {
 type XYZ = [number, number, number];
 
 export const INSPECT_PILOT_WAIT = "다음 할 일을 정하는 중";
+/** 결함을 확인할 때 쓰는 줌 단계 */
+const ZOOMS = [1, 2, 4, 8];
 
 interface ScanLeg {
   name: string;
@@ -50,6 +52,8 @@ export interface InspectPilotIO {
   /** 지금 조준점으로 결함 보고(F) */
   report(): void;
   answer(k: number, q: number, choice: number): void;
+  /** 출발점에 내려 배터리 교체 */
+  swapBattery(): void;
   caption(text: string, speak?: boolean): void;
   finish(text: string): void;
 }
@@ -78,6 +82,8 @@ type State =
     }
   | { k: "answer"; d: number; next: number }
   | { k: "return" }
+  /** 출발점에 내려 배터리를 바꾸는 중(바꾼 뒤 남은 줄부터 다시 이륙) */
+  | { k: "swap"; at: number }
   | { k: "done" };
 
 export class InspectPilot {
@@ -94,6 +100,13 @@ export class InspectPilot {
   /** 지난번 알린 구조물 바람 구역(같은 구역을 되풀이해 말하지 않게) */
   private zoneSaid = 0;
   private zoneAt = -1e9;
+  /** 배터리를 바꾸러 돌아가는 중인지, 바꾼 횟수(긴 점검은 배터리 2~3개로 나눠 한다) */
+  private swapAfter = false;
+  private swaps = 0;
+  /** 구조물에서 마지막으로 물러난 때(같은 순간에 되풀이하지 않게) */
+  private backAt = -1e9;
+  /** 배터리를 바꾸고 다시 뜬 뒤: 줄 시작점까지 돌아가는 길(via)부터 */
+  private resumeFull = false;
 
   constructor(
     private map: InspectMap,
@@ -235,7 +248,8 @@ export class InspectPilot {
     if (!st || this.o.count <= 0) return null;
     // 줄을 훑는 동안만(돌아가는 길·시작점으로 가는 중에는 보고하러 가지 않는다 — 우회로를 건너뛰지 않게)
     if (!inp.seg?.endsWith("훑기")) return null;
-    for (const k of st.visible ?? []) if (!st.defects[k]?.found && !this.skip.has(k)) return k;
+    // 줌 1로 훑을 때 가는 균열은 '가는 선'으로만 보인다 — 줌을 올리면 알아볼 수 있는 것까지 멈춰 확인한다
+    for (const k of st.noticeable ?? st.visible ?? []) if (!st.defects[k]?.found && !this.skip.has(k)) return k;
     return null;
   }
 
@@ -264,9 +278,15 @@ export class InspectPilot {
           : undefined;
     if (via === undefined || !this.segmentClear(spot, spot)) {
       this.skip.add(d);
-      this.io.caption("결함으로 보이지만 부재에 너무 가까워 다가가지 않고 점검을 이어 갑니다");
+      this.io.caption("결함으로 보이지만 부재에 너무 가까워 다가가지 않고 점검을 이어 갑니다", true);
       return this.resume(inp);
     }
+    // 가는 균열은 이 거리에서 알아볼 수 있는 만큼 줌을 올린다(균열 폭 ÷ 해상도 — sim-core range_of와 같은 식)
+    const base = def.kind === "crack" ? Math.min(18, Math.max(0.5, (2 * def.width_mm) / 0.13)) : 18;
+    const z0 = Math.max(
+      0,
+      ZOOMS.findIndex((z) => base * z >= stand + 0.3),
+    );
     const vertical = Math.abs(nz) > 0.7;
     // 바닥판 아래면(법선 아래)은 바로 위로, 윗면은 바로 아래로, 벽은 수평으로 법선 반대쪽을 본다
     const pitch = vertical ? (nz < 0 ? -90 : 90) : 0;
@@ -281,7 +301,13 @@ export class InspectPilot {
       ...(via ? [{ op: "fly" as const, to: via, speed: 1, label: "부재를 피해 돌아서", face: false }] : []),
       { op: "fly", to: spot, speed: 1, label: "결함 정면으로(이격 거리 유지)", face: false },
       { op: "yaw", deg: Math.round(heading), label: "기수를 면과 직각으로" },
-      { op: "camera", pitch, zoom: [1, 2, 4][Math.min(tries, 2)], thermal: false },
+      // 다시 맞출 때 줌을 올린다(GPS 음영에서는 밀리는 동안 화면이 좁아지면 더 못 맞추므로 그대로)
+      {
+        op: "camera",
+        pitch,
+        zoom: ZOOMS[Math.min(z0 + (inp.gps === false ? 0 : tries), ZOOMS.length - 1)],
+        thermal: false,
+      },
       // GPS 음영(자세모드)에서는 밀림이 잦아들 때까지 조금 더 버틴다
       { op: "hover", s: vertical ? 2.5 : 1.5, label: "조준선을 결함에 맞춤" },
       this.wait(),
@@ -323,8 +349,34 @@ export class InspectPilot {
       this.zoneAt = inp.now;
       this.io.caption(ZONE_CAPTION[zone] ?? "", false);
     } else if (zone === 0) this.zoneSaid = 0;
-    if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8)
+    if ((s.k === "leg" || s.k === "aim") && st && st.battery_pct < (this.map.reserve_pct ?? 25) + 8) {
+      // 남은 점검이 있으면 돌아가 배터리를 바꾸고 이어 간다(실제로도 긴 점검은 배터리 여러 개로 나눠 한다)
+      if (this.swaps < 2 && !this.enough(st) && this.legIdx < this.legs.length) {
+        this.swapAfter = true;
+        return this.startReturn(
+          inp,
+          "배터리가 귀환 기준에 가까워 출발점으로 돌아가 배터리를 바꿉니다 — 바꾼 뒤 남은 줄부터 이어 갑니다",
+        );
+      }
       return this.startReturn(inp, "배터리가 귀환 기준에 가까워 점검을 멈추고 돌아갑니다");
+    }
+    // GPS 음영(자세모드)에서 결함을 맞추거나 답하는 동안 바람에 밀려 구조물에 1.8m보다 다가가면 곧바로 물러난다
+    if (
+      inp.gps === false &&
+      !inp.onGround &&
+      (s.k === "aim" || s.k === "answer") &&
+      inp.now - this.backAt > 2 &&
+      inspectNearest(this.map, inp.pos[0], inp.pos[1], inp.pos[2]) < 1.8
+    ) {
+      this.backAt = inp.now;
+      const def = st?.defects[s.d];
+      if (def) {
+        const [nx, ny, nz] = def.normal;
+        const away: XYZ = [def.pos[0] + nx * 3.2, def.pos[1] + ny * 3.2, def.pos[2] + nz * 3.2];
+        this.io.caption("바람에 밀려 구조물에 가까워졌습니다 — 물러나 거리를 다시 둡니다", true);
+        this.send(inp, [{ op: "fly", to: away, speed: 1.2, label: "구조물에서 물러남", face: false }, this.wait()]);
+      }
+    }
     switch (s.k) {
       case "takeoff":
         if (!this.sent) {
@@ -333,7 +385,10 @@ export class InspectPilot {
           this.io.caption(`이륙 — 점검 계획의 첫 줄 높이(${Math.round(alt)}m)까지`, true);
           this.send(inp, [{ op: "takeoff", alt, label: `수직 상승(고도 ${Math.round(alt)}m)` }, this.wait()]);
         } else if (this.legDone(inp)) {
-          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, this.legIdx > 0);
+          // 배터리를 바꾸고 다시 떴으면 돌아가는 길부터(출발점에서 곧장 가면 구조물에 걸린다)
+          const full = this.resumeFull;
+          this.resumeFull = false;
+          if (this.legIdx < this.legs.length) this.startLeg(inp, this.legIdx, !full && this.legIdx > 0);
           else this.startReturn(inp, "출발점으로 귀환");
         }
         return;
@@ -362,8 +417,10 @@ export class InspectPilot {
         const def = st.defects[s.d];
         // 조준점이 결함에 맞았을 때만 보고한다(밀려서 빗나간 채 보고하면 오보).
         // 점검 결과(조준점)는 0.3초마다 오므로, 거의 멈춘 채 두 번 잇달아 결함 위에 있을 때만
+        // GPS 음영(자세모드)에서는 바람에 완전히 멈추지 않는다: 밀림이 잦아든 때(초속 0.7m 아래)를 노린다
+        const calm = inp.gps === false ? 0.7 : 0.35;
         const onTarget =
-          !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.45 && (inp.speed ?? 0) < 0.35;
+          !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.45 && (inp.speed ?? 0) < calm;
         if (!onTarget) s.onAt = undefined;
         else if (s.onAt === undefined) s.onAt = st;
         const steady = onTarget && s.onAt !== undefined && s.onAt !== st;
@@ -377,7 +434,7 @@ export class InspectPilot {
         if (s.reported === undefined && !s.waitSaid && inp.now - s.ready > 1.2) {
           s.waitSaid = true;
           const v = inp.speed ?? 0;
-          if (v >= 0.35)
+          if (v >= (inp.gps === false ? 0.7 : 0.35))
             this.io.caption(
               inp.gps === false
                 ? `GPS가 없어 기체가 바람에 밀립니다(초속 ${v.toFixed(1)}m) — 지금 보고하면 오보, 멈출 때까지 버티며 기다립니다`
@@ -387,11 +444,14 @@ export class InspectPilot {
           else if (!onTarget) this.io.caption("조준선이 결함에서 벗어나 있습니다 — 결함 위에 머물 때까지 맞춥니다");
         }
         // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
-        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 6;
+        // GPS 음영(자세모드)에서는 바람에 밀려 멈추기까지 오래 걸린다: 더 기다리고 더 여러 번 다시 맞춘다
+        const shadow = inp.gps === false;
+        const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > (shadow ? 14 : 6);
         if (late) {
-          if (s.tries < 2 && (st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
+          if (shadow && s.tries < 4) return this.aim(inp, s.d, s.tries + 1);
+          if (s.tries < 2 && (st.noticeable ?? st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
           this.skip.add(s.d);
-          this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다");
+          this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다", true);
           return this.resume(inp);
         }
         return;
@@ -404,13 +464,33 @@ export class InspectPilot {
         if (q < 0 || !qs[q]) return this.resume(inp);
         this.io.caption(`문항 ${q + 1}: ${qs[q].text} → ${qs[q].options[qs[q].answer]}`);
         this.io.answer(s.d, q, qs[q].answer);
-        this.st = { k: "answer", d: s.d, next: inp.now + 1.6 };
+        // GPS 음영에서는 밀리기 전에 빨리 답한다
+        this.st = { k: "answer", d: s.d, next: inp.now + (inp.gps === false ? 0.5 : 1.6) };
         return;
       }
       case "return":
+        if (this.legDone(inp) && inp.onGround && this.swapAfter) {
+          this.swapAfter = false;
+          this.swaps += 1;
+          this.io.swapBattery();
+          this.io.caption(
+            `시동을 끄고 배터리를 새것으로 바꿉니다(${this.swaps}번째) — 찾은 결함 ${st?.found_n ?? 0}곳, 남은 줄부터 이어 갑니다`,
+            true,
+          );
+          this.st = { k: "swap", at: inp.now };
+          return;
+        }
         if (this.legDone(inp) && inp.onGround) {
           this.st = { k: "done" };
           this.io.finish(`착륙했습니다 — 데모를 마칩니다(결함 ${st?.total ?? 0}곳 중 ${st?.found_n ?? 0}곳 찾음)`);
+        }
+        return;
+      case "swap":
+        // 배터리를 바꾸는 시간(몇 초) 뒤 다시 이륙
+        if (inp.now - s.at > 4) {
+          this.st = { k: "takeoff" };
+          this.sent = false;
+          this.resumeFull = true;
         }
         return;
       case "done":

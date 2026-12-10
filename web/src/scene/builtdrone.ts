@@ -1457,6 +1457,18 @@ export class BuiltDroneModel {
   /** 나사·납땜이 아닌 단계에서 볼 자리(세계 좌표)·내려다보는 각·거리 배율 */
   stepFocus(current: string, live: StepLive | null): { pos: Vector3; beta: number; scale: number } | null {
     const w = (p: Vector3) => Vector3.TransformCoordinates(p, this.root.computeWorldMatrix(true));
+    // 방제기 살포 계통·접이식 암: 그 자리를 비스듬히 위에서
+    if ((current === "tank" || current === "nozzles") && this.tankPos)
+      return {
+        pos: w(this.tankPos),
+        beta: current === "nozzles" ? 1.1 : 1.25,
+        scale: current === "nozzles" ? 0.75 : 0.5,
+      };
+    if ((current === "pump" || current === "plumb") && this.pumpPos)
+      return { pos: w(this.pumpPos), beta: 1.2, scale: 0.35 };
+    const lock = /^armlock(\d+)$/.exec(current);
+    if (lock && this.sleeves[Number(lock[1])])
+      return { pos: w(this.sleeves[Number(lock[1])].pos), beta: 0.9, scale: 0.25 };
     if (current === "orient" && this.fcNode) return { pos: w(new Vector3(0, this.fcY, 0)), beta: 0.35, scale: 0.3 };
     if (current === "battlead" && this.battPads.length)
       return { pos: w(Vector3.Lerp(this.battPads[0], this.battPads[1], 0.5)), beta: 0.6, scale: 0.18 };

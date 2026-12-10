@@ -234,6 +234,10 @@ export class SimClient {
   inspectAnswer(k: number, q: number, choice: number) {
     this.send({ type: "inspectAnswer", k, q, choice });
   }
+  /** 출발점에 내려 시동을 끈 채로 배터리 교체(점검) */
+  inspectSwapBattery() {
+    this.send({ type: "inspectSwapBattery" });
+  }
   inspectStats() {
     this.send({ type: "inspectStats" });
   }

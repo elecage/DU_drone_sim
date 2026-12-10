@@ -427,6 +427,14 @@ impl WasmSim {
             .map_or(-4, |r| r.report(pos, h, speed_h, gps))
     }
 
+    /// 출발점에 내려 있을 때 배터리를 새것으로 바꾼다(바꿨으면 true). 날고 있으면 바꿀 수 없다
+    pub fn inspect_swap_battery(&mut self) -> bool {
+        if !self.sim.state.on_ground {
+            return false;
+        }
+        self.sim.inspect.as_mut().is_some_and(|r| r.swap_battery())
+    }
+
     /// 찾은 결함의 문항에 답한다. 받았으면 true
     pub fn inspect_answer(&mut self, k: u32, q: u32, choice: u32) -> bool {
         self.sim
@@ -454,6 +462,11 @@ impl WasmSim {
             vec![]
         } else {
             r.visible(pos, h)
+        });
+        v["noticeable"] = serde_json::json!(if self.sim.state.on_ground {
+            vec![]
+        } else {
+            r.noticeable(pos, h)
         });
         v["aim"] = serde_json::json!(r.aim(pos, h).map(|a| [a.x, a.y, a.z]));
         v["shadow"] = serde_json::json!(self.sim.gps.shadow);
