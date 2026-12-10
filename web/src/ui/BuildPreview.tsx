@@ -3,7 +3,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
@@ -52,16 +52,24 @@ export interface AssemblyView {
   follow: boolean;
 }
 
+/** 작업대가 놓을 자리를 화면 좌표로 얻는다(캔버스 왼쪽 위 기준 CSS 픽셀) */
+export interface PreviewApi {
+  project(ids: string[]): { id: string; x: number; y: number }[];
+}
+
 /** 3D 미리보기(자체 엔진): 끌어서 돌리고 휠로 확대한다(저절로 돌지 않는다) */
 export function Preview({
   visual,
   airframe,
   assembly,
+  api,
 }: {
   visual: BuildVisual | null;
   airframe: Record<string, unknown> | null;
   /** 조립 작업대: 보일 묶음·깜빡일 묶음·나사 */
   assembly?: AssemblyView;
+  /** 놓을 자리 화면 좌표(조립 작업대) */
+  api?: MutableRefObject<PreviewApi | null>;
 }) {
   const asm = useRef(assembly);
   asm.current = assembly;
@@ -98,6 +106,28 @@ export function Preview({
     gm.specularColor = Color3.Black();
     g.material = gm;
     ctx.current = { engine, scene, cam, model: null, home: null, focusKey: "" };
+    if (api)
+      api.current = {
+        project(ids) {
+          const k = ctx.current;
+          if (!k?.model) return [];
+          const w = engine.getRenderWidth();
+          const h = engine.getRenderHeight();
+          const vp = cam.viewport.toGlobal(w, h);
+          const tm = scene.getTransformMatrix();
+          const sx = c.clientWidth / w;
+          const sy = c.clientHeight / h;
+          const out: { id: string; x: number; y: number }[] = [];
+          for (const id of ids) {
+            const p = k.model.slotWorld(id);
+            if (!p) continue;
+            const s = Vector3.Project(p, Matrix.Identity(), tm, vp);
+            if (s.z < 0 || s.z > 1) continue;
+            out.push({ id, x: s.x * sx, y: s.y * sy });
+          }
+          return out;
+        },
+      };
     // 시점을 옮기는 중인 목표(사용자가 끌면 멈춘다)
     let goal: { target: Vector3; radius: number; alpha: number; beta: number } | null = null;
     const stopGoal = () => (goal = null);
@@ -113,7 +143,7 @@ export function Preview({
       if (a && k && model) {
         model.setAssembly(a.visible, a.highlight, t, a.done, a.current ?? undefined, a.steps);
         const live = a.live.current;
-        model.setBolts(live, a.done, t);
+        model.setBolts(live, a.done, t, a.current);
         const sl = a.solder.current;
         model.setSolder(sl, a.done, a.solderResults, t);
         const st = a.step.current;
@@ -198,7 +228,7 @@ export function Preview({
       engine.dispose();
       ctx.current = null;
     };
-  }, []);
+  }, [api]);
   useEffect(() => {
     const k = ctx.current;
     if (!k) return;
