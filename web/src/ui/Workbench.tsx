@@ -4,7 +4,7 @@
 // 실수는 결함으로 남아(Fault) 시험 비행에서 드러난다.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview } from "./BuildPreview";
-import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality } from "../scene/builtdrone";
+import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
 import {
   FAULT_TEXT,
@@ -106,8 +106,17 @@ function BoltTask({
   const hold = useHold(max / 3, max);
   const [n, setN] = useState(0);
   useEffect(() => {
-    live.current = { step: step.id, n, torque: hold.v, band: b.torque, lengthMm: length };
-  }, [live, step.id, n, hold.v, b.torque, length]);
+    live.current = {
+      step: step.id,
+      n,
+      torque: hold.v,
+      band: b.torque,
+      lengthMm: length,
+      tool,
+      hex: b.hex,
+      lock,
+    };
+  }, [live, step.id, n, hold.v, b.torque, length, tool, b.hex, b.threadlock, lock]);
   useEffect(
     () => () => {
       live.current = null;
@@ -304,8 +313,23 @@ function SolderTask({
   );
 }
 
-function OrientTask({ done }: { done: Done }) {
+/** 3D 미리보기에 이 단계 상태를 알린다(단계가 바뀌면 비운다) */
+function useStepLive(step: MutableRefObject<StepLive | null>, v: StepLive) {
+  const key = JSON.stringify(v);
+  useEffect(() => {
+    step.current = JSON.parse(key) as StepLive;
+  }, [step, key]);
+  useEffect(
+    () => () => {
+      step.current = null;
+    },
+    [step],
+  );
+}
+
+function OrientTask({ done, step }: { done: Done; step: MutableRefObject<StepLive | null> }) {
   const [deg, setDeg] = useState(90);
+  useStepLive(step, { kind: "orient", deg });
   return (
     <div className="wb-task">
       <svg viewBox="-60 -60 120 120" className="wb-fc" aria-label={`비행제어기 화살표 ${deg}도`}>
@@ -329,9 +353,10 @@ function OrientTask({ done }: { done: Done }) {
 }
 
 const PINS = ["TX", "RX", "5V", "GND"] as const;
-function WireTask({ device, done }: { device: string; done: Done }) {
+function WireTask({ device, done, step }: { device: string; done: Done; step: MutableRefObject<StepLive | null> }) {
   const [from, setFrom] = useState<string | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
+  useStepLive(step, { kind: "wire", device, links });
   const complete = PINS.every((p) => links[p]);
   const check = () => {
     const faults: Fault[] = [];
@@ -379,9 +404,10 @@ function WireTask({ device, done }: { device: string; done: Done }) {
   );
 }
 
-function PolarityTask({ done }: { done: Done }) {
+function PolarityTask({ done, step }: { done: Done; step: MutableRefObject<StepLive | null> }) {
   const [red, setRed] = useState<"+" | "-" | null>(null);
   const [cap, setCap] = useState<"+" | "-" | null>(null);
+  useStepLive(step, { kind: "polarity", red, cap });
   return (
     <div className="wb-task">
       <div className="row wrap">
@@ -416,14 +442,17 @@ function ShortTask({
   faults,
   rework,
   done,
+  step,
 }: {
   tool: Tool | null;
   faults: Fault[];
   rework: (f: Fault) => void;
   done: Done;
+  step: MutableRefObject<StepLive | null>;
 }) {
   const [result, setResult] = useState<string | null>(null);
   const bad = faults.find((f) => f.kind === "bridge" || f.kind === "polarity");
+  useStepLive(step, { kind: "short", probing: !!result, beep: !!bad });
   return (
     <div className="wb-task">
       <button
@@ -456,8 +485,10 @@ function ShortTask({
   );
 }
 
-function PropsTask({ rotors, done }: { rotors: number; done: Done }) {
+function PropsTask({ rotors, done, step }: { rotors: number; done: Done; step: MutableRefObject<StepLive | null> }) {
   const [pick, setPick] = useState<Record<number, "cw" | "ccw">>({});
+  const [last, setLast] = useState<number | null>(null);
+  useStepLive(step, { kind: "props", picks: pick, last });
   const all = Array.from({ length: rotors }, (_, i) => i);
   const pos = (i: number) => {
     const az = ((180 / rotors + (i * 360) / rotors) * Math.PI) / 180;
@@ -490,7 +521,14 @@ function PropsTask({ rotors, done }: { rotors: number; done: Done }) {
         <div key={i} className="row">
           <span className="small">모터 {i + 1}</span>
           {(["cw", "ccw"] as const).map((d) => (
-            <button key={d} className={pick[i] === d ? "on" : ""} onClick={() => setPick((p) => ({ ...p, [i]: d }))}>
+            <button
+              key={d}
+              className={pick[i] === d ? "on" : ""}
+              onClick={() => {
+                setPick((p) => ({ ...p, [i]: d }));
+                setLast(i);
+              }}
+            >
               {d === "cw" ? "↻ 시계용 프롭" : "↺ 반시계용 프롭"}
             </button>
           ))}
@@ -514,7 +552,7 @@ function PropsTask({ rotors, done }: { rotors: number; done: Done }) {
   );
 }
 
-const TOOLS: Tool[] = ["hex15", "hex20", "hex25", "hex30", "iron", "flux", "multimeter", "propwrench"];
+const TOOLS: Tool[] = ["hex15", "hex20", "hex25", "hex30", "torque", "iron", "flux", "multimeter", "propwrench"];
 
 export function Workbench({
   build,
@@ -535,6 +573,7 @@ export function Workbench({
   const live = useRef<BoltLive | null>(null);
   const solderLive = useRef<SolderLive | null>(null);
   const solderResults = useRef(new Map<string, SolderQuality[]>());
+  const stepLive = useRef<StepLive | null>(null);
   // 결함이 어느 단계에서 났는지(단락 검사에서 그 단계로 돌아가려고)
   const faultStep = useRef(new WeakMap<Fault, string>());
   const [follow, setFollow] = useState(true);
@@ -548,6 +587,7 @@ export function Workbench({
     if (finished) ORDER.forEach((g) => set.add(g));
     return set;
   }, [steps, idx, finished]);
+  const allIds = useMemo(() => new Set(steps.map((s) => s.id)), [steps]);
   const doneIds = useMemo(
     () => new Set((finished ? steps : steps.slice(0, idx)).map((s) => s.id)),
     [steps, idx, finished],
@@ -616,10 +656,12 @@ export function Workbench({
               visible,
               highlight: step?.group ?? null,
               done: doneIds,
+              steps: allIds,
               current: finished ? null : (step?.id ?? null),
               live,
               solder: solderLive,
               solderResults: solderResults.current,
+              step: stepLive,
               follow,
             }}
           />
@@ -653,13 +695,22 @@ export function Workbench({
                   results={solderResults}
                 />
               )}
-              {step.kind === "orient" && <OrientTask key={step.id + idx} done={done} />}
-              {step.kind === "wire" && <WireTask key={step.id + idx} device={step.device} done={done} />}
-              {step.kind === "polarity" && <PolarityTask key={step.id + idx} done={done} />}
-              {step.kind === "short" && (
-                <ShortTask key={step.id + idx} tool={tool} faults={faults} rework={rework} done={done} />
+              {step.kind === "orient" && <OrientTask key={step.id + idx} done={done} step={stepLive} />}
+              {step.kind === "wire" && (
+                <WireTask key={step.id + idx} device={step.device} done={done} step={stepLive} />
               )}
-              {step.kind === "props" && <PropsTask key={step.id + idx} rotors={rotors} done={done} />}
+              {step.kind === "polarity" && <PolarityTask key={step.id + idx} done={done} step={stepLive} />}
+              {step.kind === "short" && (
+                <ShortTask
+                  key={step.id + idx}
+                  tool={tool}
+                  faults={faults}
+                  rework={rework}
+                  done={done}
+                  step={stepLive}
+                />
+              )}
+              {step.kind === "props" && <PropsTask key={step.id + idx} rotors={rotors} done={done} step={stepLive} />}
             </>
           ) : (
             <>
