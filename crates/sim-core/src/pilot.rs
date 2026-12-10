@@ -919,6 +919,191 @@ mod tests {
         )
     }
 
+    /// 교량 바닥판 아래(GPS 음영·통로 바람)에서 자동 비행으로 제자리 비행: (평균 수평 속도, 최대 위치 오차)
+    fn under_deck_hover(wind: f64, gust: f64, restart_every: f64) -> (f64, f64) {
+        use crate::course::{lesson_course, DemoOp};
+        let rules = test_rules();
+        let map = crate::inspect::InspectMap::from_json(include_str!(
+            "../../../maps/inspect-bridge.json"
+        ))
+        .unwrap();
+        let spot = DVec3::new(0.0, 39.0, 5.5);
+        let mut sim = Sim::new(test_airframe(), [spot.x, spot.y], 0.0);
+        sim.boxes = map.ground_boxes();
+        sim.slabs = map.slabs();
+        sim.wind_structures = map.structures.clone();
+        sim.set_wind(WindConfig {
+            speed_mps: wind,
+            from_deg: 200.0,
+            gust_mps: gust,
+            ..Default::default()
+        });
+        let ops = |z: f64| -> Vec<DemoOp> {
+            serde_json::from_str(&format!(
+                r#"[{{"op":"start","xy":[{},{}],"z":{z},"heading":0}},{{"op":"hover","s":900,"label":"정지"}}]"#,
+                spot.x, spot.y
+            ))
+            .unwrap()
+        };
+        // 이륙해 그 높이로(GPS 없이)
+        let up: Vec<DemoOp> = serde_json::from_str(&format!(
+            r#"[{{"op":"start","xy":[{},{}],"z":0,"heading":0}},{{"op":"takeoff","alt":{}}},{{"op":"hover","s":900}}]"#,
+            spot.x, spot.y, spot.z
+        ))
+        .unwrap();
+        let mut pilot =
+            DemoPilot::new(lesson_course(&rules, &up, CourseOptions::default()).unwrap());
+        let mut t = 0.0;
+        let (mut sum_v, mut n, mut max_e) = (0.0, 0.0, 0.0f64);
+        let mut next_restart = 25.0;
+        while t < 85.0 {
+            if t >= next_restart && restart_every > 0.0 {
+                // 점검 데모처럼 지금 자리에서 다시 시작(조준할 때마다 새 자동 비행)
+                pilot = DemoPilot::new(
+                    lesson_course(
+                        &rules,
+                        &ops(sim.skid_altitude_m()),
+                        CourseOptions::default(),
+                    )
+                    .unwrap(),
+                );
+                next_restart = t + restart_every;
+            }
+            let k = pilot.step(&sim, DT);
+            sim.set_sticks(k);
+            sim.step();
+            t += DT;
+            if t > 30.0 {
+                assert!(sim.gps.shadow, "바닥판 아래여야 한다");
+                let v = sim.state.velocity.truncate().length();
+                sum_v += v;
+                n += 1.0;
+                max_e = max_e.max((sim.state.position.truncate() - spot.truncate()).length());
+            }
+        }
+        (sum_v / n, max_e)
+    }
+
+    /// 점검 데모의 조준 순서를 바닥판 아래에서: 줄을 따라 날다 → 멈춤 → 결함 정면으로 → 기수 → 정지(조준). 정지 중 속도들
+    fn under_deck_aim_at(wind: f64, gust: f64, yaw: f64, at: [f64; 2]) -> Vec<f64> {
+        use crate::course::{lesson_course, DemoOp};
+
+        let map = crate::inspect::InspectMap::from_json(include_str!(
+            "../../../maps/inspect-bridge.json"
+        ))
+        .unwrap();
+        let af = crate::airframe::AirframeConfig::from_json(include_str!(
+            "../../../web/public/airframes/quad-400mm.json"
+        ))
+        .unwrap();
+        let mut sim = Sim::new(af, [at[0] - 11.0, 39.0], 0.0);
+        sim.mode = FlightMode::Gps;
+        sim.boxes = map.ground_boxes();
+        sim.slabs = map.slabs();
+        sim.wind_structures = map.structures.clone();
+        sim.set_wind(WindConfig {
+            speed_mps: wind,
+            from_deg: 200.0,
+            gust_mps: gust,
+            ..Default::default()
+        });
+        let run = |sim: &mut Sim, ops: &str, secs: f64, rec: &mut Vec<f64>, label: &str| {
+            let ops: Vec<DemoOp> = serde_json::from_str(ops).unwrap();
+            let mut p = DemoPilot::new(
+                lesson_course(&test_rules(), &ops, CourseOptions::default()).unwrap(),
+            );
+            let mut t = 0.0;
+            while t < secs {
+                let k = p.step(sim, DT);
+                sim.set_sticks(k);
+                sim.step();
+                t += DT;
+                let seg = &p.course.segments[p.course.segment_at(p.t)];
+                if seg.label == label {
+                    rec.push(sim.state.velocity.truncate().length());
+                }
+            }
+        };
+        let mut rec = vec![];
+        run(
+            &mut sim,
+            &format!(
+                r#"[{{"op":"start","xy":[{},39],"z":0,"heading":0}},{{"op":"takeoff","alt":5.5}},{{"op":"hover","s":900,"label":"대기"}}]"#,
+                at[0] - 11.0
+            ),
+            15.0,
+            &mut rec,
+            "x",
+        );
+        let p = sim.state.position;
+        let z = sim.skid_altitude_m();
+        let h = sim.state.heading_rad().to_degrees();
+        // 줄 훑기(동쪽으로 1.5m/s) 도중 결함을 보고 멈춘 뒤 정면(5,41,5.5)으로 옮겨 기수를 돌리고 정지
+        run(
+            &mut sim,
+            &format!(
+                r#"[{{"op":"start","xy":[{},{}],"z":{z},"heading":{h}}},{{"op":"camera","pitch":-90,"zoom":1}},{{"op":"fly","to":[{},39,5.5],"speed":1.5,"label":"훑기","face":false}},{{"op":"hover","s":900,"label":"대기"}}]"#,
+                p.x,
+                p.y,
+                at[0] - 1.0
+            ),
+            8.0,
+            &mut rec,
+            "x",
+        );
+        let p = sim.state.position;
+        let z = sim.skid_altitude_m();
+        let h = sim.state.heading_rad().to_degrees();
+        let mut hold = vec![];
+        run(
+            &mut sim,
+            &format!(
+                r#"[{{"op":"start","xy":[{},{}],"z":{z},"heading":{h}}},{{"op":"hover","s":1,"label":"멈춤"}},{{"op":"fly","to":[{},{},5.5],"speed":1,"label":"정면으로","face":false}},{{"op":"yaw","deg":{},"label":"기수"}},{{"op":"hover","s":2.5,"label":"조준"}},{{"op":"hover","s":900,"label":"대기"}}]"#,
+                p.x,
+                p.y,
+                at[0],
+                at[1],
+                h + yaw
+            ),
+            20.0,
+            &mut hold,
+            "대기",
+        );
+        assert!(sim.gps.shadow);
+        hold
+    }
+
+    #[test]
+    #[ignore]
+    fn print_under_deck_aim() {
+        for (w, g, y, at) in [
+            (1.5, 0.4, 0.0, [5.0, 41.0]),
+            (1.5, 0.4, 90.0, [-25.0, 39.0]),
+            (1.5, 0.4, 0.0, [22.0, 39.0]),
+            (1.5, 0.4, 0.0, [-30.0, 41.0]),
+        ] {
+            let v = under_deck_aim_at(w, g, y, at);
+            print!("{at:?} ");
+            let n = v.len() as f64;
+            let calm = v.iter().filter(|x| **x < 0.7).count() as f64;
+            println!(
+                "바람 {w} 기수 +{y}: 정지 중 평균 {:.2} 최대 {:.2} m/s, 0.7 아래 {:.0}%",
+                v.iter().sum::<f64>() / n,
+                v.iter().cloned().fold(0.0, f64::max),
+                calm / n * 100.0
+            );
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn print_under_deck_hover() {
+        for (w, g, r) in [(1.5, 0.4, 0.0), (1.5, 0.4, 6.0), (3.0, 0.8, 6.0)] {
+            let (v, e) = under_deck_hover(w, g, r);
+            println!("바람 {w} 돌풍 {g} 다시 시작 {r}s: 평균 속도 {v:.2} m/s, 최대 오차 {e:.2} m");
+        }
+    }
+
     #[test]
     fn atti_demo_holds_into_the_wind_and_keeps_correcting() {
         let (calm_m, calm_sd, _, _) = hover_roll(FlightMode::Atti, 0.0, 0.0);
