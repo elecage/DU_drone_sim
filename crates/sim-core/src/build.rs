@@ -742,8 +742,20 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         hover_time_min: hover_min,
         thrust_source: pr.source.into(),
     };
-    let airframe =
-        can_assemble.then(|| to_airframe(template, frame, prop, &perf, pr.max_rpm, d_in));
+    // 전기 한계: 비행 중 과열·전압 강하를 따지게(시뮬레이터)
+    let elec = crate::airframe::Electrical {
+        motor_full_a: pr.max_current_a,
+        motor_max_a: num(motor, "max_current_a"),
+        esc_cont_a: esc.and_then(|e| num(e, "continuous_a")),
+        esc_burst_a: esc.and_then(|e| num(e, "burst_a").or(num(e, "continuous_a"))),
+        battery_max_a: bat_max.max(1.0),
+        avionics_a: avionics_w / volt,
+    };
+    let airframe = can_assemble.then(|| {
+        let mut a = to_airframe(template, frame, prop, &perf, pr.max_rpm, d_in);
+        a.electrical = Some(elec);
+        a
+    });
     Assessment {
         can_assemble,
         can_fly,
@@ -1074,5 +1086,50 @@ mod tests {
                 "{name}: 안정"
             );
         }
+    }
+
+    /// 변속기 연속 한계가 모자란 기체로 풀스로틀 상승을 오래 하면 변속기가 타서 모터가 멈추고 추락한다
+    #[test]
+    fn undersized_esc_burns_in_flight() {
+        use crate::damage::ObstacleKind;
+        use crate::input::Sticks;
+        use crate::sim::Sim;
+        let a = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-holybro-x500-v2"),
+                ("motor", "motor-tmotor-air2216-ii-kv920"),
+                ("propeller", "prop-tmotor-t1045"),
+                ("esc", "esc-tmotor-air-40a"),
+                ("fc", "fc-holybro-pixhawk-6c"),
+                ("battery", "batt-tattu-5200-4s-35c"),
+                ("bec", "pm-holybro-pm02-v3"),
+            ]),
+            &tpl("mid"),
+        );
+        let mut af = a.airframe.unwrap();
+        let e = af.electrical.as_mut().unwrap();
+        // 모터 풀스로틀 전류의 60%짜리 변속기로 바꿔 본다
+        e.esc_cont_a = Some(e.motor_full_a * 0.6);
+        e.esc_burst_a = Some(e.motor_full_a * 1.2);
+        // 스로틀을 그대로 모터에(FPV처럼): 풀스로틀 = 모터 최대 회전
+        af.limits.angle_raw_throttle = true;
+        let mut s = Sim::new(af, [0.0, 0.0], 0.0);
+        assert!(s.arm(true));
+        s.set_sticks(Sticks {
+            throttle: 1.0,
+            ..Default::default()
+        });
+        let mut stopped = None;
+        for k in 0..40_000 {
+            s.step();
+            if stopped.is_none() && s.damage.events.iter().any(|d| d.what == ObstacleKind::Esc) {
+                stopped = Some(k);
+            }
+        }
+        let k = stopped.expect("변속기가 타야 함");
+        assert!(k > 3_000, "몇 초는 버틴다 {k}");
+        // 탄 변속기의 모터는 멈춘 채(쿼드는 로터 하나를 잃으면 버티지 못한다)
+        assert!(s.state.prop_health[..4].iter().any(|h| *h < 0.5));
     }
 }

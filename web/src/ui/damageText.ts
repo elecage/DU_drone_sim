@@ -15,6 +15,9 @@ export const OBSTACLE_NAME: Record<ObstacleKind, string> = {
   battery: "배터리",
   wire: "전선",
   power_pole: "전봇대",
+  esc: "변속기",
+  motor_burn: "모터",
+  brownout: "배터리 전압",
 };
 
 /** 시설물 점검에서는 상자가 건물이 아니라 교량·외벽 구조물이다 */
@@ -36,6 +39,10 @@ export function damageToast(e: DamageEvent): { text: string; tone: "warn" | "bad
     case "hard_landing":
       return { text: `경착륙 — 하강 속도 ${e.speed.toFixed(1)} m/s. 착륙 직전에는 천천히 내리세요`, tone: "warn" };
     case "prop_strike":
+      if (e.what === "esc")
+        return { text: `${e.motor + 1}번 모터 정지 — 변속기가 과열(한계 전류 초과)로 탔습니다`, tone: "bad" };
+      if (e.what === "motor_burn")
+        return { text: `${e.motor + 1}번 모터 정지 — 모터가 과열(정격 전류 초과)로 탔습니다`, tone: "bad" };
       return {
         text: `${e.motor + 1}번 프로펠러 파손 — ${e.what === "ground" ? "땅" : what}에 닿았습니다`,
         tone: "bad",
@@ -57,9 +64,12 @@ export function crashCause(events: DamageEvent[]): string | null {
   if (crash.what === "person") return "사람과 충돌 — 인명 사고";
   if (crash.what === "battery") return "배터리 방전 — 모터가 멈춰 추락";
   if (crash.what === "wire") return "전선에 프로펠러가 걸려 추락";
+  if (crash.what === "brownout") return "배터리 전압이 무너져 비행제어기가 꺼짐 — 추락";
   if (crash.what !== "ground")
     return `${josa(OBSTACLE_NAME[crash.what], "과", "와")} 세게 충돌 (초속 ${crash.speed.toFixed(1)}m)`;
   if (same.some((e) => e.kind === "tip_over")) return "착륙하다 전복";
+  const burnt = events.find((e) => e.kind === "prop_strike" && (e.what === "esc" || e.what === "motor_burn"));
+  if (burnt) return `${burnt.motor + 1}번 ${burnt.what === "esc" ? "변속기" : "모터"}가 타서 모터가 멈춤 — 추락`;
   const before = events.filter((e) => e.kind === "prop_strike" && e.t < crash.t - 1e-6).length;
   if (before >= 2 && !same.some((e) => e.kind === "prop_strike"))
     return `프로펠러 ${events.filter((e) => e.kind === "prop_strike").length}개 파손 — 비행 불가`;
@@ -78,6 +88,10 @@ export function crashAdvice(cause: string): string {
     return "전선은 가늘어 잘 안 보입니다. 전봇대를 보고 전선이 어디로 지나는지 먼저 확인하고, 전선 아래·옆 5m 안으로는 날지 마세요.";
   if (cause.startsWith("배터리"))
     return "배터리가 귀환 기준(30%) 아래로 내려가면 작업을 멈추고 바로 이착륙장으로 돌아와 배터리를 바꾸세요.";
+  if (cause.includes("변속기가 타서") || cause.includes("모터가 타서"))
+    return "부품 한계보다 큰 전류를 오래 흘렸습니다. 드론 만들기에서 변속기·모터 전류 여유를 두고(풀스로틀 전류보다 큰 연속 한계), 풀스로틀은 짧게 쓰세요.";
+  if (cause.includes("전압이 무너져"))
+    return "배터리 방전율(C)이 모자랍니다. 드론 만들기에서 풀스로틀 전류보다 큰 연속 방전 한계(용량 × C)의 배터리를 고르세요.";
   if (cause.startsWith("사람")) return "조종자·감독관 쪽으로는 절대 비행하지 않습니다. 시험에서는 즉시 실격입니다.";
   if (cause.includes("전복")) return "착륙 직전에는 수평 이동을 멈추고 기체를 수평으로 맞춘 뒤 천천히 내리세요.";
   if (cause.includes("프로펠러"))

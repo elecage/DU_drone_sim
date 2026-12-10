@@ -25,6 +25,29 @@ pub struct AirframeConfig {
     /// 살포 장치(방제 교육). 없으면 살포 기능을 쓰지 않는다
     #[serde(default)]
     pub spray: Option<crate::spray::SprayConfig>,
+    /// 전기 계통(드론 조립 기체): 있으면 변속기·모터 과열, 배터리 전압 강하를 따진다
+    #[serde(default)]
+    pub electrical: Option<Electrical>,
+}
+
+/// 조립 기체의 전기 한계(부품 사양에서). 전류는 모터 하나 기준(A)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Electrical {
+    /// 풀스로틀 모터 전류
+    pub motor_full_a: f64,
+    /// 모터 최대(정격) 전류
+    #[serde(default)]
+    pub motor_max_a: Option<f64>,
+    /// 변속기 연속·순간 한계(채널 하나)
+    #[serde(default)]
+    pub esc_cont_a: Option<f64>,
+    #[serde(default)]
+    pub esc_burst_a: Option<f64>,
+    /// 배터리가 계속 낼 수 있는 전체 전류(용량 × C)
+    pub battery_max_a: f64,
+    /// 전자 장비 전류
+    #[serde(default)]
+    pub avionics_a: f64,
 }
 
 /// 모터·프로펠러. 모터는 X형으로 균등 배치되고 회전 방향이 번갈아 바뀐다고 가정한다.

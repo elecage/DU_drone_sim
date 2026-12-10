@@ -58,6 +58,8 @@ pub struct Sim {
     /// 지금 자리의 구조물 바람 구역·실제로 받는 바람(m/s, 월드)
     pub wind_zone: crate::structwind::WindZone,
     pub wind_here: DVec3,
+    /// 조립 기체의 전기 계통(전류·발열)
+    pub elec: crate::electrical::ElecState,
     /// 지형(높이·물·나무). 없으면 평평한 땅(z = 0)
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// 지형 시각의 시작값(s): 리셋해도 밀물·걷는 사람의 시간은 이어진다
@@ -101,6 +103,7 @@ impl Sim {
             wind_structures: Vec::new(),
             wind_zone: crate::structwind::WindZone::None,
             wind_here: DVec3::ZERO,
+            elec: Default::default(),
             terrain: None,
             terrain_t0: 0.0,
         }
@@ -311,6 +314,20 @@ impl Sim {
             t_now,
             water.map_or(ground, |w| w.max(ground)),
         );
+        // 조립 기체: 변속기·모터 발열, 배터리 전압 강하
+        if let Some(cfg) = &self.airframe.electrical {
+            crate::electrical::step(
+                &mut self.elec,
+                cfg,
+                &mut self.state,
+                &mut self.damage,
+                self.layout.len(),
+                crate::airframe::rpm_to_rad(self.airframe.rotors.max_rpm),
+                self.controller.armed,
+                t_now,
+                DT,
+            );
+        }
         // 시가지 건물(상자): 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 추락.
         // 옥상 위(스키드가 옥상보다 높음)는 지면과 같다: 옥상에 앉고 뜨는 것은 충돌이 아니다
         if !self.boxes.is_empty() && !self.state.crashed && !self.state.on_ground {
