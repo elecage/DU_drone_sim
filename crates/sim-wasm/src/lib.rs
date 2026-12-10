@@ -463,6 +463,11 @@ impl WasmSim {
         } else {
             r.visible(pos, h)
         });
+        v["noticeable"] = serde_json::json!(if self.sim.state.on_ground {
+            vec![]
+        } else {
+            r.noticeable(pos, h)
+        });
         v["aim"] = serde_json::json!(r.aim(pos, h).map(|a| [a.x, a.y, a.z]));
         v["shadow"] = serde_json::json!(self.sim.gps.shadow);
         Ok(serde_json::to_string(&v)?)

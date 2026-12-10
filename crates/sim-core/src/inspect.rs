@@ -498,6 +498,26 @@ impl InspectRun {
             .collect()
     }
 
+    /// 줌을 올리면 알아볼 수 있는(지금 화면 안·정면 60° 안·가리지 않음·줌 4배 거리 안) 못 찾은 결함.
+    /// 가는 균열은 줌 1로 훑을 때 '가는 선'으로만 보여, 멈춰 줌을 올려 확인한다(데모 조종사)
+    pub fn noticeable(&self, pos: DVec3, heading_rad: f64) -> Vec<usize> {
+        (0..self.defects.len())
+            .filter(|&k| {
+                let d = &self.defects[k];
+                // 균열만 줌 4배 거리까지(그 밖 결함은 지금 줌으로 알아볼 수 있는 거리)
+                let range = if d.kind == "crack" {
+                    (self.range_of(d) / self.camera.zoom.max(1.0) * 4.0).min(BIG_DEFECT_RANGE_M)
+                } else {
+                    self.range_of(d)
+                };
+                self.found[k].is_none()
+                    && camera_sees3(pos, heading_rad, self.camera, d.pos, range)
+                    && Self::oblique(pos, d) <= MAX_OBLIQUE_DEG
+                    && !self.blocked(pos, d)
+            })
+            .collect()
+    }
+
     /// 발견 보고(F): 결함 번호, 또는 REPORT_FALSE(오보로 셈)·REPORT_NO_AIM·REPORT_TOO_FAR.
     /// `speed_h`(수평 속도 m/s)·`gps`(GPS로 위치를 잡고 있었는지)는 오보의 까닭을 세는 데만 쓴다
     pub fn report(&mut self, pos: DVec3, heading_rad: f64, speed_h: f64, gps: bool) -> i32 {
@@ -649,6 +669,84 @@ mod tests {
 
     fn bridge() -> InspectMap {
         InspectMap::from_json(include_str!("../../../maps/inspect-bridge.json")).unwrap()
+    }
+
+    /// 점검 계획(scan)의 줄을 줌 z로 훑을 때 결함 후보마다 한 번이라도 알아볼 수 있는지(데모가 찾을 수 있는지)
+    fn scan_coverage(file: &str, zoom: f64, width: f64) -> Vec<(String, f64)> {
+        let v: serde_json::Value = serde_json::from_str(file).unwrap();
+        let mut m = InspectMap::from_json(file).unwrap();
+        for d in m.defects.iter_mut().filter(|d| d.kind == "crack") {
+            d.width_mm = width;
+        }
+        m.count = m.defects.len();
+        let mut r = InspectRun::new(m.clone(), 0);
+        let legs = v["scan"]["legs"].as_array().unwrap();
+        let mut seen = vec![f64::INFINITY; r.defects.len()];
+        for l in legs {
+            let p = |k: &str| {
+                let a = l[k].as_array().unwrap();
+                DVec3::new(
+                    a[0].as_f64().unwrap(),
+                    a[1].as_f64().unwrap(),
+                    a[2].as_f64().unwrap(),
+                )
+            };
+            let (a, b) = (p("from"), p("to"));
+            let h = l["heading"].as_f64().unwrap().to_radians();
+            r.camera = Camera {
+                pitch_deg: l["pitch"].as_f64().unwrap(),
+                zoom,
+                thermal: false,
+            };
+            let n = ((b - a).length() / 0.25).ceil() as usize + 1;
+            for i in 0..=n {
+                let pos = a.lerp(b, i as f64 / n as f64);
+                for k in 0..r.defects.len() {
+                    if r.recognizable(pos, h, &r.defects[k]) {
+                        let d = (DVec3::from(r.defects[k].pos) - pos).length();
+                        seen[k] = seen[k].min(d);
+                    }
+                }
+            }
+        }
+        r.defects
+            .iter()
+            .zip(seen)
+            .filter(|(_, s)| !s.is_finite())
+            .map(|(d, _)| {
+                (
+                    format!("{} {} {} {:?}", d.id, d.kind, d.member, d.pos),
+                    d.width_mm,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore]
+    fn print_scan_coverage() {
+        for (name, f) in [
+            ("bridge", include_str!("../../../maps/inspect-bridge.json")),
+            (
+                "suspension",
+                include_str!("../../../maps/inspect-suspension.json"),
+            ),
+            (
+                "cablestayed",
+                include_str!("../../../maps/inspect-cablestayed.json"),
+            ),
+            ("tower", include_str!("../../../maps/inspect-tower.json")),
+            ("office", include_str!("../../../maps/inspect-office.json")),
+            ("shop", include_str!("../../../maps/inspect-shop.json")),
+        ] {
+            for (z, w) in [(1.0, 1.2), (1.0, 0.2), (1.0, 0.08), (2.0, 0.08)] {
+                let miss = scan_coverage(f, z, w);
+                println!("{name} zoom {z} crack {w}mm: 못 보는 후보 {}", miss.len());
+                for m in miss {
+                    println!("    {}", m.0);
+                }
+            }
+        }
     }
 
     #[test]

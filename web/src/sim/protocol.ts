@@ -502,6 +502,8 @@ export interface InspectStats {
   elapsed: number;
   questions?: { text: string; options: string[]; answer: number }[][];
   visible?: number[];
+  /** 줌을 올리면 알아볼 수 있는(가는 균열 등) 못 찾은 결함 — 데모 조종사가 멈춰 줌으로 확인 */
+  noticeable?: number[];
   aim?: [number, number, number] | null;
   shadow?: boolean;
 }

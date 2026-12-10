@@ -157,7 +157,10 @@ export function scoreMaint(o: {
 /** 받침에 맞는 조사(을/를·은/는·이/가·으로/로). 숫자로 끝나면 읽는 소리로(1 일, 2 이 …) */
 export function josa(word: string, pair: "을를" | "은는" | "이가" | "으로로"): string {
   // 끝의 괄호 설명은 빼고 본다: "새 모터(같은 모델)" → "모터"
-  const last = word.replace(/\s*\([^)]*\)\s*$/, "").trim().slice(-1);
+  const last = word
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .trim()
+    .slice(-1);
   let jong = -1; // -1 모름, 0 받침 없음, 8 ㄹ, 그 밖 받침
   const code = last.charCodeAt(0) - 0xac00;
   if (code >= 0 && code <= 11171) jong = code % 28;

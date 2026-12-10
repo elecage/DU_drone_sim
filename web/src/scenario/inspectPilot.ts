@@ -18,6 +18,8 @@ const ZONE_CAPTION: Record<number, string> = {
 type XYZ = [number, number, number];
 
 export const INSPECT_PILOT_WAIT = "다음 할 일을 정하는 중";
+/** 결함을 확인할 때 쓰는 줌 단계 */
+const ZOOMS = [1, 2, 4, 8];
 
 interface ScanLeg {
   name: string;
@@ -244,7 +246,8 @@ export class InspectPilot {
     if (!st || this.o.count <= 0) return null;
     // 줄을 훑는 동안만(돌아가는 길·시작점으로 가는 중에는 보고하러 가지 않는다 — 우회로를 건너뛰지 않게)
     if (!inp.seg?.endsWith("훑기")) return null;
-    for (const k of st.visible ?? []) if (!st.defects[k]?.found && !this.skip.has(k)) return k;
+    // 줌 1로 훑을 때 가는 균열은 '가는 선'으로만 보인다 — 줌을 올리면 알아볼 수 있는 것까지 멈춰 확인한다
+    for (const k of st.noticeable ?? st.visible ?? []) if (!st.defects[k]?.found && !this.skip.has(k)) return k;
     return null;
   }
 
@@ -273,9 +276,15 @@ export class InspectPilot {
           : undefined;
     if (via === undefined || !this.segmentClear(spot, spot)) {
       this.skip.add(d);
-      this.io.caption("결함으로 보이지만 부재에 너무 가까워 다가가지 않고 점검을 이어 갑니다");
+      this.io.caption("결함으로 보이지만 부재에 너무 가까워 다가가지 않고 점검을 이어 갑니다", true);
       return this.resume(inp);
     }
+    // 가는 균열은 이 거리에서 알아볼 수 있는 만큼 줌을 올린다(균열 폭 ÷ 해상도 — sim-core range_of와 같은 식)
+    const base = def.kind === "crack" ? Math.min(18, Math.max(0.5, (2 * def.width_mm) / 0.13)) : 18;
+    const z0 = Math.max(
+      0,
+      ZOOMS.findIndex((z) => base * z >= stand + 0.3),
+    );
     const vertical = Math.abs(nz) > 0.7;
     // 바닥판 아래면(법선 아래)은 바로 위로, 윗면은 바로 아래로, 벽은 수평으로 법선 반대쪽을 본다
     const pitch = vertical ? (nz < 0 ? -90 : 90) : 0;
@@ -290,7 +299,7 @@ export class InspectPilot {
       ...(via ? [{ op: "fly" as const, to: via, speed: 1, label: "부재를 피해 돌아서", face: false }] : []),
       { op: "fly", to: spot, speed: 1, label: "결함 정면으로(이격 거리 유지)", face: false },
       { op: "yaw", deg: Math.round(heading), label: "기수를 면과 직각으로" },
-      { op: "camera", pitch, zoom: [1, 2, 4][Math.min(tries, 2)], thermal: false },
+      { op: "camera", pitch, zoom: ZOOMS[Math.min(z0 + tries, ZOOMS.length - 1)], thermal: false },
       // GPS 음영(자세모드)에서는 밀림이 잦아들 때까지 조금 더 버틴다
       { op: "hover", s: vertical ? 2.5 : 1.5, label: "조준선을 결함에 맞춤" },
       this.wait(),
@@ -410,9 +419,9 @@ export class InspectPilot {
         // 맞추지 못했거나(4초) 보고가 받아들여지지 않으면(2초): 줌을 올려 다시, 세 번째에는 건너뛴다
         const late = s.reported !== undefined ? inp.now - s.reported > 2 : inp.now - s.ready > 6;
         if (late) {
-          if (s.tries < 2 && (st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
+          if (s.tries < 2 && (st.noticeable ?? st.visible ?? []).includes(s.d)) return this.aim(inp, s.d, s.tries + 1);
           this.skip.add(s.d);
-          this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다");
+          this.io.caption("조준선을 맞추지 못해 보고하지 않고 점검을 이어 갑니다", true);
           return this.resume(inp);
         }
         return;
