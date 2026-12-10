@@ -2933,6 +2933,23 @@ button.mini {
     background: rgba(255, 211, 107, 0.5);
   }
 }
+.mb-tag {
+  position: absolute;
+  transform: translate(8px, -18px);
+  pointer-events: none;
+  background: rgba(16, 20, 26, 0.8);
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.mb-list {
+  margin: 4px 0;
+  padding-left: 16px;
+  max-height: 46vh;
+  overflow: auto;
+}
+.mb-list li {
+  margin: 2px 0;
+}
 .wb-heldtag {
   position: absolute;
   left: 8px;

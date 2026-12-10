@@ -35,6 +35,7 @@ export function DroneBuilder({
   onFly,
   onClose,
   startClass = "mid",
+  userId,
 }: {
   /** sim-core 판정(Worker) */
   assess: (catalog: string, spec: string, template: string) => Promise<string>;
@@ -44,6 +45,8 @@ export function DroneBuilder({
   onFly: (b: SavedBuild) => void;
   onClose: () => void;
   startClass?: PartClass;
+  /** 로그인한 사용자(조립 결과를 반 현황에 남긴다) */
+  userId?: string;
 }) {
   const [parts, setParts] = useState<Part[]>([]);
   const [cls, setCls] = useState<PartClass>(startClass);
@@ -375,6 +378,7 @@ export function DroneBuilder({
       {maint && (
         <MaintPanel
           build={maint}
+          userId={userId}
           onClose={() => setMaint(null)}
           onSave={(b) => {
             saveBuild(b);
@@ -398,6 +402,7 @@ export function DroneBuilder({
       {bench && (
         <Workbench
           build={bench}
+          userId={userId}
           onClose={() => setBench(null)}
           onSave={(faults, minutes) => {
             const b: SavedBuild = {

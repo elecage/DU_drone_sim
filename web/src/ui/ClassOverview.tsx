@@ -3,6 +3,7 @@
 import type { FlightRow, MemberRow } from "../data/api";
 import { classStats } from "./classStats";
 import { curriculum } from "../curriculum/curriculum";
+import type { BuildSummary } from "../data/assessments";
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
 
@@ -10,12 +11,22 @@ export function ClassOverview({
   members,
   flights,
   progress,
+  builds,
+  maint,
 }: {
   members: MemberRow[];
   flights: FlightRow[];
   /** 학생별 마친 회차 수(lesson_progress) */
   progress?: Map<string, number>;
+  /** 학생별 조립 평가(build_assessments, 평가 모드) */
+  builds?: Map<string, BuildSummary>;
+  /** 학생별 정비 평가(build_assessments kind=maintenance, 평가 모드) */
+  maint?: Map<string, BuildSummary>;
 }) {
+  const cell = (m: Map<string, BuildSummary> | undefined, id: string) => {
+    const b = m?.get(id);
+    return <td className={(b?.passed ?? 0) > 0 ? "ok" : ""}>{b ? `${b.passed}/${b.tries} · ${b.best}점` : "-"}</td>;
+  };
   const weeks = curriculum.weeks.length;
   const stats = classStats(members, flights);
   if (stats.length === 0) return <div className="muted">아직 승인된 학생이 없습니다.</div>;
@@ -37,6 +48,10 @@ export function ClassOverview({
             </th>
             <th title="가장 잘한 모의 평가의 정지비행 통과 수">정지비행</th>
             <th title="추락한 비행 수 (충돌·파손만 있었던 비행 수)">추락</th>
+            <th title="드론 조립 평가 모드: 합격 / 응시 · 최고 점수(70점 이상이고 치명 결함이 없으면 합격)">
+              조립 평가
+            </th>
+            <th title="정비 작업대 평가 모드: 합격 / 응시 · 최고 점수(숨겨 둔 고장을 찾아 고치기)">정비 평가</th>
             <th>최근</th>
           </tr>
         </thead>
@@ -59,6 +74,8 @@ export function ClassOverview({
                 {s.crashes}
                 {s.damaged > 0 && <span className="muted small"> ({s.damaged})</span>}
               </td>
+              {cell(builds, s.userId)}
+              {cell(maint, s.userId)}
               <td>{s.last ? fmtDate(s.last) : "-"}</td>
             </tr>
           ))}
