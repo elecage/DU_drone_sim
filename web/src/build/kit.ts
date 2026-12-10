@@ -180,7 +180,8 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     add("gps", { item: "gps" }, "gps", ["top"]);
   } else {
     // 중형·방제기: 분배 보드·변속기 납땜 → 윗판 → 방진 받침 → 비행제어기(윗판 위) → 수신기·GPS
-    add("top", { item: "top" }, "top", ["standoff", ...boardWork]);
+    // 방제기는 배터리 선(전원 배선)까지 마친 뒤 윗판을 덮는다
+    add("top", { item: "top" }, "top", ["standoff", ...boardWork, ...(b.class === "agri" ? ["battlead"] : [])]);
     add("damper", { item: "damper" }, "stack", ["top"]);
     add("stack", { item: "fc" }, "stack", ["top", "damper"]);
     add("rx", { item: "rx" }, "rx", ["stack"]);
@@ -197,15 +198,27 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   }
   // 단락 검사는 납땜·배터리 선을 모두 마친 뒤, 프롭은 단락 검사(와 설정) 뒤에
   add("short", { tool: "multimeter" }, "xt", wiring);
+  // 프롭은 맨 마지막: 다른 작업(비행제어기·윗판·영상·짐벌·방제기 암 잠금 등)을 모두 마친 뒤
+  const allButProps = [...ids].filter((x) => x !== "props");
   for (let i = 0; i < rotors; i++) {
-    add("props", { item: "prop_cw" }, `props${i}`, ["short", `motor${i}`]);
-    add("props", { item: "prop_ccw" }, `props${i}`, ["short", `motor${i}`]);
+    add("props", { item: "prop_cw" }, `props${i}`, allButProps);
+    add("props", { item: "prop_ccw" }, `props${i}`, allButProps);
   }
   return { items, actions };
 }
 
 /** 결함마다 감점, 치명 결함(비행 전에 기체가 타거나 뒤집히는 것)은 불합격 */
-const CRITICAL: Fault["kind"][] = ["polarity", "bridge", "prop_wrong", "fc_yaw", "rx_swap", "long_screw"];
+const CRITICAL: Fault["kind"][] = [
+  "polarity",
+  "bridge",
+  "prop_wrong",
+  "fc_yaw",
+  "rx_swap",
+  "long_screw",
+  // 방제기: 약이 안 나감·비행 중 암이 처짐
+  "pump_reversed",
+  "arm_unlocked",
+];
 
 export interface Report {
   score: number;

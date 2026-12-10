@@ -188,9 +188,9 @@ export function WireTask({
   const check = () => {
     const faults: Fault[] = [];
     const notes: string[] = [];
-    if (links.TX === "TX" || links.RX === "RX") faults.push({ kind: "rx_swap" });
+    if (links.TX === "TX" || links.RX === "RX") faults.push({ kind: "rx_swap", device });
     if (links["5V"] !== "5V" || links.GND !== "GND") {
-      faults.push({ kind: "polarity" });
+      faults.push({ kind: "polarity", where: `${device} 5V·GND` });
       notes.push("전원(5V)과 접지(GND)를 바꿔 이으면 장치가 탑니다");
     }
     done({ faults, notes });
@@ -397,7 +397,15 @@ export function PolarityTask({ done, step }: { done: Done; step: MutableRefObjec
         <button
           className="on"
           disabled={!red || !blk || !cap || !!same}
-          onClick={() => done({ faults: red !== "+" || cap !== "-" ? [{ kind: "polarity" }] : [], notes: [] })}
+          onClick={() =>
+            done({
+              faults: [
+                ...(red !== "+" ? [{ kind: "polarity" as const, where: "배터리 선" }] : []),
+                ...(cap !== "-" ? [{ kind: "polarity" as const, where: "콘덴서" }] : []),
+              ],
+              notes: [],
+            })
+          }
         >
           납땜하고 수축 튜브 씌우기
         </button>
@@ -434,7 +442,9 @@ export function LockTask({ motor, done, hint = true }: { motor: number; done: Do
   return (
     <div className="wb-task">
       <div className="small muted">
-        암 {motor + 1}을(를) 끝까지 편 뒤 잠금 슬리브를 돌려 잠그세요{hint ? " — '딸깍' 할 때까지(약 1바퀴 반)" : ""}
+        암 {motor + 1}
+        {[1, 3, 6, 7, 8].includes((motor + 1) % 10) ? "을" : "를"} 끝까지 편 뒤 잠금 슬리브를 돌려 잠그세요
+        {hint ? " — '딸깍' 할 때까지(약 1바퀴 반)" : ""}
       </div>
       <div className="row">
         <svg viewBox="0 0 100 100" className="wb-gauge" aria-label={`잠금 슬리브 ${Math.round(deg)}도`}>
@@ -544,8 +554,10 @@ export function PlumbTask({ done, hint = true }: { done: Done; hint?: boolean })
       faults.push({ kind: "pump_reversed" });
       if (!linked("T", pumpOut)) notes.push("약통 출구는 펌프 입구로 — 펌프를 거치지 않으면 약이 나오지 않습니다");
     }
-    if (!linked(pumpOut, flowIn) || !linked(flowOut, "B")) {
-      if (linked(pumpOut, flowOut) || linked(pumpIn, flowOut) || linked(flowIn, "B"))
+    // 유량계: 펌프 쪽(어느 구멍이든)에서 들어와 노즐 분배관으로 나가면 바르다(펌프 방향과 따로 본다)
+    const fromPump = (p: Port) => linked("P1", p) || linked("P2", p);
+    if (!(fromPump(flowIn) && linked(flowOut, "B"))) {
+      if (fromPump(flowOut) && linked(flowIn, "B"))
         notes.push("유량계를 거꾸로 이으면 유량을 잘못 잽니다(살포량 표시가 틀림)");
       else notes.push("유량계를 거치지 않으면 살포량을 잴 수 없습니다");
     }

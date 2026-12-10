@@ -8,6 +8,7 @@ import { KitIcon, ToolIcon } from "./KitIcons";
 import { LockTask, OrientTask, PlumbTask, PolarityTask, WireTask, useStepLive, type Done } from "./DragTasks";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import { pushAssessment } from "../data/assessments";
+import { josa } from "../build/maintbench";
 import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
 import {
@@ -438,8 +439,8 @@ function ShortTask({
           setResult(
             bad
               ? bad.kind === "bridge"
-                ? `🔊 삐— 합선! 모터 ${bad.motor + 1} 납땜 자리의 브릿지`
-                : "🔊 극성이 뒤바뀐 자리가 있습니다(빨강이 − 패드)"
+                ? `🔊 삐— 합선! 모터 ${bad.motor + 1} 쪽 납땜 자리의 브릿지`
+                : `🔊 극성이 뒤바뀐 자리가 있습니다(${bad.where ?? "배터리 선"})`
               : "조용함 — 단락 없음. 스모크 스토퍼로 전원을 넣어도 됩니다",
           )
         }
@@ -461,6 +462,31 @@ function ShortTask({
     </div>
   );
 }
+
+/** 놓을 자리 이름(부품끼리의 자리로): 연습 모드 이름표·읽어 주기 */
+function slotName(id: string): string {
+  let m: RegExpExecArray | null;
+  if (id === "frame") return "작업대 가운데";
+  if (id === "standoff") return "아래판 기둥 구멍";
+  if (id === "top") return "스탠드오프 위";
+  if (id === "stack" || id === "board") return "아래판 가운데(스택)";
+  if ((m = /^(?:motor|props)(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 끝`;
+  if ((m = /^esc(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 위`;
+  if ((m = /^pads?:(?:solder|power)(\d+)$/.exec(id))) return `모터 ${Number(m[1]) + 1} 납땜 패드`;
+  if ((m = /^nozzle(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 아래`;
+  if ((m = /^arm(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 관절`;
+  const named: Record<string, string> = {
+    xt: "배터리 선 자리",
+    rx: "수신기 자리",
+    gps: "GPS 기둥",
+    vtx: "앞쪽(영상 송신기)",
+    gimbal: "앞 아래(짐벌)",
+    tank: "착륙 다리 사이",
+    pump: "약통 옆",
+  };
+  return named[id] ?? id;
+}
+const slotLabel = (ids: string[]) => [...new Set(ids.map(slotName))].join(" · ");
 
 const TOOLS: Tool[] = ["hex15", "hex20", "hex25", "hex30", "torque", "iron", "flux", "multimeter", "propwrench"];
 
@@ -555,6 +581,7 @@ export function Workbench({
     setNotes((n) => [...n, ...r.notes]);
     setDone((d) => new Set(d).add(id));
     setTool(null);
+    setHeld(null);
     // 스택을 올리면 바로 비행제어기 방향을 맞춘다
     setActive(id === "stack" && byId.has("orient") ? "orient" : null);
   };
@@ -562,6 +589,11 @@ export function Workbench({
   const rework = (f: Fault) => {
     const id = faultStep.current.get(f) ?? (f.kind === "bridge" ? `solder${f.motor}` : "battlead");
     setFaults((all) => all.filter((x) => x !== f));
+    // 단락 검사로 찾아 다시 했다는 것은 기록에 남긴다(평가에서 지워지지 않게)
+    setNotes((n) => [
+      ...n,
+      `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `모터 ${f.motor + 1} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`,
+    ]);
     setDone((d) => {
       const n = new Set(d);
       n.delete(id);
@@ -573,9 +605,14 @@ export function Workbench({
   };
 
   /** 부품·공구를 자리(겹친 자리들)에 놓았다 */
-  const drop = (h: Held, slots: string[]) => {
+  const drop = (h: Held, slots0: string[]) => {
     setHeld(null);
     setDrag(null);
+    // 빈 작업대에 내려놓음: 아래판이면 기준 판으로, 다른 부품이면 그 부품의 자리로(먼저 놓을 판이 없어 순서 실수)
+    const slots =
+      slots0[0] === "bench"
+        ? [kit.actions.find((a) => "item" in a.by && a.by.item === (h.kind === "item" ? h.id : ""))?.slot ?? "frame"]
+        : slots0;
     if (h.kind === "item") {
       const item = kit.items.find((x) => x.id === h.id)!;
       if (item.decoy) {
@@ -595,8 +632,8 @@ export function Workbench({
         return;
       }
       const item = kit.items.find((x) => x.id === h.id)!;
-      setMistakes((m) => [...m, { kind: "wrong_slot", text: `${item.name}을(를) 맞지 않는 자리에 놓음` }]);
-      return say(hint ? `✗ ${item.name}은(는) 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
+      setMistakes((m) => [...m, { kind: "wrong_slot", text: `${josa(item.name, "을를")} 맞지 않는 자리에 놓음` }]);
+      return say(hint ? `✗ ${josa(item.name, "은는")} 그 자리에 달지 않습니다` : "✗ 그 자리가 아닙니다", true);
     }
     if (active && !(active === a.step && (a.step === "props" || a.step === "nozzles")))
       return say("지금 하는 작업을 먼저 끝내세요", true);
@@ -675,15 +712,23 @@ export function Workbench({
     if (!held) return [];
     const tools = held.kind === "tool";
     const set = new Set<string>();
+    // 점은 이미 놓인 부품 위에만(부품끼리의 자리): 아래판을 놓기 전에는 점이 없고 작업대 어디에나 놓는다
+    if (!done.has("frame")) return [];
+    const matchesHeld = (a: Action) =>
+      "item" in a.by ? held.kind === "item" && a.by.item === held.id : held.kind === "tool" && a.by.tool === held.id;
+    // 이 기체에 맞지 않는 부품(자리가 없음)은 연습 모드에서도 모든 자리를 보여 대 보게 한다(왜 틀렸는지 알려 줌)
+    const heldHasSlot = kit.actions.some(matchesHeld);
     for (const a of kit.actions) {
       if ("tool" in a.by !== tools) continue;
+      // 연습 모드: 지금 든 부품·공구가 갈 수 있는 자리만(어디에 놓는지 배우는 단계). 평가 모드는 모든 자리
+      if (hint && heldHasSlot && !matchesHeld(a)) continue;
       if (done.has(a.step) && a.step !== "props") continue;
       if (a.step === "props" && picks[Number(a.slot.replace("props", ""))]) continue;
       if (a.step === "nozzles" && nozz.has(Number(a.slot.replace("nozzle", "")))) continue;
       set.add(a.slot);
     }
     return [...set];
-  }, [held, kit.actions, done, picks, nozz]);
+  }, [held, kit.actions, done, picks, nozz, hint]);
   useEffect(() => {
     if (!held) return setDots([]);
     let raf = 0;
@@ -737,12 +782,19 @@ export function Workbench({
     setDrag({ x: e.clientX, y: e.clientY, moved: false });
   };
 
+  // 조립 도중에 닫으면 한 일이 모두 사라진다: 한 번 더 묻는다
+  const [confirmClose, setConfirmClose] = useState(false);
+  const askClose = () => {
+    if (!mode || finished || done.size === 0) return onClose();
+    if (confirmClose) return onClose();
+    setConfirmClose(true);
+  };
   // 에디터처럼: 떠 있는 동안 조종 키가 기체에 가지 않게(스페이스는 조이기·데우기)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
         if (held) return setHeld(null);
-        return onClose();
+        return askClose();
       }
       // 작업대 안의 버튼(스페이스로 꾹 누르기)에는 키가 가게 두고, 밖(조종 키)으로는 막는다
       const el = e.target as HTMLElement | null;
@@ -751,7 +803,7 @@ export function Workbench({
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [onClose, held]);
+  });
   const minutes = (performance.now() - t0.current) / 60000;
   const report = finished ? scoreAssembly(faults, mistakes, notes) : null;
   // 조립을 끝내면 한 번 서버에 남긴다(로그인했을 때만)
@@ -796,12 +848,20 @@ export function Workbench({
         <strong>🔧 조립 작업대 — {build.name}</strong>
         {mode && (
           <span className="muted small">
-            {mode === "eval" ? "📝 평가 모드" : "📘 연습 모드"} · {done.size - (done.has("board") ? 1 : 0)}/
-            {steps.length}
-            작업{hint ? ` · 실수 ${faults.length + mistakes.length}` : ""}
+            {mode === "eval" ? "📝 평가 모드" : "📘 연습 모드"} · {steps.filter((x) => done.has(x.id)).length}/
+            {steps.length} 작업{hint ? ` · 실수 ${faults.length + mistakes.length}` : ""}
           </span>
         )}
-        <button onClick={onClose}>닫기</button>
+        {confirmClose ? (
+          <span className="row warn small" role="alert">
+            조립한 것이 모두 사라집니다 —<button onClick={onClose}>그래도 닫기</button>
+            <button className="on" onClick={() => setConfirmClose(false)}>
+              계속 조립
+            </button>
+          </span>
+        ) : (
+          <button onClick={askClose}>닫기</button>
+        )}
       </div>
       {!mode ? (
         <div className="wb-start">
@@ -858,15 +918,33 @@ export function Workbench({
                   follow,
                 }}
               />
-              {dots.map((d, k) => (
+              {/* 아래판을 놓기 전: 작업대 어디에 놓아도 된다(첫 판이 기준, 다른 부품은 그 위 자리에) */}
+              {held?.kind === "item" && !done.has("frame") && (
                 <button
-                  key={d.ids.join(",")}
-                  className="wb-dot"
-                  data-slot={d.ids.join(",")}
-                  aria-label={`놓을 자리 ${k + 1}`}
-                  style={{ left: d.x, top: d.y }}
-                  onClick={() => held && drop(held, d.ids)}
-                />
+                  className="wb-bench"
+                  data-slot="bench"
+                  aria-label="작업대 위"
+                  onClick={() => held && drop(held, ["bench"])}
+                >
+                  여기(작업대 위)에 내려놓기
+                </button>
+              )}
+              {dots.map((d, k) => (
+                <span key={d.ids.join(",")}>
+                  <button
+                    className="wb-dot"
+                    data-slot={d.ids.join(",")}
+                    aria-label={`놓을 자리 ${k + 1}: ${slotLabel(d.ids)}`}
+                    style={{ left: d.x, top: d.y }}
+                    onClick={() => held && drop(held, d.ids)}
+                  />
+                  {/* 연습 모드: 어느 부품의 어디인지 이름표(평가 모드는 점만) */}
+                  {hint && (
+                    <span className="wb-dot-label small" style={{ left: d.x, top: d.y }} aria-hidden>
+                      {slotLabel(d.ids)}
+                    </span>
+                  )}
+                </span>
               ))}
               {done.size === 0 && !active && !held && (
                 <div className="wb-empty">🧰 빈 작업대 — 부품함에서 부품을 끌어다 놓으세요</div>
@@ -907,7 +985,8 @@ export function Workbench({
             {msg && <div className={`small ${msg.bad ? "warn" : "ok"}`}>{msg.text}</div>}
             {!finished && step ? (
               <>
-                <div className="builder-status">{step.title}</div>
+                {/* 평가 모드는 제목의 요령(— 뒤: 'TX·RX 엇갈림' 등)을 숨긴다 */}
+                <div className="builder-status">{hint ? step.title : step.title.split(" — ")[0]}</div>
                 {hint && <div className="muted small">💡 {step.tip}</div>}
                 {step.kind === "bolt" && (
                   <BoltTask key={step.id} step={step} tool={tool} done={done_} live={live} hint={hint} />
@@ -1048,6 +1127,9 @@ export function Workbench({
                       setMode(null);
                       t0.current = performance.now();
                       setSaved(null);
+                      setTool(null);
+                      setHeld(null);
+                      setMsg(null);
                     }}
                   >
                     처음부터 다시 조립

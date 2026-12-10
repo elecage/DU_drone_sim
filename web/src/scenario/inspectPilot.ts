@@ -398,8 +398,10 @@ export class InspectPilot {
         const def = st.defects[s.d];
         // 조준점이 결함에 맞았을 때만 보고한다(밀려서 빗나간 채 보고하면 오보).
         // 점검 결과(조준점)는 0.3초마다 오므로, 거의 멈춘 채 두 번 잇달아 결함 위에 있을 때만
+        // GPS 음영(자세모드)에서는 바람에 완전히 멈추지 않는다: 밀림이 잦아든 때(초속 0.7m 아래)를 노린다
+        const calm = inp.gps === false ? 0.7 : 0.35;
         const onTarget =
-          !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.45 && (inp.speed ?? 0) < 0.35;
+          !!st.aim && !!def && Math.hypot(...st.aim.map((v, i) => v - def.pos[i])) <= 0.45 && (inp.speed ?? 0) < calm;
         if (!onTarget) s.onAt = undefined;
         else if (s.onAt === undefined) s.onAt = st;
         const steady = onTarget && s.onAt !== undefined && s.onAt !== st;
@@ -413,7 +415,7 @@ export class InspectPilot {
         if (s.reported === undefined && !s.waitSaid && inp.now - s.ready > 1.2) {
           s.waitSaid = true;
           const v = inp.speed ?? 0;
-          if (v >= 0.35)
+          if (v >= (inp.gps === false ? 0.7 : 0.35))
             this.io.caption(
               inp.gps === false
                 ? `GPS가 없어 기체가 바람에 밀립니다(초속 ${v.toFixed(1)}m) — 지금 보고하면 오보, 멈출 때까지 버티며 기다립니다`
