@@ -1,0 +1,288 @@
+// 조립 작업대: 저장한 조립 기체로 실제 조립 순서를 만든다(프레임 → 모터 → 스택 → 납땜 → 배선 → 단락 검사 → 프롭).
+// 단계마다 알맞은 공구·나사·토크·온도가 있고, 틀리면 기체 결함(Fault)으로 남아 시험 비행에서 드러난다(4b).
+import type { PartGroup } from "../scene/builtdrone";
+import type { PartClass, SavedBuild } from "./builds";
+
+export type Tool =
+  | "hex15"
+  | "hex20"
+  | "hex25"
+  | "hex30"
+  | "torque"
+  | "iron"
+  | "flux"
+  | "solder"
+  | "threadlock"
+  | "multimeter"
+  | "propwrench"
+  | "zip";
+
+export const TOOL_NAME: Record<Tool, string> = {
+  hex15: "육각렌치 1.5mm",
+  hex20: "육각렌치 2.0mm",
+  hex25: "육각렌치 2.5mm",
+  hex30: "육각렌치 3.0mm",
+  torque: "토크 드라이버",
+  iron: "인두",
+  flux: "플럭스",
+  solder: "실납(유연)",
+  threadlock: "나사 고정제(청색)",
+  multimeter: "멀티미터",
+  propwrench: "프롭 렌치",
+  zip: "케이블 타이",
+};
+
+/** 조립 실수가 남긴 결함(시험 비행에서 드러난다) */
+export type Fault =
+  | { kind: "loose_bolt"; where: string; motor?: number }
+  | { kind: "stripped"; where: string }
+  | { kind: "long_screw"; motor: number }
+  | { kind: "cold_joint"; motor: number }
+  | { kind: "bridge"; motor: number }
+  | { kind: "pad_lift"; motor: number }
+  | { kind: "polarity" }
+  | { kind: "fc_yaw"; deg: number }
+  | { kind: "rx_swap" }
+  | { kind: "prop_wrong"; motor: number }
+  /** 모터선 순서로 정해진 회전 방향이 반대(실수 아님 — 설정의 모터 시험에서 역회전으로 바꾼다) */
+  | { kind: "motor_dir"; motor: number };
+
+export const FAULT_TEXT: Record<Fault["kind"], string> = {
+  loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
+  stripped: "너무 세게 조여 나사산이 뭉개졌습니다 — 고정력이 없습니다",
+  long_screw: "모터 나사가 너무 길어 권선에 닿습니다 — 합선으로 모터가 탑니다",
+  cold_joint: "냉납(덜 녹은 납땜) — 진동에 접촉이 끊겼다 붙었다 해 모터가 순간순간 멈춥니다",
+  bridge: "납이 이웃 패드에 붙었습니다(합선) — 전원을 넣는 순간 변속기가 탑니다",
+  pad_lift: "너무 뜨겁게·오래 지져 패드가 들떴습니다 — 그 채널을 쓸 수 없습니다",
+  polarity: "배터리 선 극성이 반대입니다 — 전원을 넣는 순간 변속기·비행제어기가 탑니다",
+  fc_yaw: "비행제어기 화살표가 앞을 보지 않습니다 — 설정에서 보정하지 않으면 이륙하자마자 뒤집힙니다",
+  rx_swap: "수신기 TX·RX를 엇갈리지 않고 같은 것끼리 이었습니다 — 조종 신호가 들어가지 않습니다",
+  prop_wrong: "모터 회전 방향과 다른 프롭을 달았습니다 — 그 로터가 힘을 못 내 이륙 순간 뒤집힙니다",
+  motor_dir: "모터가 거꾸로 돕니다 — 설정의 모터 시험에서 확인하고 역회전으로 바꾸세요",
+};
+
+export interface BoltSpec {
+  /** 나사 규격·머리 육각 크기 */
+  screw: string;
+  hex: Tool;
+  count: number;
+  /** 알맞은 조임 토크(N·m) */
+  torque: [number, number];
+  /** 금속끼리(모터·암 금속 부품)는 나사 고정제를 바른다. 나일론 너트·플라스틱은 바르지 않는다 */
+  threadlock: boolean;
+  /** 나사 길이를 고르는 단계(모터): 고를 길이(mm)와 알맞은 범위 */
+  lengths?: { options: number[]; good: [number, number] };
+}
+
+export interface SolderSpec {
+  /** 납땜 자리 이름(예: 모터 1 선 3가닥) */
+  joints: string[];
+  /** 알맞은 인두 온도(°C)·가열 시간(s) */
+  temp: [number, number];
+  heat: [number, number];
+}
+
+export type Step =
+  | { id: string; title: string; group: PartGroup; kind: "bolt"; bolt: BoltSpec; motor?: number; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "solder"; solder: SolderSpec; motor?: number; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "orient"; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "wire"; device: string; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "polarity"; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "short"; tip: string }
+  | { id: string; title: string; group: PartGroup; kind: "props"; tip: string };
+
+/** 급별 나사·공구(일반적인 규격) */
+const HARDWARE: Record<PartClass, { arm: BoltSpec; motor: BoltSpec; stack: BoltSpec; armMm: number }> = {
+  fpv5: {
+    arm: { screw: "M3 접시머리", hex: "hex20", count: 8, torque: [0.6, 0.9], threadlock: true },
+    motor: {
+      screw: "M3 육각 소켓",
+      hex: "hex20",
+      count: 4,
+      torque: [0.4, 0.7],
+      threadlock: true,
+      lengths: { options: [6, 8, 10, 12], good: [7, 9] },
+    },
+    stack: { screw: "M3 나일론 너트·방진 고무", hex: "hex20", count: 4, torque: [0.15, 0.3], threadlock: false },
+    armMm: 5,
+  },
+  mid: {
+    arm: { screw: "M3 육각 소켓", hex: "hex25", count: 8, torque: [0.8, 1.2], threadlock: true },
+    motor: {
+      screw: "M3 육각 소켓",
+      hex: "hex25",
+      count: 4,
+      torque: [0.5, 0.8],
+      threadlock: true,
+      lengths: { options: [5, 6, 8, 10], good: [5.5, 7] },
+    },
+    stack: { screw: "M3 나일론 볼트·방진 패드", hex: "hex25", count: 4, torque: [0.15, 0.3], threadlock: false },
+    armMm: 3,
+  },
+  agri: {
+    arm: { screw: "M4 육각 소켓(접이식 관절)", hex: "hex30", count: 16, torque: [1.8, 2.6], threadlock: true },
+    motor: {
+      screw: "M4 육각 소켓",
+      hex: "hex30",
+      count: 4,
+      torque: [1.5, 2.2],
+      threadlock: true,
+      lengths: { options: [8, 10, 12, 16], good: [9, 11] },
+    },
+    stack: { screw: "M3 볼트·방진 마운트", hex: "hex25", count: 4, torque: [0.3, 0.5], threadlock: false },
+    armMm: 6,
+  },
+};
+
+const MOTOR_SOLDER: SolderSpec = { joints: ["A", "B", "C"], temp: [330, 380], heat: [1.5, 3.5] };
+const POWER_SOLDER: SolderSpec = { joints: ["+", "−"], temp: [360, 410], heat: [2.5, 5.0] };
+
+/** 저장한 기체로 조립 순서를 만든다 */
+export function assemblySteps(b: SavedBuild): Step[] {
+  const hw = HARDWARE[b.class];
+  const visual = (b.airframe as { build?: { gps?: boolean; vtx?: boolean; fpvCam?: boolean } }).build ?? {};
+  const rotors = ((b.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
+  const steps: Step[] = [];
+  steps.push({
+    id: "frame",
+    title: "프레임 조립 — 암을 아래판에 고정",
+    group: "frame",
+    kind: "bolt",
+    bolt: hw.arm,
+    tip: "암은 금속 볼트·카본 판이라 진동에 풀리기 쉽습니다. 나사산 끝에 청색 고정제를 조금 바르고 정해진 토크로 조입니다.",
+  });
+  for (let i = 0; i < rotors; i++)
+    steps.push({
+      id: `motor${i}`,
+      title: `모터 ${i + 1} 장착 — 나사 길이 확인`,
+      group: "motors",
+      kind: "bolt",
+      bolt: hw.motor,
+      motor: i,
+      tip: `나사 길이 = 암 두께(${hw.armMm}mm) + 모터에 물리는 깊이(2.5~4mm). 길면 권선에 닿아 합선, 짧으면 풀립니다.`,
+    });
+  steps.push({
+    id: "stack",
+    title: "비행제어기·변속기 스택 장착 — 방진 고무",
+    group: "stack",
+    kind: "bolt",
+    bolt: hw.stack,
+    tip: "스택은 방진 고무가 진동을 걸러야 하므로 손으로 살짝 조이는 정도(나일론 너트)입니다. 세게 조이면 고무가 눌려 진동이 그대로 들어갑니다.",
+  });
+  steps.push({
+    id: "orient",
+    title: "비행제어기 방향 — 화살표를 앞으로",
+    group: "stack",
+    kind: "orient",
+    tip: "비행제어기 위 화살표가 기체 앞을 봐야 합니다. 배선 때문에 돌려 달았다면 설정에서 보드 방향을 꼭 맞춥니다.",
+  });
+  if (b.class !== "agri")
+    for (let i = 0; i < rotors; i++)
+      steps.push({
+        id: `solder${i}`,
+        title: b.class === "fpv5" ? `모터 ${i + 1} 선 3가닥 납땜` : `변속기 ${i + 1} 전원선 납땜(분배 보드)`,
+        group: "wiring",
+        kind: "solder",
+        solder: b.class === "fpv5" ? MOTOR_SOLDER : POWER_SOLDER,
+        motor: i,
+        tip: "패드에 플럭스 → 인두로 패드와 선을 함께 2~3초 데운 뒤 납을 녹여 넣습니다. 덜 데우면 냉납(회색·울퉁불퉁), 오래 데우면 패드가 들뜹니다.",
+      });
+  steps.push({
+    id: "battlead",
+    title: "배터리 선·커넥터 극성",
+    group: "wiring",
+    kind: "polarity",
+    tip: "빨강(+)은 + 패드, 검정(−)은 − 패드. 반대로 달면 전원을 넣는 순간 변속기가 탑니다. 콘덴서도 띠(−)를 − 쪽으로.",
+  });
+  steps.push({
+    id: "rx",
+    title: "수신기 배선(UART) — TX·RX 엇갈림",
+    group: "electronics",
+    kind: "wire",
+    device: "수신기",
+    tip: "직렬 통신은 보내는 쪽(TX)을 받는 쪽(RX)에 잇습니다: 수신기 TX → 비행제어기 RX, 수신기 RX → 비행제어기 TX. 5V·GND는 같은 것끼리.",
+  });
+  if (visual.gps)
+    steps.push({
+      id: "gps",
+      title: "GPS 배선(UART) — TX·RX 엇갈림",
+      group: "electronics",
+      kind: "wire",
+      device: "GPS",
+      tip: "GPS도 TX → RX, RX → TX. 나침반(I²C)은 SDA·SCL을 같은 이름끼리 잇습니다.",
+    });
+  steps.push({
+    id: "short",
+    title: "전원 넣기 전 단락 검사(멀티미터)",
+    group: "battery",
+    kind: "short",
+    tip: "배터리를 꽂기 전에 멀티미터를 통전(삐) 모드로 두고 + · − 사이를 잽니다. 삐 소리가 나면 합선 — 납땜을 다시 봅니다. 처음에는 스모크 스토퍼(퓨즈)로 전원을 넣습니다.",
+  });
+  steps.push({
+    id: "props",
+    title: "프롭 장착 — 회전 방향에 맞게",
+    group: "props",
+    kind: "props",
+    tip: "프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 모터마다 회전 방향(시계·반시계)을 보고, 날개의 두꺼운 앞전이 회전 방향을 향하는 프롭을 고릅니다.",
+  });
+  return steps;
+}
+
+/** 볼트 단계 판정: 공구·나사 길이·고정제·토크 → 결함 */
+export function judgeBolt(
+  s: { bolt: BoltSpec; motor?: number; title: string },
+  pick: { tool: Tool | null; length?: number; threadlock: boolean; torque: number },
+): { faults: Fault[]; notes: string[] } {
+  const faults: Fault[] = [];
+  const notes: string[] = [];
+  const where = s.title.split(" — ")[0];
+  if (pick.tool !== s.bolt.hex)
+    notes.push(`${TOOL_NAME[s.bolt.hex]}가 맞는 공구입니다 — 맞지 않는 렌치는 나사 머리를 뭉갭니다`);
+  if (s.bolt.lengths && pick.length !== undefined && s.motor !== undefined) {
+    const [lo, hi] = s.bolt.lengths.good;
+    if (pick.length > hi + 0.01) faults.push({ kind: "long_screw", motor: s.motor });
+    else if (pick.length < lo - 0.01) faults.push({ kind: "loose_bolt", where, motor: s.motor });
+  }
+  if (s.bolt.threadlock && !pick.threadlock) faults.push({ kind: "loose_bolt", where, motor: s.motor });
+  if (!s.bolt.threadlock && pick.threadlock)
+    notes.push("나일론 너트·방진 고무에는 고정제를 쓰지 않습니다(플라스틱이 상합니다)");
+  const [tlo, thi] = s.bolt.torque;
+  if (pick.torque > thi * 1.25) faults.push({ kind: "stripped", where });
+  else if (pick.torque < tlo * 0.85 && !faults.some((f) => f.kind === "loose_bolt"))
+    faults.push({ kind: "loose_bolt", where, motor: s.motor });
+  return { faults, notes };
+}
+
+/** 납땜 판정: 온도·가열 시간·납 양 */
+export function judgeSolder(
+  spec: SolderSpec,
+  motor: number,
+  pick: { temp: number; heat: number; flux: boolean; solderAmount: number },
+): { faults: Fault[]; quality: "good" | "cold" | "bridge" | "lifted" } {
+  const [t0, t1] = spec.temp;
+  const [h0, h1] = spec.heat;
+  // 온도가 낮으면 더 오래 데워야 녹는다(플럭스가 없으면 젖음이 나빠 더)
+  const need = h0 * (t0 / Math.max(200, pick.temp)) ** 2 * (pick.flux ? 1 : 1.6);
+  if (pick.temp > t1 + 40 || pick.heat > h1 * 1.6) return { faults: [{ kind: "pad_lift", motor }], quality: "lifted" };
+  if (pick.solderAmount > 1.35) return { faults: [{ kind: "bridge", motor }], quality: "bridge" };
+  if (pick.heat < need || pick.solderAmount < 0.6 || pick.temp < t0 - 40)
+    return { faults: [{ kind: "cold_joint", motor }], quality: "cold" };
+  return { faults: [], quality: "good" };
+}
+
+/** 프롭 방향: 시뮬레이터와 같은 배치(앞오른쪽 1번부터 시계 방향, 1번이 시계 회전) */
+export function motorSpinsCw(i: number) {
+  return i % 2 === 0;
+}
+
+/** 납땜한 모터선 순서로 정해지는 회전 방향(기체마다 다르게, 약 40%는 반대): 설정의 모터 시험에서 바로잡는다 */
+export function wiredDirections(id: string, rotors: number): Fault[] {
+  let h = 2166136261;
+  for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const out: Fault[] = [];
+  for (let i = 0; i < rotors; i++) {
+    h = Math.imul(h ^ (i + 1), 16777619);
+    if ((h >>> 0) % 10 < 4) out.push({ kind: "motor_dir", motor: i });
+  }
+  return out;
+}

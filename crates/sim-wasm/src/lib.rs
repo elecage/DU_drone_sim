@@ -1469,3 +1469,10 @@ pub fn assess_build(
         &cat, &spec, &tpl,
     ))?)
 }
+
+/// PID 조정: 이 비행 제원(이득)으로 롤 스텝 응답(목표·실제 각, 넘침·안정 시간)을 잰다(JSON, `sim_core::tuning::StepResponse`)
+#[wasm_bindgen]
+pub fn pid_step(airframe_json: &str) -> Result<String, JsError> {
+    let af = AirframeConfig::from_json(airframe_json)?;
+    Ok(serde_json::to_string(&sim_core::tuning::roll_step(af))?)
+}

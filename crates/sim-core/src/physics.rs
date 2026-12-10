@@ -31,6 +31,8 @@ pub struct BodyState {
     pub crashed: bool,
     /// 배터리 전압 비율(1 = 공칭, 전압이 떨어지면 모터 최대 회전수가 그만큼 준다)
     pub supply: f64,
+    /// 로터 효율(조립 실수: 프롭 방향·모터 역회전이면 힘을 거의 못 낸다)
+    pub rotor_eff: [f64; MAX_MOTORS],
     /// 이번 스텝에 땅에 닿았으면 그 순간의 충격(파손 판정용, 읽으면 비운다)
     pub impact: Option<Impact>,
 }
@@ -65,6 +67,7 @@ impl BodyState {
             prop_health: [1.0; MAX_MOTORS],
             crashed: false,
             supply: 1.0,
+            rotor_eff: [1.0; MAX_MOTORS],
             impact: None,
         }
     }
@@ -132,7 +135,7 @@ pub fn step(
             a.rotors.spin_down_tau_s
         };
         s.motor_w[i] += (target - s.motor_w[i]) * (dt / tau).min(1.0);
-        let t = kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i];
+        let t = kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i] * s.rotor_eff[i];
         s.motor_thrust[i] = t;
         thrust += t * cant_cos;
         let m = layout[i];

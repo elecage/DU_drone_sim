@@ -147,6 +147,14 @@ export class SimClient {
       this.send({ type: "assessBuild", id, catalog, spec, template });
     });
   }
+  /** PID 조정: 롤 스텝 응답(JSON 문자열) */
+  pidStep(airframe: string): Promise<string> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.buildWaiters.set(id, { resolve, reject });
+      this.send({ type: "pidStep", id, airframe });
+    });
+  }
   private buildWaiters = new Map<number, { resolve: (json: string) => void; reject: (e: Error) => void }>();
   acro(on: boolean) {
     this.send({ type: "acro", on });

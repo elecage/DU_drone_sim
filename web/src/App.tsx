@@ -508,6 +508,8 @@ export default function App() {
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
   const [airframe, setAirframe] = useState<{ name: string; provisional: boolean } | null>(null);
+  /** 조립 작업대에서 남긴 결함 종류(시동이 안 걸리는 까닭을 알리려고) */
+  const airframeFaultsRef = useRef<string[]>([]);
   const [inputSource, setInputSource] = useState("키보드");
   const [hud, setHud] = useState<Hud | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1093,6 +1095,7 @@ export default function App() {
     // 기체를 바꾸면(FPV ↔ 방제기) 화면 모양·이름을 바꾸고 바람·GPS 설정을 다시 보낸다
     sim.onAirframe = (m) => {
       setAirframe({ name: m.airframeName, provisional: m.provisional });
+      airframeFaultsRef.current = ((m.airframe as { faults?: { kind: string }[] }).faults ?? []).map((f) => f.kind);
       airframeInfoRef.current = m.airframe;
       scene.setAirframe(m.airframe, m.motorLayout);
       sim.setWind(windRef.current);
@@ -2832,6 +2835,17 @@ export default function App() {
     }
     if (s[STATE.onGround] < 0.5) {
       toastRef.current("비행 중에는 시동을 끌 수 없습니다 — 먼저 착륙하세요", "warn");
+      return;
+    }
+    // 조립 실수로 시동이 걸리지 않는 기체(sim-core buildfaults arm_block과 같은 판단)
+    const f = airframeFaultsRef.current;
+    if (s[STATE.armed] < 0.5 && (f.includes("polarity") || f.includes("rx_swap"))) {
+      toastRef.current(
+        f.includes("polarity")
+          ? "배터리를 꽂는 순간 연기 — 극성이 반대라 변속기·비행제어기가 탔습니다(조립 작업대에서 다시 조립)"
+          : "수신기 신호가 없습니다 — TX·RX를 같은 것끼리 이었습니다(조립 작업대에서 엇갈려 다시 배선)",
+        "bad",
+      );
       return;
     }
     armCmdRef.current = performance.now();
@@ -7232,6 +7246,7 @@ export default function App() {
         <DroneBuilder
           startClass={fpvMode ? "fpv5" : "mid"}
           assess={(c, sp, t) => simRef.current!.assessBuild(c, sp, t)}
+          pidStep={(a) => simRef.current!.pidStep(a)}
           onClose={() => setBuilderOpen(false)}
           onFly={(b: SavedBuild) => {
             setActiveBuild(b.class, b.id);

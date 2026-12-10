@@ -3,6 +3,7 @@
 import init, {
   WasmSim,
   assess_build,
+  pid_step,
   compare_log,
   compare_log_samples,
   course_segments,
@@ -462,6 +463,9 @@ async function handle(msg: ToWorker) {
         );
         break;
       }
+      case "pidStep":
+        post({ type: "buildAssessed", id: msg.id, json: pid_step(msg.airframe) });
+        break;
       case "assessBuild":
         post({ type: "buildAssessed", id: msg.id, json: assess_build(msg.catalog, msg.spec, msg.template) });
         break;

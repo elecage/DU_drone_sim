@@ -73,6 +73,8 @@ export interface SavedBuild {
   /** 시뮬레이터 비행 제원 + 3D 모양 치수(build) */
   airframe: Record<string, unknown>;
   savedAt: string;
+  /** 조립 작업대 결과(없으면 아직 조립 안 함): 결함·걸린 시간 */
+  assembly?: { faults: import("./assembly").Fault[]; minutes: number; at: string };
 }
 
 /** 부품 칸(에디터 왼쪽 목록 순서) */

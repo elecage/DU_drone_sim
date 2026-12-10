@@ -9,6 +9,7 @@
 pub use glam;
 pub mod airframe;
 pub mod build;
+pub mod buildfaults;
 pub mod compare;
 pub mod controller;
 pub mod course;
@@ -32,6 +33,7 @@ pub mod sim;
 pub mod spray;
 pub mod structwind;
 pub mod terrain;
+pub mod tuning;
 pub mod wind;
 
 pub use airframe::AirframeConfig;

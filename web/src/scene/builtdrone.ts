@@ -181,6 +181,22 @@ function blade(scene: Scene, name: string, R: number, pitchM: number, chordMax: 
   return m;
 }
 
+/** 조립 작업대에서 단계마다 다는 부품 묶음 */
+export type PartGroup = "frame" | "motors" | "stack" | "wiring" | "electronics" | "battery" | "props";
+
+/** 메시 이름으로 묶음을 정한다 */
+export function partGroupOf(name: string): PartGroup | null {
+  if (/^(builtPlate|builtStandoff|arm\d|armPad|armJoint|motorMount|builtLeg|builtSkid|builtTank)/.test(name))
+    return "frame";
+  if (/^motor(Base|Winding|Bell|Cap|Shaft)/.test(name)) return "motors";
+  if (/^(builtEsc|builtFc|builtCap)/.test(name)) return "stack";
+  if (/^(motorWire|builtLead|builtXt)/.test(name)) return "wiring";
+  if (/^(builtGps|builtMast|builtVtx|builtFpv|builtGimbal|builtLed)/.test(name)) return "electronics";
+  if (/^(builtBattery|builtStrap)/.test(name)) return "battery";
+  if (/^(blade|propHub|propNut|blur)/.test(name)) return "props";
+  return null;
+}
+
 interface Rotor {
   spin: TransformNode;
   blades: Mesh[];
@@ -578,6 +594,26 @@ export class BuiltDroneModel {
   dispose() {
     this.root.dispose(false, true);
     void this.scene;
+  }
+
+  /** 조립 작업대: 부품 묶음을 보이거나 숨기고(조립한 만큼만), 지금 작업하는 묶음을 깜빡이게 */
+  setAssembly(visible: Set<PartGroup>, highlight: PartGroup | null, t: number) {
+    const pulse = 0.35 + 0.35 * Math.sin(t * 6);
+    for (const m of this.meshes) {
+      const g = partGroupOf(m.name);
+      if (!g) continue;
+      const on = visible.has(g) || g === highlight;
+      m.setEnabled(on);
+      if (m.name.startsWith("blur")) m.setEnabled(false);
+      const mat = m.material as StandardMaterial | null;
+      if (!mat || !(mat instanceof StandardMaterial)) continue;
+      if (g === highlight) {
+        if (!(mat.metadata as { base?: Color3 } | null)?.base) mat.metadata = { base: mat.emissiveColor.clone() };
+        mat.emissiveColor = new Color3(pulse, pulse * 0.8, 0.1);
+      } else if ((mat.metadata as { base?: Color3 } | null)?.base) {
+        mat.emissiveColor = (mat.metadata as { base: Color3 }).base;
+      }
+    }
   }
 
   private add(mesh: Mesh, m: StandardMaterial, parent: TransformNode = this.root) {
