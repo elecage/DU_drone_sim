@@ -240,7 +240,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   errors,
 }) => {
   void errors;
-  test.setTimeout(420_000);
+  test.setTimeout(240_000);
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -264,7 +264,13 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
     await wb.getByRole("toolbar", { name: "공구함" }).getByRole("button", { name: tool }).click();
     await wb.getByLabel(/고정제/).check();
     const hold = wb.getByRole("button", { name: "꾹 눌러 조이기" });
+    // 두 개를 조인 뒤에는 나머지를 같은 토크로 한 번에
+    const rest = wb.getByRole("button", { name: /^나머지 \d+개도 같은 토크로/ });
     while (await hold.isVisible()) {
+      if (await rest.isVisible()) {
+        await rest.click();
+        break;
+      }
       const box = (await hold.boundingBox())!;
       await page.mouse.move(box.x + 20, box.y + 10);
       await page.mouse.down();

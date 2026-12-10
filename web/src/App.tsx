@@ -2274,10 +2274,13 @@ export default function App() {
   }, [inspectEnded]);
   const missionRef = useRef<MissionEnd | null>(null);
   missionRef.current = mission;
+  /** 점검: 결함이 남은 채 출발점에 내렸을 때 — 끝낼지(이 판정으로) 배터리를 바꿔 이어 갈지 */
+  const [inspectAsk, setInspectAsk] = useState<MissionEnd | null>(null);
   const missionRt = useRef({ over: false, flew: false, armed: false, takeoffT: -1, lastT: 0, byDemo: false });
   const resetMission = () => {
     missionRt.current = { over: false, flew: false, armed: false, takeoffT: -1, lastT: 0, byDemo: false };
     setMission(null);
+    setInspectAsk(null);
   };
   useEffect(() => {
     const m = missionRt.current;
@@ -2290,13 +2293,17 @@ export default function App() {
       setMission(null);
     }
     m.lastT = hud.t;
+    // 다시 시동을 걸면(이어서 점검) 묻던 창을 닫는다
+    if (hud.armed && inspectAsk) setInspectAsk(null);
     const justShutDown = m.armed && !hud.armed && hud.onGround;
     m.armed = hud.armed;
     // 데모가 띄운 비행은 학생 임무가 아니다: 데모를 멈춰 기체가 떨어지거나 내려앉아도 임무 종료로 치지 않고,
     // 땅에 내려 시동이 꺼진 뒤부터 다시 센다
-    if (demo) m.byDemo = true;
+    // 데모 조종사(수색·정찰·점검)가 나는 동안도 데모: 점검 데모는 배터리를 바꾸러 출발점에 내리기도 한다
+    const pilotOn = !!(reconPilotRef.current || searchPilotRef.current || inspectPilotRef.current);
+    if (demo || pilotOn) m.byDemo = true;
     if (m.byDemo) {
-      if (!demo && hud.onGround && !hud.armed) {
+      if (!demo && !pilotOn && hud.onGround && !hud.armed) {
         m.byDemo = false;
         m.flew = false;
         m.takeoffT = -1;
@@ -2389,6 +2396,19 @@ export default function App() {
           : undefined,
     });
     if (!end) return;
+    // 점검: 못 찾은 결함이 남은 채 출발점에 내리면 끝낼지·배터리를 바꿔 이어 갈지 묻는다
+    // (곧바로 결과를 열면 못 찾은 결함 자리까지 보여 줘 이어 가는 점검이 의미 없어진다)
+    if (
+      inspectMode &&
+      inspectStats &&
+      inspectStats.found_n < inspectStats.total &&
+      padDist <= 3 &&
+      !hud.crashed &&
+      !inspectStats.below_reserve
+    ) {
+      setInspectAsk(end);
+      return;
+    }
     m.over = true;
     setMission(end);
     if (!hud.crashed)
@@ -6645,6 +6665,38 @@ export default function App() {
           >
             결과로 돌아가기
           </button>
+        </div>
+      )}
+      {inspectMode && inspectAsk && !rp && (
+        <div className="panel result" role="dialog" aria-label="점검을 마칠까요">
+          <strong>
+            출발점에 내렸습니다 — 결함 {inspectStats?.found_n ?? 0}/{inspectStats?.total ?? 0}곳 찾음
+          </strong>
+          <div className="small muted">
+            배터리를 바꾸고 남은 점검을 이어 갈 수 있습니다. 점검을 마치면 결과와 못 찾은 결함 자리를 봅니다.
+          </div>
+          <div className="row">
+            <button
+              className="on"
+              onClick={() => {
+                simRef.current?.inspectSwapBattery();
+                setInspectAsk(null);
+                toastRef.current("배터리를 새것으로 바꿨습니다 — 시동을 걸고 남은 점검을 이어 가세요", "ok");
+              }}
+            >
+              🔋 배터리 바꾸고 이어서 점검
+            </button>
+            <button
+              onClick={() => {
+                const end = inspectAsk;
+                setInspectAsk(null);
+                missionRt.current.over = true;
+                setMission(end);
+              }}
+            >
+              점검 마치기(결과 보기)
+            </button>
+          </div>
         </div>
       )}
       {inspectMode && inspectResult && inspectStats && !rp && spotPoi === null && (

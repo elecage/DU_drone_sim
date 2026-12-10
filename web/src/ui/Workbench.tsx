@@ -129,13 +129,17 @@ export function BoltTask({
     [live],
   );
   const [acc, setAcc] = useState<{ faults: Fault[]; notes: string[] }>({ faults: [], notes: [] });
+  /** 마지막으로 조인 토크(같은 나사가 많으면 나머지를 같은 방법으로 한 번에) */
+  const [lastTorque, setLastTorque] = useState<number | null>(null);
   const needLen = !!b.lengths && length === undefined;
-  const finishOne = () => {
-    if (hold.v <= 0) return;
-    const r = judgeBolt(step, { tool, length, threadlock: lock, torque: hold.v });
+  /** 나사 하나(또는 남은 나사 모두)를 이 토크로 조였다 */
+  const finishOne = (torque = hold.v, all = false) => {
+    if (torque <= 0) return;
+    const r = judgeBolt(step, { tool, length, threadlock: lock, torque });
     const next = { faults: [...acc.faults, ...r.faults], notes: [...acc.notes, ...r.notes] };
     hold.reset();
-    if (n + 1 >= b.count) {
+    setLastTorque(torque);
+    if (all || n + 1 >= b.count) {
       // 같은 결함은 한 번만
       const seen = new Set<string>();
       done({
@@ -175,9 +179,15 @@ export function BoltTask({
           <button className="wb-hold" disabled={!tool || needLen} {...hold.bind} aria-label="꾹 눌러 조이기">
             🔩 꾹 눌러 조이기 (스페이스)
           </button>
-          <button disabled={hold.v <= 0 || hold.held} onClick={finishOne}>
+          <button disabled={hold.v <= 0 || hold.held} onClick={() => finishOne()}>
             다음 나사로
           </button>
+          {/* 같은 나사가 많을 때(암·관절 볼트 8~16개): 두 개를 조인 뒤에는 나머지를 같은 공구·토크·고정제로 */}
+          {n >= 2 && n < b.count && lastTorque !== null && hold.v <= 0 && (
+            <button onClick={() => finishOne(lastTorque, true)}>
+              나머지 {b.count - n}개도 같은 토크로(대각선 순서)
+            </button>
+          )}
           {!tool && <span className="warn small">아래 공구함에서 공구를 고르세요</span>}
           {needLen && <span className="warn small">나사 길이를 먼저 고르세요</span>}
         </div>
