@@ -476,8 +476,10 @@ export function Workbench({
     const id = f.kind === "bridge" ? `solder${f.motor}` : "battlead";
     const at = steps.findIndex((s) => s.id === id);
     setFaults((all) => all.filter((x) => x !== f));
+    // 그 단계를 지금 자리(단락 검사 바로 앞)로 옮겨 다시 하고, 끝나면 단락 검사를 다시 한다
     const back = steps.splice(at, 1)[0];
-    steps.splice(idx, 0, back);
+    steps.splice(idx - 1, 0, back);
+    setIdx(idx - 1);
     setTool(null);
   };
   // 에디터처럼: 떠 있는 동안 조종 키가 기체에 가지 않게(스페이스는 조이기·데우기)
