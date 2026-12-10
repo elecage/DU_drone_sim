@@ -333,10 +333,7 @@ export function DroneBuilder({
                     >
                       이 기체로 날기
                     </button>
-                    <button
-                      onClick={() => setBench(b)}
-                      title="실제 순서대로 공구를 골라 조립합니다"
-                    >
+                    <button onClick={() => setBench(b)} title="실제 순서대로 공구를 골라 조립합니다">
                       🔧 조립하기
                     </button>
                     <button
