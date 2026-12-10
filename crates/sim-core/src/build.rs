@@ -1030,6 +1030,68 @@ mod tests {
     }
 
     #[test]
+    fn f550_hexacopter_builds_and_counts_six_motors() {
+        let a = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-dji-f550"),
+                ("motor", "motor-holybro-2216-kv920"),
+                ("propeller", "prop-holybro-1045"),
+                ("esc", "esc-holybro-blheli-s-20a"),
+                ("fc", "fc-holybro-pixhawk-6c"),
+                ("battery", "batt-tattu-5200-4s-35c"),
+                ("bec", "pm-holybro-pm02-v3"),
+            ]),
+            &tpl("mid"),
+        );
+        println!("{:#?}", a.issues);
+        assert_eq!(a.perf.rotors, 6);
+        // 아래판이 분배 보드라 PDB 없이 조립, 모터·변속기 6개 무게
+        assert!(a.can_assemble && a.can_fly, "{:?}", a.issues);
+        assert!(a
+            .perf
+            .mass_parts
+            .iter()
+            .any(|(l, m)| l == "모터" && (*m - 384.0).abs() < 0.5));
+        // 같은 조합을 4구 PDB(X500 키트) 하나로 나누려 하면 변속기 자리가 모자란다
+        let b = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-tarot-680-pro"),
+                ("motor", "motor-holybro-2216-kv920"),
+                ("propeller", "prop-holybro-1045"),
+                ("esc", "esc-holybro-blheli-s-20a"),
+                ("fc", "fc-holybro-pixhawk-6c"),
+                ("battery", "batt-tattu-5200-4s-35c"),
+                ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-holybro-60a"),
+            ]),
+            &tpl("mid"),
+        );
+        assert!(
+            b.issues.iter().any(|i| i.code == "pdb_outputs"),
+            "{:?}",
+            b.issues
+        );
+        // 6구 PDB(PDB-HEX)면 Tarot 680도 조립된다
+        let c = assess(
+            &cat(),
+            &spec(&[
+                ("frame", "frame-tarot-680-pro"),
+                ("motor", "motor-holybro-2216-kv920"),
+                ("propeller", "prop-holybro-1045"),
+                ("esc", "esc-holybro-blheli-s-20a"),
+                ("fc", "fc-holybro-pixhawk-6c"),
+                ("battery", "batt-tattu-5200-4s-35c"),
+                ("bec", "pm-holybro-pm02-v3"),
+                ("pdb", "pdb-matek-hex"),
+            ]),
+            &tpl("mid"),
+        );
+        assert!(c.can_assemble && c.can_fly, "{:?}", c.issues);
+    }
+
+    #[test]
     fn agri_example_assesses() {
         let a = assess(
             &cat(),
