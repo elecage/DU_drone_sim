@@ -2,7 +2,7 @@
 // 어떤 작업이 시작되는지(놓을 자리·먼저 끝나야 할 작업), 실수 기록과 채점.
 // 단계 목록을 따라 누르는 대신, 무엇을 어디에 어떤 순서로 다는지를 학생이 스스로 고르게 한다.
 import type { PartClass, SavedBuild } from "./builds";
-import type { Fault, Step, Tool } from "./assembly";
+import { motorSpinsCw, type Fault, type Step, type Tool } from "./assembly";
 
 export type IconKey =
   | "frame"
@@ -75,7 +75,14 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     { id: "standoff", name: "스탠드오프 4개", icon: "standoff", count: 1 },
     { id: "top", name: "윗판", icon: "topplate", count: 1 },
   ];
-  items.push({ id: "motor", name: "모터", icon: "motor", count: rotors });
+  // 중형·방제기 모터는 회전 방향별로 나온다(셀프 타이트닝 프롭 너트의 나사 방향이 다름): 너트 색으로 구분
+  // FPV 모터는 하나로 같고 회전 방향은 변속기 설정으로 정한다
+  const cwCount = Array.from({ length: rotors }, (_, i) => i).filter(motorSpinsCw).length;
+  if (fpv) items.push({ id: "motor", name: "모터", icon: "motor", count: rotors });
+  else {
+    items.push({ id: "motor_cw", name: "모터 ↻ 시계용(검은 너트)", icon: "motor", count: cwCount });
+    items.push({ id: "motor_ccw", name: "모터 ↺ 반시계용(은색 너트)", icon: "motor", count: rotors - cwCount });
+  }
   if (board) items.push(board);
   // 비행제어기 방진(FPV: 고무 그로밋, 중형·방제기: 방진 받침)
   items.push({ id: "damper", name: fpv ? "방진 고무(그로밋) 4개" : "방진 받침(댐퍼)", icon: "damper", count: 1 });
@@ -159,7 +166,8 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     .map((s) => s.id);
   add("frame", { item: "frame" }, "frame", []);
   add("standoff", { item: "standoff" }, "standoff", ["frame"]);
-  for (let i = 0; i < rotors; i++) add(`motor${i}`, { item: "motor" }, `motor${i}`, ["frame"]);
+  const motorItem = (i: number) => (fpv ? "motor" : motorSpinsCw(i) ? "motor_cw" : "motor_ccw");
+  for (let i = 0; i < rotors; i++) add(`motor${i}`, { item: motorItem(i) }, `motor${i}`, ["frame"]);
   if (board) add("board", { item: "board" }, "board", ["standoff"]);
   for (let i = 0; i < rotors; i++) {
     // 4-in-1: 비행제어기를 올리기 전에 변속기 모서리 패드에 모터선 납땜
@@ -169,13 +177,16 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
       add(`power${i}`, { tool: "iron" }, `pads:power${i}`, [`solder${i}`, "board"]);
     } else if (b.class === "mid") add(`solder${i}`, { item: "esc" }, `esc${i}`, [`motor${i}`, "board"]);
   }
+  // 중형: 모터선 ↔ 변속기 바나나 커넥터(손으로 꽂는다)
+  for (let i = 0; i < rotors; i++) add(`plug${i}`, { tool: "hand" }, `plug${i}`, [`motor${i}`, `solder${i}`]);
   add("battlead", { item: "pigtail" }, "xt", [board ? "board" : "standoff"]);
   if (fpv) {
     // FPV: 변속기 판 → 납땜 → 방진 고무 → 비행제어기 → 수신기 → 윗판
     add("damper", { item: "damper" }, "stack", ["board", ...boardWork]);
     add("stack", { item: "fc" }, "stack", ["board", "damper", ...boardWork]);
+    add("escsig", { tool: "hand" }, "fcout", ["stack", "orient"]);
     add("rx", { item: "rx" }, "rx", ["stack", "orient"]);
-    add("top", { item: "top" }, "top", ["standoff", "stack", "orient", "rx"]);
+    add("top", { item: "top" }, "top", ["standoff", "stack", "orient", "rx", "escsig"]);
     add("vtx", { item: "vtx" }, "vtx", ["top"]);
     add("gps", { item: "gps" }, "gps", ["top"]);
   } else {
@@ -185,6 +196,11 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     add("top", { item: "top" }, "top", ["standoff", ...boardWork, ...(b.class === "agri" ? ["battlead"] : ["gimbal"])]);
     add("damper", { item: "damper" }, "stack", ["top"]);
     add("stack", { item: "fc" }, "stack", ["top", "damper"]);
+    add("escsig", { tool: "hand" }, "fcout", [
+      "stack",
+      "orient",
+      ...steps.filter((x) => /^plug\d/.test(x.id)).map((x) => x.id),
+    ]);
     add("rx", { item: "rx" }, "rx", ["stack"]);
     add("gps", { item: "gps" }, "gps", ["stack"]);
   }
@@ -219,6 +235,7 @@ const CRITICAL: Fault["kind"][] = [
   // 방제기: 약이 안 나감·비행 중 암이 처짐
   "pump_reversed",
   "arm_unlocked",
+  "motor_map",
 ];
 
 export interface Report {

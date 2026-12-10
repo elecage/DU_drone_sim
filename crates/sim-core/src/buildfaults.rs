@@ -6,6 +6,8 @@
 //! - 극성 반대·수신기 TX/RX: 시동이 걸리지 않는다(탔거나 조종 신호 없음)
 //! - 긴 모터 나사: 권선에 닿아 비행 중 모터가 탐
 //! - 볼트 풀림·나사산 뭉개짐: 진동(자세 흔들림)이 커진다
+//! - 변속기 신호선을 비행제어기 출력(M1~)에 엇갈려 꽂음(motor_map): 제어기 명령이 다른 모터로 가서 이륙하자마자 뒤집힌다
+//! - 모터 회전 방향과 나사 방향이 다른 모터(prop_nut): 돌수록 프롭 너트가 풀려 프롭이 헛돈다
 //! - 방제기 접이식 암 잠금 덜 됨: 그 암이 처져 힘이 비스듬히(힘 부족)·흔들림
 //! - 방제기 살포 계통(펌프 거꾸로·호스 새는 곳·노즐 빠짐): 비행이 아니라 살포량·살포폭이 준다([`spray_with_faults`])
 
@@ -51,6 +53,14 @@ pub enum Fault {
     },
     /// 정비: 닳은 모터 베어링(진동·소음)
     Bearing {
+        motor: usize,
+    },
+    /// 비행제어기 출력 j(M{j+1})에 꽂힌 변속기 = 실제 모터 map[j]
+    MotorMap {
+        map: Vec<usize>,
+    },
+    /// 회전 방향과 나사 방향이 다른 모터(셀프 타이트닝 너트가 돌수록 풀린다)
+    PropNut {
         motor: usize,
     },
     /// 비행제어기를 방진 고무·받침 없이 단단히 고정: 모터 진동이 자이로에 그대로 들어간다
@@ -101,6 +111,8 @@ pub struct FaultRun {
     cold_left: [f64; MAX_MOTORS],
     /// 긴 나사 모터: 돌아간 시간(s)
     screw_s: [f64; MAX_MOTORS],
+    /// 나사 방향이 틀린 모터: 돌아간 시간(s) — 너트가 풀려 가는 정도
+    nut_s: [f64; MAX_MOTORS],
     rng: u64,
     noise: [f64; 3],
 }
@@ -206,6 +218,18 @@ impl FaultRun {
                 w_cmd[j] = src[(j + k) % n];
             }
         }
+        // 신호선을 엇갈려 꽂음: 출력 j 의 명령이 실제 모터 map[j] 로 간다
+        if let Some(map) = self.faults.iter().find_map(|f| match f {
+            Fault::MotorMap { map } if map.len() == n => Some(map.clone()),
+            _ => None,
+        }) {
+            let src: Vec<f64> = w_cmd.to_vec();
+            for (j, &m) in map.iter().enumerate() {
+                if m < n {
+                    w_cmd[m] = src[j];
+                }
+            }
+        }
         if !armed {
             return;
         }
@@ -231,6 +255,16 @@ impl FaultRun {
                     }
                     if self.screw_s[motor] > 25.0 {
                         damage.motor_stop(s, t, motor, ObstacleKind::MotorBurn);
+                    }
+                }
+                Fault::PropNut { motor } if motor < n => {
+                    if s.motor_w[motor] > 50.0 {
+                        self.nut_s[motor] += dt;
+                    }
+                    // 12초쯤부터 너트가 풀려 프롭이 축에서 헛돈다(힘이 크게 준다)
+                    if self.nut_s[motor] > 12.0 {
+                        w_cmd[motor] *= 0.35;
+                        loose += 0.8;
                     }
                 }
                 Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
@@ -284,6 +318,20 @@ mod tests {
         assert!(c.max_flow_lpm < 0.3);
         assert!((c.swath_m - 3.75).abs() < 1e-9);
         assert!((FaultRun::new(f).rotor_eff(2) - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn motor_map_sends_outputs_to_other_motors() {
+        let f: Vec<Fault> = serde_json::from_str(
+            r#"[{"kind":"motor_map","map":[1,0,2,3]},{"kind":"prop_nut","motor":3}]"#,
+        )
+        .unwrap();
+        let mut r = FaultRun::new(f);
+        let mut s = BodyState::at_rest(glam::DVec3::ZERO, 0.0);
+        let mut d = Damage::default();
+        let mut w = vec![10.0, 20.0, 30.0, 40.0];
+        r.apply(&mut w, &mut s, &mut d, false, 0.0, 0.01);
+        assert_eq!(w, vec![20.0, 10.0, 30.0, 40.0]);
     }
 
     #[test]

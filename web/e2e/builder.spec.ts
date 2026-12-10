@@ -54,7 +54,7 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   };
   // 프레임보다 모터를 먼저 달려 하면 순서 실수
   // 아래판을 놓기 전에는 부품 자리 점이 없고 작업대 어디에나 놓는다 — 모터를 먼저 놓으면 순서 실수
-  await place(/^모터/, "bench");
+  await place(/^모터 ↻/, "bench");
   await expect(wb.getByText(/아직 이릅니다/)).toBeVisible();
   await place(/^아래판/, "bench");
   await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
@@ -75,7 +75,7 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   // 프레임을 끝내면 다시 부품을 고를 차례, 실수 = 순서 1 + 고정제 빠뜨림 1
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
   await expect(wb.locator(".builder-head")).toContainText("실수 2");
-  await place(/^모터/, "motor0");
+  await place(/^모터 ↻/, "motor0");
   await expect(wb.locator(".builder-status")).toContainText("모터 1 장착");
   await wb.getByRole("button", { name: "닫기" }).click();
   // 조립하던 중에 닫으면 한 번 더 묻는다
@@ -319,7 +319,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   await wb.getByRole("button", { name: "호스 잇기 끝내기" }).click();
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
   // 모터 1을 달고 암 1을 손으로 펴서 덜 잠근다
-  await place(/^모터/, "motor0");
+  await place(/^모터 ↻/, "motor0");
   const lens = wb.getByRole("radiogroup", { name: "나사 길이" }).getByRole("button");
   if (await lens.count()) await lens.nth(1).click();
   await tighten("토크 드라이버", 1400);
