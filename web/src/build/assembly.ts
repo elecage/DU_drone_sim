@@ -284,7 +284,8 @@ export function judgeBolt(
   const faults: Fault[] = [];
   const notes: string[] = [];
   const where = s.title.split(" — ")[0];
-  if (pick.tool !== s.bolt.hex)
+  // 토크 드라이버는 맞는 비트를 끼워 쓴다(정해진 토크로 조이기 가장 좋음)
+  if (pick.tool !== s.bolt.hex && pick.tool !== "torque")
     notes.push(`${TOOL_NAME[s.bolt.hex]}가 맞는 공구입니다 — 맞지 않는 렌치는 나사 머리를 뭉갭니다`);
   if (s.bolt.lengths && pick.length !== undefined && s.motor !== undefined) {
     const [lo, hi] = s.bolt.lengths.good;

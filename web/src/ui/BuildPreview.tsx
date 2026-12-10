@@ -17,6 +17,7 @@ import {
   type PartGroup,
   type SolderLive,
   type SolderQuality,
+  type StepLive,
 } from "../scene/builtdrone";
 import type { AirframeInfo } from "../sim/protocol";
 
@@ -43,6 +44,8 @@ export interface AssemblyView {
   /** 지금 하는 납땜과 끝낸 패드 결과 */
   solder: MutableRefObject<SolderLive | null>;
   solderResults: Map<string, SolderQuality[]>;
+  /** 그 밖의 단계(비행제어기 방향·배선·극성·단락 검사·프롭) */
+  step: MutableRefObject<StepLive | null>;
   /** 시점을 지금 조이는 나사 자리로 옮긴다 */
   follow: boolean;
 }
@@ -111,12 +114,22 @@ export function Preview({
         model.setBolts(live, a.done, t);
         const sl = a.solder.current;
         model.setSolder(sl, a.done, a.solderResults, t);
+        const st = a.step.current;
+        model.setStepLive(st, a.current, a.done, t);
         // 시점: 나사 단계면 지금 나사 자리로(아래에서 조이면 아래에서 올려다본다), 납땜이면 그 패드를 위에서, 아니면 전체
         const cur = a.current && a.follow ? a.current : null;
         const bolt = cur && model.hasBolts(cur) ? cur : null;
         const sold = cur && model.hasSolder(cur) ? cur : null;
         const sj = sl?.step === sold ? sl.joint : 0;
-        const key = bolt ? `${bolt}:${live?.step === bolt ? live.n : 0}` : sold ? `${sold}:${sj}` : "home";
+        const other = cur && !bolt && !sold ? cur : null;
+        const otherF = other ? model.stepFocus(other, st) : null;
+        const key = bolt
+          ? `${bolt}:${live?.step === bolt ? live.n : 0}`
+          : sold
+            ? `${sold}:${sj}`
+            : otherF
+              ? `${other}:${st?.kind === "props" ? st.last : ""}`
+              : "home";
         if (key !== k.focusKey) {
           k.focusKey = key;
           const f = bolt
@@ -127,7 +140,15 @@ export function Preview({
                   return pos ? { pos, up: false, solder: true } : null;
                 })()
               : null;
-          if (f && k.home && "solder" in f) {
+          if (otherF && k.home) {
+            const out = Math.hypot(otherF.pos.x, otherF.pos.z) > 0.03;
+            goal = {
+              target: otherF.pos,
+              radius: Math.max(0.05, k.home.radius * otherF.scale),
+              alpha: out ? Math.atan2(otherF.pos.z, otherF.pos.x) + 0.4 : cam.alpha,
+              beta: otherF.beta,
+            };
+          } else if (f && k.home && "solder" in f) {
             const out = Math.hypot(f.pos.x, f.pos.z) > 0.005;
             goal = {
               target: f.pos,
