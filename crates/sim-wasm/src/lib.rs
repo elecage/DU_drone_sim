@@ -351,6 +351,7 @@ impl WasmSim {
         self.obstacles = map.obstacles();
         self.sim.obstacles = self.obstacles.clone();
         self.sim.boxes = map.buildings.clone();
+        self.sim.prisms = map.prisms();
         let cam = self.sim.recon.as_ref().map(|r| r.camera);
         let mut run = sim_core::recon::ReconRun::new(map);
         if let Some(c) = cam {
@@ -363,6 +364,7 @@ impl WasmSim {
     pub fn recon_off(&mut self) {
         self.sim.recon = None;
         self.sim.boxes.clear();
+        self.sim.prisms.clear();
     }
 
     pub fn recon_camera(&mut self, pitch_deg: f64, zoom: f64, thermal: bool) {
@@ -382,6 +384,7 @@ impl WasmSim {
         self.obstacles.clear();
         self.sim.obstacles.clear();
         self.sim.boxes = map.ground_boxes();
+        self.sim.prisms.clear();
         self.sim.slabs = map.slabs();
         self.sim.cables = map.cables.clone();
         // 구조물 주변 바람(모서리 가속·후류·바닥판 아래·옥상)
@@ -669,6 +672,7 @@ impl WasmSim {
         // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
         // 정찰 시가지의 건물(충돌 상자)도 그대로
         let boxes = std::mem::take(&mut self.sim.boxes);
+        let prisms = std::mem::take(&mut self.sim.prisms);
         // 시설물 점검: 구조물·고른 결함·찾은 기록은 그대로, 배터리만 새것으로
         let slabs = std::mem::take(&mut self.sim.slabs);
         let inspect = self.sim.inspect.take().map(|mut r| {
@@ -696,6 +700,7 @@ impl WasmSim {
         self.sim.search = search;
         self.sim.recon = recon;
         self.sim.boxes = boxes;
+        self.sim.prisms = prisms;
         self.sim.slabs = slabs;
         self.sim.inspect = inspect;
         self.sim.terrain = terrain;

@@ -33,7 +33,10 @@ import {
 const ORDER: PartGroup[] = ["frame", "motors", "stack", "wiring", "electronics", "battery", "props"];
 
 /** 꾹 누르고 있는 동안 값이 오른다(토크·가열·납 양) */
-function useHold(rate: number, max: number) {
+/** 납땜·납 제거 꾹 누르기에서 한 번 그릴 때 더하는 시간 상한(초) */
+const SOLDER_MAX_DT = 0.1;
+/** 꾹 누르는 동안 rate/초로 max까지 오르는 값. maxDt: 한 번 그릴 때 더하는 시간의 상한(초) */
+function useHold(rate: number, max: number, maxDt = Infinity) {
   const [v, setV] = useState(0);
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -41,14 +44,14 @@ function useHold(rate: number, max: number) {
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const dt = (now - last) / 1000;
+      const dt = Math.min(maxDt, (now - last) / 1000);
       last = now;
       setV((x) => Math.min(max, x + rate * dt));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [held, rate, max]);
+  }, [held, rate, max, maxDt]);
   const bind = {
     onPointerDown: (e: React.PointerEvent) => {
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -300,9 +303,11 @@ export function SolderTask({
   const sp = step.solder;
   const [temp, setTemp] = useState(300);
   const [flux, setFlux] = useState(false);
-  const heat = useHold(1, 14);
+  // 납땜은 화면(이음 모양·초)을 보며 떼는 일: 화면이 잠깐 멈췄다 다시 그려지면(느린 컴퓨터) 그 사이 시간을
+  // 한꺼번에 더하지 않는다(멈춘 동안은 보고 뗄 수 없으니 한 번에 SOLDER_MAX_DT까지만)
+  const heat = useHold(1, 14, SOLDER_MAX_DT);
   // 납은 천천히 들어간다(알맞은 양 0.6~1.35를 손으로 맞출 수 있게: 약 1.5초 폭)
-  const feed = useHold(0.5, 2.2);
+  const feed = useHold(0.5, 2.2, SOLDER_MAX_DT);
   const [joint, setJoint] = useState(0);
   const [faults, setFaults] = useState<Fault[]>([]);
   const [last, setLast] = useState<string | null>(null);
@@ -507,7 +512,7 @@ export function DesolderTask({
   const [left, setLeft] = useState(start.left);
   const [temp, setTemp] = useState(330);
   const [flux, setFlux] = useState(false);
-  const heat = useHold(1, 14);
+  const heat = useHold(1, 14, SOLDER_MAX_DT);
   const [faults, setFaults] = useState<Fault[]>([]);
   const [said, setSaid] = useState<string | null>(null);
   const wick = tool === "wick";

@@ -16,6 +16,7 @@ pub mod course;
 pub mod damage;
 pub mod droplet;
 pub mod electrical;
+pub mod footprint;
 pub mod fpv;
 pub mod gps;
 pub mod input;

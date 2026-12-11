@@ -31,6 +31,8 @@ jobs:
       - name: 웹 의존성 설치
         working-directory: web
         run: npm ci
+      - name: 지도 변환기 단위 시험 (OSM → 정찰 지도)
+        run: node --test tools/osm2recon.test.mjs
       - name: 웹 린트·포맷 검사 (oxlint, Prettier)
         working-directory: web
         run: |

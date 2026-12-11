@@ -28,6 +28,8 @@ export interface MissionContext {
   reconSeed?: number;
   /** 시가지(경찰 상황) 정찰 임무 */
   reconCity?: boolean;
+  /** 정찰 지역: 실제 지형 바탕 송도 센트럴파크면 "songdo"(없으면 격자 시가지) */
+  reconArea?: "songdo";
   /** 시설물 점검: 현장(교량·고층건물)과 결함을 고른 seed */
   inspectSite?: import("../scenario/inspectSites").InspectSiteId;
   inspectSeed?: number;

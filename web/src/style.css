@@ -428,6 +428,21 @@ button:disabled {
 .minimap {
   border-radius: 6px;
 }
+/* 실제 지형 바탕 지도(OpenStreetMap)의 출처 표시: 작게, 화면 위 가운데(메뉴·미니맵·도움말과 겹치지 않게) */
+.map-attribution {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  pointer-events: none;
+}
 /* 점검표 */
 .checklist-backdrop {
   position: absolute;

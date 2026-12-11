@@ -37,6 +37,8 @@ pub struct Sim {
     pub obstacles: Vec<Obstacle>,
     /// 상자 장애물(시가지 건물 [x, y, 가로, 세로, 높이]): 로터가 닿으면 추락
     pub boxes: Vec<[f64; 5]>,
+    /// 다각형 바닥 건물(실제 지형 바탕 시가지): 상자와 같이 로터가 닿으면 추락, 옥상은 지면
+    pub prisms: Vec<crate::footprint::Prism>,
     /// 충돌·추락·파손 기록
     pub damage: Damage,
     /// 방제 교육: 살포 장치·필지 살포량(없으면 실기시험)
@@ -95,6 +97,7 @@ impl Sim {
             tick: 0,
             obstacles: Vec::new(),
             boxes: Vec::new(),
+            prisms: Vec::new(),
             damage: Damage::default(),
             spray: None,
             fpv: None,
@@ -141,7 +144,7 @@ impl Sim {
     pub fn rth_floor_m(&self) -> f64 {
         let Some(home) = self.home else { return 0.0 };
         // 시가지(건물 상자)가 없으면 지형 높이와 상관없이 기본 귀환 고도
-        if self.boxes.is_empty() {
+        if self.boxes.is_empty() && self.prisms.is_empty() {
             return 0.0;
         }
         let p = glam::DVec2::new(self.state.position.x, self.state.position.y);
@@ -156,6 +159,11 @@ impl Sim {
             let dy = ((q.y - b[1]).abs() - b[3] / 2.0).max(0.0);
             if dx.hypot(dy) < 15.0 {
                 top = top.max(b[4]);
+            }
+        }
+        for b in &self.prisms {
+            if b.h > top && b.seg_dist2d([p.x, p.y], [home.x, home.y]) < 15.0 {
+                top = b.h;
             }
         }
         if top > 0.0 {
@@ -360,7 +368,10 @@ impl Sim {
         }
         // 시가지 건물(상자): 로터(가장 먼 모터 + 프로펠러 반지름)가 닿으면 추락.
         // 옥상 위(스키드가 옥상보다 높음)는 지면과 같다: 옥상에 앉고 뜨는 것은 충돌이 아니다
-        if !self.boxes.is_empty() && !self.state.crashed && !self.state.on_ground {
+        if (!self.boxes.is_empty() || !self.prisms.is_empty())
+            && !self.state.crashed
+            && !self.state.on_ground
+        {
             let skid = self.state.position.z - self.airframe.skid_height_m;
             let reach = self
                 .layout
@@ -373,6 +384,9 @@ impl Sim {
                 .boxes
                 .iter()
                 .any(|b| skid < b[4] - 0.05 && crate::recon::box_distance(p, b) < reach)
+                || self.prisms.iter().any(|b| {
+                    skid < b.h - 0.05 && b.bbox_dist(p.x, p.y) < reach && b.distance(p) < reach
+                })
             {
                 self.damage.hit_building(&mut self.state, t_now);
             }
@@ -595,10 +609,15 @@ impl Sim {
     /// 지면 높이(지형이 없으면 0). 시가지 건물 위면 옥상 높이(옥상에서 이착륙)
     pub fn ground_height(&self, x: f64, y: f64) -> f64 {
         let g = self.terrain.as_ref().map_or(0.0, |t| t.height(x, y));
-        self.boxes
+        let g = self
+            .boxes
             .iter()
             .filter(|b| (x - b[0]).abs() <= b[2] / 2.0 && (y - b[1]).abs() <= b[3] / 2.0)
-            .fold(g, |h, b| h.max(b[4]))
+            .fold(g, |h, b| h.max(b[4]));
+        self.prisms
+            .iter()
+            .filter(|b| b.contains(x, y))
+            .fold(g, |h, b| h.max(b.h))
     }
 
     /// 지면(물 위면 수면) 위 스키드 높이
@@ -967,6 +986,62 @@ mod tests {
             "옥상 높이에 앉음: {}",
             s.skid_altitude_m()
         );
+    }
+
+    /// 다각형 건물(45° 돌린 직사각형): 옥상에 앉고, 윤곽 안으로 날아들면 추락. 둘레 사각형 모서리(빈 땅)는 지나간다
+    #[test]
+    fn rotated_footprint_roof_and_collision() {
+        use crate::footprint::{Footprint, Prism};
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        let rot = |x: f64, y: f64| [x * r - y * r, x * r + y * r];
+        let diamond = |cx: f64, cy: f64, h: f64| {
+            let pts = [[-20.0, -6.0], [20.0, -6.0], [20.0, 6.0], [-20.0, 6.0]]
+                .iter()
+                .map(|p| {
+                    let q = rot(p[0], p[1]);
+                    [cx + q[0], cy + q[1]]
+                })
+                .collect();
+            Prism::from(&Footprint { pts, h })
+        };
+        let mut s = Sim::new(test_airframe(), [0.0, 0.0], 0.0);
+        s.prisms = vec![diamond(0.0, 0.0, 15.0)];
+        s.gps.warm_start();
+        s.step_n(10);
+        assert!(
+            s.skid_altitude_m() > 14.9,
+            "옥상 위: {}",
+            s.skid_altitude_m()
+        );
+        // 둘레 사각형 모서리(축 상자라면 건물 안)는 빈 땅
+        assert_eq!(s.ground_height(16.0, -16.0), 0.0);
+        assert_eq!(s.ground_height(5.0, 5.0), 15.0);
+        // 옥상보다 낮게 남쪽에서 북쪽으로 날아 건물 윤곽에 부딪힌다
+        let mut s = Sim::new(test_airframe(), [0.0, -40.0], 0.0);
+        s.prisms = vec![diamond(0.0, 0.0, 30.0)];
+        s.mode = FlightMode::Gps;
+        s.gps.warm_start();
+        s.step_n(10);
+        assert!(s.arm(true));
+        takeoff(&mut s, 8.0);
+        assert!(!s.state.crashed);
+        s.set_sticks(Sticks {
+            pitch: 1.0,
+            ..Default::default()
+        });
+        for _ in 0..20_000 {
+            s.step();
+            if s.state.crashed {
+                break;
+            }
+        }
+        assert!(s.state.crashed, "건물 벽에 부딪힘");
+        assert!(
+            s.state.position.y < -5.0,
+            "벽(윤곽) 앞에서: {}",
+            s.state.position.y
+        );
+        assert!(s.rth_floor_m() >= 0.0);
     }
 
     #[test]
