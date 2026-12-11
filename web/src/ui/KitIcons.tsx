@@ -420,6 +420,25 @@ export function ToolIcon({ tool }: { tool: Tool }) {
           ))}
         </svg>
       );
+    case "wick":
+      // 솔더 윅: 실패에 감긴 구리 브레이드
+      return (
+        <svg {...S} aria-hidden>
+          <circle cx="26" cy="32" r="16" fill="#2e7d4f" stroke="#1b4d30" />
+          <circle cx="26" cy="32" r="6" fill="#1b1c1f" />
+          <path d="M40,26 L58,14" stroke="#c97b3a" strokeWidth="6" strokeDasharray="3 2" />
+        </svg>
+      );
+    case "sucker":
+      // 납 흡입기: 원통 + 누름 버튼 + 노즐
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="22" y="10" width="14" height="38" rx="3" fill="#3f7fd1" stroke="#1d3f6b" />
+          <rect x="20" y="4" width="18" height="6" rx="2" fill="#ddd" />
+          <rect x="26" y="48" width="6" height="10" fill="#e9e9e9" />
+          <circle cx="42" cy="24" r="3" fill="#c8201e" />
+        </svg>
+      );
     case "charger":
       return (
         <svg {...S} aria-hidden>

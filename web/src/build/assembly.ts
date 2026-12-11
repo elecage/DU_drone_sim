@@ -22,7 +22,11 @@ export type Tool =
   /** 정비: 셀 체커(셀마다 전압·내부 저항) */
   | "cellcheck"
   /** 정비: 밸런스 충전기 */
-  | "charger";
+  | "charger"
+  /** 납 제거: 솔더 윅(구리 브레이드) — 인두로 윅 위를 눌러 녹은 납을 빨아들인다 */
+  | "wick"
+  /** 납 제거: 납 흡입기(솔더 석션) — 인두로 녹인 납을 버튼 한 번에 빨아낸다 */
+  | "sucker";
 
 export const TOOL_NAME: Record<Tool, string> = {
   hex15: "육각렌치 1.5mm",
@@ -40,6 +44,8 @@ export const TOOL_NAME: Record<Tool, string> = {
   hand: "손끝·눈",
   cellcheck: "셀 체커",
   charger: "밸런스 충전기",
+  wick: "솔더 윅(납 제거)",
+  sucker: "납 흡입기",
 };
 
 /** 조립 실수가 남긴 결함(시험 비행에서 드러난다) */

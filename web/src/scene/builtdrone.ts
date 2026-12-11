@@ -230,11 +230,14 @@ export interface BoltLive {
 }
 
 /** 납땜 결과(작업대 판정과 같은 말) */
-export type SolderQuality = "good" | "cold" | "bridge" | "lifted";
+/** bare: 납을 걷어 내 패드가 드러남(다시 납땜하기 전) */
+export type SolderQuality = "good" | "cold" | "bridge" | "lifted" | "bare";
 
 /** 조립 작업대에서 지금 하는 납땜(꾹 누르는 동안 바뀐다) */
 export interface SolderLive {
   step: string;
+  /** 납 제거 중: feed = 남은 납(솔더 윅·흡입기로 줄어든다) */
+  desolder?: boolean;
   joint: number;
   temp: number;
   /** 데운 시간(s)·꾹 누르는 중인지 */
@@ -1727,13 +1730,19 @@ export class BuiltDroneModel {
       const res = results.get(key) ?? [];
       const st = this.solderSites.get(key)!;
       list.forEach((sp, j) => {
-        const q: SolderQuality | undefined = res[j] ?? (finished ? "good" : undefined);
+        // 지금 작업하는 이음은 결과 대신 진행 상태로 그린다(납 제거 중에도)
+        const now = cur && !!live && j === live.joint;
+        const q: SolderQuality | undefined = now ? undefined : (res[j] ?? (finished ? "good" : undefined));
         // 패드 기본 모양
         sp.pad.position.copyFrom(sp.rest);
         sp.pad.rotation.z = 0;
         sp.padMat.diffuseColor = rgb("#d4a83c");
         sp.padMat.emissiveColor = Color3.Black();
         sp.blob.position.copyFrom(sp.rest).addInPlace(new Vector3(0, 0.0007 * st.size, 0));
+        if (q === "bare") {
+          sp.blob.setEnabled(false);
+          return;
+        }
         if (q) {
           this.blobLook(sp, q, st);
           sp.blob.setEnabled(true);
@@ -1763,6 +1772,14 @@ export class BuiltDroneModel {
               sp.blobMat.diffuseColor = rgb("#d9dde2");
               sp.blobMat.specularColor = new Color3(1, 1, 1);
               sp.blobMat.emissiveColor = new Color3(0.12, 0.12, 0.12);
+            } else if (live.desolder) {
+              // 납 제거: 아직 안 녹은 이음은 굳은 납 그대로(남은 양만큼)
+              const a = Math.min(live.feed, 1.8);
+              const k = 0.4 + 0.6 * Math.min(1, a);
+              sp.blob.scaling.set(1.05 * k, 0.55 * k, 1.25 * k);
+              sp.blobMat.diffuseColor = rgb("#b9bdc2");
+              sp.blobMat.specularColor = new Color3(0.4, 0.4, 0.4);
+              sp.blobMat.emissiveColor = Color3.Black();
             } else {
               // 덜 데워져 녹지 않음: 작은 회색 덩어리
               sp.blob.scaling.set(0.5, 0.5, 0.5);
