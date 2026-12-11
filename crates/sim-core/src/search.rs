@@ -122,6 +122,50 @@ pub fn view_axes(heading_rad: f64, pitch_deg: f64) -> (DVec3, DVec3, DVec3) {
     axes(heading_rad, pitch_deg)
 }
 
+/// 사람이 줄기에서 떨어져 있어야 하는 거리(m): 몸 반 폭쯤
+const BODY_CLEAR_M: f64 = 0.35;
+
+/// 지도 나무([x, y, 줄기 반지름, 높이])와 지형 나무 줄기 바깥으로 점을 옮긴다(겹치지 않으면 그대로)
+fn map_trunks_out(trees: &[[f64; 4]], terrain: Option<&Terrain>, p: [f64; 2]) -> [f64; 2] {
+    let mut p = terrain.map_or(p, |t| t.out_of_trunks(p, BODY_CLEAR_M));
+    for t in trees {
+        let (dx, dy) = (p[0] - t[0], p[1] - t[1]);
+        let d = dx.hypot(dy);
+        let need = t[2] + BODY_CLEAR_M;
+        if d < need {
+            let (ux, uy) = if d < 1e-6 {
+                (1.0, 0.0)
+            } else {
+                (dx / d, dy / d)
+            };
+            p = [t[0] + ux * (need + 0.05), t[1] + uy * (need + 0.05)];
+        }
+    }
+    p
+}
+
+/// 걷는 길 p→q가 지도 나무·지형 나무 줄기를 뚫고 지나가지 않는지
+fn map_trunks_clear(
+    trees: &[[f64; 4]],
+    terrain: Option<&Terrain>,
+    p: [f64; 2],
+    q: [f64; 2],
+) -> bool {
+    if !terrain.is_none_or(|t| t.trunks_clear(p, q, BODY_CLEAR_M)) {
+        return false;
+    }
+    let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+    let l2 = dx * dx + dy * dy;
+    trees.iter().all(|t| {
+        let s = if l2 < 1e-9 {
+            0.0
+        } else {
+            (((t[0] - p[0]) * dx + (t[1] - p[1]) * dy) / l2).clamp(0.0, 1.0)
+        };
+        (p[0] + dx * s - t[0]).hypot(p[1] + dy * s - t[1]) >= t[2] + BODY_CLEAR_M
+    })
+}
+
 fn axes(heading_rad: f64, pitch_deg: f64) -> (DVec3, DVec3, DVec3) {
     let p = pitch_deg.to_radians();
     let (sh, ch) = heading_rad.sin_cos();
@@ -419,23 +463,41 @@ impl SearchRun {
             .iter()
             .take(map.target_count.min(map.candidates.len()))
             .map(|&k| {
-                let pos = map.candidates[k];
+                // 사람은 나무 줄기 안에 있을 수 없다: 후보가 줄기와 겹치면 줄기 바깥으로 조금 옮긴다
+                let pos = map_trunks_out(&map.trees, terrain.as_deref(), map.candidates[k]);
                 let mut pose = (next() % 4) as u8;
                 let mut walk_to = None;
                 if pose == 3 {
-                    let ang = (next() % 360) as f64 * std::f64::consts::PI / 180.0;
-                    let to = [pos[0] + 14.0 * ang.cos(), pos[1] + 14.0 * ang.sin()];
+                    let ang0 = (next() % 360) as f64 * std::f64::consts::PI / 180.0;
                     let dry = |p: [f64; 2]| {
                         terrain.as_ref().is_none_or(|t| {
                             t.water
                                 .is_none_or(|w| t.height(p[0], p[1]) > w.max_level + 0.3)
                         })
                     };
-                    let mid = [(pos[0] + to[0]) / 2.0, (pos[1] + to[1]) / 2.0];
-                    if dry(pos) && dry(to) && dry(mid) {
-                        walk_to = Some(to);
-                    } else {
-                        pose = 0;
+                    // 걷는 길(14m 왕복): 물에 들어가지 않고(시작·가운데·끝이 마른 땅), 나무 줄기를 뚫고 지나가지 않게.
+                    // 처음 방향이 물이면 예전처럼 걷지 않는 사람으로 두고, 줄기에 막히면 45°씩 돌려 빈 길을 찾는다
+                    // (빽빽한 숲이라 14m 곧은 길이 없으면 8m, 그래도 없으면 걷지 않고 쓰러져 있는 사람으로)
+                    let way_at = |ang: f64, len: f64| {
+                        let to = [pos[0] + len * ang.cos(), pos[1] + len * ang.sin()];
+                        let mid = [(pos[0] + to[0]) / 2.0, (pos[1] + to[1]) / 2.0];
+                        (dry(pos) && dry(to) && dry(mid)).then_some(to)
+                    };
+                    let clear =
+                        |to: [f64; 2]| map_trunks_clear(&map.trees, terrain.as_deref(), pos, to);
+                    let way = match way_at(ang0, 14.0) {
+                        None => None,
+                        Some(to) if clear(to) => Some(to),
+                        Some(_) => [14.0, 8.0].iter().find_map(|&len| {
+                            (0..8).find_map(|i| {
+                                way_at(ang0 + i as f64 * std::f64::consts::FRAC_PI_4, len)
+                                    .filter(|&to| clear(to))
+                            })
+                        }),
+                    };
+                    match way {
+                        Some(to) => walk_to = Some(to),
+                        None => pose = 0,
                     }
                 }
                 Target {
@@ -1135,5 +1197,68 @@ mod demo_seed {
                 &good[..good.len().min(12)]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod people_and_trees {
+    use super::*;
+
+    /// 지도 이름 → (지도, 지형)
+    fn load(name: &str) -> (SearchMap, Option<std::sync::Arc<Terrain>>) {
+        let s = std::fs::read_to_string(format!(
+            "{}/../../maps/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let map = SearchMap::from_json(&s).unwrap();
+        let terrain = map.terrain.as_ref().map(|spec| {
+            let mut spec = spec.clone();
+            spec.start = map.start;
+            std::sync::Arc::new(Terrain::generate(&spec))
+        });
+        (map, terrain)
+    }
+
+    /// 실종자는 나무 줄기 안에 있지 않고, 걷는 사람은 줄기를 뚫고 지나가지 않는다(빽빽한 숲 포함, seed 여럿)
+    #[test]
+    fn people_stand_and_walk_clear_of_trunks() {
+        let dir = format!("{}/../../maps", env!("CARGO_MANIFEST_DIR"));
+        let names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.starts_with("search-") && n.ends_with(".json"))
+            .map(|n| n.trim_end_matches(".json").to_string())
+            .collect();
+        assert!(!names.is_empty());
+        let mut walkers = 0;
+        for name in &names {
+            let (map, terrain) = load(name);
+            for seed in 1..=40u64 {
+                let run = SearchRun::with_terrain(map.clone(), seed, terrain.clone());
+                for (k, g) in run.targets.iter().enumerate() {
+                    let to = g.walk_to.unwrap_or(g.pos);
+                    walkers += usize::from(g.walk_to.is_some());
+                    // 줄기 + 몸 반 폭에서 1cm 모자란 것까지는 봐준다(밀어낸 뒤 부동소수 오차)
+                    assert!(
+                        map_trunks_clear(&map.trees, terrain.as_deref(), g.pos, to)
+                            || map_trunks_clear(&map.trees, terrain.as_deref(), g.pos, g.pos)
+                                && g.walk_to.is_none(),
+                        "{name} seed {seed} 실종자 {k}: 자리 {:?} → {:?}가 나무 줄기와 겹침",
+                        g.pos,
+                        g.walk_to
+                    );
+                    assert!(
+                        terrain.as_deref().is_none_or(|t| t.trunks_clear(
+                            g.pos,
+                            g.pos,
+                            BODY_CLEAR_M - 0.01
+                        )),
+                        "{name} seed {seed} 실종자 {k}: 서 있는 자리가 줄기 안"
+                    );
+                }
+            }
+        }
+        assert!(walkers > 0, "걷는 사람이 하나도 없음");
     }
 }
