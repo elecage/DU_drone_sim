@@ -1,7 +1,10 @@
 // 송도 센트럴파크(실제 지형 바탕) 정찰 임무: OpenStreetMap에서 바꾼 지도(maps/recon-songdo.json, tools/osm2recon.mjs)의
-// 실제 건물·차도·공원 위에, seed로 경찰이 출동해야 할 상황 3~5개를 실제 차도·보도·광장·공원 산책로에만 놓는다
-// (같은 seed면 같은 임무). 순찰 경로점·이착륙장(센트럴파크 UN광장)은 지도에 정해 둔 실제 교차로·공원 자리이고,
-// 상황은 순찰 경로 30m 안(또는 경로점 45m 안)에서 일어난다. 상황 종류·문항은 격자 시가지(cityGen.ts)와 같다(방위는 길이 비스듬해 8방위).
+// 실제 건물·차도·공원 위에, seed로 경찰이 출동해야 할 상황 3~5개를 실제 차도·보도·광장·공원 산책로·건물 앞에만 놓는다
+// (같은 seed면 같은 임무). 같은 지도에 순찰 시나리오가 둘("송도 서쪽"·"송도 동쪽")이고, 저마다 순찰 선(경유점·옆걸음)·
+// 경로점·둘레 띠 건물이 정해져 있다. 이착륙장은 둘 다 센트럴파크 UN광장.
+// 상황이 일어나는 곳 = 순찰 지시로 정한 구역: 순찰 선 30m 안, 경로점 45m 안, 지나는 건물 둘레 띠(벽에서 20m 안),
+// 지도에서 아는 중점 지점(역 출구·광장·주차장·건물 정문). 카메라 값은 구역에 쓰지 않는다(카메라가 바뀌어도 구역은 그대로).
+// 상황 종류·문항은 격자 시가지(cityGen.ts)와 같다(방위는 길이 비스듬해 8방위).
 // 건물은 바닥 윤곽 × 높이(겉모양 덩어리, songdoShapes.ts)로 시뮬레이터에 넘겨 충돌·시야 가림에 쓴다.
 import type { ReconMap, ReconPoi } from "../scene/reconfield";
 import songdoJson from "../../../maps/recon-songdo.json" with { type: "json" };
@@ -31,9 +34,12 @@ import {
   orientedBox,
   pointInPolygon,
   polygonArea,
+  polygonDist,
   polylineLength,
   segDist,
+  type RealBuilding,
   type RealCity,
+  type RealMission,
   type RealCrosswalk,
   type RealMapFile,
   type RealRoad,
@@ -48,7 +54,140 @@ export const SONGDO_FILE = songdoJson as unknown as RealMapFile & {
 /** 화면에 보일 지도 이름 */
 export const SONGDO_TITLE = "송도 센트럴파크(실제 지형 바탕)";
 export const SONGDO_ATTRIBUTION = SONGDO_FILE.source.attribution;
+/** 순찰 시나리오: 서쪽·동쪽(같은 지도, 배터리 하나씩) */
+export type SongdoArea = "west" | "east";
+export const SONGDO_AREAS: SongdoArea[] = ["west", "east"];
+export function songdoMission(area: SongdoArea): RealMission {
+  const m = SONGDO_FILE.missions.find((q) => q.id === area);
+  if (!m) throw new Error(`송도 순찰 시나리오가 없습니다: ${area}`);
+  return m;
+}
+/** 지역 고르기에 보일 이름(예: "송도 서쪽") */
+export const songdoName = (area: SongdoArea) => songdoMission(area).name;
+/** 순찰 선 전체(출발 → 경유점·경로점 → 출발) */
+export const songdoLine = (area: SongdoArea): XY[] => {
+  const m = songdoMission(area);
+  return [m.start, ...m.route.map((n) => n.at), m.start];
+};
 
+/** 지도에서 아는 중점 지점(경찰관이 관내 지도로 아는 것): 역 출구, 300m² 넘는 광장, 순찰 선 40m에 걸친 주차장,
+ * 둘레 띠 건물 중 이름 있는 건물의 정문(길을 향한 가장 긴 변 가운데). 데모 조종사(둘러보기·겨눠 보기)와 생성기(상황 자리)가 같이 쓴다.
+ * 생성기는 이 목록보다 넓게(보도·공원 길·이름 없는 건물 앞) 상황을 놓는다 */
+export interface Hotspot {
+  kind: "exit" | "plaza" | "parking" | "door";
+  at: XY;
+  name: string;
+  /** 광장·주차장 다각형 */
+  poly?: XY[];
+  /** 정문: 건물 바깥쪽 방향(단위) */
+  out?: XY;
+}
+const hotCache = new Map<SongdoArea, Hotspot[]>();
+export function songdoHotspots(area: SongdoArea): Hotspot[] {
+  const hit = hotCache.get(area);
+  if (hit) return hit;
+  const f = SONGDO_FILE;
+  const line = songdoLine(area);
+  const m = songdoMission(area);
+  const idx = prep().idx;
+  const out: Hotspot[] = [];
+  // 역 출구(같은 자리에 겹쳐 적힌 출구는 하나로, 번호는 함께: "3·4번 출구"): 순찰 선 60m 안
+  const exits: { at: XY; refs: string[] }[] = [];
+  for (const e of f.entrances) {
+    const at: XY = [e.x, e.y];
+    if (routeDist(line, at) > 60) continue;
+    const same = exits.find((q) => Math.hypot(q.at[0] - e.x, q.at[1] - e.y) < 6);
+    if (same) {
+      if (e.ref && !same.refs.includes(e.ref)) same.refs.push(e.ref);
+    } else exits.push({ at, refs: e.ref ? [e.ref] : [] });
+  }
+  for (const q of exits)
+    out.push({
+      kind: "exit",
+      at: q.at,
+      name: `센트럴파크역 ${q.refs.length ? `${q.refs.sort().join("·")}번 ` : ""}출구`,
+    });
+  for (const a of f.areas) {
+    const ar = Math.abs(polygonArea(a.pts));
+    // 이착륙장이 있는 광장은 빼고(이륙·착륙 자리)
+    if (pointInPolygon(m.start, a.pts)) continue;
+    if (a.kind === "plaza" && ar >= 300 && a.pts.some((p) => routeDist(line, p) <= 45))
+      out.push({ kind: "plaza", at: centroid(a.pts), name: a.name ?? "광장", poly: a.pts });
+    if (a.kind === "parking" && ar >= 400 && a.pts.some((p) => routeDist(line, p) <= 40))
+      out.push({ kind: "parking", at: centroid(a.pts), name: "주차장", poly: a.pts });
+  }
+  // 정문: 이름 있는 둘레 띠 건물, 8m 넘는 변 중 바깥 12m 안에 차도·보도가 있는 가장 긴 변, 순찰 선 45m 안
+  for (const b of frontBuildings(m)) {
+    if (!b.name) continue;
+    const ccw = polygonArea(b.pts) > 0;
+    const ring = ccw ? b.pts : b.pts.slice().reverse();
+    let best: { at: XY; out: XY; l: number } | null = null;
+    ring.forEach((p, i) => {
+      const q = ring[(i + 1) % ring.length];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 8) return;
+      const o: XY = [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
+      const mid: XY = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      const door: XY = [mid[0] + o[0] * 3, mid[1] + o[1] * 3];
+      const street: XY = [mid[0] + o[0] * 12, mid[1] + o[1] * 12];
+      if (idx.inKind("building", door) || (idx.roadAt(street, 4) < 0 && !idx.onPath(street, 4))) return;
+      if (routeDist(line, door) > 45) return;
+      if (!best || l > best.l) best = { at: door, out: o, l };
+    });
+    const bb = best as { at: XY; out: XY; l: number } | null;
+    if (bb && !out.some((h) => h.kind === "door" && h.name === `${b.name} 정문`))
+      out.push({ kind: "door", at: bb.at, out: bb.out, name: `${b.name} 정문` });
+  }
+  hotCache.set(area, out);
+  return out;
+}
+function frontBuildings(m: RealMission): RealBuilding[] {
+  const ids = new Set(m.fronts);
+  return SONGDO_FILE.buildings.filter((b) => ids.has(b.id));
+}
+
+/** 상황 자리 종류(측정·문서용, 조종사는 쓰지 않는다): 중점 지점 / 건물 둘레 띠 / 경로점 둘레 / 순찰 선 띠 */
+export type PlaceKind = "hot" | "front" | "wp" | "band";
+export function songdoPlaceKind(area: SongdoArea, p: XY): PlaceKind {
+  const z = zoneOf(area);
+  if (z.hot(p)) return "hot";
+  if (z.front(p)) return "front";
+  if (routeDist(z.line, p) > 30) return "wp";
+  return "band";
+}
+/** 시나리오의 순찰 구역 판정(seed와 상관없음) */
+interface Zone {
+  line: XY[];
+  hot: (p: XY) => boolean;
+  front: (p: XY) => boolean;
+  inPatrol: (p: XY) => boolean;
+}
+const zoneCache = new Map<SongdoArea, Zone>();
+function zoneOf(area: SongdoArea): Zone {
+  const hit = zoneCache.get(area);
+  if (hit) return hit;
+  const m = songdoMission(area);
+  const line = songdoLine(area);
+  const hots = songdoHotspots(area);
+  const fronts = frontBuildings(m);
+  const near = (p: XY, q: XY) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const hot = (p: XY) =>
+    hots.some((h) =>
+      h.kind === "exit" || h.kind === "door"
+        ? near(p, h.at) <= 10
+        : !!h.poly && pointInPolygon(p, h.poly) && routeDist(line, p) <= 45,
+    );
+  // 둘레 띠: 벽에서 20m 안(건물 밖), 그 자리가 순찰 선 45m 안
+  const front = (p: XY) =>
+    routeDist(line, p) <= 45 && fronts.some((b) => !pointInPolygon(p, b.pts) && polygonDist(p, b.pts) <= 20);
+  const nearWp = (p: XY) => m.waypoints.some((w) => near(p, [w[0], w[1]]) < 45);
+  const inPatrol = (p: XY) => (routeDist(line, p) <= 30 || nearWp(p) || front(p) || hot(p)) && near(p, m.start) > 40;
+  const z = { line, hot, front, inPatrol };
+  zoneCache.set(area, z);
+  return z;
+}
+
+const rad = (d: number) => (d * Math.PI) / 180;
 const CAR_ROADS = new Set(["secondary", "tertiary", "residential", "unclassified", "secondary_link", "tertiary_link"]);
 /** 교차로 반지름(m): 횡단보도·차선 끊는 자리 */
 const JR_MAJOR = 18;
@@ -80,7 +219,6 @@ interface Prep {
   /** 교차로·들어오는 길마다 횡단보도("교차로:길") */
   crosswalkOf: Map<string, RealCrosswalk>;
   footprints: { pts: XY[]; h: number }[];
-  route: XY[];
 }
 let prepCache: Prep | null = null;
 function prep(): Prep {
@@ -157,22 +295,29 @@ function prep(): Prep {
     crosswalks,
   };
   const footprints = f.buildings.flatMap((b) => massOf(b).collide);
-  const m = f.mission;
-  const route: XY[] = [m.start, ...m.waypoints.map((w): XY => [w[0], w[1]]), m.start];
-  prepCache = { city, idx, carRoads, approaches, links, crosswalkOf, footprints, route };
+  prepCache = { city, idx, carRoads, approaches, links, crosswalkOf, footprints };
   return prepCache;
 }
 
-/** 순찰 경로(이착륙장 → 경로점 → 이착륙장)까지 거리 */
+/** 순찰 선(이착륙장 → 경유점·경로점 → 이착륙장)까지 거리 */
 function routeDist(route: XY[], p: XY) {
   let d = Infinity;
   for (let i = 0; i + 1 < route.length; i++) d = Math.min(d, segDist(p, route[i], route[i + 1]));
   return d;
 }
 
-export function generateSongdo(base: ReconMap, seed: number, opts: { must?: string[] } = {}): CityMap {
+export function generateSongdo(
+  base: ReconMap,
+  seed: number,
+  opts: { must?: string[]; area?: SongdoArea } = {},
+): CityMap {
   const P = prep();
   const f = SONGDO_FILE;
+  const area = opts.area ?? "west";
+  const mission = songdoMission(area);
+  const zone = zoneOf(area);
+  const hots = songdoHotspots(area);
+  const route = zone.line;
   const { city, idx } = P;
   const roads = city.roads;
   const J = city.junctions;
@@ -181,11 +326,8 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   const persons: CityPerson[] = [];
   const props: CityProp[] = [];
   const near = (p: XY, q: XY) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-  const start = f.mission.start;
-  /** 사건·물건을 둘 수 있는 순찰 구역: 경로에서 30m 안(또는 경로점 45m 안), 이착륙장에서 40m 밖 */
-  // 데모 조종사의 짐벌은 길 따라 앞 10~40m를 훑고 경로점에서 길 방향 35m 앞을 보므로, 상황은 경로 30m 안·경로점 45m 안
-  const nearWp = (p: XY) => f.mission.waypoints.some((w) => near(p, [w[0], w[1]]) < 45);
-  const inPatrol = (p: XY) => (routeDist(P.route, p) <= 30 || nearWp(p)) && near(p, start) > 40;
+  /** 사건·물건을 둘 수 있는 순찰 구역(순찰 지시: 순찰 선 30m·경로점 45m·건물 둘레 띠·중점 지점, 이착륙장 40m 밖) */
+  const inPatrol = zone.inPatrol;
   const inBuilding = (p: XY, pad = 0) => idx.inKind("building", p, pad);
   const inWater = (p: XY) => idx.inKind("water", p) && !idx.inKind("island", p);
   const roadLen = (ri: number) => polylineLength(roads[ri].pts);
@@ -244,6 +386,45 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
     return null;
   };
 
+  /** 건물 둘레 띠 자리: 순찰 선에서 보이는 둘레 띠 건물 벽 바깥 3~15m의 보도·앞마당(차도·건물·물 아님) */
+  const fronts = frontBuildings(mission);
+  const frontSpot = (): { p: XY; d: XY } | null => {
+    for (let k = 0; k < 60 && fronts.length; k++) {
+      const b = r.pick(fronts);
+      const i = r.int(0, b.pts.length - 1);
+      const a = b.pts[i];
+      const c = b.pts[(i + 1) % b.pts.length];
+      const l = near(a, c);
+      if (l < 6) continue;
+      const t = r.range(0.1, 0.9);
+      const m0: XY = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
+      const d: XY = [(c[0] - a[0]) / l, (c[1] - a[1]) / l];
+      const off = r.range(3, 15);
+      for (const sg of [1, -1]) {
+        const p: XY = [m0[0] + d[1] * off * sg, m0[1] - d[0] * off * sg];
+        if (pointInPolygon(p, b.pts) || !inPatrol(p)) continue;
+        if (idx.roadAt(p, 1) >= 0 || inBuilding(p, 1.5) || inWater(p)) continue;
+        return { p, d };
+      }
+    }
+    return null;
+  };
+  /** 광장·주차장(중점 지점 다각형) 안 자리: 다각형 안 아무 곳(같은 자리가 되풀이되지 않게) */
+  const plazaSpot = (kinds: Hotspot["kind"][] = ["plaza"]): { p: XY; d: XY } | null => {
+    const polys = hots.filter((h) => kinds.includes(h.kind) && h.poly);
+    for (let k = 0; k < 60 && polys.length; k++) {
+      const h = r.pick(polys);
+      const xs = h.poly!.map((q) => q[0]);
+      const ys = h.poly!.map((q) => q[1]);
+      const p: XY = [r.range(Math.min(...xs), Math.max(...xs)), r.range(Math.min(...ys), Math.max(...ys))];
+      if (!pointInPolygon(p, h.poly!) || !inPatrol(p)) continue;
+      if (idx.roadAt(p, 1.5) >= 0 || inBuilding(p, 2) || inWater(p)) continue;
+      const a = r.range(0, Math.PI * 2);
+      return { p, d: [Math.sin(a), Math.cos(a)] };
+    }
+    return null;
+  };
+
   // ── 배경: 공원·보도를 걷는 사람, 주차장 차, 도로명판 ──
   for (let k = 0, n = 0; k < 400 && n < 70; k++) {
     const pa = r.pick(city.paths);
@@ -251,7 +432,7 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
     for (let i = 0; i + 1 < pa.pts.length; i++) {
       const a = pa.pts[i];
       const b = pa.pts[i + 1];
-      if (near(a, b) < 14 || routeDist(P.route, a) > 120) continue;
+      if (near(a, b) < 14 || routeDist(route, a) > 120) continue;
       if (idx.roadAt(a, 1) >= 0 || idx.roadAt(b, 1) >= 0 || inBuilding(a, 1) || inBuilding(b, 1)) continue;
       const t = r.range(0.1, 0.9);
       const p: XY = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -290,7 +471,7 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   for (const a of city.areas) {
     if (a.kind !== "parking" || parked > 140) continue;
     const ar = Math.abs(polygonArea(a.pts));
-    if (ar < 150 || ar > 9000 || routeDist(P.route, centroid(a.pts)) > 220) continue;
+    if (ar < 150 || ar > 9000 || routeDist(route, centroid(a.pts)) > 220) continue;
     const ob = orientedBox(a.pts);
     const v: XY = [-ob.u[1], ob.u[0]];
     for (let t = -ob.len / 2 + 2; t < ob.len / 2 - 2; t += 2.7)
@@ -631,6 +812,29 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   };
 
   const suspicious: Make = () => {
+    // 주차장 차량 털이: 순찰 구역 안 지상 주차장에 세워 둔 차 하나의 문 옆에 사람
+    const lotCars = vehicles.filter(
+      (v) =>
+        v.simple &&
+        inPatrol([v.x, v.y]) &&
+        hots.some((h) => h.kind === "parking" && pointInPolygon([v.x, v.y], h.poly!)),
+    );
+    if (lotCars.length && r.f() < 0.4) {
+      const car = r.pick(lotCars);
+      const hd = car.heading;
+      const sideV: XY = [Math.cos(rad(hd)), -Math.sin(rad(hd))];
+      const pp: XY = [car.x + sideV[0] * 1.6, car.y + sideV[1] * 1.6];
+      if (!inBuilding(pp, 0.3) && idx.roadAt(pp, 0.3) < 0) {
+        keep.add(car);
+        clearAround(pp, 6);
+        const shirt = r.pick(SHIRTS.filter((c) => c !== "gray"));
+        persons.push({ x: pp[0], y: pp[1], heading: (hd + 270) % 360, pose: 1, shirt });
+        const lookout = r.f() < 0.4;
+        if (lookout)
+          persons.push({ x: pp[0] + 3, y: pp[1] + 2, heading: r.range(0, 360), pose: 3, shirt: r.pick(SHIRTS) });
+        return suspiciousPoi(pp, 1, shirt, lookout);
+      }
+    }
     const s = sidewalkSpot();
     if (!s) return null;
     clearAround(s.p, 8);
@@ -655,6 +859,9 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
       const l = edgePos(s.ri, s.dir, s.s + 3, 2.2);
       persons.push({ x: l.p[0], y: l.p[1], heading: r.range(0, 360), pose: 3, shirt: r.pick(SHIRTS) });
     }
+    return suspiciousPoi(s.p, act, shirt, lookout);
+  };
+  const suspiciousPoi = (at: XY, act: number, shirt: string, lookout: boolean) => {
     const q1 = choices(r, act === 0 ? "담을 넘고 있다" : "주차된 차 문을 열려고 한다", [
       "담을 넘고 있다",
       "주차된 차 문을 열려고 한다",
@@ -675,12 +882,12 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
       "할 일 없음",
     ]);
     return {
-      at: s.p,
+      at,
       poi: {
         id: "suspicious",
         name: "수상한 사람",
         kind: "suspicious",
-        pos: s.p,
+        pos: at,
         h: act === 0 ? 2.8 : 1,
         question: "",
         options: [],
@@ -696,7 +903,9 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   };
 
   const fight: Make = () => {
-    const s = r.f() < 0.6 ? parkSpot() : sidewalkSpot();
+    // 공원 길·광장(역 광장·G타워 광장·놀이터)·건물 앞마당·보도
+    const u = r.f();
+    const s = (u < 0.3 ? parkSpot() : u < 0.55 ? plazaSpot() : u < 0.75 ? frontSpot() : null) ?? sidewalkSpot();
     if (!s) return null;
     const [x, y] = s.p;
     clearAround(s.p, 8);
@@ -751,34 +960,41 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   };
 
   const terror: Make = () => {
-    // 센트럴파크역 출입구 앞(실제 출입구 자리) 또는 광장: 주인 없는 물건 + 둘레 사람들
-    const ents = f.entrances.filter((e) => inPatrol([e.x, e.y]));
+    // 사람이 많이 드나드는 곳: 역 출구 앞 보도, 이름 있는 건물 정문 앞, 큰 광장(지도에서 아는 중점 지점).
+    // 자리는 출구·정문 둘레 5m, 광장 안 아무 곳(같은 자리가 되풀이되지 않게)
+    const exits = hots.filter((h) => h.kind === "exit");
+    const doors = hots.filter((h) => h.kind === "door");
     let spot: XY | null = null;
-    let ent: { x: number; y: number } | null = null;
-    for (let tries = 0; tries < 12 && !spot; tries++) {
-      if (ents.length && r.f() < 0.75) {
-        const e = r.pick(ents);
+    let ent: Hotspot | null = null;
+    for (let tries = 0; tries < 16 && !spot; tries++) {
+      const u = r.f();
+      const pool = u < 0.45 ? exits : u < 0.75 ? doors : [];
+      if (pool.length) {
+        const e = r.pick(pool);
         const a = r.range(0, Math.PI * 2);
-        const p: XY = [e.x + Math.cos(a) * 5, e.y + Math.sin(a) * 5];
-        // 출입구 앞 보도(차도 가장자리에서 6m 안)나 산책로·광장
-        const walkway = idx.roadAt(p, 6) >= 0 || idx.onPath(p, 3) || idx.inKind("plaza", p);
+        const p: XY = [e.at[0] + Math.cos(a) * 5, e.at[1] + Math.sin(a) * 5];
+        // 출입구 앞 보도(차도 가장자리에서 6m 안)나 산책로·광장·앞마당
+        const walkway = idx.roadAt(p, 6) >= 0 || idx.onPath(p, 3) || idx.inKind("plaza", p) || e.kind === "door";
         if (walkway && inPatrol(p) && idx.roadAt(p, 1) < 0 && !inBuilding(p, 1) && !inWater(p)) {
           spot = p;
           ent = e;
         }
       } else {
-        const pl = city.areas.filter(
-          (a) => a.kind === "plaza" && Math.abs(polygonArea(a.pts)) > 300 && inPatrol(centroid(a.pts)),
-        );
-        if (!pl.length) continue;
-        const c = centroid(r.pick(pl).pts);
-        if (!inBuilding(c, 2) && idx.roadAt(c, 1) < 0) spot = c;
+        const q = plazaSpot();
+        if (q) spot = q.p;
       }
     }
     if (!spot) return null;
     const [x, y] = spot;
     clearAround(spot, 16);
-    if (ent) props.push({ kind: "station", x: ent.x, y: ent.y, heading: 0, angle: headingOf(ent.x - x, ent.y - y) });
+    if (ent?.kind === "exit")
+      props.push({
+        kind: "station",
+        x: ent.at[0],
+        y: ent.at[1],
+        heading: 0,
+        angle: headingOf(ent.at[0] - x, ent.at[1] - y),
+      });
     const item = r.int(0, 2);
     props.push({ kind: (["suitcase", "backpack", "box"] as const)[item], x, y });
     const want = r.pick([0, 3, 8, 14, 20]);
@@ -787,7 +1003,7 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
       const a = r.range(0, Math.PI * 2);
       const d = r.range(2, 9);
       const p: XY = [x + Math.cos(a) * d, y + Math.sin(a) * d];
-      if (inBuilding(p, 0.3) || inWater(p) || (ent && near(p, [ent.x, ent.y]) < 3.5)) continue;
+      if (inBuilding(p, 0.3) || inWater(p) || (ent && near(p, ent.at) < 3.5)) continue;
       persons.push({ x: p[0], y: p[1], heading: r.range(0, 360), pose: 3, shirt: r.pick(SHIRTS) });
       crowd++;
     }
@@ -812,14 +1028,15 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
       at: spot,
       poi: {
         id: "terror",
-        name: ent ? "역 출입구 앞 방치된 물건" : "광장의 방치된 물건",
+        name:
+          ent?.kind === "exit" ? "역 출입구 앞 방치된 물건" : ent ? "건물 정문 앞 방치된 물건" : "광장의 방치된 물건",
         kind: "terror",
         pos: spot,
         h: 0.4,
         question: "",
         options: [],
         answer: 0,
-        report: ent ? "센트럴파크역 출입구 앞에 주인 없는 가방이 한참 놓여 있다" : undefined,
+        report: ent ? `${ent.name} 앞에 주인 없는 물건이 한참 놓여 있다` : undefined,
         questions: [
           { text: "주인 없이 놓여 있는 물건은?", ...q1 },
           { text: "물건 둘레 10m 안의 사람은 대략 몇 명인가요?", ...q2 },
@@ -830,7 +1047,9 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
   };
 
   const collapse: Make = () => {
-    const s = r.f() < 0.6 ? parkSpot() : sidewalkSpot();
+    // 공원 길·건물 출입구 앞 보도·보도
+    const u = r.f();
+    const s = (u < 0.4 ? parkSpot() : u < 0.7 ? frontSpot() : null) ?? sidewalkSpot();
     if (!s) return null;
     const [x, y] = s.p;
     clearAround(s.p, 7);
@@ -992,7 +1211,7 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
 
   const pursuit: Make = () => {
     // 도주 차량: 길로 이어진 교차로 넷이 이루는 블록 둘레를 돈다(오른쪽 차로 쪽으로 비켜)
-    const loops = blockLoops(P, r);
+    const loops = blockLoops(P, r, route);
     if (!loops.length) return null;
     const loop = r.pick(loops);
     const k0 = r.int(0, loop.length - 1);
@@ -1116,16 +1335,20 @@ export function generateSongdo(base: ReconMap, seed: number, opts: { must?: stri
     props,
     signals: [],
   };
-  const m = f.mission;
+  const m = mission;
   return {
     ...base,
-    id: `songdo-${seed}`,
-    title: `${SONGDO_TITLE} · 경찰 상황`,
+    id: `songdo-${area}-${seed}`,
+    title: `${SONGDO_TITLE} ${m.name} · 경찰 상황`,
     start: m.start,
     pilot: m.pilot,
     start_name: m.start_name,
     waypoints: m.waypoints,
     waypoint_names: m.waypoint_names,
+    route: m.route,
+    hotspots: hots.map((h) => ({ kind: h.kind, at: h.at, name: h.name })),
+    area_name: m.name,
+    brief: m.brief,
     look_dirs,
     waypoint_radius_m: 10,
     waypoint_alt_tol_m: 6,
@@ -1151,16 +1374,31 @@ function farBearings(right: string) {
   });
 }
 
-/** 블록 둘레 고리: 길로 이어진 교차로 넷(a→b→c→d→a), 둘레 250~900m(한 교차로는 순찰 경로 30m 안), 한쪽으로만 도는 볼록 사각형.
+/** 블록 둘레 고리: 길로 이어진 교차로 넷(a→b→c→d→a), 둘레 250~900m, 고리 길이의 절반 이상이 순찰 선 30m 안(두 변 이상을
+ * 순찰 선이 따라간다), 한쪽으로만 도는 볼록 사각형.
  * 길 가운데(나뉜 차로면 가운데 분리대)에서 진행 방향 오른쪽 차로로 비켜 둔다 */
-function blockLoops(P: Prep, r: ReturnType<typeof rng>): XY[][] {
+function blockLoops(P: Prep, r: ReturnType<typeof rng>, route: XY[]): XY[][] {
   const J = P.city.junctions;
   const pos = (k: number): XY => [J[k].x, J[k].y];
   const out: XY[][] = [];
   const seen = new Set<string>();
-  const patrolOk = (p: XY) => routeDist(P.route, p) < 30;
+  /** 고리 둘레 중 순찰 선 30m 안인 몫(5m 간격 점으로) */
+  const inBand = (pts: XY[]) => {
+    let n = 0;
+    let k = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % pts.length];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      for (let s = 0; s < l; s += 5, k++) {
+        const t = s / l;
+        if (routeDist(route, [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]) < 30) n++;
+      }
+    }
+    return k ? n / k : 0;
+  };
   for (let a = 0; a < J.length; a++) {
-    if (!J[a].major || !patrolOk(pos(a))) continue;
+    if (!J[a].major || routeDist(route, pos(a)) > 30) continue;
     for (const b of P.links[a])
       for (const c of P.links[b]) {
         if (c === a) continue;
@@ -1184,6 +1422,7 @@ function blockLoops(P: Prep, r: ReturnType<typeof rng>): XY[][] {
           }
           if (!convex || per < 250 || per > 900) continue;
           seen.add(key);
+          if (inBand(pts) < 0.5) continue;
           // 반시계로 돌면 오른쪽 = 바깥. 다리마다 오른쪽 차로 쪽으로 비킨 거리(나뉜 차로면 그 차로 가운데)
           const ring = polygonArea(pts) > 0 ? pts : pts.slice().reverse();
           const offs = ring.map((p, i) => legOffset(P, p, ring[(i + 1) % 4]));

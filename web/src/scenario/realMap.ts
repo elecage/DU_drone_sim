@@ -55,13 +55,31 @@ export interface RealMapFile {
   roads: RealRoad[];
   paths: RealPath[];
   junctions: RealJunction[];
-  mission: {
-    start: XY;
-    pilot: XY;
-    start_name: string;
-    waypoints: [number, number, number][];
-    waypoint_names: string[];
-  };
+  /** 순찰 시나리오(송도 서쪽·동쪽): 같은 지도, 다른 순찰 구역 */
+  missions: RealMission[];
+}
+/** 순찰 선의 한 점: wp = 채점 경로점 번호, face = 이 점까지 오는 구간을 옆걸음으로 날 때의 기수(도), side = 그 건물 이름 */
+export interface PatrolNode {
+  at: XY;
+  wp?: number;
+  face?: number;
+  side?: string;
+}
+/** 순찰 시나리오(osm2recon.mjs planMission) */
+export interface RealMission {
+  id: string;
+  name: string;
+  /** 브리핑: 오늘 맡은 구역 */
+  brief?: string;
+  start: XY;
+  pilot: XY;
+  start_name: string;
+  waypoints: [number, number, number][];
+  waypoint_names: string[];
+  /** 출발 뒤 순서대로 지나는 점(경로점·경유점·옆걸음). 출발점으로 돌아오는 길은 적지 않는다 */
+  route: PatrolNode[];
+  /** 둘레 띠(벽에서 0~20m)를 순찰 구역에 넣는 건물 id */
+  fronts: number[];
 }
 /** 횡단보도: 가운데, 길 방향(도, 북 0 시계), 길이(길을 가로지르는 폭)·너비 */
 export interface RealCrosswalk {

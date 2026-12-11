@@ -105,6 +105,13 @@ export interface ReconMap {
   start_name?: string;
   /** 지도 자료 출처 표시(OpenStreetMap 등) */
   attribution?: string;
+  /** 순찰 선(경유점·옆걸음이 든 실제 지형 순찰 시나리오): 출발 뒤 순서대로. 없으면 출발 → 경로점 → 출발 직선 */
+  route?: { at: [number, number]; wp?: number; face?: number; side?: string }[];
+  /** 지도에서 아는 중점 지점(역 출구·광장·주차장·건물 정문): 데모 조종사가 둘러보기·겨눠 보기를 정한다 */
+  hotspots?: { kind: "exit" | "plaza" | "parking" | "door"; at: [number, number]; name: string }[];
+  /** 브리핑: 오늘 맡은 순찰 구역(시나리오 이름·설명) */
+  area_name?: string;
+  brief?: string;
 }
 
 const COLOR: Record<string, Color3> = {

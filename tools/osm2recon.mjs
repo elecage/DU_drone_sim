@@ -490,7 +490,7 @@ export function convert(xml, opts = {}) {
   }
   entrances.sort((a, b) => a.x - b.x || a.y - b.y);
   busStops.sort((a, b) => a.x - b.x || a.y - b.y);
-  const mission = opts.mission ? planMission(opts.mission, buildings) : undefined;
+  const missions = opts.missions?.map((m) => planMission(m, buildings));
   const out = {
     id: "recon-songdo",
     title: "송도 센트럴파크(실제 지형 바탕)",
@@ -509,33 +509,107 @@ export function convert(xml, opts = {}) {
     junctions,
     entrances,
     bus_stops: busStops,
-    ...(mission ? { mission } : {}),
+    ...(missions ? { missions } : {}),
   };
   return out;
 }
 
 // ── 순찰 임무 배치 ──
-/** 송도 센트럴파크 순찰: 실제 교차로·공원 자리(이 변환기의 좌표, m). 높이는 planMission이 둘레 옥상으로 정한다 */
-export const SONGDO_MISSION = {
-  /** 이착륙장: 센트럴파크 UN광장(공원 안 넓은 광장 — 둘레 60m 안에 건물이 없다), 조종자는 그 곁 */
-  start: [73, -81],
-  pilot: [67, -87],
-  startName: "센트럴파크 UN광장",
-  waypoints: [
-    { at: [44, 26], name: "센트럴파크 호수 다리" },
-    { at: [-230, 215], name: "트라이볼 옆 수로" },
-    { at: [-300, 340], name: "G타워 앞 공원" },
-    { at: [-343, 107], name: "센트럴파크역 교차로(인천타워대로)" },
-    { at: [-175, -70], name: "인천타워대로–테크노파크로 교차로 북쪽" },
-    { at: [300, -420], name: "공원 남쪽 끝(테라스정원)" },
-    { at: [636, -150], name: "컨벤시아 앞 교차로(센트럴로–컨벤시아대로)" },
-    { at: [365, 52], name: "센트럴로 공원 동쪽 교차로" },
-  ],
-  /** 가장 낮은 순찰 높이(m), 길 양옆으로 볼 거리(m), 옥상 위 여유(m): 데모 조종사(reconPilot safeAlt)와 같은 규칙 */
-  minAlt: 30,
-  clearM: 15,
-  marginM: 10,
-};
+/**
+ * 송도 센트럴파크 순찰 시나리오 둘(지역 고르기에서 "송도 서쪽"·"송도 동쪽"). 배터리 하나(교체 없음)로 공원 일부와
+ * 둘레 건물 앞(보도·출입구·광장·주차장·마트 앞)을 돈다. 좌표는 이 변환기의 좌표(m), 높이는 planMission이 둘레 옥상으로 정한다.
+ * route = 출발 뒤 순서대로 지나는 점(출발점으로 돌아오는 길은 따로 적지 않는다):
+ *   wp(이름) = 채점 경로점, side(건물 이름) = 이 점까지 오는 구간은 기수를 그 건물 쪽(진행 방향과 직각)에 둔 옆걸음,
+ *   없으면 경유점. fronts = 둘레 띠(벽에서 0~20m 열린 땅)를 순찰 구역에 넣는 건물(지나는 면이 순찰 선 45m 안인 것만).
+ * 모든 구간은 20m 넘는 건물에서 22m 넘게 떨어져(옆 15m 판정보다 바깥) 높이 30m를 지킨다(osm2recon.test.mjs).
+ */
+const UN_PLAZA = { start: [73, -81], pilot: [67, -87], startName: "센트럴파크 UN광장" };
+export const SONGDO_MISSIONS = [
+  {
+    id: "west",
+    name: "송도 서쪽",
+    brief: "센트럴파크 서쪽(호수·트라이볼·G타워 앞 광장)과 센트럴파크역 출구, 인천타워대로 업무지구 앞마당, 코스트코 주차장, 호텔 둘레",
+    ...UN_PLAZA,
+    route: [
+      { at: [44, 26], wp: "센트럴파크 호수 다리" },
+      { at: [-15, 105] },
+      { at: [-120, 150] },
+      { at: [-230, 215], wp: "트라이볼 옆 수로" },
+      { at: [-300, 340] },
+      { at: [-375, 345], side: "G타워" },
+      { at: [-415, 395], wp: "G타워 서쪽 광장(아트센터대로)" },
+      { at: [-385, 300] },
+      { at: [-339, 218] },
+      { at: [-318, 160] },
+      { at: [-343, 107], wp: "센트럴파크역 교차로(인천타워대로)" },
+      { at: [-344, 62] },
+      { at: [-300, 62] },
+      { at: [-268, 95] },
+      { at: [-250, 0] },
+      { at: [-245, -70], wp: "인천타워대로 업무지구 남쪽", side: "부영 송도 타워" },
+      { at: [-300, -165] },
+      { at: [-470, -172], wp: "코스트코 앞 주차장" },
+      { at: [-300, -182], side: "Costco" },
+      { at: [-175, -70], wp: "관광안내소·인천도시역사관 앞" },
+      { at: [-150, -105] },
+      { at: [-132, -150] },
+      { at: [-132, -200], wp: "송도센트럴파크호텔 서쪽", side: "송도센트럴파크호텔" },
+      { at: [-132, -245], side: "송도센트럴파크호텔" },
+      { at: [-95, -292] },
+      { at: [-30, -298] },
+      { at: [28, -272] },
+      { at: [70, -190] },
+    ],
+    fronts: [
+      "G타워",
+      "트라이볼",
+      "부영 송도 타워",
+      "포스코건설 송도사옥",
+      "Costco",
+      "송도센트럴파크호텔",
+      "인천도시역사관",
+      "인천종합관광안내소",
+      "센트럴파크 안내소",
+    ],
+  },
+  {
+    id: "east",
+    name: "송도 동쪽",
+    brief: "센트럴파크 동쪽(산책정원·센트럴로 단지 앞)과 컨벤시아 정문, 포스코타워 앞마당, 롯데마트 둘레, 컨벤시아 주차장, 오라카이·인천스타트업파크 앞",
+    ...UN_PLAZA,
+    route: [
+      { at: [200, -40] },
+      { at: [300, -10], wp: "산책정원 놀이터·운동시설" },
+      { at: [365, 52], wp: "센트럴로 공원 동쪽 교차로" },
+      { at: [445, -20], side: "센트럴로 단지" },
+      { at: [530, -95], side: "센트럴로 단지" },
+      { at: [636, -150], wp: "컨벤시아 앞 교차로(센트럴로–컨벤시아대로)" },
+      { at: [700, -212] },
+      { at: [760, -262], wp: "컨벤시아 북쪽 정문 앞" },
+      { at: [700, -212] },
+      { at: [636, -150] },
+      { at: [563, -247] },
+      { at: [492, -330], side: "포스코타워-송도" },
+      { at: [400, -410], wp: "롯데마트 북서 모퉁이" },
+      { at: [380, -500], side: "롯데마트" },
+      { at: [470, -575], side: "롯데마트" },
+      { at: [600, -600], wp: "컨벤시아 2관 남쪽" },
+      { at: [690, -640], wp: "컨벤시아 주차장" },
+      { at: [745, -548] },
+      { at: [700, -560] },
+      { at: [300, -420], wp: "테라스정원(공원 남쪽 끝, 오라카이 앞)" },
+      { at: [230, -405], side: "오라카이 송도파크호텔" },
+      { at: [160, -392], side: "인천스타트업파크" },
+      { at: [140, -330] },
+      { at: [100, -215] },
+    ],
+    fronts: ["포스코타워-송도", "롯데마트", "송도컨벤시아", "쉐라톤 인천호텔", "오라카이 송도파크호텔", "인천스타트업파크"],
+  },
+];
+/** 옆걸음 기수를 정할 때 건물 대신 쓰는 이름 있는 자리(이름 없는 아파트 단지 등) */
+const SIDE_TARGETS = { "센트럴로 단지": [522, -3] };
+/** 가장 낮은 순찰 높이(m), 길 양옆으로 볼 거리(m), 옥상 위 여유(m): 데모 조종사(reconPilot safeAlt)와 같은 규칙 */
+export const PATROL_ALT = { minAlt: 30, clearM: 15, marginM: 10 };
 
 /** 점 p와 선분 a–b 거리 */
 function segDist(p, a, b) {
@@ -573,24 +647,79 @@ export function topAlong(a, b, buildings, clear) {
   for (const bl of buildings) if (bl.h > top && segPolygonDist(a, b, bl.pts) < clear) top = bl.h;
   return top;
 }
-/** 경로점 높이: 들어오는 길·나가는 길 양옆 옥상 + 여유, 가장 낮은 순찰 높이 이상(5m 단위로 올림) */
+/** 경로점 높이: 들어오는 길·나가는 길 양옆 옥상 + 여유, 가장 낮은 순찰 높이 이상(5m 단위로 올림).
+ * cfg.route가 있으면(경유점·옆걸음이 든 순찰 선) 경로점 앞뒤 경유 구간으로 셈하고, 순찰 선·옆걸음 기수·둘레 띠 건물도 적는다 */
 export function planMission(cfg, buildings) {
-  const pts = cfg.waypoints.map((w) => w.at);
-  const route = [cfg.start, ...pts, cfg.start];
-  const waypoints = pts.map((p, i) => {
-    const prev = route[i];
-    const next = route[i + 2];
-    const top = Math.max(topAlong(prev, p, buildings, cfg.clearM), topAlong(p, next, buildings, cfg.clearM));
-    const alt = Math.max(cfg.minAlt, Math.ceil((top + cfg.marginM) / 5) * 5);
-    return [p[0], p[1], alt];
+  const c = { ...PATROL_ALT, ...cfg };
+  const altAt = (prev, p, next) => {
+    const top = Math.max(topAlong(prev, p, buildings, c.clearM), topAlong(p, next, buildings, c.clearM));
+    return Math.max(c.minAlt, Math.ceil((top + c.marginM) / 5) * 5);
+  };
+  if (!cfg.route) {
+    const pts = cfg.waypoints.map((w) => w.at);
+    const route = [cfg.start, ...pts, cfg.start];
+    return {
+      start: cfg.start,
+      pilot: cfg.pilot,
+      start_name: cfg.startName,
+      waypoints: pts.map((p, i) => [p[0], p[1], altAt(route[i], p, route[i + 2])]),
+      waypoint_names: cfg.waypoints.map((w) => w.name),
+    };
+  }
+  const nodes = [{ at: cfg.start }, ...cfg.route, { at: cfg.start }];
+  const byName = (n) => buildings.find((b) => b.name === n);
+  const waypoints = [];
+  const waypoint_names = [];
+  const route = cfg.route.map((n, k) => {
+    const prev = nodes[k].at;
+    const out = { at: n.at };
+    if (n.wp) {
+      out.wp = waypoints.length;
+      const top = altAt(prev, n.at, nodes[k + 2].at);
+      waypoints.push([n.at[0], n.at[1], top]);
+      waypoint_names.push(n.wp);
+    }
+    if (n.side) {
+      // 옆걸음: 진행 방향과 직각, 건물(또는 정한 자리) 가운데가 있는 쪽
+      const b = byName(n.side);
+      const t = b ? centroidOf(b.pts) : SIDE_TARGETS[n.side];
+      if (!t) throw new Error(`옆걸음 대상 건물이 지도에 없습니다: ${n.side}`);
+      const d = [n.at[0] - prev[0], n.at[1] - prev[1]];
+      const m = [(n.at[0] + prev[0]) / 2, (n.at[1] + prev[1]) / 2];
+      const cr = d[0] * (t[1] - m[1]) - d[1] * (t[0] - m[0]);
+      const brg = (Math.atan2(d[0], d[1]) * 180) / Math.PI;
+      out.face = Math.round((((brg + (cr > 0 ? -90 : 90)) % 360) + 360) % 360);
+      out.side = n.side;
+    }
+    return out;
+  });
+  const fronts = (cfg.fronts ?? []).flatMap((n) => {
+    // 같은 이름의 동(예: 컨벤시아 1·2관)은 모두
+    const bs = buildings.filter((b) => b.name === n);
+    if (!bs.length) throw new Error(`둘레 띠 건물이 지도에 없습니다: ${n}`);
+    return bs.map((b) => b.id);
   });
   return {
+    id: cfg.id,
+    name: cfg.name,
+    brief: cfg.brief,
     start: cfg.start,
     pilot: cfg.pilot,
     start_name: cfg.startName,
     waypoints,
-    waypoint_names: cfg.waypoints.map((w) => w.name),
+    waypoint_names,
+    route,
+    fronts: [...new Set(fronts)],
   };
+}
+function centroidOf(pts) {
+  let x = 0;
+  let y = 0;
+  for (const p of pts) {
+    x += p[0];
+    y += p[1];
+  }
+  return [x / pts.length, y / pts.length];
 }
 
 /** 교차로: 차도(이면도로 이상) 둘 이상이 만나는 점. 나뉜 차로(일방 두 줄)로 생긴 가까운 점들은 30m 안에서 하나로 */
@@ -640,7 +769,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [inp, outp = fileURLToPath(new URL("../maps/recon-songdo.json", import.meta.url))] = process.argv.slice(2);
   if (!inp) {
     console.error("사용법: node tools/osm2recon.mjs <입력.osm> [출력.json]");
+    console.error("       node tools/osm2recon.mjs --missions [지도.json]  (지도는 그대로 두고 순찰 시나리오만 다시 계획)");
     process.exit(1);
+  }
+  if (inp === "--missions") {
+    // 이미 바꾼 지도에 순찰 시나리오(경로점 높이·옆걸음 기수·둘레 띠 건물)만 다시 적는다
+    const map = JSON.parse(readFileSync(outp, "utf8"));
+    delete map.mission;
+    map.missions = SONGDO_MISSIONS.map((m) => planMission(m, map.buildings));
+    writeFileSync(outp, stringify(map));
+    for (const m of map.missions)
+      console.log(`${m.name}: 경로점 ${m.waypoints.length}곳(높이 ${[...new Set(m.waypoints.map((w) => w[2]))].join("·")}m), 순찰 선 ${m.route.length}점 → ${outp}`);
+    process.exit(0);
   }
   const xml = readFileSync(inp, "utf8");
   const ts = /timestamp="([^"]+)"/g;
@@ -648,7 +788,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const m of xml.matchAll(ts)) if (m[1] > last) last = m[1];
   const map = convert(xml, {
     exported: process.env.OSM_EXPORTED ?? (last ? `${last.slice(0, 10)} 이후` : null),
-    mission: SONGDO_MISSION,
+    missions: SONGDO_MISSIONS,
   });
   writeFileSync(outp, stringify(map));
   console.log(

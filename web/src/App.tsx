@@ -114,12 +114,13 @@ import {
   type ScenarioId,
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
-import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
+import { RECON_STRATEGY_KEY, ReconPilot, pilotView, strategyFrom, type ReconPilotOptions } from "./scenario/reconPilot";
 import { SearchPilot, fromStart, witnessSpot, WITNESS_R, type SearchPilotOptions } from "./scenario/searchPilot";
 import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
-import { SONGDO_TITLE, generateSongdo } from "./scenario/songdoGen";
+import { SONGDO_TITLE, generateSongdo, songdoName, type SongdoArea } from "./scenario/songdoGen";
+import { reconDemoLog } from "./scenario/reconMeasure";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -348,9 +349,17 @@ const reconFixedCity = () => Number(localStorage.getItem("du-drone-sim.recon.fix
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
 /** 정찰 지역: 격자 시가지 유형, 섞기, 실제 지형 바탕 송도 센트럴파크 */
-type ReconArea = District | "mix" | "songdo";
-const RECON_AREAS: ReconArea[] = [...DISTRICTS, "mix", "songdo"];
-const reconAreaName = (a: ReconArea) => (a === "mix" ? "지역 섞기" : a === "songdo" ? SONGDO_TITLE : DISTRICT_NAME[a]);
+type ReconArea = District | "mix" | SongdoReconArea;
+/** 송도 순찰 시나리오(같은 지도, 서쪽·동쪽 따로 배터리 하나씩) */
+type SongdoReconArea = "songdo-west" | "songdo-east";
+const RECON_AREAS: ReconArea[] = [...DISTRICTS, "mix", "songdo-west", "songdo-east"];
+const isSongdo = (a: string | null | undefined): a is SongdoReconArea => a === "songdo-west" || a === "songdo-east";
+const songdoAreaOf = (a: SongdoReconArea): SongdoArea => (a === "songdo-east" ? "east" : "west");
+/** 저장된 값 읽기(예전 "songdo" = 송도 서쪽) */
+const reconAreaFrom = (v: string | null | undefined): ReconArea | null =>
+  v === "songdo" ? "songdo-west" : (RECON_AREAS as string[]).includes(v ?? "") ? (v as ReconArea) : null;
+const reconAreaName = (a: ReconArea) =>
+  a === "mix" ? "지역 섞기" : isSongdo(a) ? `${SONGDO_TITLE} · ${songdoName(songdoAreaOf(a))}` : DISTRICT_NAME[a];
 
 /** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
 const weekKey = (id: ScenarioId) =>
@@ -720,14 +729,13 @@ export default function App() {
   const reconRandomRef = useRef(reconRandom);
   /** 정찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
   const [reconDistrict, setReconDistrictState] = useState<ReconArea>(() => {
-    const v = localStorage.getItem(RECON_DISTRICT_KEY);
-    return (RECON_AREAS as string[]).includes(v ?? "") ? (v as ReconArea) : "downtown";
+    return reconAreaFrom(localStorage.getItem(RECON_DISTRICT_KEY)) ?? "downtown";
   });
   const reconDistrictRef = useRef(reconDistrict);
   reconDistrictRef.current = reconDistrict;
   /** 교육 과정 회차가 정한 정찰 임무인지: 회차는 늘 격자 시가지로(송도를 골라 두었어도 도심 번화가) */
   const reconWeekRef = useRef(false);
-  /** 지금 올린 정찰 지역(기록·재생용: 송도면 "songdo") */
+  /** 지금 올린 정찰 지역(기록·재생용: 송도면 "songdo-west"·"songdo-east") */
   const reconAreaRef = useRef<ReconArea | null>(null);
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
@@ -1800,6 +1808,7 @@ export default function App() {
     sim.reset(map.start);
     setDemoTitle(title);
     if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    let lastMissionT = 0;
     const pilot = new ReconPilot(
       map,
       {
@@ -1810,6 +1819,10 @@ export default function App() {
           if (sp) speak(t, { mode: "queue" });
         },
         finish: (t) => {
+          // 측정용 한 줄 기록: 조종사 기록 + 판정(찾음/일어남·합격)과 상황마다 결과(조종사는 받지 않는 값)
+          const st = reconStatsRef.current;
+          const plog = pilot.log({ stats: pilotView(st), missionT: lastMissionT });
+          console.info(`[recon-demo] ${JSON.stringify(reconDemoLog(map, st, plog, maxAlt))}`);
           stopReconPilot();
           simRef.current?.demo(false);
           toastRef.current(t, "ok");
@@ -1818,9 +1831,11 @@ export default function App() {
           setReconPanel("result");
         },
       },
-      o,
+      // 측정용 수동 시험이 옛/새 전략을 고를 수 있다(없으면 새 전략)
+      { ...o, strategy: o.strategy ?? strategyFrom(localStorage.getItem(RECON_STRATEGY_KEY)) },
     );
     let lastStats = -1;
+    let maxAlt = 0;
     const t0 = performance.now();
     const timer = window.setInterval(() => {
       const h = hudRef.current;
@@ -1835,6 +1850,9 @@ export default function App() {
       const segs = demoSegsRef.current;
       const seg = demoSegLabel(segs);
       const rsr = simRef.current?.latestRecon;
+      lastMissionT = rsr && rsr.length > RECON.elapsed ? rsr[RECON.elapsed] : 0;
+      // 이륙 1분 뒤부터 가장 높이 오른 높이(측정: 고층 옆에서 높이가 치솟지 않았는지)
+      if (lastMissionT > 60) maxAlt = Math.max(maxAlt, h.alt);
       pilot.tick({
         pos: [h.x, h.y, h.alt],
         heading: h.heading,
@@ -1842,9 +1860,9 @@ export default function App() {
         crashed: h.crashed,
         seg,
         segs,
-        stats: reconStatsRef.current,
+        stats: pilotView(reconStatsRef.current),
         card: reconCardRef.current,
-        missionT: rsr && rsr.length > RECON.elapsed ? rsr[RECON.elapsed] : 0,
+        missionT: lastMissionT,
         now,
       });
     }, 200);
@@ -3386,8 +3404,7 @@ export default function App() {
       }
       if (reconModeRef.current && opts.fresh) newReconMission({ quiet: true });
       // 송도(실제 지형)를 띄워 둔 채 회차를 고르면 격자 시가지로 바꾼다(회차가 정한 상황은 그대로)
-      else if (reconModeRef.current && reconAreaRef.current === "songdo")
-        newReconMission({ quiet: true, keepMust: true });
+      else if (reconModeRef.current && isSongdo(reconAreaRef.current)) newReconMission({ quiet: true, keepMust: true });
       else if (reconModeRef.current) {
         batteryWarned.current = 0;
         setReconStats(null);
@@ -4786,13 +4803,13 @@ export default function App() {
     stopReconPilot();
     // 교육 과정 회차는 격자 시가지(송도는 지역 고르기로 고른 자유 연습·데모에서만)
     const picked = area ?? reconDistrictRef.current;
-    const a: ReconArea = picked === "songdo" && reconWeekRef.current && !area ? "downtown" : picked;
+    const a: ReconArea = isSongdo(picked) && reconWeekRef.current && !area ? "downtown" : picked;
     const map = !city
       ? seed
         ? generateRecon(RECON_BASE, seed)
         : RECON_BASE
-      : a === "songdo"
-        ? generateSongdo(RECON_BASE, seed || reconFixedCity(), { must: reconMustRef.current })
+      : isSongdo(a)
+        ? generateSongdo(RECON_BASE, seed || reconFixedCity(), { must: reconMustRef.current, area: songdoAreaOf(a) })
         : generateCity(RECON_BASE, seed || reconFixedCity(), {
             must: reconMustRef.current,
             // 섞기면 임무(seed)마다 유형을 고른다
@@ -5001,7 +5018,7 @@ export default function App() {
               spraySite: isSprayScenario(sc) ? site().id : undefined,
               reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
               reconCity: sc === "recon" ? reconCityRef.current : undefined,
-              reconArea: sc === "recon" && reconAreaRef.current === "songdo" ? "songdo" : undefined,
+              reconArea: sc === "recon" && isSongdo(reconAreaRef.current) ? reconAreaRef.current : undefined,
               inspectSite: sc === "inspect" ? inspectSiteRef.current : undefined,
               inspectSeed: sc === "inspect" ? inspectSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
@@ -5157,13 +5174,15 @@ export default function App() {
       m.scenario === "recon" &&
       ((m.reconSeed ?? 0) !== reconSeedRef.current ||
         !!m.reconCity !== reconCityRef.current ||
-        (m.reconArea === "songdo") !== (reconAreaRef.current === "songdo"))
-    )
+        (reconAreaFrom(m.reconArea) ?? null) !== (isSongdo(reconAreaRef.current) ? reconAreaRef.current : null))
+    ) {
+      const ra = reconAreaFrom(m.reconArea);
       loadReconMission(
         m.reconSeed ?? 0,
         !!m.reconCity,
-        m.reconArea === "songdo" ? "songdo" : reconDistrictRef.current === "songdo" ? "downtown" : undefined,
+        isSongdo(ra) ? ra : isSongdo(reconDistrictRef.current) ? "downtown" : undefined,
       );
+    }
     if (m.scenario === "search") {
       const map = searchMapById(m.searchMap);
       if (map && map.id !== searchMapRef.current.id) chooseSearchMap(map);
