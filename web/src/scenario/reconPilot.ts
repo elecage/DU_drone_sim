@@ -12,6 +12,7 @@
 // 비행은 시뮬레이터의 자동 비행(지금 자리에서 리셋 없이 동작 목록)을 짧은 구간(다리)으로 나눠 맡긴다.
 // 다리 끝에는 오래 정지비행하는 대기 구간을 붙여 두어, 다음 다리를 정하는 동안 데모가 끝나지 않게 한다.
 import { floorAt, pathPos, poiQuestions, type ReconMap } from "../scene/reconfield";
+import { pointInPolygon, segPolygonDist, segmentHitsPrism } from "./realMap";
 import type { ReconStats } from "../sim/protocol";
 import { BingoMeter } from "./bingo";
 import type { CityMap } from "./cityGen";
@@ -174,7 +175,7 @@ export class ReconPilot {
     private io: ReconPilotIO,
     private o: ReconPilotOptions,
   ) {
-    this.floor = floorAt(map.buildings, map.start[0], map.start[1]);
+    this.floor = floorAt(map.buildings, map.start[0], map.start[1], map.footprints);
     this.wps = map.waypoints.slice(0, o.legs ?? map.waypoints.length) as XYZ[];
     // 측정 전 기본 소모: 제자리 약 200W(400mm급 쿼드) → %/초
     this.bingo = new BingoMeter(200 / 36 / Math.max(1, map.battery_wh));
@@ -204,15 +205,22 @@ export class ReconPilot {
       const ey = Math.max(0, Math.abs(qy - cy) - d / 2);
       if (Math.hypot(ex, ey) < 15) top = Math.max(top, h);
     }
+    // 다각형 건물(실제 지형 바탕 지도)
+    for (const f of this.map.footprints ?? []) if (f.h > top && segPolygonDist(a, b, f.pts) < 15) top = f.h;
     return top > 0 ? Math.ceil(top + 10) : 0;
   }
 
   /** 카메라 a에서 대상 b까지 건물이 가리는지(대상이 서 있는 건물은 뺀다: recon.rs blocked와 같음) */
   private blocked(a: XYZ, b: XYZ) {
-    return this.map.buildings.some((bx) => {
-      const under = Math.abs(b[0] - bx[0]) <= bx[2] / 2 && Math.abs(b[1] - bx[1]) <= bx[3] / 2;
-      return !under && segmentHitsBox(a, b, bx);
-    });
+    return (
+      this.map.buildings.some((bx) => {
+        const under = Math.abs(b[0] - bx[0]) <= bx[2] / 2 && Math.abs(b[1] - bx[1]) <= bx[3] / 2;
+        return !under && segmentHitsBox(a, b, bx);
+      }) ||
+      (this.map.footprints ?? []).some(
+        (f) => !pointInPolygon([b[0], b[1]], f.pts) && segmentHitsPrism(a, b, f.pts, f.h),
+      )
+    );
   }
 
   /** 식별 거리(m): 줌만큼 늘고, 야간에 열화상이 아니면 반 */
@@ -298,12 +306,14 @@ export class ReconPilot {
 
   /** 경로점 위에서 볼 갈래: 도착할 때 기수에서 가까운 쪽부터 시계 방향으로(짧게 돌기) */
   private lookSteps(arrive: number): Step[] {
-    const first = DIRS.reduce(
-      (bi, d, i) => (Math.abs(wrap(d.deg - arrive)) < Math.abs(wrap(DIRS[bi].deg - arrive)) ? i : bi),
+    // 길이 비스듬한 실제 지형 지도는 지도에 적힌 길 방향으로(없으면 동서남북)
+    const dirs = this.map.look_dirs?.length ? this.map.look_dirs : DIRS;
+    const first = dirs.reduce(
+      (bi, d, i) => (Math.abs(wrap(d.deg - arrive)) < Math.abs(wrap(dirs[bi].deg - arrive)) ? i : bi),
       0,
     );
-    return [0, 1, 2, 3].map((k) => {
-      const d = DIRS[(first + k) % 4];
+    return dirs.map((_, k) => {
+      const d = dirs[(first + k) % dirs.length];
       return { k: "look", deg: d.deg, name: d.name };
     });
   }
@@ -354,7 +364,7 @@ export class ReconPilot {
           op: "fly",
           to: [w[0], w[1], alt],
           speed: CRUISE,
-          label: `순찰 경로점 ${lg.i + 1}(교차로 상공 관찰 지점)으로 · 길 따라 훑기`,
+          label: `순찰 경로점 ${lg.i + 1}(${this.map.waypoint_names?.[lg.i] ?? "교차로 상공 관찰 지점"})으로 · 길 따라 훑기`,
         });
         z = alt;
       } else if (s.k === "settle") {
@@ -458,8 +468,13 @@ export class ReconPilot {
     this.send(inp, [
       { op: "camera", pitch: c.pitch, zoom: c.zoom, thermal: this.o.thermal },
       ...(alt > inp.pos[2] + 0.5 ? [{ op: "alt", z: alt, label: "귀환 고도" }] : []),
-      { op: "fly", to: [x, y, alt], speed: CRUISE, label: "출발점(경찰서 옥상) 상공으로 귀환" },
-      { op: "land", label: "옥상 이착륙장에 착륙", z: this.floor },
+      {
+        op: "fly",
+        to: [x, y, alt],
+        speed: CRUISE,
+        label: `출발점(${this.map.start_name ?? "경찰서 옥상"}) 상공으로 귀환`,
+      },
+      { op: "land", label: this.floor > 0 ? "옥상 이착륙장에 착륙" : "이착륙장에 착륙", z: this.floor },
       this.wait(),
     ]);
   }
@@ -612,11 +627,14 @@ export class ReconPilot {
         const r = Math.hypot(jx - px, jy - py);
         if (r >= 12 && r <= 35) cands.push([jx, jy]);
       }
-    } else for (let a = 0; a < 360; a += 45) cands.push([px + 25 * Math.sin(rad(a)), py + 25 * Math.cos(rad(a))]);
+    }
+    // 격자 길이 없는 지도(예전 정찰 지도·실제 지형 바탕 지도): 둘레 25m 여덟 곳
+    if (!city?.streets.length)
+      for (let a = 0; a < 360; a += 45) cands.push([px + 25 * Math.sin(rad(a)), py + 25 * Math.cos(rad(a))]);
     let best: { p: XYZ; d: number } | null = null;
     for (const c of cands) {
       if (Math.hypot(c[0] - x, c[1] - y) < 10) continue;
-      if (floorAt(this.map.buildings, c[0], c[1]) > 0) continue;
+      if (floorAt(this.map.buildings, c[0], c[1], this.map.footprints) > 0) continue;
       const alt = Math.max(z, this.safeAlt([x, y], c));
       const p: XYZ = [c[0], c[1], alt];
       if (Math.hypot(c[0] - px, c[1] - py, alt - ph) > this.range(4) * 0.95) continue;
@@ -699,7 +717,7 @@ export class ReconPilot {
       return d < 8 ? `${at} 안` : `${at} ${bearingName(px - j[0], py - j[1])} ${Math.round(d / 5) * 5}m`;
     }
     const [sx, sy] = this.map.start;
-    return `경찰서에서 ${bearingName(px - sx, py - sy)} ${Math.round(Math.hypot(px - sx, py - sy) / 10) * 10}m`;
+    return `${this.map.start_name ?? "경찰서"}에서 ${bearingName(px - sx, py - sy)} ${Math.round(Math.hypot(px - sx, py - sy) / 10) * 10}m`;
   }
 
   /** 112 무전 형식: 무엇·몇·어디·언제·지원 요청(답한 문항으로 만든다) */
@@ -758,7 +776,7 @@ export class ReconPilot {
           const alt = Math.max(this.wps[0]?.[2] ?? 0, this.floor + 15);
           this.io.caption(this.briefing(alt), true);
           this.send(inp, [
-            { op: "takeoff", alt, label: `옥상에서 수직 상승(고도 ${Math.round(alt)}m)` },
+            { op: "takeoff", alt, label: `${this.floor > 0 ? "옥상에서 " : ""}수직 상승(고도 ${Math.round(alt)}m)` },
             { op: "camera", pitch: 35, zoom: 2, thermal: this.o.thermal },
             this.wait(),
           ]);

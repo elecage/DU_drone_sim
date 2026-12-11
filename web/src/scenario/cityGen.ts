@@ -4,6 +4,7 @@
 // 일부는 순찰 중에 늦게 일어난다(t_start). 상황마다 보고 문항(무엇·몇·색·방향·필요한 지원)과 정답을 그 배치에서 계산한다.
 // 배터리·식별 거리·관찰 시간 같은 운용 값은 기본 지도(maps/recon-site.json)를 따른다.
 import type { ReconMap, ReconPoi } from "../scene/reconfield";
+import type { RealCity } from "./realMap";
 
 type XY = [number, number];
 export type Vehicle = ReconMap["vehicles"][number] & {
@@ -65,6 +66,8 @@ export interface CityProp {
   h?: number;
   /** 이 물체가 속한 상황 번호(pois 순서). 늦게 일어나는 상황이면 그때 나타난다 */
   inc?: number;
+  /** 실제 지형 바탕 시가지: 담·역 입구·정류장을 이 방향(도, 북 0 시계 — 긴 쪽이 이 방향)으로 돌려 놓는다 */
+  angle?: number;
 }
 export interface CityStreet {
   /** 축에 맞춘 차도 사각형 [가운데 x, y, 가로, 세로], 방향(ns 남북·ew 동서), 차로 수(한 방향) */
@@ -91,10 +94,16 @@ export interface CityData {
   /** 신호등 [x, y, 바라보는 방향(도)] */
   signals: [number, number, number][];
 }
-export type CityMap = ReconMap & { city: CityData; vehicles: Vehicle[]; district?: District };
+export type CityMap = ReconMap & {
+  city: CityData;
+  vehicles: Vehicle[];
+  district?: District;
+  /** 실제 지형 바탕 시가지(송도 등): 있으면 격자 시가지 대신 이 지형을 그린다 */
+  real?: RealCity;
+};
 
 /** 작은 결정적 난수(mulberry32) */
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0 || 1;
   const f = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -118,9 +127,9 @@ function rng(seed: number) {
   };
 }
 
-const CAR_COLORS = ["white", "white", "black", "gray", "silver", "blue", "red"];
-const SHIRTS = ["red", "blue", "black", "white", "yellow", "green", "gray"];
-const SHIRT_NAME: Record<string, string> = {
+export const CAR_COLORS = ["white", "white", "black", "gray", "silver", "blue", "red"];
+export const SHIRTS = ["red", "blue", "black", "white", "yellow", "green", "gray"];
+export const SHIRT_NAME: Record<string, string> = {
   red: "빨강",
   blue: "파랑",
   black: "검정",
@@ -134,15 +143,20 @@ const DIR_NAME = ["북쪽", "동쪽", "남쪽", "서쪽"] as const;
 const DIR_HEADING = [0, 90, 180, 270];
 
 /** 보기 넷 중 정답 하나를 섞어 넣는다(정답 번호도 함께) */
-function choices(r: ReturnType<typeof rng>, right: string, wrong: string[]): { options: string[]; answer: number } {
+export function choices(
+  r: ReturnType<typeof rng>,
+  right: string,
+  wrong: string[],
+): { options: string[]; answer: number } {
   const opts = r.shuffle([right, ...r.shuffle(wrong.filter((w) => w !== right)).slice(0, 3)]);
   return { options: opts, answer: opts.indexOf(right) };
 }
 /** 수량 보기(정답 구간) */
-const countBand = (n: number, bands: [number, number, string][]) => bands.find(([lo, hi]) => n >= lo && n <= hi)![2];
+export const countBand = (n: number, bands: [number, number, string][]) =>
+  bands.find(([lo, hi]) => n >= lo && n <= hi)![2];
 
 /** 현장 상황(첫 문항의 보기) */
-const SITUATION: Record<string, string> = {
+export const SITUATION: Record<string, string> = {
   accident: "교통사고",
   suspicious: "수상한 사람",
   fight: "싸움·폭행",
@@ -155,7 +169,7 @@ const SITUATION: Record<string, string> = {
   rooftop: "옥상 끝의 사람(투신 우려)",
 };
 /** 112 신고 내용(임무 결과에서 못 찾은 상황을 알려 줄 때): 시민이 전화로 알린 말 */
-const REPORT_112: Record<string, string> = {
+export const REPORT_112: Record<string, string> = {
   accident: "교차로에서 차끼리 부딪혔고 다친 사람이 있는 것 같다",
   suspicious: "건물 앞을 오래 서성이며 안을 엿보는 사람이 있다",
   fight: "보도에서 사람들이 소리치며 몸싸움을 하고 있다",
@@ -167,7 +181,7 @@ const REPORT_112: Record<string, string> = {
   roadPerson: "차도 한가운데로 사람이 걸어 다닌다",
   rooftop: "건물 옥상 끝에 사람이 서 있다",
 };
-const COLOR_NAME: Record<string, string> = {
+export const COLOR_NAME: Record<string, string> = {
   white: "흰색",
   black: "검정",
   gray: "회색",

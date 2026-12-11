@@ -24,6 +24,8 @@ import { floorAt, pathPos } from "./reconfield";
 import type { CityMap, CityPerson, Vehicle } from "../scenario/cityGen";
 import { Traffic, signalLights, type Obstacle, type TrafficNet } from "./traffic";
 import { CarModels } from "./carmodel";
+import { RealCityView } from "./realcity";
+import { RoadTraffic } from "./roadtraffic";
 import "@babylonjs/core/Meshes/instancedMesh";
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 
@@ -79,7 +81,9 @@ export class CityField {
   private poiMarks: { disc: Mesh; label: Mesh | null; n: number }[] = [];
   private poiMat!: StandardMaterial;
   /** 다니는 차: 도로망 교통(traffic.ts)과 차마다 그린 인스턴스 */
-  private traffic: Traffic | null = null;
+  private traffic: Traffic | RoadTraffic | null = null;
+  /** 실제 지형 바탕 시가지 장면(있으면) */
+  private realView: RealCityView | null = null;
   private carModels!: CarModels;
   private carMeshes: InstancedMesh[] = [];
   private lastT = -1;
@@ -157,88 +161,92 @@ export class CityField {
     const yellow = this.mat("cYellow", new Color3(0.95, 0.75, 0.1), 0.3);
     const park = this.mat("cPark", new Color3(0.32, 0.5, 0.25));
     const plaza = this.mat("cPlaza", new Color3(0.7, 0.66, 0.6));
-    // 바닥(도시 전체)
-    const base = CreateGround("cityBase", { width: 240, height: 230 }, scene);
-    base.position = enu(0, 88, 0.004);
-    base.material = this.mat("cBase", new Color3(0.42, 0.42, 0.42));
-    base.receiveShadows = true;
-    base.parent = this.root;
-    // 차도·교차로
-    for (const s of c.streets) this.flat(s.rect, 0.012, asphalt);
-    for (const j of c.junctions) this.flat(j, 0.013, asphalt);
-    // 차선: 큰길은 노란 겹선 + 흰 점선 차로, 이면도로는 노란 점선
-    for (const s of c.streets) {
-      const [cx, cy, w, d] = s.rect;
-      const ns = s.dir === "ns";
-      const len = ns ? d : w;
-      const width = ns ? w : d;
-      if (s.lanes >= 2) {
-        for (const o of [-0.15, 0.15]) this.stripe(cx, cy, ns, len, o, 0.15, yellow);
-        const laneW = width / 2 / s.lanes;
-        for (let k = 1; k < s.lanes; k++)
-          for (const sg of [-1, 1]) this.dashes(cx, cy, ns, len, sg * k * laneW, white, 3, 6);
-      } else this.dashes(cx, cy, ns, len, 0, yellow, 2.5, 5);
-    }
-    // 횡단보도 줄무늬
-    for (const [x, y, w, d, o] of c.crosswalks) {
-      const n = Math.floor((o === 1 ? w : d) / 1.1);
-      for (let k = 0; k < n; k++) {
-        const t = -((n - 1) * 1.1) / 2 + k * 1.1;
-        if (o === 1) this.box("zebra", 0.55, 0.01, d * 0.9, x + t, y, 0.021, white);
-        else this.box("zebra", w * 0.9, 0.01, 0.55, x, y + t, 0.021, white);
+    // 실제 지형 바탕 시가지(송도 등): 땅·차도·건물·나무는 실제 지도로(realcity.ts), 아니면 격자 시가지
+    if (map.real) this.realView = new RealCityView(scene, this.root, map.real, shadows);
+    else {
+      // 바닥(도시 전체)
+      const base = CreateGround("cityBase", { width: 240, height: 230 }, scene);
+      base.position = enu(0, 88, 0.004);
+      base.material = this.mat("cBase", new Color3(0.42, 0.42, 0.42));
+      base.receiveShadows = true;
+      base.parent = this.root;
+      // 차도·교차로
+      for (const s of c.streets) this.flat(s.rect, 0.012, asphalt);
+      for (const j of c.junctions) this.flat(j, 0.013, asphalt);
+      // 차선: 큰길은 노란 겹선 + 흰 점선 차로, 이면도로는 노란 점선
+      for (const s of c.streets) {
+        const [cx, cy, w, d] = s.rect;
+        const ns = s.dir === "ns";
+        const len = ns ? d : w;
+        const width = ns ? w : d;
+        if (s.lanes >= 2) {
+          for (const o of [-0.15, 0.15]) this.stripe(cx, cy, ns, len, o, 0.15, yellow);
+          const laneW = width / 2 / s.lanes;
+          for (let k = 1; k < s.lanes; k++)
+            for (const sg of [-1, 1]) this.dashes(cx, cy, ns, len, sg * k * laneW, white, 3, 6);
+        } else this.dashes(cx, cy, ns, len, 0, yellow, 2.5, 5);
       }
-    }
-    // 보도(턱 0.15m)·골목·공원·광장
-    for (const s of c.sidewalks) this.box("walk", s[2], 0.15, s[3], s[0], s[1], 0.075, walk);
-    for (const a of c.alleys) this.flat(a, 0.018, alley);
-    for (const [x, y, w, d, k] of c.open) this.flat([x, y, w, d], 0.02, k === 0 ? park : plaza);
-    // 공원 나무
-    const trunk = this.mat("cTrunk", new Color3(0.35, 0.25, 0.16));
-    const leaf = this.mat("cLeaf", new Color3(0.2, 0.42, 0.18));
-    for (const [x, y, w, d, k] of c.open) {
-      if (k !== 0) continue;
-      for (let i = 0; i < Math.floor((w * d) / 120); i++) {
-        const tx = x - w / 2 + 3 + ((i * 37) % Math.max(1, w - 6));
-        const ty = y - d / 2 + 3 + ((i * 53) % Math.max(1, d - 6));
-        this.box("tTrunk", 0.4, 3, 0.4, tx, ty, 1.5, trunk);
-        const cr = CreateCylinder(
-          "tCrown",
-          { diameterTop: 0, diameterBottom: 3.2, height: 4.5, tessellation: 8 },
-          scene,
-        );
-        cr.position = enu(tx, ty, 5);
-        this.bin(cr, leaf);
+      // 횡단보도 줄무늬
+      for (const [x, y, w, d, o] of c.crosswalks) {
+        const n = Math.floor((o === 1 ? w : d) / 1.1);
+        for (let k = 0; k < n; k++) {
+          const t = -((n - 1) * 1.1) / 2 + k * 1.1;
+          if (o === 1) this.box("zebra", 0.55, 0.01, d * 0.9, x + t, y, 0.021, white);
+          else this.box("zebra", w * 0.9, 0.01, 0.55, x, y + t, 0.021, white);
+        }
       }
-    }
-    // 건물: 상자 하나 + 옥상 판(창문 무늬는 재질의 반복으로)
-    const roof = this.mat("cRoof", new Color3(0.38, 0.39, 0.4));
-    map.buildings.forEach(([x, y, w, d, h], i) => {
-      const st = c.bstyle[i] ?? { color: 0, kind: "shop" };
-      const fh = st.kind === "villa" || st.kind === "apt" ? 2.9 : st.kind === "factory" ? 5 : 3.4;
-      const floors = Math.max(1, h / fh);
-      const bay = st.kind === "office" ? 2.2 : st.kind === "factory" ? 6 : 3.2;
-      const m = this.wallMat(st.kind, st.color);
-      const faceUV = [
-        new Vector4(0, 0, w / bay, floors),
-        new Vector4(0, 0, w / bay, floors),
-        new Vector4(0, 0, d / bay, floors),
-        new Vector4(0, 0, d / bay, floors),
-        new Vector4(0, 0, 0.01, 0.01),
-        new Vector4(0, 0, 0.01, 0.01),
-      ];
-      const b = CreateBox("bld", { width: w, height: h, depth: d, faceUV, wrap: true }, scene);
-      b.position = enu(x, y, h / 2);
-      b.receiveShadows = true;
-      this.bin(b, m);
-      // 옥상 바닥: 윗면이 건물 높이와 거의 같게(시뮬레이터는 옥상 높이에서 이착륙한다 — 이착륙장이 묻히지 않게)
-      this.box("roof", w - 0.4, 0.25, d - 0.4, x, y, h - 0.1, roof);
-      // 빌라 옥상 물탱크(우리나라 다세대 주택에 흔함)
-      if (st.kind === "villa" && i % 3 === 0) {
-        const t = CreateCylinder("wTank", { diameter: 1.6, height: 1.4, tessellation: 12 }, scene);
-        t.position = enu(x + w / 4, y, h + 0.95);
-        this.bin(t, this.mat("cTank", new Color3(0.2, 0.42, 0.72)));
+      // 보도(턱 0.15m)·골목·공원·광장
+      for (const s of c.sidewalks) this.box("walk", s[2], 0.15, s[3], s[0], s[1], 0.075, walk);
+      for (const a of c.alleys) this.flat(a, 0.018, alley);
+      for (const [x, y, w, d, k] of c.open) this.flat([x, y, w, d], 0.02, k === 0 ? park : plaza);
+      // 공원 나무
+      const trunk = this.mat("cTrunk", new Color3(0.35, 0.25, 0.16));
+      const leaf = this.mat("cLeaf", new Color3(0.2, 0.42, 0.18));
+      for (const [x, y, w, d, k] of c.open) {
+        if (k !== 0) continue;
+        for (let i = 0; i < Math.floor((w * d) / 120); i++) {
+          const tx = x - w / 2 + 3 + ((i * 37) % Math.max(1, w - 6));
+          const ty = y - d / 2 + 3 + ((i * 53) % Math.max(1, d - 6));
+          this.box("tTrunk", 0.4, 3, 0.4, tx, ty, 1.5, trunk);
+          const cr = CreateCylinder(
+            "tCrown",
+            { diameterTop: 0, diameterBottom: 3.2, height: 4.5, tessellation: 8 },
+            scene,
+          );
+          cr.position = enu(tx, ty, 5);
+          this.bin(cr, leaf);
+        }
       }
-    });
+      // 건물: 상자 하나 + 옥상 판(창문 무늬는 재질의 반복으로)
+      const roof = this.mat("cRoof", new Color3(0.38, 0.39, 0.4));
+      map.buildings.forEach(([x, y, w, d, h], i) => {
+        const st = c.bstyle[i] ?? { color: 0, kind: "shop" };
+        const fh = st.kind === "villa" || st.kind === "apt" ? 2.9 : st.kind === "factory" ? 5 : 3.4;
+        const floors = Math.max(1, h / fh);
+        const bay = st.kind === "office" ? 2.2 : st.kind === "factory" ? 6 : 3.2;
+        const m = this.wallMat(st.kind, st.color);
+        const faceUV = [
+          new Vector4(0, 0, w / bay, floors),
+          new Vector4(0, 0, w / bay, floors),
+          new Vector4(0, 0, d / bay, floors),
+          new Vector4(0, 0, d / bay, floors),
+          new Vector4(0, 0, 0.01, 0.01),
+          new Vector4(0, 0, 0.01, 0.01),
+        ];
+        const b = CreateBox("bld", { width: w, height: h, depth: d, faceUV, wrap: true }, scene);
+        b.position = enu(x, y, h / 2);
+        b.receiveShadows = true;
+        this.bin(b, m);
+        // 옥상 바닥: 윗면이 건물 높이와 거의 같게(시뮬레이터는 옥상 높이에서 이착륙한다 — 이착륙장이 묻히지 않게)
+        this.box("roof", w - 0.4, 0.25, d - 0.4, x, y, h - 0.1, roof);
+        // 빌라 옥상 물탱크(우리나라 다세대 주택에 흔함)
+        if (st.kind === "villa" && i % 3 === 0) {
+          const t = CreateCylinder("wTank", { diameter: 1.6, height: 1.4, tessellation: 12 }, scene);
+          t.position = enu(x + w / 4, y, h + 0.95);
+          this.bin(t, this.mat("cTank", new Color3(0.2, 0.42, 0.72)));
+        }
+      });
+    }
     // 늦게 일어나는 상황의 물체는 상황마다 묶어 두었다가 그 시각에 켠다
     const lateGroups = new Map<number, TransformNode>();
     const groupFor = (inc?: number) => {
@@ -272,7 +280,9 @@ export class CityField {
     this.group = null;
     // 다니는 차: 교차로를 잇는 도로망을 따라(좌·우회전, 신호, 사고 현장 피하기). 사건 차량·잔해가 장애물
     this.carModels = new CarModels(scene);
-    this.traffic = new Traffic(netOf(map), obstaclesOf(map), seedOf(map));
+    this.traffic = map.real
+      ? new RoadTraffic(map.real.roads, obstaclesOf(map), seedOf(map))
+      : new Traffic(netOf(map), obstaclesOf(map), seedOf(map));
     for (const car of this.traffic.cars) {
       const inst = this.carModels.model(car.kind, car.color).createInstance(`car${car.id}`);
       inst.parent = this.root;
@@ -383,7 +393,14 @@ export class CityField {
       this.badge(`${i + 1}`, x, y, z + 2.2);
     });
     // 이착륙장: 경찰서 옥상(시가지 건물보다 높은 곳에서 뜨고 내린다)
-    makePad(scene, this.root, map.start[0], map.start[1], floorAt(map.buildings, map.start[0], map.start[1]), 3);
+    makePad(
+      scene,
+      this.root,
+      map.start[0],
+      map.start[1],
+      floorAt(map.buildings, map.start[0], map.start[1], map.footprints),
+      3,
+    );
     this.aim = CreateTorus("cityAim", { diameter: 1.6, thickness: 0.15, tessellation: 24 }, scene);
     this.aim.material = this.mat("cAim", new Color3(1, 0.9, 0.1), 0.8);
     this.aim.layerMask = OVERLAY_LAYER;
@@ -451,6 +468,7 @@ export class CityField {
 
   /** 밤: 창문에 불(벽은 어둡게, 창만 빛남). 낮이면 끈다 */
   setNight(on: boolean) {
+    this.realView?.setNight(on);
     for (const [key, m] of this.mats) {
       if (!key.startsWith("wall-")) continue;
       if (!on) {
@@ -571,6 +589,21 @@ export class CityField {
       case "wall": {
         const len = p.len ?? 8;
         const h = p.h ?? 2.2;
+        if (p.angle !== undefined) {
+          // 실제 지형: 길 방향(angle)으로 긴 담
+          this.box(
+            "wall",
+            0.3,
+            h,
+            len,
+            p.x,
+            p.y,
+            h / 2,
+            this.mat("cWall", new Color3(0.72, 0.7, 0.66)),
+            (p.angle * Math.PI) / 180,
+          );
+          break;
+        }
         this.box(
           "wall",
           rot ? 0.3 : len,
@@ -584,6 +617,37 @@ export class CityField {
         break;
       }
       case "station": {
+        if (p.angle !== undefined) {
+          // 실제 지형: 출입구가 angle 쪽(물건 쪽)을 보게 돌린 덮개·옆벽·간판
+          const a = (p.angle * Math.PI) / 180;
+          const [fx, fy] = [Math.sin(a), Math.cos(a)];
+          const [sx, sy] = [fy, -fx];
+          this.box("stationRoof", 4, 0.25, 6, p.x, p.y, 2.8, this.mat("cStation", new Color3(0.55, 0.58, 0.6)), a);
+          for (const sg of [-1, 1])
+            this.box(
+              "stationWall",
+              0.2,
+              2.6,
+              6,
+              p.x + sx * 2 * sg,
+              p.y + sy * 2 * sg,
+              1.3,
+              this.mat("cStationW", new Color3(0.75, 0.77, 0.78)),
+              a,
+            );
+          this.box(
+            "stationSign",
+            1.6,
+            0.6,
+            0.15,
+            p.x + fx * 3,
+            p.y + fy * 3,
+            3.3,
+            this.mat("cStationSign", new Color3(0.1, 0.6, 0.3), 0.5),
+            a,
+          );
+          break;
+        }
         // 지하철역 입구: 계단 덮개 + 초록 간판
         this.box("stationRoof", 4, 0.25, 6, p.x, p.y, 2.8, this.mat("cStation", new Color3(0.55, 0.58, 0.6)));
         this.box("stationWall", 0.2, 2.6, 6, p.x - 2, p.y, 1.3, this.mat("cStationW", new Color3(0.75, 0.77, 0.78)));
@@ -601,6 +665,23 @@ export class CityField {
         break;
       }
       case "busstop":
+        if (p.angle !== undefined) {
+          // 실제 지형: 길 방향(angle)으로 긴 지붕·뒤 유리
+          const a = (p.angle * Math.PI) / 180;
+          this.box("busRoof", 1.6, 0.12, 4, p.x, p.y, 2.5, this.mat("cBusRoof", new Color3(0.3, 0.45, 0.65)), a);
+          this.box(
+            "busBack",
+            0.1,
+            2.3,
+            4,
+            p.x + Math.cos(a) * 0.75,
+            p.y - Math.sin(a) * 0.75,
+            1.2,
+            this.mat("cBusGlass", new Color3(0.6, 0.7, 0.75), 0, 0.6),
+            a,
+          );
+          break;
+        }
         this.box("busRoof", 1.6, 0.12, 4, p.x, p.y, 2.5, this.mat("cBusRoof", new Color3(0.3, 0.45, 0.65)));
         this.box(
           "busBack",
@@ -1037,6 +1118,8 @@ export class CityField {
   }
 
   dispose() {
+    this.realView?.dispose();
+    this.realView = null;
     this.root.dispose(false, true);
     // 한 번도 쓰이지 않은 재질은 메시와 함께 정리되지 않는다
     for (const m of [this.ringOn, this.ringOff, this.ringDone]) m.dispose();

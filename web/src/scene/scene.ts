@@ -467,7 +467,7 @@ export class SimScene {
     this.course.placeWindsock(
       map.pilot[0] - 4,
       map.pilot[1] + 2,
-      floorAt(map.buildings, map.pilot[0] - 4, map.pilot[1] + 2),
+      floorAt(map.buildings, map.pilot[0] - 4, map.pilot[1] + 2, map.footprints),
     );
     this.reconField =
       "city" in map
@@ -478,19 +478,29 @@ export class SimScene {
       const c = (map as CityMap).city;
       const uniq = (v: number[]) => [...new Set(v.map((x) => Math.round(x * 10) / 10))];
       this.course.setBaseGroundVisible(false);
-      this.setBackdrop({
-        kind: "city",
-        rect: [-120, -27, 120, 203],
-        edgeZ: 0,
-        city: {
-          xs: uniq(c.junctions.map((j) => j[0])),
-          ys: uniq(c.junctions.map((j) => j[1])),
-          district: (map as CityMap).district,
-        },
-      });
+      const real = (map as CityMap).real;
+      // 실제 지형 바탕 지도(송도 등): 지도 범위 밖으로 고층 주거 단지 블록이 이어진다(배경 그림, 실제 모양 아님)
+      if (real) {
+        const [x0, y0, x1, y1] = real.rect;
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (let x = x0 - 2; x <= x1 + 2; x += 160) xs.push(Math.round(x));
+        for (let y = y0 - 2; y <= y1 + 2; y += 140) ys.push(Math.round(y));
+        this.setBackdrop({ kind: "city", rect: [x0, y0, x1, y1], edgeZ: 0, city: { xs, ys, district: "residential" } });
+      } else
+        this.setBackdrop({
+          kind: "city",
+          rect: [-120, -27, 120, 203],
+          edgeZ: 0,
+          city: {
+            xs: uniq(c.junctions.map((j) => j[0])),
+            ys: uniq(c.junctions.map((j) => j[1])),
+            district: (map as CityMap).district,
+          },
+        });
     } else this.examBackdrop();
     // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다
-    this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1]));
+    this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1], map.footprints));
     this.openGimbal();
   }
   exitRecon() {

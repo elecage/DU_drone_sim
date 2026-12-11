@@ -119,6 +119,7 @@ import { SearchPilot, fromStart, witnessSpot, WITNESS_R, type SearchPilotOptions
 import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
+import { SONGDO_TITLE, generateSongdo } from "./scenario/songdoGen";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
 import {
@@ -346,6 +347,10 @@ const reconFixedCity = () => Number(localStorage.getItem("du-drone-sim.recon.fix
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
+/** 정찰 지역: 격자 시가지 유형, 섞기, 실제 지형 바탕 송도 센트럴파크 */
+type ReconArea = District | "mix" | "songdo";
+const RECON_AREAS: ReconArea[] = [...DISTRICTS, "mix", "songdo"];
+const reconAreaName = (a: ReconArea) => (a === "mix" ? "지역 섞기" : a === "songdo" ? SONGDO_TITLE : DISTRICT_NAME[a]);
 
 /** 과정별 고른 회차 저장 키(실기시험·방제는 예전 키를 그대로) */
 const weekKey = (id: ScenarioId) =>
@@ -703,12 +708,16 @@ export default function App() {
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
   /** 정찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
-  const [reconDistrict, setReconDistrictState] = useState<District | "mix">(() => {
+  const [reconDistrict, setReconDistrictState] = useState<ReconArea>(() => {
     const v = localStorage.getItem(RECON_DISTRICT_KEY);
-    return v === "mix" || (DISTRICTS as string[]).includes(v ?? "") ? (v as District | "mix") : "downtown";
+    return (RECON_AREAS as string[]).includes(v ?? "") ? (v as ReconArea) : "downtown";
   });
   const reconDistrictRef = useRef(reconDistrict);
   reconDistrictRef.current = reconDistrict;
+  /** 교육 과정 회차가 정한 정찰 임무인지: 회차는 늘 격자 시가지로(송도를 골라 두었어도 도심 번화가) */
+  const reconWeekRef = useRef(false);
+  /** 지금 올린 정찰 지역(기록·재생용: 송도면 "songdo") */
+  const reconAreaRef = useRef<ReconArea | null>(null);
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
@@ -3361,12 +3370,17 @@ export default function App() {
         setTimeout(() => simRef.current?.searchGrid(), 300);
       }
       if (reconModeRef.current) {
+        // 교육 과정 회차는 격자 시가지에서(송도를 골라 두었어도)
+        reconWeekRef.current = true;
         // 회차가 정한 상황(도주 차량 등)·밤
         reconMustRef.current = w.setup.must ?? [];
         if (!!w.setup.night !== reconNightRef.current) setReconNight(!!w.setup.night);
         if (!w.setup.night && thermalRef.current) setThermal(false);
       }
       if (reconModeRef.current && opts.fresh) newReconMission({ quiet: true });
+      // 송도(실제 지형)를 띄워 둔 채 회차를 고르면 격자 시가지로 바꾼다(회차가 정한 상황은 그대로)
+      else if (reconModeRef.current && reconAreaRef.current === "songdo")
+        newReconMission({ quiet: true, keepMust: true });
       else if (reconModeRef.current) {
         batteryWarned.current = 0;
         setReconStats(null);
@@ -4688,8 +4702,9 @@ export default function App() {
   /** 정찰·감시로: 정찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
   const enterRecon = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
-    // 자유 연습: 꼭 나올 상황 없음(회차를 고르면 회차 준비가 다시 정한다)
+    // 자유 연습: 꼭 나올 상황 없음(회차를 고르면 회차 준비가 다시 정한다), 고른 지역(송도 포함) 그대로
     reconMustRef.current = [];
+    reconWeekRef.current = false;
     if (guideRef.current) stopGuide({ discard: true });
     cancelBriefing();
     if (demo) simRef.current?.demo(false);
@@ -4756,25 +4771,28 @@ export default function App() {
     keyboardRef.current?.pause(true);
     sceneRef.current?.showSpot(d.pos, d.normal);
   };
-  /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다 */
-  const loadReconMission = (seed: number, city = true) => {
+  /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다. area = 기록 재생 등에서 지역을 정해 줄 때 */
+  const loadReconMission = (seed: number, city = true, area?: ReconArea) => {
     showReconSpot(null);
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
-    const map = city
-      ? generateCity(RECON_BASE, seed || reconFixedCity(), {
-          must: reconMustRef.current,
-          // 섞기면 임무(seed)마다 유형을 고른다
-          district:
-            reconDistrictRef.current === "mix"
-              ? DISTRICTS[(seed || reconFixedCity()) % DISTRICTS.length]
-              : reconDistrictRef.current,
-        })
-      : seed
+    // 교육 과정 회차는 격자 시가지(송도는 지역 고르기로 고른 자유 연습·데모에서만)
+    const picked = area ?? reconDistrictRef.current;
+    const a: ReconArea = picked === "songdo" && reconWeekRef.current && !area ? "downtown" : picked;
+    const map = !city
+      ? seed
         ? generateRecon(RECON_BASE, seed)
-        : RECON_BASE;
+        : RECON_BASE
+      : a === "songdo"
+        ? generateSongdo(RECON_BASE, seed || reconFixedCity(), { must: reconMustRef.current })
+        : generateCity(RECON_BASE, seed || reconFixedCity(), {
+            must: reconMustRef.current,
+            // 섞기면 임무(seed)마다 유형을 고른다
+            district: a === "mix" ? DISTRICTS[(seed || reconFixedCity()) % DISTRICTS.length] : a,
+          });
     reconSeedRef.current = seed;
     reconCityRef.current = city;
+    reconAreaRef.current = city ? a : null;
     reconMapRef.current = map;
     setReconMap(map);
     simRef.current?.reconOn(JSON.stringify(map), map.start);
@@ -4793,9 +4811,9 @@ export default function App() {
     setReconCard(null);
   };
   /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
-  const newReconMission = (opts: { quiet?: boolean } = {}) => {
+  const newReconMission = (opts: { quiet?: boolean; keepMust?: boolean } = {}) => {
     // 회차 연습이 아니면(자유 연습에서 새 임무) 꼭 나올 상황을 정하지 않는다
-    if (!lessonRef.current && !demoRef.current) reconMustRef.current = [];
+    if (!lessonRef.current && !demoRef.current && !opts.keepMust) reconMustRef.current = [];
     loadReconMission(reconRandomRef.current ? Math.floor(Math.random() * 1e6) + 1 : 0);
     resetMission();
     trailRef.current.length = 0;
@@ -4975,6 +4993,7 @@ export default function App() {
               spraySite: isSprayScenario(sc) ? site().id : undefined,
               reconSeed: sc === "recon" ? reconSeedRef.current : undefined,
               reconCity: sc === "recon" ? reconCityRef.current : undefined,
+              reconArea: sc === "recon" && reconAreaRef.current === "songdo" ? "songdo" : undefined,
               inspectSite: sc === "inspect" ? inspectSiteRef.current : undefined,
               inspectSeed: sc === "inspect" ? inspectSeedRef.current : undefined,
               searchEnv: sc === "search" ? searchEnvRef.current : undefined,
@@ -5128,9 +5147,15 @@ export default function App() {
     // 정찰: 그때의 임무 배치(무작위 전 기록은 기본 지도, 시가지 전 기록은 예전 정찰 지도)
     if (
       m.scenario === "recon" &&
-      ((m.reconSeed ?? 0) !== reconSeedRef.current || !!m.reconCity !== reconCityRef.current)
+      ((m.reconSeed ?? 0) !== reconSeedRef.current ||
+        !!m.reconCity !== reconCityRef.current ||
+        (m.reconArea === "songdo") !== (reconAreaRef.current === "songdo"))
     )
-      loadReconMission(m.reconSeed ?? 0, !!m.reconCity);
+      loadReconMission(
+        m.reconSeed ?? 0,
+        !!m.reconCity,
+        m.reconArea === "songdo" ? "songdo" : reconDistrictRef.current === "songdo" ? "downtown" : undefined,
+      );
     if (m.scenario === "search") {
       const map = searchMapById(m.searchMap);
       if (map && map.id !== searchMapRef.current.id) chooseSearchMap(map);
@@ -6060,16 +6085,17 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => {
-                    const all: (District | "mix")[] = [...DISTRICTS, "mix"];
-                    const next = all[(all.indexOf(reconDistrict) + 1) % all.length];
+                    const next = RECON_AREAS[(RECON_AREAS.indexOf(reconDistrict) + 1) % RECON_AREAS.length];
                     localStorage.setItem(RECON_DISTRICT_KEY, next);
                     reconDistrictRef.current = next;
+                    // 직접 고른 지역은 지금 회차에도 쓴다
+                    reconWeekRef.current = false;
                     setReconDistrictState(next);
                     newReconMission();
                   }}
-                  title="정찰 지역: 도심 번화가 → 아파트 주거 단지 → 공업 단지 → 구도심·전통시장 → 섞기(새 임무마다)"
+                  title="정찰 지역: 도심 번화가 → 아파트 주거 단지 → 공업 단지 → 구도심·전통시장 → 섞기(새 임무마다) → 송도 센트럴파크(OpenStreetMap 실제 지형 바탕)"
                 >
-                  🏙 {reconDistrict === "mix" ? "지역 섞기" : DISTRICT_NAME[reconDistrict]}
+                  🏙 {reconAreaName(reconDistrict)}
                 </button>
                 <button
                   className={reconRandom ? "on" : ""}
@@ -6749,6 +6775,11 @@ export default function App() {
       )}
       {reconMode && reconHud && (!rp || rp.mission) && (
         <ReconBar rs={reconHud} reserve={reconMapRef.current.reserve_pct} />
+      )}
+      {reconMode && reconMap.attribution && (
+        <div className="map-attribution" aria-label="지도 출처">
+          {SONGDO_TITLE} · {reconMap.attribution}
+        </div>
       )}
       {reconMode && reconCard !== null && !rp && (
         <ReconCard

@@ -18,6 +18,7 @@ import { HEAT_LAYER, OVERLAY_LAYER } from "./searchfield";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { Person, lookOf } from "./person";
+import { pointInPolygon } from "../scenario/realMap";
 
 export interface ReconPoi {
   id: string;
@@ -65,11 +66,12 @@ export function pathPos(
   }
   return { x: path[0][0], y: path[0][1], heading: 0 };
 }
-/** (x, y) 바닥 높이: 건물 위면 옥상 높이(시뮬레이터와 같은 규칙), 아니면 0 */
-export function floorAt(buildings: ReconMap["buildings"], x: number, y: number) {
+/** (x, y) 바닥 높이: 건물 위면 옥상 높이(시뮬레이터와 같은 규칙), 아니면 0. 다각형 건물(footprints)도 */
+export function floorAt(buildings: ReconMap["buildings"], x: number, y: number, footprints?: ReconMap["footprints"]) {
   let h = 0;
   for (const b of buildings)
     if (Math.abs(x - b[0]) <= b[2] / 2 && Math.abs(y - b[1]) <= b[3] / 2) h = Math.max(h, b[4]);
+  for (const f of footprints ?? []) if (f.h > h && pointInPolygon([x, y], f.pts)) h = f.h;
   return h;
 }
 /** 관심 지점의 문항들(한 문항짜리 예전 형식도) */
@@ -93,6 +95,16 @@ export interface ReconMap {
   rooftop: { x: number; y: number; kind: string }[];
   roads: [number, number][][];
   lots: [number, number, number, number][];
+  /** 다각형 바닥 건물(실제 지형 바탕 지도): 충돌·시야 가림·옥상 높이(sim-core footprint.rs) */
+  footprints?: { pts: [number, number][]; h: number }[];
+  /** 경로점 이름(실제 지형 바탕 지도: 교차로·공원 자리) */
+  waypoint_names?: string[];
+  /** 경로점 위에서 살필 방향(도, 북 0 시계)과 이름 — 없으면 동서남북(격자 시가지) */
+  look_dirs?: { deg: number; name: string }[];
+  /** 이착륙장 이름(없으면 경찰서 옥상) */
+  start_name?: string;
+  /** 지도 자료 출처 표시(OpenStreetMap 등) */
+  attribution?: string;
 }
 
 const COLOR: Record<string, Color3> = {

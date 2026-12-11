@@ -1,5 +1,6 @@
 // 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 정찰 도로·건물·경로점·관심(신고) 지점.
 import type { CityData } from "../scenario/cityGen";
+import type { RealCity } from "../scenario/realMap";
 import type { SprayMap } from "../scene/sprayfield";
 import { rateColor } from "../scene/sprayfield";
 import type { FpvCourse } from "../scene/fpvfield";
@@ -256,7 +257,8 @@ export function reconBounds(m: ReconMap, margin = 8): Bounds {
       m.start,
       m.pilot,
     ],
-    margin,
+    // 실제 지형 바탕 지도는 순찰 경로 둘레 60m까지 보이게(상황은 경로 30m·경로점 45m 안)
+    (m as { real?: RealCity }).real ? Math.max(margin, 60) : margin,
   );
 }
 
@@ -270,8 +272,26 @@ export function drawRecon(
   showAll = false,
 ) {
   const roadW = Math.max(2, 6 * v.scale);
+  const real = (m as { real?: RealCity }).real;
+  if (real) {
+    // 실제 지형: 공원·광장·물, 차도(실제 폭), 산책로, 건물 윤곽
+    const fill: Record<string, string> = {
+      green: "#3f7a3a",
+      island: "#3f7a3a",
+      plaza: "#b9b4a8",
+      water: "#36596a",
+      parking: "#5b5e63",
+    };
+    for (const a of real.areas) if (fill[a.kind]) drawPoly(ctx, v, a.pts, { fill: fill[a.kind] });
+    for (const r of real.roads)
+      drawPoly(ctx, v, r.pts, { stroke: "#45484d", width: Math.max(1.5, r.w * v.scale) }, false);
+    for (const p of real.paths)
+      if (p.cls === "footway" || p.cls === "pedestrian")
+        drawPoly(ctx, v, p.pts, { stroke: "rgba(220,210,190,0.5)", width: 1 }, false);
+    for (const b of real.buildings) drawPoly(ctx, v, b.pts, { fill: "#9aa0a6", stroke: "#2b2f33", width: 0.5 });
+  }
   const city = (m as { city?: CityData }).city;
-  if (city) {
+  if (city && !real) {
     for (const [x, y, w, d, k] of city.open)
       drawPoly(ctx, v, rect(x, y, w, d), { fill: k === 0 ? "#3f7a3a" : "#b9b4a8" });
     for (const [x, y, w, d] of city.sidewalks) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#8f9194" });
