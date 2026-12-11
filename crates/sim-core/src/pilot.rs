@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use glam::{DVec2, DVec3};
 
 use crate::controller::{raw_throttle_for, CSC_STICKS};
-use crate::course::{wrap_deg, Course, RefPoint};
+use crate::course::{wrap_deg, Course, RefPoint, StickAxis};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{AIR_DENSITY, GRAVITY};
 use crate::sim::Sim;
@@ -53,6 +53,44 @@ const ATTI_CATCHUP_MPS: f64 = 0.6;
 /// 바람 버팀(적분)을 찾는 거리(m): 이보다 멀리 밀려나 있으면 쌓지 않는다
 const ATTI_I_ZONE_M: f64 = 1.0;
 
+/// 조종면 점검(이륙 후 정지한 채 한 축씩): 구간을 시작하고(앞 축의 "이상 무" 구호를 외치는 동안) 기다린 뒤
+/// 스틱을 한쪽으로 살짝 → 가운데를 지나 → 반대쪽으로 살짝 → 놓는다(시간 s). 반대쪽으로 같은 만큼 주므로
+/// 기체는 한쪽으로 기울었다가 반대로 기울어 멈추고, 조금 밀려난 자리는 놓은 뒤 평소처럼 바로잡는다
+const CHECK_LEAD_S: f64 = 1.0;
+const CHECK_GAP_S: f64 = 0.15;
+
+/// 조종면 점검 구간을 시작하고 `t`초 뒤 손이 가려는 스틱 값(+ = 오른쪽·앞, 먼저 + 쪽, 다음 - 쪽).
+/// 자세모드: 에일러론·엘리베이터 0.25(기울기 약 6°)를 0.4초. GPS 모드는 스틱이 곧 속도라 같은 시간이면 멀리 가므로
+/// 0.25를 0.3초(그래도 FC가 속도를 내려고 5~8° 기운다). 러더는 두 모드 모두 0.22를 0.5초(기수 약 10° 돌았다 돌아옴).
+/// 무풍에서 위치는 0.4m 안, 기수는 ±11° 안에서 흔들린다(허용 1m, ±15°)
+pub fn stick_check_pulse(axis: StickAxis, t: f64, gps: bool) -> f64 {
+    let (amp, push) = check_shape(axis, gps);
+    let t = t - CHECK_LEAD_S;
+    if (0.0..push).contains(&t) {
+        amp
+    } else if (push + CHECK_GAP_S..2.0 * push + CHECK_GAP_S).contains(&t) {
+        -amp
+    } else {
+        0.0
+    }
+}
+
+/// 조종면 점검 스틱 크기와 한쪽으로 미는 시간(s)
+fn check_shape(axis: StickAxis, gps: bool) -> (f64, f64) {
+    match axis {
+        StickAxis::Yaw => (0.22, 0.5),
+        StickAxis::Roll | StickAxis::Pitch if gps => (0.25, 0.3),
+        StickAxis::Roll | StickAxis::Pitch => (0.25, 0.4),
+    }
+}
+
+/// 조종면 점검으로 스틱을 움직이는 동안인지(구간 시작에서 잰 시간): 이때는 그 축을 따로 고치지 않는다
+fn check_moving(axis: StickAxis, t: f64, gps: bool) -> bool {
+    let (_, push) = check_shape(axis, gps);
+    let t = t - CHECK_LEAD_S;
+    (0.0..2.0 * push + CHECK_GAP_S + HAND_TAU_S * 3.0).contains(&t)
+}
+
 #[derive(Debug, Clone)]
 pub struct DemoPilot {
     pub course: Course,
@@ -72,6 +110,10 @@ pub struct DemoPilot {
     last_segment: Option<usize>,
     mode_switch: Option<bool>,
     gps_switch: Option<bool>,
+    /// 조종면 점검으로 일부러 움직이는 스틱(손이 옮겨 가는 중인 값)
+    check_hand: f64,
+    /// 조종면 점검을 시작할 때 그 축 스틱(바람 버팀 등). 움직이는 동안은 이 위에 점검 몫만 더한다
+    check_base: Option<f64>,
 }
 
 impl DemoPilot {
@@ -89,6 +131,8 @@ impl DemoPilot {
             last_segment: None,
             mode_switch: None,
             gps_switch: None,
+            check_hand: 0.0,
+            check_base: None,
         }
     }
 
@@ -321,6 +365,34 @@ impl DemoPilot {
             yaw = -inv_expo(rt.z / yaw_rate);
         }
 
+        // 조종면 점검: 그 축만 살짝 한쪽 → 반대쪽으로 움직였다 놓는다. 움직이는 동안에는 그 축을 따로 고치지 않고
+        // (사람이 자기가 준 조작과 싸우지 않듯) 시작할 때의 스틱(바람 버팀) 위에 점검 몫만 더한다. 놓은 뒤에는 평소처럼 바로잡는다
+        let seg = &self.course.segments[r.segment];
+        let gps = mode == FlightMode::Gps;
+        let check = match seg.stick_check {
+            Some(axis) if !s.on_ground && mode != FlightMode::Acro => Some(axis),
+            _ => None,
+        };
+        let t_seg = r.t - seg.t0;
+        let want = check.map_or(0.0, |axis| stick_check_pulse(axis, t_seg, gps));
+        self.check_hand += (want - self.check_hand) * (dt / HAND_TAU_S).min(1.0);
+        match check {
+            Some(axis) if check_moving(axis, t_seg, gps) => {
+                let now = match axis {
+                    StickAxis::Roll => &mut roll,
+                    StickAxis::Pitch => &mut pitch,
+                    StickAxis::Yaw => &mut yaw,
+                };
+                // 러더는 기수 유지 몫이 없으므로 가운데(0)에서, 에일러론·엘리베이터는 바람 버팀 위에서
+                let base = *self.check_base.get_or_insert(match axis {
+                    StickAxis::Yaw => 0.0,
+                    _ => *now,
+                });
+                *now = base + self.check_hand;
+            }
+            _ => self.check_base = None,
+        }
+
         Sticks {
             throttle,
             yaw,
@@ -453,6 +525,145 @@ mod tests {
             right > 100 && left * 10 < right,
             "오른쪽 {right} 왼쪽 {left}"
         );
+    }
+
+    /// 조종면 점검 구간 하나의 결과: 그 축 스틱의 최댓값·최솟값, 기준 위치에서 최대·구간 끝 수평 이탈(m),
+    /// 최대 고도 편차(m)·기수 편차(도), 기체가 따라 움직인 양(기울기 도 또는 기수 회전 도/s)의 + 쪽 최대·- 쪽 최소
+    #[derive(Debug)]
+    struct CheckRun {
+        axis: StickAxis,
+        stick_max: f64,
+        stick_min: f64,
+        max_h: f64,
+        end_h: f64,
+        max_v: f64,
+        max_yaw: f64,
+        resp_pos: f64,
+        resp_neg: f64,
+    }
+
+    /// 1종 시험 코스의 이륙비행(시동 → 상승 → 조종면 점검 3축 → 호버링)만 날며 점검 구간마다 잰다
+    fn fly_stick_checks(mode: FlightMode, wind: WindConfig) -> (Vec<CheckRun>, f64) {
+        let rules = test_rules();
+        let course = exam_course(&rules, CourseOptions::default());
+        let mut sim = Sim::new(test_airframe(), rules.point("H").unwrap(), 0.0);
+        sim.gps.warm_start();
+        sim.mode = mode;
+        sim.set_wind(wind);
+        let mut pilot = DemoPilot::new(course.clone());
+        let mut runs: Vec<CheckRun> = vec![];
+        // 점검 뒤 판정하는 호버링 동안의 최대 수평 이탈
+        let mut hover_h = 0.0f64;
+        let hover_i = course
+            .segments
+            .iter()
+            .position(|s| s.maneuver == "takeoff" && s.scored)
+            .unwrap();
+        while !pilot.finished() {
+            let r = pilot.reference();
+            if r.segment > hover_i {
+                break;
+            }
+            let k = pilot.step(&sim, DT);
+            sim.set_sticks(k);
+            sim.step();
+            let seg = &course.segments[r.segment];
+            let (eh, ev) = tracking_error(&sim, &r);
+            let herr = wrap_deg(r.heading_deg - sim.state.heading_rad().to_degrees()).abs();
+            if r.segment == hover_i {
+                hover_h = hover_h.max(eh);
+            }
+            let Some(axis) = seg.stick_check else {
+                continue;
+            };
+            if runs.last().is_none_or(|c| c.axis != axis) {
+                runs.push(CheckRun {
+                    axis,
+                    stick_max: 0.0,
+                    stick_min: 0.0,
+                    max_h: 0.0,
+                    end_h: 0.0,
+                    max_v: 0.0,
+                    max_yaw: 0.0,
+                    resp_pos: 0.0,
+                    resp_neg: 0.0,
+                });
+            }
+            let c = runs.last_mut().unwrap();
+            let v = match axis {
+                StickAxis::Roll => k.roll,
+                StickAxis::Pitch => k.pitch,
+                StickAxis::Yaw => k.yaw,
+            };
+            // 기체가 따라 움직인 양: 기울기(도) 또는 기수 회전 속도(도/s)
+            let q = sim.state.attitude;
+            let up = q * DVec3::Z;
+            let h = sim.state.heading_rad();
+            let (fwd, right) = (
+                DVec3::new(h.sin(), h.cos(), 0.0),
+                DVec3::new(h.cos(), -h.sin(), 0.0),
+            );
+            let resp = match axis {
+                StickAxis::Roll => up.dot(right).asin().to_degrees(),
+                StickAxis::Pitch => up.dot(fwd).asin().to_degrees(),
+                StickAxis::Yaw => -sim.state.angular_velocity.z.to_degrees(),
+            };
+            c.stick_max = c.stick_max.max(v);
+            c.stick_min = c.stick_min.min(v);
+            c.resp_pos = c.resp_pos.max(resp);
+            c.resp_neg = c.resp_neg.min(resp);
+            c.max_h = c.max_h.max(eh);
+            c.end_h = eh;
+            c.max_v = c.max_v.max(ev);
+            c.max_yaw = c.max_yaw.max(herr);
+        }
+        (runs, hover_h)
+    }
+
+    /// 이륙 후 조종면 점검: 축마다 그 스틱을 양쪽으로 실제로 움직이고, 기체가 따라 기울거나 돈다.
+    /// 위치·고도·기수는 허용 범위(1m, ±0.5m, ±15°)보다 훨씬 작게 흔들리고, 판정 호버링 전에 제자리로 돌아온다
+    #[test]
+    fn demo_moves_each_stick_before_calling_it_ok() {
+        let cases = [
+            ("GPS 무풍", FlightMode::Gps, WindConfig::default()),
+            ("자세모드 무풍", FlightMode::Atti, WindConfig::default()),
+            (
+                "자세모드 바람 1.5m/s",
+                FlightMode::Atti,
+                WindConfig {
+                    speed_mps: 1.5,
+                    from_deg: 90.0,
+                    gust_mps: 0.5,
+                    ..Default::default()
+                },
+            ),
+        ];
+        for (name, mode, wind) in cases {
+            let (runs, hover_h) = fly_stick_checks(mode, wind);
+            for c in &runs {
+                eprintln!("{name}: {c:?}");
+            }
+            eprintln!("{name}: 점검 뒤 호버링 최대 수평 이탈 {hover_h:.2}m");
+            let axes: Vec<StickAxis> = runs.iter().map(|c| c.axis).collect();
+            assert_eq!(
+                axes,
+                vec![StickAxis::Roll, StickAxis::Pitch, StickAxis::Yaw],
+                "{name}: 점검 순서"
+            );
+            for c in &runs {
+                // 스틱을 양쪽으로 0.2 넘게 움직였다
+                assert!(c.stick_max > 0.2 && c.stick_min < -0.2, "{name}: {c:?}");
+                // 기체가 따라 움직였다(기울기 3° 이상, 기수 회전 10°/s 이상, 양쪽 모두)
+                let need = if c.axis == StickAxis::Yaw { 10.0 } else { 3.0 };
+                assert!(c.resp_pos > need && c.resp_neg < -need, "{name}: {c:?}");
+                // 흔들림은 허용 범위보다 훨씬 작고, 구간이 끝날 때는 거의 제자리
+                assert!(c.max_h < 0.6, "{name}: 수평 {c:?}");
+                assert!(c.end_h < 0.4, "{name}: 구간 끝 수평 {c:?}");
+                assert!(c.max_v < 0.25, "{name}: 고도 {c:?}");
+                assert!(c.max_yaw < 12.0, "{name}: 기수 {c:?}");
+            }
+            assert!(hover_h < 0.5, "{name}: 점검 뒤 호버링 {hover_h}");
+        }
     }
 
     fn fly(wind: WindConfig) -> (f64, f64, f64, usize) {
@@ -1210,9 +1421,10 @@ mod tests {
         );
         assert!(m > 0.08, "바람 2m/s 버팀 {m}");
         assert!(hold > 0.06, "바람 버팀 몫 {hold}");
-        // 돌풍에 밀릴 때마다 눈에 띄게 고친다
+        // 돌풍에 밀릴 때마다 눈에 띄게 고친다. 초당 움직임은 A지점 호버링 동안 어떤 돌풍이 걸리느냐에 따라
+        // 0.05~0.12로 달라진다(이륙 후 조종면 점검으로 코스 시각이 10.5초 늦어지며 0.12 → 0.07: 점검을 빼고 같은 시각에 날아도 0.075)
         assert!(
-            sd > 0.05 && sd > calm_sd * 1.4 && travel > 0.08,
+            sd > 0.05 && sd > calm_sd * 1.4 && travel > 0.06,
             "흔들림 {sd}(무풍 {calm_sd}) 움직임 {travel}"
         );
         // GPS 모드는 FC가 버티므로 스틱이 거의 중립

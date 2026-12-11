@@ -34,12 +34,14 @@ const EVENT_COLOR: Record<ExamEventKind, string> = {
   heading: COLORS.warning,
   stop: COLORS.critical,
   hover_fail: COLORS.critical,
+  stick_check: COLORS.warning,
 };
 const EVENT_NAME: Record<ExamEventKind, string> = {
   hesitation: "머뭇거림",
   heading: "기수 이탈",
   stop: "멈춤",
   hover_fail: "정지비행 미달",
+  stick_check: "조종면 점검 안 함",
 };
 
 interface Span {

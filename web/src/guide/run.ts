@@ -10,6 +10,8 @@ import {
   maneuverName,
   reached,
   statusOf,
+  STICK_CHECK_START,
+  stickCheckStep,
   stepText,
   windAdvice,
   wrapDeg,
@@ -19,6 +21,7 @@ import {
   type LiveState,
   type ManeuverResult,
   type Status,
+  type StickCheckProgress,
 } from "./guide";
 
 export interface Say {
@@ -48,6 +51,8 @@ export interface GuideView {
   callHeard: boolean;
   /** 자세모드 바람 대응 안내(바람이 약하거나 GPS 모드면 빈 글) */
   wind: string;
+  /** 조종면 점검 단계: 스틱을 양쪽으로 움직였는지·가운데로 놓았는지(다른 단계면 없음) */
+  stick?: StickCheckProgress;
 }
 
 /** 안내를 줄이는 조건: 교정 없이 연달아 마친 단계 수 */
@@ -93,6 +98,8 @@ export class GuideRun {
   /** 잘하고 있어 조작법 설명을 줄였는지 */
   reduced = false;
   private callHeard = false;
+  /** 조종면 점검 단계의 진행 */
+  private stick: StickCheckProgress = STICK_CHECK_START;
   private lastL: LiveState | null = null;
   private lastWindAt = -1e9;
   readonly adaptive: boolean;
@@ -173,6 +180,7 @@ export class GuideRun {
     this.stepCorrections = 0;
     this.stepFailedHold = false;
     this.callHeard = false;
+    this.stick = STICK_CHECK_START;
     const r = this.result(s.maneuver, now);
     if (this.listenCalls && s.call) {
       r.calls ??= [0, 0];
@@ -369,6 +377,14 @@ export class GuideRun {
         this.holdStart = -1;
         this.counted = 0;
       }
+    } else if (s.kind === "stick") {
+      // 조종면 점검: 그 스틱을 실제로 양쪽으로 움직였다가 가운데로 놓아야 넘어간다(그다음 단계에서 "○○ 이상 무")
+      this.stick = stickCheckStep(this.stick, L.sticks?.[s.axis ?? "roll"] ?? 0);
+      if (this.stick.done && !L.onGround && now - this.enteredAt > 0.3) {
+        const out = this.advance(now);
+        this.viewNext(L);
+        return [...say, ...out];
+      }
     } else if (reached(s, L, d, this.arcTurned) && now - this.enteredAt > 0.3) {
       const out = this.advance(now);
       this.viewNext(L);
@@ -432,6 +448,7 @@ export class GuideRun {
       reduced: this.reduced,
       callHeard: this.callHeard,
       wind: this.lastL ? (windAdvice(this.lastL, this.mode, this.keyboard)?.text ?? "") : "",
+      ...(s.kind === "stick" ? { stick: this.stick } : {}),
     };
   }
 
