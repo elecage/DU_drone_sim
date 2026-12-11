@@ -48,7 +48,12 @@ for (const week of weeks)
         if (end) break;
         await page.waitForTimeout(2000);
       }
-      await page.waitForTimeout(1500);
+      // 디브리핑은 문장마다 나눠 말하므로 끝까지 말한 뒤 이어 붙인다
+      await page.waitForTimeout(5000);
+      if (end) {
+        const all = await said(page);
+        end = all.slice(all.indexOf(end)).join(" ");
+      }
       const text = (await bar.textContent()) ?? "";
       const found = /찾음 (\d+)\/(\d+)/.exec(text);
       const falseN = /오보 (\d+)/.exec(text)?.[1] ?? "?";
@@ -58,7 +63,7 @@ for (const week of weeks)
       const lines = await said(page);
       // 보류 이유: 디브리핑의 "보류" 문장, 없으면 '보류' 자막
       const holds =
-        /보류[^.]*\./.exec(end ?? "")?.[0] ??
+        /보류 \d+명[^.]*\./.exec(end ?? "")?.[0] ??
         lines
           .filter((x) => x.includes("보류"))
           .slice(-2)
