@@ -89,7 +89,7 @@ import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
-import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
+import { SearchEnvPanel, envLabel, visibility, type SearchEnvState } from "./ui/SearchEnv";
 import {
   GimbalFrame,
   pipAvoiding,
@@ -115,7 +115,7 @@ import {
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
-import { SearchPilot, type SearchPilotOptions } from "./scenario/searchPilot";
+import { SearchPilot, fromStart, witnessSpot, WITNESS_R, type SearchPilotOptions } from "./scenario/searchPilot";
 import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
@@ -1003,6 +1003,7 @@ export default function App() {
     }
     const p = reconPilotRef.current ?? searchPilotRef.current ?? inspectPilotRef.current;
     if (!p) return;
+    if (searchPilotRef.current) sceneRef.current?.search?.setLastSeen(null);
     reconPilotRef.current = null;
     searchPilotRef.current = null;
     inspectPilotRef.current = null;
@@ -1833,7 +1834,10 @@ export default function App() {
     // 다음 묻는 실종자(줄 선 차례)
     statusQueue.current = statusQueue.current.filter((k) => k !== target);
     setStatusAsk(statusQueue.current[0] ?? null);
-    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
+    // 위치는 그 사람을 보고한 조준점으로(SOP 325: 누가·어디·상태)
+    const aim = searchStatsRef.current?.reports.filter((r) => r.target === target).pop()?.aim;
+    const where = aim ? `, 위치 ${fromStart(searchMapRef.current.start, aim)}` : "";
+    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견${where}, 상태 ${POSE_STATUS[pose]}.`;
     toastRef.current(`📻 ${t}`, "info");
     // 무전 보고는 지금 말하는 것 바로 다음에(뒤에 쌓인 데모 안내보다 먼저)
     speak(t, { mode: "next" });
@@ -1902,6 +1906,12 @@ export default function App() {
     sim.reset(map.start);
     setDemoTitle(title);
     if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    sceneRef.current?.search?.setLastSeen(o.lastSeen ?? null, o.lastSeenR ?? 0);
+    if (o.lastSeen)
+      toastRef.current(
+        `신고자 진술: 주황 원 안(반경 약 ${Math.round(o.lastSeenR ?? 0)}m) 어딘가에서 마지막으로 봤다고 합니다 — 정확한 자리는 모릅니다`,
+        "info",
+      );
     const pilot = new SearchPilot(
       map,
       {
@@ -3319,7 +3329,11 @@ export default function App() {
         if (opts.demo) {
           // 회차 데모는 늘 같은 배치(지도에 정해진 지형 + 고정 실종자 자리)로 난다:
           // 무작위 자리(빽빽한 수관 아래·먼 곳)에 따라 데모가 오보를 내거나 늦게 찾지 않게, 학생 연습 자리도 미리 보여 주지 않게
-          searchSeedRef.current = SEARCH_DEMO_SEEDS[searchMapRef.current.id] ?? 1;
+          // (수동 측정 시험 e2e/measure는 window.__searchDemoSeed로 다른 배치를 고정해 여러 번 잰다)
+          searchSeedRef.current =
+            (window as unknown as { __searchDemoSeed?: number }).__searchDemoSeed ??
+            SEARCH_DEMO_SEEDS[searchMapRef.current.id] ??
+            1;
           searchTerrainSeedRef.current = 0;
         } else rollSearch();
         searchTargetsKey.current = "";
@@ -3512,13 +3526,21 @@ export default function App() {
               Number(trees.some(([x, y, , , r]) => Math.hypot(x - b.pos[0], y - b.pos[1]) < r + 0.8)),
           );
           heliDemoAfter.current = w.setup.heli_after_s;
+          // 신고자 진술은 정확하지 않다: 실제 자리에서 seed로 정한 방향으로 20~30m 어긋난 곳을 알려 주고,
+          // 화면에는 반경 30m 불확실 원으로 보인다(데모가 정답 자리를 엿보지 않게)
+          const lastSeen = ts[0] ? witnessSpot(ts[0].pos, searchSeedRef.current, searchMapRef.current.area) : undefined;
+          const env = searchEnvRef.current;
+          const thermalOn = !!sop.thermal;
           startSearchPilot(title, {
             legs: sop.legs ?? 0,
             reports: sop.reports ?? 0,
-            thermal: !!sop.thermal,
+            thermal: thermalOn,
             pattern: sop.pattern,
             drop: !!sop.drop,
-            lastSeen: ts[0] ? [ts[0].pos[0] + 15, ts[0].pos[1] - 10] : undefined,
+            lastSeen,
+            lastSeenR: WITNESS_R,
+            env: { night: env.night, weather: env.weather },
+            detectRange: searchMapRef.current.detect_range_m * visibility(env, thermalOn),
             ...(tr
               ? {
                   top: topSampler(tr.info, tr.heights),
