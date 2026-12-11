@@ -459,7 +459,7 @@ function PinWire({
       <text x="47" y={H - 2} fontSize="9" fill="#ddd" textAnchor="middle">
         {device}
       </text>
-      <rect x="220" y="6" width="96" height={H - 12} rx="5" fill="#151515" stroke="#666" />
+      <rect x="220" y="6" width="96" height={H - 12} rx="5" fill="#151515" stroke="#666" pointerEvents="none" />
       {devPins.map((p, k) => {
         const a = pinAt(k);
         const to = links[p];
@@ -506,6 +506,8 @@ function PinWire({
             style={{ cursor: sel ? "pointer" : "default" }}
             onClick={() => sel && connect(sel, p)}
           >
+            {/* 패드 줄 전체를 누를 자리로(금색 칸과 글자 사이 틈을 눌러도 이 패드) */}
+            <rect x={at.x - 6} y={at.y - 11} width="98" height="22" fill="transparent" />
             <rect x={at.x - 2} y={at.y - 7} width="14" height="14" fill="#d9b44a" stroke={sel ? "#ffd36b" : "none"} />
             <text x={at.x + 16} y={at.y + 3} fontSize="9" fill={note?.startsWith("사용 중") ? "#777" : "#eee"}>
               {p}
