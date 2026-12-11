@@ -114,7 +114,43 @@ pub struct Segment {
     /// 1종 데모: 이 구간을 시작할 때 GPS(true) ↔ 자세모드(false)로 바꾼다(정상접근 및 착륙은 자세모드)
     #[serde(default)]
     pub gps: Option<bool>,
+    /// 1종 이륙 후 조종면 점검: 이 구간 동안 이 축의 스틱을 살짝 양쪽으로 움직여 기체가 따르는지 본다.
+    /// 판정하는 정지비행이 아니다(`scored` false). 그 축의 "○○ 이상 무" 구호는 움직여 본 뒤, 다음 구간을 시작할 때 외친다
+    #[serde(default)]
+    pub stick_check: Option<StickAxis>,
 }
+
+/// 조종면 점검으로 움직여 보는 스틱(기능 이름)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StickAxis {
+    /// 에일러론(좌우 기울기)
+    Roll,
+    /// 엘리베이터(앞뒤 기울기)
+    Pitch,
+    /// 러더(기수 회전)
+    Yaw,
+}
+
+impl StickAxis {
+    pub fn name(self) -> &'static str {
+        match self {
+            StickAxis::Roll => "에일러론",
+            StickAxis::Pitch => "엘리베이터",
+            StickAxis::Yaw => "러더",
+        }
+    }
+}
+
+/// 이륙 후 조종면 점검 순서와 구간 이름. 교육원 구호 순서(에일러론 → 엘리베이터 → 러더)를 따른다
+/// (rules/curriculum-1jong.json 전체 코스 연결 비행의 구호 순서)
+pub const STICK_CHECKS: [(StickAxis, &str); 3] = [
+    (StickAxis::Roll, "에일러론 점검: 좌우로 살짝"),
+    (StickAxis::Pitch, "엘리베이터 점검: 앞뒤로 살짝"),
+    (StickAxis::Yaw, "러더 점검: 기수 좌우로 살짝"),
+];
+/// 조종면 점검 한 축의 시간(s): 앞 구호를 외치고, 스틱을 한쪽 → 반대쪽으로 살짝 움직였다 놓고, 기체가 멈추기를 기다린다
+pub const STICK_CHECK_S: f64 = 3.5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Course {
@@ -196,6 +232,8 @@ struct Builder {
     acro: Option<bool>,
     /// 다음 구간을 시작할 때 바꿀 GPS ↔ 자세모드(1종 정상접근 및 착륙)
     gps: Option<bool>,
+    /// 다음 구간에서 움직여 볼 조종면(이륙 후 조종면 점검)
+    stick_check: Option<StickAxis>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -300,6 +338,7 @@ impl Builder {
             spray_span: self.spray_span.take(),
             acro: self.acro.take(),
             gps: self.gps.take(),
+            stick_check: self.stick_check.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -474,9 +513,24 @@ impl Builder {
         self.say("시동").hover(2.0, "이착륙장에서 시동");
         self.up(alt, "이륙: 기준고도까지 수직 상승");
         if hover_s >= 5.0 {
-            // 시험: 이륙 후 에일러론·엘리베이터·러더 이상 유무 점검
-            self.say("에일러론 이상 무, 엘리베이터 이상 무, 러더 이상 무")
-                .hover(hover_s, "이륙 후 호버링, 조종면 점검");
+            // 시험: 이륙 후 정지한 채 에일러론·엘리베이터·러더를 하나씩 살짝 움직여 기체가 따르는지 보고,
+            // 확인한 뒤에 "○○ 이상 무"를 외친다. 구호는 다음 구간을 시작할 때(움직임을 마친 뒤) 외친다.
+            // 첫 점검 구간은 상승을 마친 "정지"로 시작한다(자동)
+            let mut done: Option<StickAxis> = None;
+            for (axis, label) in STICK_CHECKS {
+                if let Some(d) = done {
+                    self.say(&format!("{} 이상 무", d.name()));
+                }
+                self.stick_check = Some(axis);
+                let (p, h) = (self.pos, self.heading);
+                // 판정하는 정지비행이 아니다(스틱을 일부러 움직이는 구간)
+                self.push(label, Path::Hold, STICK_CHECK_S, 0.0, false, p, h);
+                done = Some(axis);
+            }
+            if let Some(d) = done {
+                self.say(&format!("{} 이상 무", d.name()));
+            }
+            self.hover(hover_s, "이륙 후 호버링");
         } else {
             self.hover(hover_s, "이륙 후 호버링");
         }
@@ -718,6 +772,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         spray_span: None,
         acro: None,
         gps: None,
+        stick_check: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -900,6 +955,7 @@ pub fn lesson_course(
         spray_span: None,
         acro: None,
         gps: None,
+        stick_check: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -1344,6 +1400,56 @@ mod tests {
         for s in c.segments.iter().filter(|s| s.label.ends_with(" 5초")) {
             assert!(s.call.chars().count() <= 10, "{}: {}", s.label, s.call);
         }
+    }
+
+    /// 이륙 후 조종면 점검: 정지 → 에일러론 점검 → "에일러론 이상 무" + 엘리베이터 점검 → "엘리베이터 이상 무" + 러더 점검
+    /// → "러더 이상 무" + 판정하는 호버링. 구호는 그 축을 움직여 본 뒤(다음 구간을 시작할 때) 외친다
+    #[test]
+    fn takeoff_checks_each_stick_before_its_callout() {
+        let c = course();
+        let i = c
+            .segments
+            .iter()
+            .position(|s| s.stick_check.is_some())
+            .expect("조종면 점검 구간");
+        let got: Vec<(Option<StickAxis>, &str, bool)> = c.segments[i..i + 4]
+            .iter()
+            .map(|s| (s.stick_check, s.call.as_str(), s.scored))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Some(StickAxis::Roll), "정지", false),
+                (Some(StickAxis::Pitch), "에일러론 이상 무", false),
+                (Some(StickAxis::Yaw), "엘리베이터 이상 무", false),
+                (None, "러더 이상 무", true),
+            ]
+        );
+        let prev = &c.segments[i - 1];
+        assert!(matches!(prev.path, Path::Line { .. }) && prev.label.starts_with("이륙"));
+        for s in &c.segments[i..i + 4] {
+            assert_eq!(s.maneuver, "takeoff");
+            assert_eq!(s.path, Path::Hold);
+            assert_eq!(s.start, c.segments[i].start, "제자리");
+        }
+        assert!(c.segments[i..i + 3]
+            .iter()
+            .all(|s| s.duration >= STICK_CHECK_S - 1e-9));
+        // 판정하는 호버링은 예전처럼 5초 이상
+        assert!(c.segments[i + 3].duration >= 5.0);
+        // 점검 구간은 이 세 개뿐(다른 기동·비상착륙장 이륙에는 없다)
+        assert_eq!(
+            c.segments
+                .iter()
+                .filter(|s| s.stick_check.is_some())
+                .count(),
+            3
+        );
+        // 한 구호에 이상 무를 몰아서 외치지 않는다
+        assert!(c
+            .segments
+            .iter()
+            .all(|s| s.call.matches("이상 무").count() <= 1));
     }
 
     #[test]
