@@ -5,7 +5,8 @@
 // - PID: 이득을 바꾸고 시뮬레이터로 롤 스텝 응답(목표·실제 각)을 재서 넘침·흔들림·느림을 본다
 import { useEffect, useMemo, useState } from "react";
 import type { SavedBuild } from "../build/builds";
-import { motorSpinsCw, type Fault } from "../build/assembly";
+import { FAULT_TEXT, type Fault } from "../build/assembly";
+import { outLabel, planFor, posName, spinsCw } from "../build/wiring";
 
 type Gains = { angle_p: number; rate_p: number; rate_i: number };
 interface StepResponse {
@@ -58,16 +59,22 @@ export function SetupPanel({
   onClose: () => void;
 }) {
   const rotors = ((build.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
+  const plan = useMemo(() => planFor(build), [build]);
   const [faults, setFaults] = useState<Fault[]>(((build.airframe as { faults?: Fault[] }).faults ?? []) as Fault[]);
   const base = (build.airframe as { gains: Gains }).gains;
   const [gains, setGains] = useState<Gains>({ angle_p: base.angle_p, rate_p: base.rate_p, rate_i: base.rate_i });
-  const [tab, setTab] = useState<"board" | "rx" | "motors" | "pid">("board");
+  const [tab, setTab] = useState<"board" | "rx" | "sensors" | "motors" | "pid">("board");
   const [align, setAlign] = useState(0);
   const [spun, setSpun] = useState<Set<number>>(new Set());
   const [resp, setResp] = useState<StepResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const fcYaw = faults.find((f): f is Extract<Fault, { kind: "fc_yaw" }> => f.kind === "fc_yaw");
-  const rxDead = faults.some((f) => f.kind === "rx_swap" || f.kind === "polarity");
+  const RX_DEAD = ["rx_swap", "polarity", "rx_port", "rx_burn", "fc_unpowered", "fc_burn", "batt_series"];
+  const rxDeadF = faults.find((f) => RX_DEAD.includes(f.kind));
+  const rxDead = !!rxDeadF;
+  const chmap = faults.find((f): f is Extract<Fault, { kind: "rx_chmap" }> => f.kind === "rx_chmap")?.map ?? null;
+  const noSig = (i: number) => faults.some((f) => f.kind === "esc_no_sig" && f.motor === i);
+  const gpsF = faults.find((f) => f.kind === "gps_none" || f.kind === "compass_none" || f.kind === "bec_parallel");
   const motorMap = faults.find((f): f is Extract<Fault, { kind: "motor_map" }> => f.kind === "motor_map")?.map ?? null;
   const reversed = (i: number) => faults.some((f) => f.kind === "motor_dir" && f.motor === i);
   const deadMotor = (i: number) => faults.some((f) => (f.kind === "bridge" || f.kind === "pad_lift") && f.motor === i);
@@ -79,10 +86,14 @@ export function SetupPanel({
   }, []);
   const channels = useMemo(
     () =>
-      ["롤", "피치", "스로틀", "요", "모드 스위치", "시동 스위치"].map(
-        (n, i) => [n, rxDead ? 0 : Math.sin(tick / 6 + i) * 0.5 + 0.5] as const,
-      ),
-    [tick, rxDead],
+      // 스틱 하나씩(롤 → 피치 → 스로틀 → 요) 움직여 본다: 채널 순서가 바뀌었으면 다른 막대가 움직인다
+      ["롤", "피치", "스로틀", "요", "모드 스위치", "시동 스위치"].map((n, i) => {
+        const moving = Math.floor(tick / 25) % 4;
+        const src = chmap && i < 4 ? chmap[i] : i;
+        const v = i < 4 ? (src === moving ? Math.sin(tick / 4) * 0.5 + 0.5 : 0.5) : Math.sin(tick / 6 + i) * 0.5 + 0.5;
+        return [n, rxDead ? 0 : v] as const;
+      }),
+    [tick, rxDead, chmap],
   );
   const airframeNow = () => ({
     ...build.airframe,
@@ -98,7 +109,7 @@ export function SetupPanel({
     }
   };
   const setupLeft = faults.some((f) =>
-    ["fc_yaw", "motor_dir", "motor_map", "bridge", "pad_lift", "prop_wrong", "prop_nut"].includes(f.kind),
+    ["fc_yaw", "motor_dir", "motor_map", "bridge", "pad_lift", "prop_wrong", "prop_nut", "esc_no_sig"].includes(f.kind),
   );
   const verdict = (r: StepResponse) =>
     r.crashed && setupLeft
@@ -119,6 +130,7 @@ export function SetupPanel({
             [
               ["board", "보드 방향"],
               ["rx", "수신기"],
+              ["sensors", "전원·GPS"],
               ["motors", "모터 시험"],
               ["pid", "PID 조정"],
             ] as const
@@ -180,31 +192,71 @@ export function SetupPanel({
                 </div>
               </div>
             ))}
-            <div className={rxDead ? "bad small" : "ok small"}>
-              {rxDead
-                ? "신호 없음 — 수신기 TX·RX를 비행제어기에 엇갈려(TX→RX) 이어야 합니다. 조립 작업대에서 다시 배선하세요"
-                : "✓ 스틱을 움직이면 채널 막대가 따라 움직입니다. 모드·시동 스위치도 확인했습니다"}
+            <div className="muted small">롤 → 피치 → 스로틀 → 요 스틱을 차례로 움직여 봅니다.</div>
+            <div className={rxDead || chmap ? "bad small" : "ok small"}>
+              {rxDeadF
+                ? `신호 없음 — ${"why" in rxDeadF && rxDeadF.why ? rxDeadF.why : FAULT_TEXT[rxDeadF.kind]}. 조립 작업대에서 다시 배선하세요`
+                : chmap
+                  ? "움직인 스틱과 다른 막대가 움직입니다 — 수신기 채널 순서가 바뀌었습니다(PPM 인코더 입력 순서). 다시 배선하거나 송신기·설정에서 채널 순서(채널 맵)를 바꿉니다"
+                  : "✓ 스틱을 움직이면 그 채널 막대가 따라 움직입니다. 모드·시동 스위치도 확인했습니다"}
+            </div>
+            {chmap && (
+              <button onClick={() => setFaults((fs) => fs.filter((f) => f.kind !== "rx_chmap"))}>
+                설정에서 채널 맵 바로잡기(RCMAP)
+              </button>
+            )}
+          </div>
+        )}
+        {tab === "sensors" && (
+          <div className="wb-task">
+            <div className="small">
+              비행제어기 전원·배터리 전압 측정, GPS·나침반이 잡히는지 봅니다(설정 프로그램의 상태 화면).
+            </div>
+            {faults
+              .filter((f) =>
+                ["fc_unpowered", "fc_burn", "batt_series", "batt_mismatch", "batt_group", "batt_split"].includes(
+                  f.kind,
+                ),
+              )
+              .map((f, k) => (
+                <div key={k} className="bad small">
+                  ⛔ {"why" in f && f.why ? f.why : FAULT_TEXT[f.kind]}
+                </div>
+              ))}
+            <div className={gpsF ? "bad small" : "ok small"}>
+              {gpsF
+                ? `GPS: ${"why" in gpsF && gpsF.why ? gpsF.why : FAULT_TEXT[gpsF.kind]}`
+                : "✓ GPS 위성을 잡고 나침반도 보입니다(GPS가 없는 기체는 자세모드로만 납니다)"}
             </div>
           </div>
         )}
         {tab === "motors" && (
           <div className="wb-task">
             <div className="warn small">⚠️ 모터 시험은 반드시 프롭을 뗀 채로 합니다.</div>
-            {Array.from({ length: rotors }, (_, j) => {
-              // 출력 M{j+1} 을 돌리면 신호선이 꽂힌 변속기의 모터가 돈다
+            <div className="muted small">
+              {plan.fwName} {plan.frameName}: 모터 번호마다 돌아야 할 자리가 정해져 있습니다. 하나씩 돌려 그 자리·방향이
+              맞는지 봅니다.
+            </div>
+            {Array.from({ length: rotors }, (_, k) => {
+              // 출력 k 를 돌리면: 비행제어기는 자리 order[k] 모터라고 생각하지만, 실제로는 그 출력에 꽂힌 모터(map)가 돈다
+              const j = plan.order[k] ?? k;
               const i = motorMap ? motorMap[j] : j;
-              const want = motorSpinsCw(i);
+              const want = spinsCw(i, plan.firstCw);
               const actual = reversed(i) ? !want : want;
               return (
-                <div key={j} className="row small">
-                  <span style={{ width: 60 }}>모터 {j + 1}</span>
-                  <button onClick={() => setSpun((s) => new Set(s).add(j))}>돌려 보기</button>
-                  {spun.has(j) && (
-                    <span className={deadMotor(i) || i !== j ? "bad" : ""}>
-                      {i !== j ? `⚠️ 모터 ${i + 1}이(가) 돎! · ` : ""}
+                <div key={k} className="row small">
+                  <span style={{ width: 150 }}>
+                    모터 {k + 1}({outLabel(plan, k)}) → {posName(rotors, j)}
+                  </span>
+                  <button onClick={() => setSpun((s) => new Set(s).add(k))}>돌려 보기</button>
+                  {spun.has(k) && (
+                    <span className={deadMotor(i) || noSig(i) || i !== j ? "bad" : ""}>
+                      {i !== j ? `⚠️ ${posName(rotors, i)} 모터가 돎! · ` : ""}
                       {deadMotor(i)
                         ? "안 돌아감(변속기 채널 고장)"
-                        : `${actual ? "↻ 시계" : "↺ 반시계"}로 돎 (맞아야 할 방향 ${want ? "↻" : "↺"})`}
+                        : noSig(i)
+                          ? "안 돌아감 — 변속기에 신호가 없음(리드 방향·출력 칸 확인)"
+                          : `${actual ? "↻ 시계" : "↺ 반시계"}로 돎 (맞아야 할 방향 ${want ? "↻" : "↺"})`}
                     </span>
                   )}
                   <button

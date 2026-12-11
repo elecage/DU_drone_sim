@@ -419,6 +419,17 @@ function loadSound(): SoundSetting {
   return "mid"; // 처음이거나 예전 값("on")
 }
 
+/** 조립 실수로 시동이 걸리지 않는 까닭(sim-core buildfaults arm_block과 같은 순서·판단) */
+const ARM_BLOCK: [string, string][] = [
+  ["polarity", "배터리를 꽂는 순간 연기 — 극성이 반대라 변속기·비행제어기가 탔습니다"],
+  ["batt_series", "배터리를 직렬로 이어 전압이 두 배 — 변속기가 탔습니다"],
+  ["fc_burn", "비행제어기 5V 입력에 배터리 전압이 들어가 비행제어기가 탔습니다"],
+  ["fc_unpowered", "비행제어기가 켜지지 않습니다 — 전원 입력 포트에 전원이 오지 않습니다"],
+  ["rx_burn", "수신기가 탔습니다 — 정격보다 높은 전압 패드에 이었습니다"],
+  ["rx_port", "수신기 신호가 없습니다 — 수신기를 맞지 않는 포트·방식으로 이었습니다"],
+  ["rx_swap", "수신기 신호가 없습니다 — TX·RX를 같은 것끼리 이었습니다"],
+];
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<SimScene | null>(null);
@@ -2944,13 +2955,9 @@ export default function App() {
     }
     // 조립 실수로 시동이 걸리지 않는 기체(sim-core buildfaults arm_block과 같은 판단)
     const f = airframeFaultsRef.current;
-    if (s[STATE.armed] < 0.5 && (f.includes("polarity") || f.includes("rx_swap"))) {
-      toastRef.current(
-        f.includes("polarity")
-          ? "배터리를 꽂는 순간 연기 — 극성이 반대라 변속기·비행제어기가 탔습니다(조립 작업대에서 다시 조립)"
-          : "수신기 신호가 없습니다 — TX·RX를 같은 것끼리 이었습니다(조립 작업대에서 엇갈려 다시 배선)",
-        "bad",
-      );
+    const block = s[STATE.armed] < 0.5 ? ARM_BLOCK.find(([k]) => f.includes(k)) : undefined;
+    if (block) {
+      toastRef.current(`${block[1]}(조립 작업대에서 다시 조립)`, "bad");
       return;
     }
     armCmdRef.current = performance.now();
@@ -3737,6 +3744,7 @@ export default function App() {
         crashed: hud.crashed,
         windX: hud.windX,
         windY: hud.windY,
+        sticks: hud.sticks,
       },
       // 리셋하면 시뮬레이터 시간이 0으로 돌아가므로 벽시계로 센다
       performance.now() / 1000,

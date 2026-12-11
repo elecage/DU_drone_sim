@@ -10,6 +10,15 @@
 //! - 모터 회전 방향과 나사 방향이 다른 모터(prop_nut): 돌수록 프롭 너트가 풀려 프롭이 헛돈다
 //! - 방제기 접이식 암 잠금 덜 됨: 그 암이 처져 힘이 비스듬히(힘 부족)·흔들림
 //! - 방제기 살포 계통(펌프 거꾸로·호스 새는 곳·노즐 빠짐): 비행이 아니라 살포량·살포폭이 준다([`spray_with_faults`])
+//! - 배선(커넥터·포트·전원 경로):
+//!   - 수신기를 맞지 않는 포트·방식으로(RxPort)·너무 높은 전압에(RxBurn), 비행제어기 전원이 없음(FcUnpowered)·
+//!     5V 입력에 배터리 전압(FcBurn), 배터리 직렬 연결(BattSeries): 시동이 걸리지 않는다
+//!   - 서보 리드를 뒤집어 꽂음·보조 출력에 꽂음(EscNoSig): 그 모터에 신호가 없어 돌지 않는다
+//!   - GPS를 맞지 않는 포트에(GpsNone)·나침반 I²C를 엇갈림(CompassNone): GPS 모드·귀환을 쓸 수 없다(자세모드)
+//!   - 변속기 BEC 여러 개를 서보 레일에 함께(BecParallel): 스위칭 잡음으로 GPS가 가끔 끊긴다
+//!   - 수신기 채널 순서가 바뀜(RxChMap): 스틱이 다른 축을 움직인다
+//!   - 방제기 배터리 두 계통 중 한쪽이 먼저 바닥남(BattGroup): 그 모터 묶음이 멈추고, FC를 그쪽에서만 받았으면 전원이 꺼진다
+//!   - 같은 방향 모터끼리 한 배터리에 묶음(BattSplit): 배터리가 처지면 한 방향 토크가 모자라 기수가 돈다
 
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +87,44 @@ pub enum Fault {
         missing: usize,
         total: usize,
     },
+    /// 수신기를 맞지 않는 포트·방식으로 이었다(조종 신호가 들어가지 않음)
+    RxPort {},
+    /// 수신기에 정격보다 높은 전압을 넣었다(수신기가 탐)
+    RxBurn {},
+    /// 비행제어기 전원 입력에 아무것도 오지 않는다(켜지지 않음)
+    FcUnpowered {},
+    /// 5V 입력에 배터리 전압을 넣었다(비행제어기가 탐)
+    FcBurn {},
+    /// 배터리 두 개를 직렬로 이어 전압이 두 배(변속기가 탐)
+    BattSeries {},
+    /// 전압이 다른 배터리를 병렬로 이었다(불꽃·커넥터 손상 — 비행에는 직접 영향 없음)
+    BattMismatch {},
+    /// 서보 리드를 뒤집어 꽂았거나 모터가 아닌 출력에 꽂았다: 그 모터에 신호가 없다
+    EscNoSig {
+        motor: usize,
+    },
+    /// GPS가 위치를 보내지 못한다(포트가 틀림·TX/RX 엇갈림 안 함)
+    GpsNone {},
+    /// 외부 나침반이 잡히지 않는다(I²C SDA·SCL 엇갈림 등)
+    CompassNone {},
+    /// 변속기 BEC 여러 개를 서보 레일에 함께 물렸다(잡음으로 GPS가 가끔 끊김)
+    BecParallel {},
+    /// 수신기 채널 순서가 바뀜: 기체 축 k 에는 수신기 채널 map[k] 가 들어간다(0 롤·1 피치·2 스로틀·3 요)
+    #[serde(rename = "rx_chmap")]
+    RxChMap {
+        map: Vec<usize>,
+    },
+    /// 방제기 배터리 두 계통 중 한쪽이 먼저 바닥남: after_s 초 뒤 motors 가 멈추고, fc 면 비행제어기도 꺼진다
+    BattGroup {
+        motors: Vec<usize>,
+        after_s: f64,
+        #[serde(default)]
+        fc: bool,
+    },
+    /// 같은 방향으로 도는 모터끼리 한 배터리에 묶음: 배터리가 처지면 한 방향 토크가 모자란다
+    BattSplit {
+        motors: Vec<usize>,
+    },
 }
 
 /// 살포 계통 결함을 살포 장치 제원에 반영한다(방제 과정에서 살포 장치를 달 때)
@@ -115,6 +162,8 @@ pub struct FaultRun {
     nut_s: [f64; MAX_MOTORS],
     rng: u64,
     noise: [f64; 3],
+    /// 시동 걸고 돈 시간(s): 배터리 계통이 바닥나는 때를 잰다
+    armed_s: f64,
 }
 
 impl FaultRun {
@@ -139,12 +188,62 @@ impl FaultRun {
         if self.faults.iter().any(|f| matches!(f, Fault::Polarity {})) {
             return Some("배터리를 꽂는 순간 연기 — 극성이 반대라 변속기·비행제어기가 탔습니다");
         }
+        if self
+            .faults
+            .iter()
+            .any(|f| matches!(f, Fault::BattSeries {}))
+        {
+            return Some("배터리를 직렬로 이어 전압이 두 배 — 변속기가 탔습니다");
+        }
+        if self.faults.iter().any(|f| matches!(f, Fault::FcBurn {})) {
+            return Some("비행제어기 5V 입력에 배터리 전압이 들어가 비행제어기가 탔습니다");
+        }
+        if self
+            .faults
+            .iter()
+            .any(|f| matches!(f, Fault::FcUnpowered {}))
+        {
+            return Some("비행제어기가 켜지지 않습니다 — 전원 입력 포트에 전원이 오지 않습니다");
+        }
+        if self.faults.iter().any(|f| matches!(f, Fault::RxBurn {})) {
+            return Some("수신기가 탔습니다 — 정격보다 높은 전압 패드에 이었습니다");
+        }
+        if self.faults.iter().any(|f| matches!(f, Fault::RxPort {})) {
+            return Some("수신기 신호가 없습니다 — 수신기를 맞지 않는 포트·방식으로 이었습니다");
+        }
         if self.faults.iter().any(|f| matches!(f, Fault::RxSwap {})) {
             return Some(
                 "수신기 신호가 없습니다 — TX·RX를 같은 것끼리 이어 조종 신호가 들어가지 않습니다",
             );
         }
         None
+    }
+
+    /// GPS 위치를 쓸 수 없는가(t: 시뮬레이터 시각 s). GPS·나침반이 없으면 늘, BEC 잡음은 15초마다 2초쯤
+    pub fn gps_blocked(&self, t: f64) -> bool {
+        self.faults.iter().any(|f| match f {
+            Fault::GpsNone {} | Fault::CompassNone {} => true,
+            Fault::BecParallel {} => t.rem_euclid(15.0) > 13.0,
+            _ => false,
+        })
+    }
+
+    /// 수신기 채널 순서가 바뀐 대로 스틱을 섞는다(0 롤·1 피치·2 스로틀·3 요)
+    pub fn remap_sticks(&self, s: crate::input::Sticks) -> crate::input::Sticks {
+        let Some(map) = self.faults.iter().find_map(|f| match f {
+            Fault::RxChMap { map } if map.len() >= 4 => Some(map),
+            _ => None,
+        }) else {
+            return s;
+        };
+        let ch = [s.roll, s.pitch, s.throttle, s.yaw];
+        let g = |k: usize| ch.get(map[k]).copied().unwrap_or(0.0);
+        crate::input::Sticks {
+            roll: g(0),
+            pitch: g(1),
+            throttle: g(2),
+            yaw: g(3),
+        }
     }
 
     /// 비행제어기 방향이 틀린 만큼 모터 번호가 밀린다(제어기가 보는 모터 i = 실제 모터 i + k)
@@ -230,9 +329,18 @@ impl FaultRun {
                 }
             }
         }
+        // 신호가 없는 모터(뒤집어 꽂은 서보 리드·모터가 아닌 출력): 출력 순서를 바꾼 뒤에 끈다
+        for f in &self.faults {
+            if let Fault::EscNoSig { motor } = *f {
+                if motor < n {
+                    w_cmd[motor] = 0.0;
+                }
+            }
+        }
         if !armed {
             return;
         }
+        self.armed_s += dt;
         let faults = self.faults.clone();
         let mut loose: f64 = 0.0;
         for f in &faults {
@@ -265,6 +373,30 @@ impl FaultRun {
                     if self.nut_s[motor] > 12.0 {
                         w_cmd[motor] *= 0.35;
                         loose += 0.8;
+                    }
+                }
+                Fault::BattGroup {
+                    ref motors,
+                    after_s,
+                    fc,
+                } if self.armed_s > after_s => {
+                    if fc && !s.crashed {
+                        // 비행제어기 전원을 그 배터리에서만 받았다: 비행제어기가 꺼져 모든 모터가 멈춘다
+                        damage.brownout(s, t);
+                    }
+                    for &m in motors {
+                        if m < n {
+                            w_cmd[m] = 0.0;
+                            damage.motor_stop(s, t, m, ObstacleKind::Battery);
+                        }
+                    }
+                }
+                // 배터리가 처지는 묶음(30초 뒤부터): 같은 방향 모터만 힘이 줄어 요 토크가 한쪽으로 쏠린다
+                Fault::BattSplit { ref motors } if self.armed_s > 30.0 => {
+                    for &m in motors {
+                        if m < n {
+                            w_cmd[m] *= 0.9;
+                        }
                     }
                 }
                 Fault::LooseBolt { .. } | Fault::Stripped {} => loose += 1.0,
@@ -332,6 +464,92 @@ mod tests {
         let mut w = vec![10.0, 20.0, 30.0, 40.0];
         r.apply(&mut w, &mut s, &mut d, false, 0.0, 0.01);
         assert_eq!(w, vec![20.0, 10.0, 30.0, 40.0]);
+    }
+
+    #[test]
+    fn wiring_faults_parse_and_act() {
+        let f: Vec<Fault> = serde_json::from_str(
+            r#"[{"kind":"esc_no_sig","motor":1,"why":"뒤집음"},{"kind":"motor_map","map":[1,0,2,3],"why":"x"}]"#,
+        )
+        .unwrap();
+        let mut r = FaultRun::new(f);
+        let mut s = BodyState::at_rest(glam::DVec3::ZERO, 0.0);
+        let mut d = Damage::default();
+        let mut w = vec![10.0, 20.0, 30.0, 40.0];
+        r.apply(&mut w, &mut s, &mut d, false, 0.0, 0.01);
+        // 출력 순서를 바꾼 뒤 모터 1(두 번째 자리)에는 신호가 없다
+        assert_eq!(w, vec![20.0, 0.0, 30.0, 40.0]);
+        for k in [
+            "rx_port",
+            "rx_burn",
+            "fc_unpowered",
+            "fc_burn",
+            "batt_series",
+        ] {
+            let f: Vec<Fault> = serde_json::from_str(&format!(r#"[{{"kind":"{k}"}}]"#)).unwrap();
+            assert!(
+                FaultRun::new(f).arm_block().is_some(),
+                "{k}: 시동이 걸리면 안 됨"
+            );
+        }
+        let f: Vec<Fault> = serde_json::from_str(
+            r#"[{"kind":"gps_none","why":"GPS를 TELEM1에"},{"kind":"batt_mismatch"},{"kind":"rx_chmap","map":[1,0,2,3],"why":"x"},{"kind":"batt_split","motors":[0,2]}]"#,
+        )
+        .unwrap();
+        let r = FaultRun::new(f);
+        assert!(r.arm_block().is_none());
+        assert!(r.gps_blocked(3.0));
+        let r = FaultRun::new(vec![Fault::BecParallel {}]);
+        assert!(!r.gps_blocked(3.0) && r.gps_blocked(14.0));
+        let r = FaultRun::new(vec![Fault::RxChMap {
+            map: vec![1, 0, 2, 3],
+        }]);
+        let k = r.remap_sticks(crate::input::Sticks {
+            roll: 0.5,
+            pitch: -0.2,
+            throttle: 0.1,
+            yaw: 0.0,
+        });
+        assert_eq!((k.roll, k.pitch), (-0.2, 0.5));
+    }
+
+    /// 웹(assembly.ts Fault)이 만드는 결함 종류가 모두 읽혀야 한다(하나라도 못 읽으면 기체 제원 전체를 못 읽는다)
+    #[test]
+    fn every_web_fault_kind_parses() {
+        let all = r#"[
+            {"kind":"loose_bolt","where":"암","motor":1,"why":"x"},{"kind":"stripped","where":"암"},
+            {"kind":"long_screw","motor":0},{"kind":"cold_joint","motor":0},{"kind":"bridge","motor":0},
+            {"kind":"pad_lift","motor":0},{"kind":"polarity","where":"배터리 선"},{"kind":"fc_yaw","deg":90},
+            {"kind":"rx_swap","device":"수신기"},{"kind":"prop_wrong","motor":0},{"kind":"motor_dir","motor":0},
+            {"kind":"prop_chip","motor":0},{"kind":"bearing","motor":0},{"kind":"no_damper"},
+            {"kind":"arm_unlocked","motor":0},{"kind":"pump_reversed"},{"kind":"hose_leak"},
+            {"kind":"nozzle_missing","missing":1,"total":4},{"kind":"motor_map","map":[0,1,2,3],"why":"x"},
+            {"kind":"prop_nut","motor":0},{"kind":"rx_port","why":"x"},{"kind":"rx_burn","why":"x"},
+            {"kind":"fc_unpowered","why":"x"},{"kind":"fc_burn","why":"x"},{"kind":"batt_series"},
+            {"kind":"batt_mismatch","why":"x"},{"kind":"esc_no_sig","motor":2,"why":"x"},
+            {"kind":"gps_none","why":"x"},{"kind":"compass_none","why":"x"},{"kind":"bec_parallel","why":"x"},
+            {"kind":"rx_chmap","map":[1,0,2,3],"why":"x"},
+            {"kind":"batt_group","motors":[2,3],"after_s":90,"fc":true,"why":"x"},
+            {"kind":"batt_split","motors":[0,2],"why":"x"}
+        ]"#;
+        let v: Vec<Fault> = serde_json::from_str(all).unwrap();
+        assert_eq!(v.len(), 33);
+    }
+
+    #[test]
+    fn battery_group_runs_out_and_stops_its_motors() {
+        let f: Vec<Fault> =
+            serde_json::from_str(r#"[{"kind":"batt_group","motors":[0,2],"after_s":1.0}]"#)
+                .unwrap();
+        let mut r = FaultRun::new(f);
+        let mut s = BodyState::at_rest(glam::DVec3::ZERO, 0.0);
+        let mut d = Damage::default();
+        let mut w = vec![10.0; 4];
+        for k in 0..150 {
+            w = vec![10.0; 4];
+            r.apply(&mut w, &mut s, &mut d, true, k as f64 * 0.01, 0.01);
+        }
+        assert_eq!(w, vec![0.0, 10.0, 0.0, 10.0]);
     }
 
     #[test]

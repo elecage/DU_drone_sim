@@ -2,6 +2,7 @@
 // 단계마다 알맞은 공구·나사·토크·온도가 있고, 틀리면 기체 결함(Fault)으로 남아 시험 비행에서 드러난다(4b).
 import type { PartGroup } from "../scene/builtdrone";
 import type { PartClass, SavedBuild } from "./builds";
+import { motorLabel, motorNo, outLabel, planFor, posName, type Plan } from "./wiring";
 
 export type Tool =
   | "hex15"
@@ -21,7 +22,11 @@ export type Tool =
   /** 정비: 셀 체커(셀마다 전압·내부 저항) */
   | "cellcheck"
   /** 정비: 밸런스 충전기 */
-  | "charger";
+  | "charger"
+  /** 납 제거: 솔더 윅(구리 브레이드) — 인두로 윅 위를 눌러 녹은 납을 빨아들인다 */
+  | "wick"
+  /** 납 제거: 납 흡입기(솔더 석션) — 인두로 녹인 납을 버튼 한 번에 빨아낸다 */
+  | "sucker";
 
 export const TOOL_NAME: Record<Tool, string> = {
   hex15: "육각렌치 1.5mm",
@@ -39,6 +44,8 @@ export const TOOL_NAME: Record<Tool, string> = {
   hand: "손끝·눈",
   cellcheck: "셀 체커",
   charger: "밸런스 충전기",
+  wick: "솔더 윅(납 제거)",
+  sucker: "납 흡입기",
 };
 
 /** 조립 실수가 남긴 결함(시험 비행에서 드러난다) */
@@ -71,10 +78,37 @@ export type Fault =
   | { kind: "hose_leak" }
   /** 방제기: 노즐을 덜 달았다 */
   | { kind: "nozzle_missing"; missing: number; total: number }
-  /** 변속기 신호선을 비행제어기 출력(M1~)에 엇갈려 꽂음: 출력 j → 실제 모터 map[j] */
-  | { kind: "motor_map"; map: number[] }
+  /** 변속기 신호선을 비행제어기 출력(M1~)에 엇갈려 꽂음: 비행제어기가 자리 j 모터라고 보는 출력에 실제로 꽂힌 모터 = map[j]. why: 모터마다 어디에 꽂았는지 */
+  | { kind: "motor_map"; map: number[]; why?: string }
   /** 모터 회전 방향과 나사 방향이 다른 모터를 그 자리에 달았다(셀프 타이트닝 너트가 풀린다) */
-  | { kind: "prop_nut"; motor: number };
+  | { kind: "prop_nut"; motor: number }
+  // ── 배선(커넥터·포트·전원 경로) ──
+  /** 수신기를 맞지 않는 포트·방식으로 이었다(조종 신호 없음) */
+  | { kind: "rx_port"; why?: string }
+  /** 수신기에 정격보다 높은 전압 */
+  | { kind: "rx_burn"; why?: string }
+  /** 비행제어기 전원 입력에 전원이 오지 않는다 */
+  | { kind: "fc_unpowered"; why?: string }
+  /** 비행제어기 5V 입력에 배터리 전압 */
+  | { kind: "fc_burn"; why?: string }
+  /** 방제기: 배터리 두 개를 직렬로 */
+  | { kind: "batt_series" }
+  /** 방제기: 전압이 다른 배터리를 병렬로 */
+  | { kind: "batt_mismatch"; why?: string }
+  /** 서보 리드를 뒤집거나 모터가 아닌 출력에 꽂아 그 모터에 신호가 없다 */
+  | { kind: "esc_no_sig"; motor: number; why?: string }
+  /** GPS 위치를 받지 못한다 */
+  | { kind: "gps_none"; why?: string }
+  /** 외부 나침반이 잡히지 않는다 */
+  | { kind: "compass_none"; why?: string }
+  /** 변속기 BEC 여러 개를 서보 레일에 함께 */
+  | { kind: "bec_parallel"; why?: string }
+  /** 수신기 채널 순서가 바뀜(PPM 인코더 입력 순서): 축 k(0 롤·1 피치·2 스로틀·3 요)에 채널 map[k] */
+  | { kind: "rx_chmap"; map: number[]; why?: string }
+  /** 방제기: 배터리 한 계통이 먼저 바닥남(after_s초 뒤 motors 멈춤, fc면 비행제어기도 꺼짐) */
+  | { kind: "batt_group"; motors: number[]; after_s: number; fc: boolean; why?: string }
+  /** 방제기: 같은 방향 모터끼리 한 배터리에 묶음 */
+  | { kind: "batt_split"; motors: number[]; why?: string };
 
 export const FAULT_TEXT: Record<Fault["kind"], string> = {
   loose_bolt: "볼트가 덜 조였거나 고정제가 없어 진동에 풀립니다 — 비행 중 떨림이 커지고 부품이 흔들립니다",
@@ -99,7 +133,30 @@ export const FAULT_TEXT: Record<Fault["kind"], string> = {
   motor_map:
     "변속기 신호선을 비행제어기 출력(M1~)에 번호와 다르게 꽂았습니다 — 비행제어기 명령이 다른 모터로 가서 이륙하자마자 뒤집힙니다(설정의 모터 시험에서 드러납니다)",
   prop_nut: "회전 방향이 다른 모터(너트 색)를 달았습니다 — 돌수록 프롭 너트가 풀려 비행 중 프롭이 헛돕니다",
+  rx_port:
+    "수신기를 맞지 않는 포트·방식으로 이었습니다 — 조종 신호가 비행제어기에 들어가지 않아 시동이 걸리지 않습니다",
+  rx_burn: "수신기에 정격보다 높은 전압을 넣었습니다 — 수신기가 타서 조종 신호가 없습니다",
+  fc_unpowered: "비행제어기 전원 입력에 전원이 오지 않습니다 — 비행제어기가 켜지지 않습니다",
+  fc_burn: "비행제어기 5V 입력에 배터리 전압을 넣었습니다 — 전원을 넣는 순간 비행제어기가 탑니다",
+  batt_series: "배터리 두 개를 직렬로 이어 전압이 두 배가 되었습니다 — 전원을 넣는 순간 변속기가 탑니다",
+  batt_mismatch: "전압이 다른 배터리를 병렬로 이었습니다 — 꽂는 순간 큰 전류가 흘러 불꽃이 튀고 커넥터가 상합니다",
+  esc_no_sig:
+    "변속기에 신호가 들어가지 않습니다 — 그 모터가 돌지 않아 이륙하자마자 뒤집힙니다(모터 시험에서 드러납니다)",
+  gps_none: "GPS 위치가 비행제어기에 들어가지 않습니다 — GPS 모드·자동 귀환을 쓸 수 없고 자세모드로만 납니다",
+  compass_none: "외부 나침반이 잡히지 않습니다 — 기수 방향을 몰라 GPS 모드를 쓸 수 없습니다",
+  bec_parallel:
+    "변속기 BEC 여러 개를 서보 레일에 함께 물렸습니다 — 서로 다투며 생기는 잡음이 GPS·수신을 방해해 GPS가 가끔 끊깁니다",
+  rx_chmap: "수신기 채널 순서가 바뀌었습니다 — 스틱이 다른 축을 움직입니다(설정의 수신기 화면에서 드러납니다)",
+  batt_group: "배터리 한쪽이 먼저 바닥나 그 배터리가 맡은 모터가 멈춥니다 — 비행 중 추락합니다",
+  batt_split: "같은 방향으로 도는 모터끼리 한 배터리에 묶었습니다 — 배터리가 처지면 한 방향 힘만 줄어 기수가 돕니다",
 };
+
+/** 결함이 어느 자리 일인지(작업대·설정 화면 목록 머리말) */
+export function faultWhere(f: Fault, p: Plan): string {
+  if ("where" in f && f.where) return `${f.where}: `;
+  if ("motor" in f && f.motor !== undefined) return `${motorLabel(p, f.motor)}: `;
+  return "";
+}
 
 export interface BoltSpec {
   /** 나사 규격·머리 육각 크기 */
@@ -139,7 +196,9 @@ export type Step =
   /** 중형: 모터선 3가닥을 변속기 바나나 커넥터에 꽂기(아무 순서나 돌지만, 두 가닥을 바꾸면 반대로 돈다) */
   | { id: string; title: string; group: PartGroup; kind: "plug"; motor: number; tip: string }
   /** 변속기 신호선 → 비행제어기 출력 M1~(harness: 4-in-1 변속기는 8핀 케이블 하나) */
-  | { id: string; title: string; group: PartGroup; kind: "signal"; harness: boolean; tip: string };
+  | { id: string; title: string; group: PartGroup; kind: "signal"; harness: boolean; tip: string }
+  /** 비행제어기 전원 경로(전원 모듈·분배 보드 BEC·방제기 배터리 두 개) */
+  | { id: string; title: string; group: PartGroup; kind: "power"; tip: string };
 
 /** 급별 나사·공구(일반적인 규격) */
 const HARDWARE: Record<PartClass, { arm: BoltSpec; motor: BoltSpec; stack: BoltSpec; armMm: number }> = {
@@ -207,6 +266,9 @@ export function assemblySteps(b: SavedBuild): Step[] {
   const single = visual.escType ? visual.escType === "single" : b.class === "mid";
   const framePdb = visual.pdb === "frame";
   const rotors = ((b.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
+  const plan = planFor(b);
+  const mNo = (i: number) => motorNo(plan, i);
+  const pos = (i: number) => posName(rotors, i);
   const steps: Step[] = [];
   steps.push({
     id: "frame",
@@ -240,7 +302,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
   for (let i = 0; i < rotors; i++)
     steps.push({
       id: `motor${i}`,
-      title: `모터 ${i + 1} 장착 — 나사 길이 확인`,
+      title: `모터 ${mNo(i)} 장착 · ${pos(i)} — 나사 길이 확인`,
       group: "motors",
       kind: "bolt",
       bolt: hw.motor,
@@ -267,19 +329,28 @@ export function assemblySteps(b: SavedBuild): Step[] {
     kind: "orient",
     tip: "비행제어기 위 화살표가 기체 앞을 봐야 합니다. 배선 때문에 돌려 달았다면 설정에서 보드 방향을 꼭 맞춥니다.",
   });
+  const ORDER_TIP = `${plan.fwName}의 ${plan.frameName} 순서: ${plan.order.map((i, k) => `${outLabel(plan, k)} = ${pos(i)}`).join(", ")}. 비행제어기는 '${outLabel(plan, 0)}에는 ${pos(plan.order[0])} 모터가 있다'고 믿고 그 모서리를 올리거나 내립니다 — 다른 모터를 꽂으면 엉뚱한 모서리를 밀어 이륙하자마자 뒤집힙니다.`;
+  const AGRI_NOTE =
+    plan.fw === "agri"
+      ? " 농업용 비행제어기(JIYI 등)는 회사마다 모터 순서가 다를 수 있습니다 — 반드시 그 FC 설명서·설정 프로그램의 기체 그림을 보고 꽂습니다. 이 연습 기체는 ArduPilot과 같은 순서로 설정되어 있다고 봅니다."
+      : "";
   steps.push({
     id: "escsig",
     title:
-      b.class === "fpv5" && !single
-        ? "4-in-1 변속기 ↔ 비행제어기 8핀 케이블"
-        : `변속기 신호선 → 비행제어기 출력 M1~M${rotors}`,
+      plan.esc === "harness"
+        ? "4-in-1 변속기 ↔ 비행제어기 8핀 케이블(JST-SH)"
+        : plan.esc === "servo"
+          ? `변속기 신호선(3핀) → ${plan.fc === "pixhawk" ? "I/O PWM OUT" : "비행제어기 출력"} — 모터 번호대로`
+          : `변속기 신호선 → 비행제어기 ${outLabel(plan, 0)}~${outLabel(plan, rotors - 1)} 패드 — 모터 번호대로`,
     group: "stack",
     kind: "signal",
-    harness: b.class === "fpv5" && !single,
+    harness: plan.esc === "harness",
     tip:
-      b.class === "fpv5" && !single
-        ? "4-in-1 변속기와 비행제어기는 8핀 케이블 하나로 잇습니다(전원·전류·모터 신호 1~4). 커넥터 방향(빨강 선 = 배터리 전압)을 보고 끝까지 꽂습니다."
-        : "변속기마다 나온 신호선(흰·노랑 + 검정 GND)을 비행제어기 출력에 꽂습니다. 변속기 번호 = 모터 번호 = 출력 번호(모터 1 → M1). 엇갈리면 비행제어기 명령이 다른 모터로 가서 이륙하자마자 뒤집힙니다.",
+      plan.esc === "harness"
+        ? `4-in-1 변속기와 비행제어기는 8핀 JST-SH(1.0mm) 케이블 하나로 잇습니다 — 배터리 전압(VBAT)·GND·전류 센서·텔레메트리·모터 신호 M1~M4가 한 케이블에. 비행제어기는 이 VBAT로 자기 5V·9V(BEC)를 만듭니다. 모터 번호는 모터선을 납땜한 변속기 모서리 패드(M1~M4)로 정해집니다. ${ORDER_TIP} 변속기를 돌려 달아 번호가 어긋나면 Betaflight 모터 탭에서 순서를 다시 정할 수 있지만, 처음에는 기본 순서대로 납땜합니다.`
+        : plan.esc === "servo"
+          ? `변속기마다 나온 3핀 서보 리드(신호 흰·노랑 / + 빨강 / − 검정·갈색)를 출력 헤더에 꽂습니다. 헤더는 세 줄(위 S 신호·가운데 + ·아래 −)이고, 신호선(흰색)이 S 줄로 가야 합니다(뒤집으면 신호가 GND 줄에 닿아 그 모터가 안 돕니다). ${ORDER_TIP} 꽂은 뒤 설정의 모터 시험에서 출력을 하나씩 돌려 맞는 모서리·방향인지 확인합니다.${AGRI_NOTE}`
+          : `개별 변속기 신호선(+ GND)을 비행제어기의 모터 패드(${outLabel(plan, 0)}~)에 납땜합니다. 보드에 인쇄된 패드 이름을 보고 모터 번호대로. ${ORDER_TIP} 설정 프로그램의 모터 탭에서 모터를 하나씩 돌려 맞는 모서리·방향인지 확인합니다.`,
   });
   const SOLDER_TIP =
     "패드에 플럭스 → 인두로 패드와 선을 함께 2~3초 데운 뒤 납을 녹여 넣습니다. 덜 데우면 냉납(회색·울퉁불퉁), 오래 데우면 패드가 들뜹니다.";
@@ -287,19 +358,21 @@ export function assemblySteps(b: SavedBuild): Step[] {
     for (let i = 0; i < rotors; i++) {
       steps.push({
         id: `solder${i}`,
-        title: single ? `모터 ${i + 1} 선 3가닥 → 변속기 ${i + 1} 납땜` : `모터 ${i + 1} 선 3가닥 납땜(4-in-1 변속기)`,
+        title: single
+          ? `모터 ${mNo(i)} 선 3가닥 → 변속기 ${mNo(i)} 납땜 · ${pos(i)}`
+          : `모터 ${mNo(i)} 선 3가닥 → 4-in-1 ${outLabel(plan, mNo(i) - 1)} 패드 납땜 · ${pos(i)}`,
         group: "wiring",
         kind: "solder",
         solder: MOTOR_SOLDER,
         motor: i,
         tip: single
           ? `개별 변속기는 암 위에 케이블 타이로 고정하고, 모터선 3가닥을 변속기 바깥 끝 패드에 납땜합니다. ${SOLDER_TIP}`
-          : `4-in-1 변속기 모서리의 모터 패드 3개에 납땜합니다(비행제어기는 납땜 뒤에 올립니다). ${SOLDER_TIP}`,
+          : `4-in-1 변속기 모서리마다 모터 패드 3개가 있고, 모서리 옆에 M1~M4가 인쇄되어 있습니다. 변속기 화살표를 앞으로 두면 ${pos(i)} 모서리가 ${outLabel(plan, mNo(i) - 1)} — Betaflight가 모터 ${mNo(i)}이라고 보는 자리입니다(비행제어기는 납땜 뒤에 올립니다). ${SOLDER_TIP}`,
       });
       if (single)
         steps.push({
           id: `power${i}`,
-          title: `변속기 ${i + 1} 전원선(+·−) → 분배 보드 납땜`,
+          title: `변속기 ${mNo(i)} 전원선(+·−) → 분배 보드 납땜 · ${pos(i)}`,
           group: "wiring",
           kind: "solder",
           solder: POWER_SOLDER,
@@ -312,8 +385,8 @@ export function assemblySteps(b: SavedBuild): Step[] {
       steps.push({
         id: `solder${i}`,
         title: framePdb
-          ? `변속기 ${i + 1} 전원선 → 프레임 아래판(PDB) 패드 납땜`
-          : `변속기 ${i + 1} 전원선 납땜(분배 보드)`,
+          ? `변속기 ${mNo(i)} 전원선 → 프레임 아래판(PDB) 패드 납땜 · ${pos(i)}`
+          : `변속기 ${mNo(i)} 전원선 납땜(분배 보드) · ${pos(i)}`,
         group: "wiring",
         kind: "solder",
         solder: POWER_SOLDER,
@@ -326,7 +399,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
     for (let i = 0; i < rotors; i++)
       steps.push({
         id: `plug${i}`,
-        title: `모터 ${i + 1} 선 3가닥 ↔ 변속기 ${i + 1} 바나나 커넥터`,
+        title: `모터 ${mNo(i)} 선 3가닥 ↔ 변속기 ${mNo(i)} 바나나 커넥터 · ${pos(i)}`,
         group: "wiring",
         kind: "plug",
         motor: i,
@@ -339,22 +412,61 @@ export function assemblySteps(b: SavedBuild): Step[] {
     kind: "polarity",
     tip: "빨강(+)은 + 패드, 검정(−)은 − 패드. 반대로 달면 전원을 넣는 순간 변속기가 탑니다. 콘덴서도 띠(−)를 − 쪽으로.",
   });
+  // 비행제어기 전원 경로: 4-in-1은 8핀 케이블에 포함, 그 밖에는 따로 한 단계
+  if (plan.power !== "harness")
+    steps.push({
+      id: "fcpower",
+      title:
+        plan.power === "pm"
+          ? "비행제어기 전원 — 전원 모듈(PM) 6핀 케이블"
+          : plan.power === "pdb"
+            ? "비행제어기 전원 — 분배 보드에서"
+            : "배터리 두 개 배선 — 병렬·두 계통, 비행제어기(PMU) 전원",
+      group: "wiring",
+      kind: "power",
+      tip:
+        plan.power === "pm"
+          ? "Pixhawk는 배터리 전압을 바로 받지 못합니다(5V 입력). 배터리 → 전원 모듈(PM) → 분배 보드로 잇고, 전원 모듈의 6핀 JST-GH 케이블을 POWER1(또는 POWER2)에 꽂습니다. 이 케이블로 5V 전원과 배터리 전압·전류 측정값이 함께 들어갑니다. TELEM·GPS2도 같은 6핀 GH라 꽂히지만 전원 입력이 아닙니다. 서보 레일(출력 헤더의 + 줄)은 비행제어기가 전원을 주지도, 받지도 않습니다(Pixhawk 6C)."
+          : plan.power === "pdb"
+            ? "개별 변속기 기체는 분배 보드(PDB)에서 비행제어기 전원을 받습니다. 배터리 전압(VBAT) 패드 → 비행제어기 VBAT 입력(비행제어기의 BEC가 5V를 만듦) 또는 분배 보드 5V(BEC) → 비행제어기 5V 패드. 배터리 전압을 5V 패드에 넣으면 비행제어기가 탑니다."
+            : "방제기는 큰 전류를 위해 배터리 두 개를 자주 씁니다. ① 병렬: 전원 보드에서 + 끼리 − 끼리 합침 — 두 배터리 전압이 거의 같아야 합니다. ② 두 계통: 배터리마다 모터 묶음을 따로 — 묶음마다 시계·반시계 모터 수가 같아야 하고, 비행제어기(PMU)는 두 배터리에서 함께 받아야 한쪽이 먼저 다 되어도 꺼지지 않습니다. 직렬로 이으면 전압이 두 배가 되어 변속기가 탑니다. 꽂기 전에 두 배터리 전압을 재서 맞춥니다.",
+    });
+  const rxTip =
+    plan.fc === "fpv"
+      ? `수신기 선을 비행제어기 패드에 납땜합니다. CRSF(ELRS): 수신기 TX → UART의 R(RX) 패드, 수신기 RX → 같은 UART의 T(TX) 패드(보내는 쪽 → 받는 쪽, 엇갈림), 5V → 5V 패드, GND → G. SBUS: 수신기 SBUS 출력 → UART의 R 패드 하나. SBUS는 신호가 뒤집혀(반전) 나오는데, ${plan.f4 ? "이 비행제어기(F4)는 UART에서 뒤집지 못해 반전기(인버터)를 사이에 끼워야 합니다" : "이 비행제어기(F7·H7)는 UART가 스스로 뒤집어 반전기가 필요 없습니다"}. 9V·VBAT 패드에 수신기를 물리면 수신기가 탑니다. 설정 프로그램의 Ports 탭에서 그 UART를 Serial RX로 켜고 방식(CRSF·SBUS)을 고릅니다.`
+      : `수신기 방식에 따라 포트가 다릅니다. SBUS·PPM: 3핀(신호·+5V·GND)으로 RC IN에 — RC IN은 SBUS·PPM을 바로 읽습니다. CRSF(ELRS): 온전한 UART가 필요해 6핀 GH 케이블로 TELEM 포트에(수신기 TX → 케이블 RX, 수신기 RX → 케이블 TX), 그 포트를 RC 입력으로 설정합니다(SERIALx_PROTOCOL = 23). 채널마다 선이 따로 나오는 PWM 수신기는 그대로는 RC IN에 들어가지 않아 PPM 인코더(CH1 → IN1 … 순서대로)를 거칩니다.`;
   steps.push({
     id: "rx",
-    title: "수신기 배선(UART) — TX·RX 엇갈림",
+    title: plan.fc === "fpv" ? "수신기 배선 — 방식(CRSF·SBUS)과 패드" : "수신기 배선 — 방식(SBUS·CRSF·PWM)과 포트",
     group: "electronics",
     kind: "wire",
     device: "수신기",
-    tip: "직렬 통신은 보내는 쪽(TX)을 받는 쪽(RX)에 잇습니다: 수신기 TX → 비행제어기 RX, 수신기 RX → 비행제어기 TX. 5V·GND는 같은 것끼리.",
+    tip: rxTip,
   });
   if (visual.gps)
     steps.push({
       id: "gps",
-      title: "GPS 배선(UART) — TX·RX 엇갈림",
+      title:
+        plan.gpsPlug === "pads"
+          ? "GPS 배선 — UART(TX·RX 엇갈림)·나침반 I²C"
+          : plan.gpsPlug === "gh10"
+            ? "GPS 연결 — 10핀 JST-GH를 GPS1에"
+            : plan.gpsPlug === "can"
+              ? "GPS 연결 — DroneCAN 케이블을 CAN 포트에"
+              : "GPS 연결 — 6핀 JST-GH를 GPS 포트에",
       group: "electronics",
       kind: "wire",
       device: "GPS",
-      tip: "GPS도 TX → RX, RX → TX. 나침반(I²C)은 SDA·SCL을 같은 이름끼리 잇습니다.",
+      tip:
+        plan.gpsPlug === "pads"
+          ? "GPS TX → 비어 있는 UART의 R 패드, GPS RX → 같은 UART의 T 패드(엇갈림), 5V·GND. 나침반(I²C)은 SDA → SDA, SCL → SCL(같은 이름끼리 — UART와 반대). 수신기가 쓰는 UART는 쓸 수 없습니다."
+          : plan.fc === "agri"
+            ? "농업용 비행제어기 키트의 GPS는 전용 커넥터로 FC 상자의 GPS 포트에 꽂습니다. GPS 받침의 화살표가 기체 앞을 보게 세웁니다."
+            : plan.gpsPlug === "gh10"
+              ? "10핀 GPS 케이블에는 GPS(UART)·나침반(I²C)·안전 스위치·부저가 모두 들어 있어 GPS1에만 맞습니다. 6핀 GPS는 GPS2에 — TELEM도 6핀이라 꽂히지만 4·5번 핀이 CTS·RTS라 나침반이 잡히지 않습니다."
+              : plan.gpsPlug === "can"
+                ? "DroneCAN GPS는 4핀 GH 케이블로 CAN1에 꽂습니다(I2C도 4핀이라 꽂히지만 CAN이 아닙니다)."
+                : "6핀 GPS는 GPS2에 꽂습니다(GPS1은 10핀). TELEM도 6핀이라 꽂히지만 4·5번 핀이 CTS·RTS라 나침반이 잡히지 않고 GPS로 설정된 포트가 아닙니다.",
     });
   // 영상 송신기·카메라(FPV) / 짐벌 카메라(중형): 배선을 마친 뒤 단다
   if (b.class === "fpv5" && visual.vtx)
@@ -410,7 +522,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
     for (let i = 0; i < rotors; i++)
       steps.push({
         id: `armlock${i}`,
-        title: `암 ${i + 1} 펴고 잠그기 — 잠금 슬리브`,
+        title: `암 ${mNo(i)} 펴고 잠그기 · ${pos(i)} — 잠금 슬리브`,
         group: "frame",
         kind: "lock",
         motor: i,
@@ -429,7 +541,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
     title: "프롭 장착 — 회전 방향에 맞게",
     group: "props",
     kind: "props",
-    tip: "프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 기체 앞 오른쪽 모터 1이 시계(↻), 그 옆으로 번갈아 반시계(↺)·시계… 입니다. 모터 자리의 ↻·↺ 표시와 같은 프롭(날개 두꺼운 앞전이 회전 방향)을 모터 위에 놓고, 공구함의 프롭 렌치로 너트를 조입니다.",
+    tip: `프롭은 설정·모터 시험을 모두 마친 뒤 마지막에 답니다. 이 기체(${plan.fwName} ${plan.frameName})는 앞 오른쪽 모터가 ${plan.firstCw ? "시계(↻)" : "반시계(↺)"}이고, 그 옆으로 번갈아 ${plan.firstCw ? "반시계(↺)·시계…" : "시계(↻)·반시계…"} 입니다. 모터 자리의 ↻·↺ 표시와 같은 프롭(날개 두꺼운 앞전이 회전 방향)을 모터 위에 놓고, 공구함의 프롭 렌치로 너트를 조입니다.`,
   });
   // 실제로 하는 순서로 정렬(연습 모드 목록에 쓰인다. 실제 순서 제약은 kit.ts)
   const rank = (id: string) => {
@@ -444,6 +556,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
           "battlead",
           "stack",
           "orient",
+          "fcpower",
           "escsig",
           "rx",
           "top",
@@ -464,6 +577,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
           "top",
           "stack",
           "orient",
+          "fcpower",
           "escsig",
           "rx",
           "gps",
@@ -537,9 +651,12 @@ export function judgeSolder(
   return { faults: [], quality: "good" };
 }
 
-/** 프롭 방향: 시뮬레이터와 같은 배치(앞오른쪽 1번부터 시계 방향, 1번이 시계 회전) */
-export function motorSpinsCw(i: number) {
-  return i % 2 === 0;
+/**
+ * 프롭 방향: 시뮬레이터 배치(앞 오른쪽 자리 0부터 시계 방향으로 번호), 자리 0이 시계로 도는지는 기체마다(firstCw).
+ * 새로 저장한 기체는 펌웨어 기본 배치를 따라 앞 오른쪽이 반시계(firstCw = false), 예전 기체는 시계(true)
+ */
+export function motorSpinsCw(i: number, firstCw = true) {
+  return i % 2 === 0 ? firstCw : !firstCw;
 }
 
 /** 납땜한 모터선 순서로 정해지는 회전 방향(기체마다 다르게, 약 40%는 반대): 설정의 모터 시험에서 바로잡는다 */

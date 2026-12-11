@@ -306,7 +306,18 @@ export interface MoveCheck {
   stops: number;
   faults: string[];
 }
-export type ExamEventKind = "hesitation" | "stop" | "heading" | "hover_fail";
+export type ExamEventKind = "hesitation" | "stop" | "heading" | "hover_fail" | "stick_check";
+/** 이륙 후 조종면 점검 한 축(crates/sim-core/src/scoring.rs 의 StickCheckResult) */
+export interface StickCheckResult {
+  segment: number;
+  axis: StickAxis;
+  name: string;
+  /** 정지한 동안 + 쪽(오른쪽·앞)과 - 쪽으로 가장 크게 움직인 스틱 값 */
+  max_pos: number;
+  max_neg: number;
+  /** 양쪽 모두 움직여 봤는지 */
+  done: boolean;
+}
 export interface ExamEvent {
   t: number;
   duration_s: number;
@@ -327,6 +338,9 @@ export interface ExamScore {
   heading_faults: number;
   /** 자세모드로 해야 하는 기동을 GPS 모드로 한 횟수 */
   mode_faults?: number;
+  /** 이륙 후 조종면 점검: 축마다 스틱을 움직여 봤는지(규정팩에 감점 기준이 없어 참고로만) */
+  stick_checks?: StickCheckResult[];
+  stick_check_misses?: number;
   /** 모의 평가의 비행 전 기체 점검(화면에서 기록, 시뮬레이터 채점과 별개) */
   preflight?: PreflightScore;
   /** 모의 평가: 비행 후 점검(착륙해 시동을 끈 뒤) */
@@ -381,7 +395,12 @@ export interface CourseSegment {
   drop?: boolean;
   /** 1종: 이 구간을 시작할 때 GPS(true) ↔ 자세모드(false)로 바꾼다(비상착륙 뒤 정상접근은 자세모드, 측풍접근 전 GPS로) */
   gps?: boolean | null;
+  /** 1종 이륙 후 조종면 점검: 이 구간에서 이 스틱을 살짝 양쪽으로 움직여 본다(그 축의 "이상 무"는 다음 구간을 시작할 때) */
+  stick_check?: StickAxis | null;
 }
+
+/** 조종면 점검으로 움직여 보는 스틱: 에일러론 · 엘리베이터 · 러더 */
+export type StickAxis = "roll" | "pitch" | "yaw";
 
 /** crates/sim-core/src/compare.rs 의 Comparison */
 export interface ManeuverStats {

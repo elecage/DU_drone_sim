@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::compare::compare;
-use crate::course::{wrap_deg, Course, Path, RefPoint};
+use crate::course::{wrap_deg, Course, Path, RefPoint, StickAxis};
 use crate::record::STRIDE;
 use crate::rules::Tolerances;
 
@@ -129,12 +129,31 @@ pub struct MoveCheck {
     pub faults: Vec<String>,
 }
 
+/// 이륙 후 조종면 점검 한 축: 정지한 동안 그 스틱을 양쪽으로 실제로 움직여 봤는지.
+/// 규정팩에 감점 기준이 없어 참고(경고)로만 보여 주고 정지비행·이동 판정에는 넣지 않는다
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StickCheckResult {
+    /// 코스의 점검 구간 번호
+    pub segment: usize,
+    pub axis: StickAxis,
+    /// 에일러론 · 엘리베이터 · 러더
+    pub name: String,
+    /// 정지한 동안 그 스틱을 + 쪽(오른쪽·앞)과 - 쪽으로 가장 크게 움직인 값(-1~1)
+    pub max_pos: f64,
+    pub max_neg: f64,
+    /// 양쪽 모두 [`STICK_CHECK_MIN`] 넘게 움직였는지
+    pub done: bool,
+}
+
+/// 조종면 점검으로 스틱을 "움직였다"고 보는 크기(키보드 감도 낮음의 이동 키 0.15보다 조금 작게)
+pub const STICK_CHECK_MIN: f64 = 0.1;
+
 /// 타임라인에 표시할 감점 사건
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExamEvent {
     pub t: f64,
     pub duration_s: f64,
-    /// "hesitation" | "stop" | "heading" | "hover_fail"
+    /// "hesitation" | "stop" | "heading" | "hover_fail" | "stick_check"(조종면 점검을 하지 않음: 참고)
     pub kind: String,
     pub segment: usize,
     pub text: String,
@@ -153,6 +172,12 @@ pub struct ExamScore {
     /// 자세모드(ATTI)로 해야 하는 기동을 GPS 모드로 한 구간 수
     #[serde(default)]
     pub mode_faults: usize,
+    /// 이륙 후 조종면 점검(축마다 스틱을 움직여 본 뒤 "○○ 이상 무")
+    #[serde(default)]
+    pub stick_checks: Vec<StickCheckResult>,
+    /// 움직여 보지 않은 축 수(참고: 규정팩에 감점 기준이 없어 경고로만)
+    #[serde(default)]
+    pub stick_check_misses: usize,
 }
 
 /// 같은 지점에서 기수만 바꿔 정지할 때 다음 단계로 넘어가는 기수 차(도)
@@ -166,6 +191,8 @@ struct Row {
     heading: f64,
     /// GPS 모드로 날았는지
     gps: bool,
+    /// 스틱 [러더, 엘리베이터, 에일러론]
+    sticks: [f64; 3],
 }
 
 fn rows(log: &[f32]) -> Vec<Row> {
@@ -177,6 +204,7 @@ fn rows(log: &[f32]) -> Vec<Row> {
             alt: r[8] as f64,
             heading: r[9] as f64,
             gps: r[14] > 0.5,
+            sticks: [r[11] as f64, r[12] as f64, r[13] as f64],
         })
         .collect()
 }
@@ -314,6 +342,43 @@ pub fn score_exam(
                     p += 1;
                 }
                 phase[i] = p;
+            }
+            // 조종면 점검: 이 지점에 정지해 있던 동안(창 안, 공중) 축마다 스틱을 양쪽으로 움직였는지
+            for i in (first..k).filter(|&i| segs[i].stick_check.is_some()) {
+                let axis = segs[i].stick_check.unwrap();
+                let col = match axis {
+                    StickAxis::Yaw => 0,
+                    StickAxis::Pitch => 1,
+                    StickAxis::Roll => 2,
+                };
+                let (mut hi, mut lo) = (0.0f64, 0.0f64);
+                for r in rows[start..end].iter().filter(|r| near(r)) {
+                    hi = hi.max(r.sticks[col]);
+                    lo = lo.min(r.sticks[col]);
+                }
+                let done = hi > STICK_CHECK_MIN && lo < -STICK_CHECK_MIN;
+                if !done {
+                    out.stick_check_misses += 1;
+                    let (t0, t1) = (rows[start.min(n - 1)].t, rows[end.max(1) - 1].t);
+                    out.events.push(ExamEvent {
+                        t: t0,
+                        duration_s: (t1 - t0).max(1.0),
+                        kind: "stick_check".into(),
+                        segment: i,
+                        text: format!(
+                            "조종면 점검: {} 스틱을 양쪽으로 움직여 보지 않고 이상 무(참고)",
+                            axis.name()
+                        ),
+                    });
+                }
+                out.stick_checks.push(StickCheckResult {
+                    segment: i,
+                    axis,
+                    name: axis.name().into(),
+                    max_pos: hi,
+                    max_neg: lo,
+                    done,
+                });
             }
             for (pi, c) in checks.iter_mut().enumerate() {
                 let idx: Vec<usize> = (start..end).filter(|&i| phase[i] == pi).collect();
@@ -753,6 +818,61 @@ mod tests {
             }
             let e = s.hovers.iter().find(|h| h.required_s < 5.0).expect("E지점");
             assert_eq!(e.maneuver, "straight");
+            // 데모는 이륙 후 세 축을 모두 움직여 본 뒤 이상 무를 외친다
+            let axes: Vec<(StickAxis, bool)> =
+                s.stick_checks.iter().map(|c| (c.axis, c.done)).collect();
+            assert_eq!(
+                axes,
+                vec![
+                    (StickAxis::Roll, true),
+                    (StickAxis::Pitch, true),
+                    (StickAxis::Yaw, true)
+                ],
+                "{:?}",
+                s.stick_checks
+            );
+            assert_eq!(s.stick_check_misses, 0);
+            assert!(!s.events.iter().any(|e| e.kind == "stick_check"));
+        }
+
+        /// 스틱을 움직이지 않고 구호만 외친 축은 참고 경고로 남고, 정지비행 판정은 그대로다
+        #[test]
+        fn skipped_stick_check_is_flagged_but_not_scored() {
+            let (_, mut log) = demo_log(0.0);
+            let clean = score(&log);
+            // 이륙 후 정지한 동안 러더를 움직이지 않았다고 친다(기록의 러더 칸을 0으로)
+            let course = crate::course::exam_course(&test_rules(), Default::default());
+            let hover = course
+                .segments
+                .iter()
+                .find(|s| s.maneuver == "takeoff" && s.scored)
+                .unwrap();
+            let window = hover.t0 + hover.duration;
+            for r in log.chunks_mut(STRIDE) {
+                if (r[0] as f64) < window {
+                    r[11] = 0.0;
+                }
+            }
+            let s = score(&log);
+            let yaw = s
+                .stick_checks
+                .iter()
+                .find(|c| c.axis == StickAxis::Yaw)
+                .unwrap();
+            assert!(!yaw.done, "{yaw:?}");
+            assert_eq!(s.stick_check_misses, 1);
+            let ev = s.events.iter().find(|e| e.kind == "stick_check").unwrap();
+            assert!(ev.text.contains("러더"), "{ev:?}");
+            // 다른 축은 그대로, 정지비행·이동 판정도 그대로
+            assert!(s
+                .stick_checks
+                .iter()
+                .filter(|c| c.axis != StickAxis::Yaw)
+                .all(|c| c.done));
+            assert_eq!(
+                (s.hover_pass, s.hover_total),
+                (clean.hover_pass, clean.hover_total)
+            );
         }
 
         #[test]
@@ -773,8 +893,14 @@ mod tests {
             let rules = test_rules();
             let course = crate::course::exam_course(&rules, Default::default());
             let (_, mut log) = demo_log(0.0);
-            // A지점 첫 정지비행(구간 4) 동안 기수를 20° 돌려 둔다
-            let seg = &course.segments[4];
+            // A지점 첫 정지비행 동안 기수를 20° 돌려 둔다
+            // (구간 번호는 이륙 후 조종면 점검 구간이 늘면 바뀌므로 이름으로 찾는다)
+            let a = course
+                .segments
+                .iter()
+                .position(|s| s.maneuver == "hover" && s.label == "A지점 호버링 5초")
+                .unwrap();
+            let seg = &course.segments[a];
             for r in log.chunks_mut(STRIDE) {
                 let t = r[0] as f64;
                 if t > seg.t0 + 0.5 && t < seg.t0 + seg.duration - 0.5 {
@@ -782,7 +908,7 @@ mod tests {
                 }
             }
             let s = score(&log);
-            let h = s.hovers.iter().find(|h| h.segment == 4).unwrap();
+            let h = s.hovers.iter().find(|h| h.segment == a).unwrap();
             assert!(!h.pass, "{h:?}");
             assert!(h.faults.iter().any(|f| f.contains("기수")), "{h:?}");
             assert!(h.max_heading_deg > 15.0);
@@ -796,7 +922,12 @@ mod tests {
             let course = crate::course::exam_course(&rules, Default::default());
             let (_, mut log) = demo_log(0.0);
             // 후진 비행(E → A) 중간 2초 동안 기수가 25° 돌아감
-            let seg = &course.segments[13];
+            let back = course
+                .segments
+                .iter()
+                .position(|s| s.label.starts_with("후진 비행"))
+                .unwrap();
+            let seg = &course.segments[back];
             let mid = seg.t0 + seg.duration / 2.0;
             for r in log.chunks_mut(STRIDE) {
                 let t = r[0] as f64;
@@ -806,7 +937,7 @@ mod tests {
             }
             let s = score(&log);
             assert_eq!(s.heading_faults, 1, "{:?}", s.events);
-            let m = s.moves.iter().find(|m| m.segment == 13).unwrap();
+            let m = s.moves.iter().find(|m| m.segment == back).unwrap();
             assert!(m.max_heading_deg > 20.0 && m.heading_out_s > 1.5, "{m:?}");
             assert_eq!(s.hover_pass, s.hover_total);
         }

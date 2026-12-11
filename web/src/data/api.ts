@@ -318,6 +318,8 @@ export interface ExamSummary {
   stops: number;
   heading_faults: number;
   mode_faults: number;
+  /** 이륙 후 조종면 점검(참고): 축 이름과 양쪽으로 움직여 봤는지 */
+  stick_checks?: { name: string; done: boolean }[];
   hovers: { segment: number; label: string; longest_hold_s: number; pass: boolean; faults: string[] }[];
   moves: { segment: number; label: string; faults: string[] }[];
   preflight?: PreflightScore;
@@ -334,6 +336,7 @@ function examSummary(e: ExamScore): ExamSummary {
     stops: e.stops,
     heading_faults: e.heading_faults,
     mode_faults: e.mode_faults ?? 0,
+    ...(e.stick_checks?.length ? { stick_checks: e.stick_checks.map((c) => ({ name: c.name, done: c.done })) } : {}),
     hovers: e.hovers.map((h) => ({
       segment: h.segment,
       label: h.label,
