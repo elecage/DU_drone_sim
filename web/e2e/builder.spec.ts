@@ -513,3 +513,108 @@ test("배선만 연습(FPV 4-in-1): 8핀 SH 케이블은 ESC 소켓에만, CRSF 
   await wb.getByRole("button", { name: "배선 끝" }).click();
   await expect(wb.locator(".builder-head")).toContainText("실수 1");
 });
+
+test("작업 그만두기: 시작한 작업을 끝내지 않고 작업대로 — 꺼낸 부품(전원 모듈·PPM 인코더)은 부품함에 돌아간다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.setTimeout(240_000); // CI 러너는 로컬보다 2~3배 느리다
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("그만두기 실습");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /배선만 연습/ }).click();
+  const status = wb.locator(".builder-status");
+  const tray = wb.getByRole("list", { name: "부품함" });
+  const place = async (card: RegExp, slot: string) => {
+    await tray.getByRole("listitem", { name: card }).click();
+    const dot = wb.locator(`[data-slot*="${slot}"]`).first();
+    await expect(dot).toBeVisible();
+    await dot.click();
+  };
+  // 전원 모듈을 꺼내 작업을 시작했다가 그만둔다
+  await place(/^전원 모듈/, "xt");
+  await expect(status).toContainText("전원 모듈(PM) 6핀");
+  await expect(tray.getByRole("listitem", { name: /^전원 모듈.* 0개$/ })).toBeVisible();
+  await wb.getByRole("button", { name: "✕ 이 작업 그만두기" }).click();
+  await expect(status).toContainText("부품이나 공구를 끌어다");
+  await expect(tray.getByRole("listitem", { name: /^전원 모듈.* 1개$/ })).toBeVisible();
+  // 수신기 작업 중에 PPM 인코더를 꺼냈다가 그만두면 인코더·수신기 모두 돌아간다
+  await place(/^수신기/, "rx");
+  await wb.getByRole("button", { name: /^PWM/ }).click();
+  await wb.getByRole("button", { name: /PPM 인코더 쓰기/ }).click();
+  await expect(tray.getByRole("listitem", { name: /^PPM 인코더.* 0개$/ })).toBeVisible();
+  await wb.getByRole("button", { name: "✕ 이 작업 그만두기" }).click();
+  await expect(tray.getByRole("listitem", { name: /^PPM 인코더.* 1개$/ })).toBeVisible();
+  await expect(tray.getByRole("listitem", { name: /^수신기 1개$/ })).toBeVisible();
+  // 결함·실수로 남지 않는다
+  await expect(wb.locator(".builder-head")).toContainText("실수 0");
+});
+
+test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹힌 작업을 먼저 떼고, 솔더 윅으로 납을 걷어 낸 뒤 다시 납땜", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.setTimeout(300_000); // CI 러너는 로컬보다 2~3배 느리다
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await dlg.getByRole("tab", { name: /FPV/ }).click();
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("납 제거 실습");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /배선만 연습/ }).click();
+  const status = wb.locator(".builder-status");
+  const tools = wb.getByRole("toolbar", { name: "공구함" });
+  // 모터 1(뒤 오른쪽) 납땜을 되돌린다: 4-in-1 패드는 비행제어기·윗판·프롭 아래에 있다
+  await wb.getByRole("button", { name: /^되돌리기: 모터 1 선 3가닥/ }).click();
+  const ask = wb.getByRole("alert");
+  await expect(ask).toContainText("먼저 되돌려야 합니다");
+  await expect(ask).toContainText("윗판 덮기");
+  await expect(ask).toContainText("프롭 장착");
+  await ask.getByRole("button", { name: /이 작업들까지 함께 되돌리기/ }).click();
+  await expect(status).toContainText("모터 1 선 3가닥");
+  await expect(wb.getByText(/납 제거:/)).toBeVisible();
+  // 인두만으로는 걷어 낼 수 없다
+  await tools.getByRole("button", { name: "인두" }).click();
+  await expect(wb.getByText(/인두만으로는 납을 걷어 낼 수 없습니다/)).toBeVisible();
+  const holdFor = async (name: RegExp, ms: number) => {
+    const b = (await wb.getByRole("button", { name }).boundingBox())!;
+    await page.mouse.move(b.x + 20, b.y + 10);
+    await page.mouse.down();
+    await page.waitForTimeout(ms);
+    await page.mouse.up();
+  };
+  // 이음 A·B·C: 플럭스 → 솔더 윅 → 윅 위에 인두(약 2초면 녹고, 3.5초쯤이면 다 빨림) → 떼기
+  for (const j of ["A", "B", "C"]) {
+    await expect(wb.getByText(new RegExp(`납 제거: ${j}`))).toBeVisible();
+    await tools.getByRole("button", { name: "플럭스" }).click();
+    await wb.getByRole("button", { name: /플럭스 바르기/ }).click();
+    await tools.getByRole("button", { name: "솔더 윅(납 제거)" }).click();
+    await holdFor(/윅 위에 인두 대고 데우기/, 3600);
+    await wb.getByRole("button", { name: "윅·인두 떼기" }).click();
+  }
+  // 납을 모두 걷었으면 다시 납땜(인두 온도·데우기·납 넣기)
+  await expect(wb.getByText(/납땜 자리: A/)).toBeVisible();
+  for (const j of ["A", "B", "C"]) {
+    await expect(wb.getByText(new RegExp(`납땜 자리: ${j}`))).toBeVisible();
+    await tools.getByRole("button", { name: "플럭스" }).click();
+    await wb.getByRole("button", { name: /플럭스 바르기/ }).click();
+    await tools.getByRole("button", { name: "인두" }).click();
+    await wb.getByRole("slider").fill("350");
+    await holdFor(/인두 대고 데우기/, 2200);
+    await holdFor(/납 넣기/, 1800);
+    await wb.getByRole("button", { name: "인두 떼기" }).click();
+  }
+  await expect(status).toContainText("부품이나 공구를 끌어다");
+  await expect(wb.locator(".wb-steps")).toContainText("✓ 모터 1 선 3가닥");
+  await expect(wb.locator(".builder-head")).toContainText("실수 0");
+});

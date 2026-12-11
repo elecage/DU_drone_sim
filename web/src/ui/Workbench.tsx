@@ -8,6 +8,7 @@ import { KitIcon, ToolIcon } from "./KitIcons";
 import { LockTask, OrientTask, PlumbTask, useStepLive, type Done } from "./DragTasks";
 import { GpsTask, HarnessTask, MotorOrderTask, PowerTask, RxTask } from "./WiringTasks";
 import { motorLabel, planFor, posName, type Plan } from "../build/wiring";
+import { BARE, blockersOf, needsMap, overheated, solderLeft, suckOnce, wickStep } from "../build/undo";
 import { POWER_SOLDER } from "../build/assembly";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import { pushAssessment } from "../data/assessments";
@@ -22,6 +23,7 @@ import {
   judgeBolt,
   judgeSolder,
   solderNeed,
+  type SolderSpec,
   motorSpinsCw,
   type Fault,
   type Step,
@@ -467,6 +469,186 @@ export function SolderTask({
   );
 }
 
+/**
+ * 납 제거: 다시 납땜하려면 이음마다 굳은 납을 먼저 걷어 낸다.
+ * - 솔더 윅: (플럭스) → 윅을 이음에 대고 그 위를 인두로 눌러 데운다 → 납이 녹으면 윅이 빨아들인다 → 윅·인두를 뗀다
+ * - 납 흡입기: 인두로 이음을 녹인 채 흡입기 노즐을 대고 버튼을 누른다(한 번에 대부분, 얇은 막은 윅으로)
+ * 너무 오래·뜨겁게 대면 패드가 들뜬다(납땜과 같은 기준)
+ */
+export function DesolderTask({
+  stepId,
+  spec,
+  motor,
+  tool,
+  hint,
+  live,
+  results,
+  finish,
+}: {
+  stepId: string;
+  spec: SolderSpec;
+  motor: number;
+  tool: Tool | null;
+  hint: boolean;
+  live: MutableRefObject<SolderLive | null>;
+  results: MutableRefObject<Map<string, SolderQuality[]>>;
+  /** 모든 이음의 납을 걷어 냈다(그동안 생긴 결함: 패드 들뜸) */
+  finish: (faults: Fault[]) => void;
+}) {
+  const [start] = useState(() => {
+    const old = results.current.get(stepId) ?? [];
+    const j = Math.max(
+      0,
+      old.findIndex((q) => q && q !== "bare"),
+    );
+    return { j, left: solderLeft(old[j]) };
+  });
+  const [joint, setJoint] = useState(start.j);
+  const [left, setLeft] = useState(start.left);
+  const [temp, setTemp] = useState(330);
+  const [flux, setFlux] = useState(false);
+  const heat = useHold(1, 14);
+  const [faults, setFaults] = useState<Fault[]>([]);
+  const [said, setSaid] = useState<string | null>(null);
+  const wick = tool === "wick";
+  const sucker = tool === "sucker";
+  const need = solderNeed(spec, temp, flux);
+  const melted = heat.v >= need * (wick ? 1.3 : 1);
+  // 윅: 데우는 동안(녹은 뒤로) 남은 납이 줄어든다
+  const prev = useRef(0);
+  useEffect(() => {
+    const dt = heat.v - prev.current;
+    prev.current = heat.v;
+    if (!wick || dt <= 0) return;
+    setLeft((l) => wickStep(l, heat.v, need, flux, dt).left);
+  }, [heat.v, wick, need, flux]);
+  useEffect(() => {
+    live.current = {
+      step: stepId,
+      joint,
+      temp,
+      heat: heat.v,
+      heating: heat.held,
+      feed: left,
+      feeding: false,
+      flux,
+      iron: wick || sucker,
+      need,
+      temps: spec.temp,
+      heats: spec.heat,
+      desolder: true,
+    };
+  }, [live, stepId, joint, temp, heat.v, heat.held, left, flux, wick, sucker, need, spec.temp, spec.heat]);
+  useEffect(
+    () => () => {
+      live.current = null;
+    },
+    [live],
+  );
+  const name = spec.joints[joint] ?? `${joint + 1}`;
+  /** 이음 하나를 끝냈다(드러남·들뜸): 다음 납 있는 이음으로 */
+  const next = (all: Fault[]) => {
+    const arr = [...(results.current.get(stepId) ?? [])];
+    arr[joint] = "bare";
+    results.current.set(stepId, arr);
+    heat.reset();
+    prev.current = 0;
+    setFlux(false);
+    const k = arr.findIndex((q, i) => i > joint && q && q !== "bare");
+    if (k < 0) {
+      results.current.set(stepId, []);
+      return finish(all);
+    }
+    setFaults(all);
+    setJoint(k);
+    setLeft(solderLeft(arr[k]));
+  };
+  const lift = () => {
+    if (overheated(heat.v, temp, spec)) {
+      setSaid("✗ 너무 오래·뜨겁게 대 패드가 들떴습니다 — 그 패드는 쓸 수 없게 됩니다");
+      return next([...faults, { kind: "pad_lift", motor }]);
+    }
+    heat.reset();
+    prev.current = 0;
+    if (left < BARE) {
+      setSaid(`✓ ${name}: 납이 걷혀 패드가 드러났습니다`);
+      return next(faults);
+    }
+    setSaid(
+      heat.v < need
+        ? "아직 납이 녹지 않았습니다 — 더 데우세요(온도가 낮으면 오래 걸립니다)"
+        : `납이 아직 남았습니다(${Math.round((left / Math.max(0.01, start.left)) * 100)}%) — 윅의 깨끗한 부분으로 다시 대세요`,
+    );
+  };
+  const suck = () => {
+    if (!melted) return setSaid("✗ 납이 아직 굳어 있어 빨려 나오지 않습니다 — 인두로 먼저 녹이세요");
+    const l = suckOnce(left, true);
+    setLeft(l);
+    setSaid(
+      l < BARE ? "✓ 쑥 — 납이 빨려 나갔습니다. 인두를 떼세요" : "쑥 — 대부분 빨려 나갔습니다. 남은 얇은 막은 한 번 더",
+    );
+  };
+  return (
+    <div className="wb-task">
+      <div className="small">
+        납 제거: <b>{name}</b> — 굳은 납을 걷어 내야 다시 납땜할 수 있습니다
+        {hint && " · 솔더 윅이나 납 흡입기를 들고, 인두는 다른 손에"}
+      </div>
+      <label className="small">
+        인두 온도 {temp}°C{hint ? ` (알맞은 범위 ${spec.temp[0]}~${spec.temp[1]}°C)` : ""}
+        <input
+          type="range"
+          min={T_MIN}
+          max={T_MAX}
+          step={5}
+          value={temp}
+          onChange={(e) => setTemp(Number(e.target.value))}
+        />
+      </label>
+      <div className="row wrap">
+        <button className={flux ? "on" : ""} disabled={tool !== "flux" && !flux} onClick={() => setFlux(true)}>
+          🧴 플럭스 바르기{tool !== "flux" && !flux ? "(플럭스를 드세요)" : ""}
+        </button>
+        <button className="wb-hold" disabled={!wick && !sucker} {...heat.bind}>
+          🔥 {wick ? "윅 위에 인두 대고 데우기" : "인두로 녹이기"} (꾹) {heat.v.toFixed(1)}초
+        </button>
+        {sucker && (
+          <button disabled={heat.v <= 0} onClick={suck}>
+            💨 흡입기 버튼 누르기
+          </button>
+        )}
+        <button disabled={heat.v <= 0 || heat.held} onClick={lift}>
+          {wick ? "윅·인두 떼기" : "인두 떼기"}
+        </button>
+      </div>
+      {!wick && !sucker && (
+        <span className="warn small">
+          {tool === "iron"
+            ? "인두만으로는 납을 걷어 낼 수 없습니다 — 솔더 윅이나 납 흡입기를 드세요(인두는 다른 손에 든 셈)"
+            : "공구함에서 솔더 윅이나 납 흡입기를 드세요"}
+        </span>
+      )}
+      <JointView amount={left} melted={melted} burnt={overheated(heat.v, temp, spec)} />
+      <div className="small muted">남은 납</div>
+      <div className="wb-meter">
+        <span style={{ width: `${Math.min(100, (left / 1.6) * 100)}%` }} className="feed" />
+      </div>
+      {hint && (
+        <div className="small muted">
+          {wick
+            ? `윅은 녹은 납만 빨아들입니다 — 지금 온도·플럭스로는 약 ${(need * 1.3).toFixed(1)}초부터. ${spec.heat[1] * 1.6}초 넘게 대면 패드가 들뜹니다. 플럭스를 바르면 훨씬 잘 빨립니다.`
+            : sucker
+              ? `납이 녹을 때까지(약 ${need.toFixed(1)}초) 데운 뒤 흡입기 버튼을 누릅니다. 남은 얇은 막은 한 번 더 빨거나 윅으로.`
+              : "브릿지(넘친 납)는 양이 많아 더 오래 걸립니다."}
+        </div>
+      )}
+      {said && (
+        <div className={`small ${said.startsWith("✓") ? "ok" : said.startsWith("✗") ? "warn" : ""}`}>{said}</div>
+      )}
+    </div>
+  );
+}
+
 function ShortTask({
   tool,
   faults,
@@ -805,7 +987,19 @@ function slotName(id: string, plan: Plan): string {
 }
 const slotLabel = (ids: string[], plan: Plan) => [...new Set(ids.map((x) => slotName(x, plan)))].join(" · ");
 
-const TOOLS: Tool[] = ["hex15", "hex20", "hex25", "hex30", "torque", "iron", "flux", "multimeter", "propwrench"];
+const TOOLS: Tool[] = [
+  "hex15",
+  "hex20",
+  "hex25",
+  "hex30",
+  "torque",
+  "iron",
+  "flux",
+  "wick",
+  "sucker",
+  "multimeter",
+  "propwrench",
+];
 
 type Held = { kind: "item"; id: string } | { kind: "tool"; id: Tool };
 
@@ -924,12 +1118,46 @@ export function Workbench({
         ? "방진 고무(받침) 끼우기"
         : (byId.get(id)?.title ?? id);
 
+  /** 지금 작업을 시작하며 부품함에서 꺼낸 부품(그만두면 돌려놓는다)·작업 중에 꺼낸 부품(반전기·인코더) */
+  const activeItem = useRef<string | null>(null);
+  const takenKit = useRef<string[]>([]);
+  /** 작업마다 남긴 지적(되돌리면 지운다)·끝낸 순서(마지막 작업 되돌리기) */
+  const stepNotes = useRef(new Map<string, string[]>());
+  const history = useRef<string[]>([]);
+  /** 되돌리려는데 먼저 떼야 할 뒤 작업이 있을 때 묻는다 */
+  const [undoAsk, setUndoAsk] = useState<{ target: string; chain: string[]; note?: string } | null>(null);
+  const needs = useMemo(() => needsMap(kit.actions), [kit.actions]);
+  const itemOf = (id: string) => {
+    const a = kit.actions.find((x) => x.step === id && "item" in x.by);
+    return a && "item" in a.by ? a.by.item : null;
+  };
+  const solderJoints = (id: string) => {
+    const st = byId.get(id);
+    return st?.kind === "solder" ? st.solder.joints.length : st?.kind === "polarity" ? 2 : 0;
+  };
+  /**
+   * 지금 연 작업의 이음에 굳은 납이 남아 있어 다시 납땜하기 전에 걷어 내야 하는가.
+   * 작업을 열 때(또는 다시 열 때)만 판단한다 — 납땜하는 동안 새로 생긴 이음으로 바뀌지 않게
+   */
+  const cleanAt = useRef({ key: "", v: false });
+  const openKey = `${active}#${redo}`;
+  if (cleanAt.current.key !== openKey)
+    cleanAt.current = {
+      key: openKey,
+      v: !!active && (solderResults.current.get(active) ?? []).some((q) => q && q !== "bare"),
+    };
+  const cleaning = cleanAt.current.v;
+
   const done_: Done = (r) => {
     const id = active;
     if (!id) return;
     for (const f of r.faults) faultStep.current.set(f, id);
     setFaults((f) => [...f, ...r.faults]);
     setNotes((n) => [...n, ...r.notes]);
+    stepNotes.current.set(id, [...(stepNotes.current.get(id) ?? []), ...r.notes]);
+    history.current = [...history.current.filter((x) => x !== id), id];
+    activeItem.current = null;
+    takenKit.current = [];
     setDone((d) => new Set(d).add(id));
     setTool(null);
     setHeld(null);
@@ -939,21 +1167,140 @@ export function Workbench({
   // 단락 검사에서 찾은 브릿지·극성: 그 작업으로 돌아가 다시 하고, 단락 검사도 다시
   const rework = (f: Fault) => {
     const id = faultStep.current.get(f) ?? (f.kind === "bridge" ? `solder${f.motor}` : "battlead");
-    setFaults((all) => all.filter((x) => x !== f));
     // 단락 검사로 찾아 다시 했다는 것은 기록에 남긴다(평가에서 지워지지 않게)
-    setNotes((n) => [
-      ...n,
-      `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `${motorLabel(plan, f.motor)} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`,
-    ]);
-    setDone((d) => {
-      const n = new Set(d);
-      n.delete(id);
-      n.delete("short");
+    const note = `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `${motorLabel(plan, f.motor)} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`;
+    // 단락 검사 작업은 지금 열려 있다(아직 안 끝남): 닫고 그 납땜 작업을 되돌린다
+    setActive(null);
+    requestUndo(id, note, new Set([...done].filter((x) => x !== "short")));
+  };
+
+  /**
+   * 끝낸 작업을 다시 하기: 그 작업 위에 얹힌(그 작업이 먼저 끝나야 했던) 뒤 작업이 끝나 있으면 먼저 되돌려야 한다.
+   * 없으면 바로 되돌려 다시 연다
+   */
+  const requestUndo = (target: string, note?: string, doneNow = done) => {
+    const chain = blockersOf(needs, doneNow, target);
+    if (chain.length) {
+      setUndoAsk({ target, chain, note });
+      return say(
+        `${titleOf(target)}${josa(titleOf(target), "을를").slice(-1)} 다시 하려면 먼저 되돌려야 할 작업이 있습니다`,
+        true,
+      );
+    }
+    doUndo([], target, note);
+  };
+
+  /** chain(뒤 작업)을 되돌리고(부품을 떼어 부품함에) target을 다시 연다(부품은 단 채로) */
+  const doUndo = (chain: string[], target: string, note?: string) => {
+    const all = [...chain, target];
+    const set = new Set(all);
+    setUndoAsk(null);
+    setFaults((fs) => fs.filter((f) => !set.has(faultStep.current.get(f) ?? "")));
+    setNotes((ns) => {
+      const out = [...ns];
+      for (const id of all)
+        for (const t of stepNotes.current.get(id) ?? []) {
+          const k = out.lastIndexOf(t);
+          if (k >= 0) out.splice(k, 1);
+        }
+      // 평가 모드: 되돌려 다시 한 것은 채점에 남긴다
+      const add = [
+        ...(note ? [note] : []),
+        ...(!hint && !note ? [`되돌려 다시 함: ${titleOf(target).split(" — ")[0]}`] : []),
+      ];
+      return [...out, ...add];
+    });
+    for (const id of all) stepNotes.current.delete(id);
+    history.current = history.current.filter((x) => !set.has(x));
+    // 납땜한 작업은 이음에 납이 남아 있다(작업대 시작에서 미리 끝낸 작업은 결과가 없으니 잘 된 이음으로)
+    for (const id of all)
+      if (solderJoints(id) && done.has(id) && !(solderResults.current.get(id) ?? []).length)
+        solderResults.current.set(id, Array(solderJoints(id)).fill("good"));
+    // 떼어 낸 부품은 부품함으로(다시 여는 작업의 부품은 단 채로 — 그만두면 그때 돌려놓는다)
+    setLeft((l) => {
+      const x = { ...l };
+      for (const id of all) {
+        if (id === "props") {
+          for (const v of Object.values(picks))
+            x[v === "cw" ? "prop_cw" : "prop_ccw"] = (x[v === "cw" ? "prop_cw" : "prop_ccw"] ?? 0) + 1;
+          continue;
+        }
+        if (id === "nozzles") {
+          x.nozzle = (x.nozzle ?? 0) + nozz.size;
+          continue;
+        }
+        const it = id === target ? null : itemOf(id);
+        if (it) x[it] = (x[it] ?? 0) + 1;
+      }
+      return x;
+    });
+    if (set.has("props")) {
+      setPicks({});
+      setNuts(new Set());
+    }
+    if (set.has("nozzles")) setNozz(new Set());
+    if (set.has("rx")) setRxPads([]);
+    setFlips((f) => {
+      const n = new Set(f);
+      for (const id of all) {
+        const m = /^plug(\d+)$/.exec(id);
+        if (m) n.delete(Number(m[1]));
+      }
       return n;
     });
-    setActive(id);
+    setDone((d) => {
+      const n = new Set(d);
+      for (const id of all) n.delete(id);
+      if (set.has("nozzles")) for (let i = 0; i < rotors; i++) n.delete(`nozzle${i}`);
+      return n;
+    });
     setTool(null);
+    setHeld(null);
+    setPickCtx(null);
+    stepLive.current = null;
+    takenKit.current = [];
+    // 부품을 놓아 시작하는 작업(프롭·노즐·판)은 다시 놓으며 시작한다
+    const reopen = !["props", "nozzles", "board", "damper"].includes(target);
+    activeItem.current = reopen ? itemOf(target) : null;
+    setActive(reopen ? target : null);
+    setRedo((n) => n + 1);
+    say(
+      `${chain.length ? `${chain.length}개 작업을 함께 되돌리고 ` : ""}${titleOf(target).split(" — ")[0]}${josa(titleOf(target).split(" — ")[0], "을를").slice(-1)} 다시 합니다${
+        reopen && solderJoints(target) ? " — 먼저 굳은 납을 걷어 냅니다" : ""
+      }`,
+    );
   };
+
+  /** 지금 작업 그만두기: 끝내지 않은 채 작업대로(꺼낸 부품은 부품함에, 결함은 남기지 않음) */
+  const cancelStep = () => {
+    const id = active;
+    if (!id) return;
+    setLeft((l) => {
+      const x = { ...l };
+      if (activeItem.current) x[activeItem.current] = (x[activeItem.current] ?? 0) + 1;
+      for (const k of takenKit.current) x[k] = (x[k] ?? 0) + 1;
+      if (id === "props")
+        for (const v of Object.values(picks))
+          x[v === "cw" ? "prop_cw" : "prop_ccw"] = (x[v === "cw" ? "prop_cw" : "prop_ccw"] ?? 0) + 1;
+      return x;
+    });
+    if (id === "props") {
+      setPicks({});
+      setNuts(new Set());
+    }
+    setFaults((fs) => fs.filter((f) => faultStep.current.get(f) !== id));
+    activeItem.current = null;
+    takenKit.current = [];
+    setActive(null);
+    setTool(null);
+    setHeld(null);
+    setPickCtx(null);
+    stepLive.current = null;
+    setRedo((n) => n + 1);
+    say(`${titleOf(id).split(" — ")[0]} — 그만두었습니다. 꺼낸 부품은 부품함에 돌려놓았습니다`);
+  };
+  /** 마지막으로 끝낸 작업(지금 끝나 있는 것) */
+  const lastDone = [...history.current].reverse().find((id) => done.has(id) && byId.has(id)) ?? null;
 
   /** 부품·공구를 자리(겹친 자리들)에 놓았다 */
   const drop = (h: Held, slots0: string[]) => {
@@ -1047,6 +1394,9 @@ export function Workbench({
     if (h.kind === "item") setLeft((l) => ({ ...l, [h.id]: (l[h.id] ?? 1) - 1 }));
     else setTool(h.id);
     setMsg(null);
+    setUndoAsk(null);
+    activeItem.current = h.kind === "item" && !["board", "damper", "props"].includes(a.step) ? h.id : null;
+    takenKit.current = [];
     if (a.step === "board") {
       setDone((d) => new Set(d).add("board"));
       return say("스택 아래 판을 올렸습니다 — 이제 비행제어기를 위에 올립니다");
@@ -1396,12 +1746,34 @@ export function Workbench({
                   }}
                 >
                   ↺ 이 작업 처음부터 다시
+                </button>{" "}
+                <button className="small" onClick={cancelStep}>
+                  ✕ 이 작업 그만두기
                 </button>
                 {hint && <div className="muted small">💡 {step.tip}</div>}
                 {step.kind === "bolt" && (
                   <BoltTask key={`${step.id}#${redo}`} step={step} tool={tool} done={done_} live={live} hint={hint} />
                 )}
-                {step.kind === "solder" && (
+                {(step.kind === "solder" || step.kind === "polarity") && cleaning && (
+                  <DesolderTask
+                    key={`${step.id}#${redo}`}
+                    stepId={step.id}
+                    spec={step.kind === "solder" ? step.solder : { ...POWER_SOLDER, joints: ["빨강 선", "검정 선"] }}
+                    motor={step.kind === "solder" ? (step.motor ?? 0) : 0}
+                    tool={tool}
+                    hint={hint}
+                    live={solderLive}
+                    results={solderResults}
+                    finish={(fs) => {
+                      for (const f of fs) faultStep.current.set(f, step.id);
+                      setFaults((x) => [...x, ...fs]);
+                      setTool(null);
+                      setRedo((n) => n + 1);
+                      say("납을 모두 걷어 냈습니다 — 이제 다시 합니다");
+                    }}
+                  />
+                )}
+                {step.kind === "solder" && !cleaning && (
                   <SolderTask
                     key={`${step.id}#${redo}`}
                     step={step}
@@ -1431,7 +1803,10 @@ export function Workbench({
                     done={done_}
                     step={stepLive}
                     kitLeft={(id) => left[id] ?? 0}
-                    takeKit={(id) => setLeft((l) => ({ ...l, [id]: Math.max(0, (l[id] ?? 0) - 1) }))}
+                    takeKit={(id) => {
+                      takenKit.current.push(id);
+                      setLeft((l) => ({ ...l, [id]: Math.max(0, (l[id] ?? 0) - 1) }));
+                    }}
                     onPads={setRxPads}
                   />
                 )}
@@ -1445,7 +1820,7 @@ export function Workbench({
                     cells={visual?.battCells ?? 12}
                   />
                 )}
-                {step.kind === "polarity" && (
+                {step.kind === "polarity" && !cleaning && (
                   <BattLeadTask
                     key={`${step.id}#${redo}`}
                     setPickCtx={setPickCtx}
@@ -1524,6 +1899,32 @@ export function Workbench({
             ) : !finished ? (
               <>
                 <div className="builder-status">부품이나 공구를 끌어다 기체에 놓으세요</div>
+                {undoAsk ? (
+                  <div className="wb-task small" role="alert">
+                    <div>
+                      <b>{titleOf(undoAsk.target).split(" — ")[0]}</b>
+                      {josa(titleOf(undoAsk.target).split(" — ")[0], "을를").slice(-1)} 다시 하려면 그 위에 얹혀 있거나
+                      손이 닿지 않게 가리는 뒤 작업을 먼저 되돌려야 합니다(부품을 떼어 냅니다):
+                    </div>
+                    <ul>
+                      {undoAsk.chain.map((id) => (
+                        <li key={id}>{titleOf(id).split(" — ")[0]}</li>
+                      ))}
+                    </ul>
+                    <div className="row wrap">
+                      <button className="on" onClick={() => doUndo(undoAsk.chain, undoAsk.target, undoAsk.note)}>
+                        ↩ 이 작업들까지 함께 되돌리기({undoAsk.chain.length + 1}개)
+                      </button>
+                      <button onClick={() => setUndoAsk(null)}>그만두기</button>
+                    </div>
+                  </div>
+                ) : (
+                  lastDone && (
+                    <button className="small" onClick={() => requestUndo(lastDone)}>
+                      ↩ 마지막 작업 되돌리기: {titleOf(lastDone).split(" — ")[0]}
+                    </button>
+                  )
+                )}
                 {hint ? (
                   <>
                     <div className="small muted">지금 할 수 있는 작업</div>
@@ -1537,6 +1938,15 @@ export function Workbench({
                         <li key={s.id} className={done.has(s.id) ? "ok" : "muted"}>
                           {done.has(s.id) ? "✓ " : ""}
                           {s.title}
+                          {done.has(s.id) && (
+                            <button
+                              className="small"
+                              aria-label={`되돌리기: ${s.title.split(" — ")[0]}`}
+                              onClick={() => requestUndo(s.id)}
+                            >
+                              ↩
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ol>
@@ -1629,6 +2039,11 @@ export function Workbench({
                       setFlips(new Set());
                       setNuts(new Set());
                       setRxPads([]);
+                      setUndoAsk(null);
+                      history.current = [];
+                      stepNotes.current = new Map();
+                      activeItem.current = null;
+                      takenKit.current = [];
                     }}
                   >
                     처음부터 다시 조립
