@@ -56,6 +56,7 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
     await wb.getByRole("button", { name: /플럭스 바르기/ }).click();
     await tools.getByRole("button", { name: "솔더 윅(납 제거)" }).click();
     await holdUntil(/윅 위에 인두 대고 데우기/, 3.6);
+    await expect(wb.getByText(/너무 오래·뜨겁게/)).toHaveCount(0);
     await wb.getByRole("button", { name: "윅·인두 떼기" }).click();
   }
   // 납을 모두 걷었으면 다시 납땜(인두 온도·데우기·납 넣기)
@@ -67,7 +68,9 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
     await tools.getByRole("button", { name: "인두" }).click();
     await wb.getByRole("slider").fill("350");
     await holdUntil(/^🔥 인두 대고 데우기/, 2.3);
-    await holdUntil(/납 넣기/, 95);
+    await holdUntil(/납 넣기/, 80);
+    // 떼기 전 이음 상태: 알맞게 퍼짐(덜 데움·넘침·들뜸이면 여기서 무엇이 틀렸는지 보인다)
+    await expect(wb.getByText("납이 패드와 선을 감싸며 퍼졌습니다 — 인두를 뗄 때입니다")).toBeVisible();
     await wb.getByRole("button", { name: "인두 떼기" }).click();
   }
   await expect(status).toContainText("부품이나 공구를 끌어다");
