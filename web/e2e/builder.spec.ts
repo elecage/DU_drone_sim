@@ -248,7 +248,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   errors,
 }) => {
   void errors;
-  test.setTimeout(600_000); // 느린 CI 러너에서 6분 넘게 걸리기도 한다
+  test.setTimeout(900_000); // 느린 CI 러너에서는 로컬(약 4분)의 2~3배, 10분 넘게 걸리기도 한다
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -399,7 +399,7 @@ test("배선만 연습(중형 Pixhawk): 전원 모듈 → POWER1, 3핀 서보 �
   errors,
 }) => {
   void errors;
-  test.setTimeout(180_000);
+  test.setTimeout(420_000); // CI 러너는 로컬(약 1.5분)보다 2~3배 느리다
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -476,7 +476,7 @@ test("배선만 연습(FPV 4-in-1): 8핀 SH 케이블은 ESC 소켓에만, CRSF 
   errors,
 }) => {
   void errors;
-  test.setTimeout(150_000);
+  test.setTimeout(360_000); // CI 러너는 로컬보다 2~3배 느리다
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
