@@ -293,10 +293,11 @@ impl WasmSim {
                 if sim_core::search::aim_point_on(pos, h, r.camera, r.terrain(), t).is_none() {
                     return -2;
                 }
-                // 발견 = 번호, 오보 = -1, 조준점 근처에 조금 전 본 사람이 있지만 지금 가려 확인 못 함 = -3(오보 아님)
+                // 발견 = 번호, 오보 = -1, 조준점 근처에 조금 전 본 사람이 있지만 지금 가려 확인 못 함 = -3, 이미 보고한 사람 = -4(둘 다 오보 아님)
                 match r.report_outcome(t, pos, h) {
                     Some(sim_core::search::ReportOutcome::Found(k)) => k as i32,
                     Some(sim_core::search::ReportOutcome::Hidden(_)) => -3,
+                    Some(sim_core::search::ReportOutcome::Again(_)) => -4,
                     Some(sim_core::search::ReportOutcome::Miss) => -1,
                     None => -2,
                 }

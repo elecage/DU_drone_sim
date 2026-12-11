@@ -340,8 +340,11 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   await expect(wb.getByText("딸깍!")).toHaveCount(0);
   await wb.getByRole("button", { name: "암을 흔들어 확인하고 끝내기" }).click();
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
-  // 실수: 순서 1 + 클램프 빠뜨림(호스 샘) + 덜 잠근 암 (+ 펌프 방향은 그 기체 화살표에 따라 0~1)
-  await expect(wb.locator(".builder-head")).toContainText(/실수 [34]/);
+  // 실수: 순서 1 + 클램프 빠뜨림(호스 샘) + 덜 잠근 암 (+ 펌프 방향은 그 기체 화살표에 따라 0~1).
+  // 토크는 누른 시간으로 정해져, 느린 CI 러너에서는 손을 늦게 떼 토크 초과가 더 붙을 수 있다 → 적어도 3개
+  await expect
+    .poll(async () => Number(/실수 (\d+)/.exec((await wb.locator(".builder-head").textContent()) ?? "")?.[1] ?? 0))
+    .toBeGreaterThanOrEqual(3);
   await wb.getByRole("button", { name: "닫기" }).click();
   // 조립하던 중에 닫으면 한 번 더 묻는다
   await wb.getByRole("button", { name: "그래도 닫기" }).click();

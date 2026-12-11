@@ -1081,7 +1081,15 @@ pub fn lesson_course(
             DemoOp::Yaw { deg, label } => {
                 bd.maneuver = "lesson".into();
                 bd.note = note;
-                bd.yaw(*deg, &txt(label, "기수 전환"));
+                // 데모 조종사가 주는 목표 기수는 짧은 쪽으로 돈다(0~359°로 받은 지금 기수와 ±180° 목표가 섞여도 헛바퀴 없이).
+                // 정확히 180°는 그대로 둔다(시험 기동 "기수 우측 180°"처럼 방향을 정해 둔 것)
+                let d = *deg - bd.heading;
+                let to = if d.abs() > 180.0 {
+                    bd.heading + wrap_deg(d)
+                } else {
+                    *deg
+                };
+                bd.yaw(to, &txt(label, "기수 전환"));
             }
             DemoOp::Land { label, z } => {
                 bd.maneuver = "lesson".into();
@@ -1485,6 +1493,33 @@ mod tests {
         // 측풍접근은 왼쪽 B지점에서, 기수 좌측
         assert!(labels.contains(&"B지점 호버링 5초"));
         assert!(labels.contains(&"기수를 바람 방향(좌측)으로 90°"));
+    }
+
+    #[test]
+    fn demo_yaw_turns_the_short_way() {
+        // 지금 기수 350°에서 -90°(= 270°)로: 왼쪽으로 80°만 돈다(오른쪽으로 280°나 돌지 않는다)
+        let rules = test_rules();
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0],"z":5,"heading":350},{"op":"yaw","deg":-90,"label":"기수"}]"#,
+        )
+        .unwrap();
+        let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let g = c.segments.iter().find(|g| g.label == "기수").unwrap();
+        match g.path {
+            Path::Yaw { from_deg, to_deg } => {
+                assert!((from_deg - 350.0).abs() < 1e-9);
+                assert!((to_deg - 270.0).abs() < 1e-9, "to {to_deg}");
+            }
+            _ => panic!("기수 구간이 아님"),
+        }
+        // 정확히 180°는 그대로(오른쪽으로)
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0],"z":5,"heading":0},{"op":"yaw","deg":180,"label":"기수"}]"#,
+        )
+        .unwrap();
+        let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let g = c.segments.iter().find(|g| g.label == "기수").unwrap();
+        assert!(matches!(g.path, Path::Yaw { to_deg, .. } if (to_deg - 180.0).abs() < 1e-9));
     }
 
     #[test]

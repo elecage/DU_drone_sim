@@ -1030,6 +1030,74 @@ impl Terrain {
         best
     }
 
+    /// 땅 위 선분 p→q(사람이 걷는 길)가 나무 줄기에서 `margin`(m) 넘게 떨어져 있는지(줄기를 뚫고 지나가지 않게)
+    pub fn trunks_clear(&self, p: [f64; 2], q: [f64; 2], margin: f64) -> bool {
+        let g = &self.tree_grid;
+        if g.cells.is_empty() {
+            return true;
+        }
+        let pad = margin + 0.5;
+        let ci = |x: f64| (((x - g.x0) / g.cell).floor().max(0.0) as usize).min(g.nx - 1);
+        let cj = |y: f64| (((y - g.y0) / g.cell).floor().max(0.0) as usize).min(g.ny - 1);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let l2 = dx * dx + dy * dy;
+        for j in cj(p[1].min(q[1]) - pad)..=cj(p[1].max(q[1]) + pad) {
+            for i in ci(p[0].min(q[0]) - pad)..=ci(p[0].max(q[0]) + pad) {
+                for &k in &g.cells[j * g.nx + i] {
+                    let t = &self.trees[k as usize];
+                    let s = if l2 < 1e-9 {
+                        0.0
+                    } else {
+                        (((t.x - p[0]) * dx + (t.y - p[1]) * dy) / l2).clamp(0.0, 1.0)
+                    };
+                    let (cx, cy) = (p[0] + dx * s, p[1] + dy * s);
+                    if (cx - t.x).hypot(cy - t.y) < t.trunk_r + margin {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// 점 (x, y)가 나무 줄기 안이나 `margin` 안이면, 가장 가까운 줄기에서 바깥으로 밀어낸 자리(아니면 그대로)
+    pub fn out_of_trunks(&self, p: [f64; 2], margin: f64) -> [f64; 2] {
+        let mut p = p;
+        // 줄기 둘이 붙어 있을 수 있어 몇 번 되풀이
+        for _ in 0..4 {
+            let g = &self.tree_grid;
+            if g.cells.is_empty() {
+                return p;
+            }
+            let ci = |x: f64| (((x - g.x0) / g.cell).floor().max(0.0) as usize).min(g.nx - 1);
+            let cj = |y: f64| (((y - g.y0) / g.cell).floor().max(0.0) as usize).min(g.ny - 1);
+            let mut moved = false;
+            for j in cj(p[1] - 1.0)..=cj(p[1] + 1.0) {
+                for i in ci(p[0] - 1.0)..=ci(p[0] + 1.0) {
+                    for &k in &g.cells[j * g.nx + i] {
+                        let t = &self.trees[k as usize];
+                        let (dx, dy) = (p[0] - t.x, p[1] - t.y);
+                        let d = dx.hypot(dy);
+                        let need = t.trunk_r + margin;
+                        if d < need {
+                            let (ux, uy) = if d < 1e-6 {
+                                (1.0, 0.0)
+                            } else {
+                                (dx / d, dy / d)
+                            };
+                            p = [t.x + ux * (need + 0.05), t.y + uy * (need + 0.05)];
+                            moved = true;
+                        }
+                    }
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        p
+    }
+
     /// 선분 p→q를 나무 수관이 가리는지(열화상이면 잎 사이로 일부 보이게 수관을 60%로)
     pub fn occluded(&self, p: [f64; 3], q: [f64; 3], thermal: bool) -> bool {
         let g = &self.tree_grid;
