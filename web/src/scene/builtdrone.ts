@@ -48,6 +48,8 @@ export interface BuildVisual {
   fpvCam: boolean;
   vtx: boolean;
   tankL?: number;
+  /** 배선 작업용 부품 정보(예전에 저장한 기체에는 없다) */
+  wiring?: import("../build/wiring").WiringInfo;
 }
 
 const rgb = (hex: string) => Color3.FromHexString(hex);

@@ -900,6 +900,9 @@ fn to_airframe(
         a.rotors.blades = b as u32;
     }
     a.rotors.first_motor_azimuth_deg = 180.0 / perf.rotors as f64;
+    // 회전 방향은 펌웨어 기본 배치(ArduPilot·PX4·Betaflight 모두 같음)를 따른다:
+    // 쿼드 X·헥사 X는 앞 오른쪽 모터가 반시계(CCW), 옥토 X는 앞 오른쪽(22.5°)이 시계(CW)
+    a.rotors.first_motor_cw = perf.rotors == 8;
     a.rotors.max_thrust_n = perf.max_thrust_g / 1000.0 * G;
     a.rotors.max_rpm = max_rpm.max(500.0);
     a.rotors.idle_rpm = a.rotors.max_rpm * (t.rotors.idle_rpm / t.rotors.max_rpm);

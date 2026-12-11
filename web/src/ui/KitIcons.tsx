@@ -93,6 +93,43 @@ export function KitIcon({ icon }: { icon: IconKey }) {
           <Board color="#1d2a4a" label="PDB" />
         </svg>
       );
+    case "pm":
+      // 전원 모듈: XT60 두 개 사이 기판 + 6핀 GH 케이블
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="18" y="20" width="28" height="20" rx="2" fill="#2a2e6b" stroke="#111" />
+          <rect x="4" y="24" width="14" height="12" rx="2" fill="#e7c21a" stroke="#8a7310" />
+          <rect x="46" y="24" width="14" height="12" rx="2" fill="#e7c21a" stroke="#8a7310" />
+          <path d="M32,40 C32,50 40,52 48,54" stroke="#151515" strokeWidth="3" fill="none" />
+          <rect x="46" y="50" width="10" height="7" fill="#f2f2f2" stroke="#777" />
+          <text x="32" y="33" fontSize="8" fill="#eee" textAnchor="middle">
+            PM
+          </text>
+        </svg>
+      );
+    case "inverter":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="20" y="24" width="24" height="14" rx="2" fill="#1b5e3a" stroke="#111" />
+          <path d="M4,31 h16 M44,31 h16" stroke="#f1c40f" strokeWidth="3" />
+          <text x="32" y="34" fontSize="8" fill="#eee" textAnchor="middle">
+            INV
+          </text>
+        </svg>
+      );
+    case "encoder":
+      return (
+        <svg {...S} aria-hidden>
+          <rect x="22" y="14" width="22" height="36" rx="2" fill="#3a3a3a" stroke="#111" />
+          {[0, 1, 2, 3, 4, 5].map((k) => (
+            <path key={k} d={`M6,${18 + k * 5} h16`} stroke="#f2f2f2" strokeWidth="1.5" />
+          ))}
+          <path d="M44,32 h16" stroke="#f1c40f" strokeWidth="3" />
+          <text x="33" y="35" fontSize="7" fill="#eee" textAnchor="middle">
+            PPM
+          </text>
+        </svg>
+      );
     case "fc":
       return (
         <svg {...S} aria-hidden>

@@ -206,7 +206,8 @@ impl Sim {
     }
 
     pub fn set_sticks(&mut self, sticks: Sticks) {
-        self.sticks = sticks.clamped();
+        // 조립 실수: 수신기 채널 순서가 바뀌었으면 스틱이 다른 축으로 들어간다
+        self.sticks = self.faults.remap_sticks(sticks.clamped());
     }
 
     pub fn set_wind(&mut self, config: WindConfig) {
@@ -234,10 +235,12 @@ impl Sim {
         self.wind.step(DT);
         self.wind_here = self.wind_at_drone();
         // 교량 바닥판 아래: 위성이 가려 GPS 위치를 잃는다(벗어나면 다시 잡을 때까지 시간이 걸린다)
+        // 조립 실수(GPS·나침반 배선, BEC 잡음)로도 GPS 위치를 잃는다
         self.gps.shadow = self
             .slabs
             .iter()
-            .any(|b| crate::inspect::under_slab(self.state.position, b));
+            .any(|b| crate::inspect::under_slab(self.state.position, b))
+            || self.faults.gps_blocked(self.tick as f64 * DT);
         self.gps.step(self.state.position, self.state.velocity, DT);
         let nav = self.gps.has_fix().then_some(Nav {
             pos: self.gps.pos,

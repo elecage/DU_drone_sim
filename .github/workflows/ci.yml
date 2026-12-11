@@ -39,6 +39,9 @@ jobs:
       - name: 웹 빌드 (WASM 포함)
         working-directory: web
         run: npm run build
+      - name: 웹 단위 테스트 (배선 판정)
+        working-directory: web
+        run: npm run test:unit
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
