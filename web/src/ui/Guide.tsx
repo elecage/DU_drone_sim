@@ -4,10 +4,12 @@ import { HideBtn, ShowBtn } from "./Fold";
 import rules from "../../../rules/ts-1jong.json";
 import { curriculum } from "../curriculum/curriculum";
 import { DETAIL_LABEL, PRACTICE_WEEK, maneuverName, weak, type Detail, type ManeuverResult } from "../guide/guide";
+import type { StickCheckProgress } from "../guide/guide";
 import type { GuideOptions, GuideView } from "../guide/run";
 import { listenSupported, type ListenState } from "../guide/listen";
 import type { StickMode } from "../input/input";
 import { variantText, type ExamVariant } from "../sim/variant";
+import type { StickAxis } from "../sim/protocol";
 import { LiveSticks, describeSticks, type StickValues } from "./Curriculum";
 
 const TOL = rules.tolerances;
@@ -180,6 +182,7 @@ export function GuidePanel({
                 </span>
               </div>
             )}
+            {s.kind === "stick" && view.stick && <StickCheckChips axis={s.axis ?? "roll"} p={view.stick} />}
             {view.hint && <div className="small warn">💬 {view.hint}</div>}
           </>
         )
@@ -196,6 +199,21 @@ export function GuidePanel({
         {!view.done && <button onClick={onSkip}>건너뛰기</button>}
         <button onClick={onStop}>{view.done ? "닫기" : "그만"}</button>
       </div>
+    </div>
+  );
+}
+
+/** 조종면 점검 진행: 한쪽 ✓ · 반대쪽 ✓ · 가운데로 놓기 */
+function StickCheckChips({ axis, p }: { axis: StickAxis; p: StickCheckProgress }) {
+  const [a, b] = axis === "pitch" ? ["위(앞)", "아래(뒤)"] : ["오른쪽", "왼쪽"];
+  const chip = (ok: boolean, text: string) => (
+    <span className={ok ? "ok" : "muted"}>
+      {ok ? "✓" : "○"} {text}
+    </span>
+  );
+  return (
+    <div className="small guide-stick" aria-label="조종면 점검 진행">
+      {chip(p.pos, a)} · {chip(p.neg, b)} · {chip(p.done, "가운데로 놓기")}
     </div>
   );
 }

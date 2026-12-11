@@ -55,9 +55,42 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   await expect.poll(() => altOf(page), { timeout: 20_000 }).toBeGreaterThan(3.75);
   await page.keyboard.up("KeyW");
 
+  // 조종면 점검: 에일러론 → 엘리베이터 → 러더. 그 스틱을 실제로 양쪽으로 움직였다 놓아야 넘어가고,
+  // "○○ 이상 무" 구호는 그 축을 움직여 본 뒤(다음 단계에서) 나온다
+  await expect(panel).toContainText("에일러론 점검", { timeout: 10_000 });
+  await expect(panel).toContainText("오른쪽 스틱을 오른쪽·왼쪽으로 살짝");
+  await expect(panel).toContainText("→ 키");
+  await expect(panel.locator(".guide-call")).toContainText("정지");
+  await expect(panel).not.toContainText("에일러론 이상 무”");
+  // 스틱을 움직이지 않으면 넘어가지 않는다
+  await page.waitForTimeout(1500);
+  await expect(panel).toContainText("에일러론 점검");
+  /** 키를 잠깐 눌러 스틱을 살짝 움직였다 놓는다(GPS 모드에서 길게 누르면 멀리 가므로 짧게) */
+  const tap = async (key: string) => {
+    await page.keyboard.down(key);
+    await page.waitForTimeout(250);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(600);
+  };
+  // 한쪽만 움직이면 아직 넘어가지 않는다
+  await tap("ArrowRight");
+  await expect(panel.locator(".guide-stick")).toContainText("✓ 오른쪽");
+  await expect(panel).toContainText("에일러론 점검");
+  // 반대쪽까지 움직였다 놓으면 다음 축으로, 이제야 "에일러론 이상 무"
+  await tap("ArrowLeft");
+  await expect(panel).toContainText("엘리베이터 점검", { timeout: 10_000 });
+  await expect(panel.locator(".guide-call")).toContainText("에일러론 이상 무");
+  await expect(panel).toContainText("위(앞)·아래(뒤)로");
+  await tap("ArrowUp");
+  await tap("ArrowDown");
+  await expect(panel).toContainText("러더 점검", { timeout: 10_000 });
+  await expect(panel.locator(".guide-call")).toContainText("엘리베이터 이상 무");
+  await expect(panel).toContainText("왼쪽 스틱을 오른쪽·왼쪽으로 살짝");
+  await tap("KeyD");
+  await tap("KeyA");
   // 정지 5초 단계: 구호 표시, 범위 안에서 초를 센다
   await expect(panel).toContainText("5초 정지하세요", { timeout: 10_000 });
-  await expect(panel).toContainText("에일러론 이상 무");
+  await expect(panel.locator(".guide-call")).toContainText("러더 이상 무");
   // 일부러 위로 벗어나면 "조금 내려가세요"
   await page.keyboard.down("KeyW");
   await expect.poll(() => altOf(page), { timeout: 10_000 }).toBeGreaterThan(4.8);
@@ -72,6 +105,13 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   // 초 세기는 음성이 느리면 조금 늦게 나온다(밀린 숫자는 셋 이상 쌓일 때만 버림): 마지막 "다섯"까지 기다린다
   await expect.poll(() => said(page), { timeout: 30_000 }).toContain("다섯.");
   expect(await said(page)).toContain("하나.");
+  // 이상 무 구호는 그 축 점검 안내 뒤에 하나씩 읽어 준다(학생이 빨리 넘어가면 못 읽은 안내는 버려질 수 있다)
+  const all = await said(page);
+  const first = (w: string) => all.findIndex((t) => t.includes(w));
+  expect(first("에일러론 점검")).toBeGreaterThanOrEqual(0);
+  if (first("구호: 에일러론 이상 무") >= 0)
+    expect(first("구호: 에일러론 이상 무")).toBeGreaterThan(first("에일러론 점검"));
+  expect(all.some((t) => /이상 무.*이상 무/.test(t))).toBe(false);
   // 결과: 고도를 벗어났으니 다시 연습할 회차를 추천
   await expect(panel.locator("tr", { hasText: "이륙비행" })).toBeVisible();
   await expect(panel.getByRole("button", { name: /2회차/ })).toBeVisible();

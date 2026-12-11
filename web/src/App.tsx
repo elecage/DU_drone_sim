@@ -3723,6 +3723,7 @@ export default function App() {
         crashed: hud.crashed,
         windX: hud.windX,
         windY: hud.windY,
+        sticks: hud.sticks,
       },
       // 리셋하면 시뮬레이터 시간이 0으로 돌아가므로 벽시계로 센다
       performance.now() / 1000,

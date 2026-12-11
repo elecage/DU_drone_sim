@@ -2,7 +2,7 @@
 // 기준 경로와 비교해 "더 올라가세요", "오른쪽으로 벗어났습니다" 같은 교정 안내를 한다.
 // 화면·음성과 떨어진 순수 계산이라 테스트하기 쉽게 둔다(말할 내용은 돌려주고, 말하기는 App이 한다).
 import rules from "../../../rules/ts-1jong.json";
-import type { CourseSegment } from "../sim/protocol";
+import type { CourseSegment, StickAxis } from "../sim/protocol";
 import type { StickMode } from "../input/input";
 import type { ExamVariant } from "../sim/variant";
 
@@ -25,7 +25,7 @@ export interface GuideSegment extends CourseSegment {
   speed: number;
 }
 
-export type StepKind = "arm" | "ground" | "climb" | "land" | "move" | "hold" | "arc" | "yaw";
+export type StepKind = "arm" | "ground" | "climb" | "land" | "move" | "hold" | "arc" | "yaw" | "stick";
 
 export interface GuideStep {
   index: number;
@@ -48,6 +48,8 @@ export interface GuideStep {
   needGps: boolean;
   /** 모드를 바꾼 뒤 다시 시동을 거는 단계(자동으로 꺼졌을 수 있다) */
   rearm?: boolean;
+  /** 조종면 점검 단계(kind "stick")에서 움직여 볼 스틱 */
+  axis?: StickAxis;
   seg: GuideSegment;
 }
 
@@ -73,7 +75,38 @@ export interface LiveState {
   /** 바람(흘러가는 방향, m/s, 오른쪽 +x·앞 +y). 없으면 무풍 */
   windX?: number;
   windY?: number;
+  /** 지금 스틱(기능별 -1~1, 오른쪽·위 +). 조종면 점검에서 실제로 움직였는지 본다 */
+  sticks?: { yaw: number; pitch: number; roll: number };
 }
+
+// ── 조종면 점검(이륙 후 정지한 채 축마다 스틱을 살짝 양쪽으로) ──
+
+/** 이만큼 넘게 움직이면 "움직였다"(키보드 감도 낮음의 이동 키 0.15보다 조금 작게, 채점과 같은 값) */
+export const STICK_CHECK_MIN = 0.1;
+/** 이 안이면 가운데로 놓았다 */
+export const STICK_CENTER = 0.05;
+
+/** 조종면 점검 진행: + 쪽(오른쪽·위), - 쪽(왼쪽·아래)으로 움직였는지, 양쪽을 다 한 뒤 가운데로 놓았는지 */
+export interface StickCheckProgress {
+  pos: boolean;
+  neg: boolean;
+  done: boolean;
+}
+export const STICK_CHECK_START: StickCheckProgress = { pos: false, neg: false, done: false };
+
+/** 스틱 값 하나를 보고 진행을 바꾼다 */
+export function stickCheckStep(p: StickCheckProgress, v: number): StickCheckProgress {
+  const pos = p.pos || v > STICK_CHECK_MIN;
+  const neg = p.neg || v < -STICK_CHECK_MIN;
+  return { pos, neg, done: p.done || (pos && neg && Math.abs(v) < STICK_CENTER) };
+}
+
+/** 조종면 점검: 기능 이름, 움직이는 방향 말, 기체가 따라 하는 모습 */
+export const STICK_CHECK_TEXT: Record<StickAxis, { name: string; ways: string; see: string }> = {
+  roll: { name: "에일러론", ways: "오른쪽·왼쪽으로", see: "기체가 따라 오른쪽·왼쪽으로 기우는지" },
+  pitch: { name: "엘리베이터", ways: "위(앞)·아래(뒤)로", see: "기체가 따라 앞·뒤로 기우는지" },
+  yaw: { name: "러더", ways: "오른쪽·왼쪽으로", see: "기수가 따라 오른쪽·왼쪽으로 도는지" },
+};
 
 /** 이 세기(m/s) 이상이면 자세모드에서 바람 대응을 안내한다 */
 export const WIND_ADVICE_MPS = 1.5;
@@ -130,7 +163,7 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
     const p = seg.path;
     if (p === "Hold") {
       if (from[2] < 0.05) kind = /시동/.test(seg.label) ? "arm" : "ground";
-      else kind = "hold";
+      else kind = seg.stick_check ? "stick" : "hold";
     } else if ("Line" in p) {
       target = p.Line.to;
       const horiz = Math.hypot(target[0] - from[0], target[1] - from[1]);
@@ -168,6 +201,7 @@ export function buildSteps(segments: GuideSegment[]): GuideStep[] {
       holdS,
       first: i === 0 || segments[i - 1].maneuver !== seg.maneuver,
       ...(modeSwitch ? { gps: seg.gps! } : {}),
+      ...(kind === "stick" ? { axis: seg.stick_check! } : {}),
       needGps,
       seg,
     });
@@ -224,9 +258,13 @@ const HEADING_NAME = (d: number) => {
 };
 
 type Fn = "throttle" | "yaw" | "pitch" | "roll";
+/** 기능이 어느 스틱에 있는지(모드 2: 왼쪽 = 스로틀·러더, 모드 1: 왼쪽 = 엘리베이터·러더) */
+export const stickSide = (fn: Fn, mode: StickMode) =>
+  fn === "yaw" || (mode === 2 ? fn === "throttle" : fn === "pitch") ? "왼쪽 스틱" : "오른쪽 스틱";
+
 /** 스틱 하나를 말로: 모드·키보드에 맞춘다. dir +1 = 위/오른쪽 */
 export function stickWord(fn: Fn, dir: number, mode: StickMode, keyboard: boolean): string {
-  const left = fn === "yaw" || (mode === 2 ? fn === "throttle" : fn === "pitch") ? "왼쪽 스틱" : "오른쪽 스틱";
+  const left = stickSide(fn, mode);
   const vertical = fn === "throttle" || fn === "pitch";
   const way = vertical ? (dir > 0 ? "위로" : "아래로") : dir > 0 ? "오른쪽으로" : "왼쪽으로";
   const name = { throttle: "스로틀", yaw: "러더", pitch: "엘리베이터", roll: "에일러론" }[fn];
@@ -277,7 +315,7 @@ export function moveSticks(
 export function maneuverIntro(id: string, v: ExamVariant): string {
   switch (id) {
     case "takeoff":
-      return "이륙비행: 이착륙장에서 시동을 걸고 기준고도까지 수직으로 상승한 뒤, 정지해서 에일러론·엘리베이터·러더를 점검합니다.";
+      return "이륙비행: 이착륙장에서 시동을 걸고 기준고도까지 수직으로 상승해 정지합니다. 그 자리에서 에일러론, 엘리베이터, 러더 순서로 스틱을 하나씩 살짝 움직여 기체가 따라 움직이는지 본 뒤, 하나 끝날 때마다 '에일러론 이상 무'처럼 외칩니다.";
     case "hover":
       return "공중 정지비행: A지점 상공에서 정면, 좌측, 우측, 정면 순서로 기수를 돌려 가며 각각 5초 이상 정지합니다.";
     case "straight":
@@ -367,6 +405,14 @@ export function stepText(s: GuideStep, mode: StickMode, keyboard: boolean, last:
         how: moveSticks(dx, dy, dz, s.heading, mode, keyboard),
       };
     }
+    case "stick": {
+      const axis = s.axis ?? "roll";
+      const c = STICK_CHECK_TEXT[axis];
+      return {
+        what: `${c.name} 점검: ${stickSide(axis, mode)}을 ${c.ways} 살짝 움직였다가 가운데로 놓으세요. ${c.see} 보고, 끝나면 "${c.name} 이상 무"라고 외칩니다.`,
+        how: `${stickWord(axis, 1, mode, keyboard)} → ${stickWord(axis, -1, mode, keyboard)} → 가운데. 크게 움직이면 자리를 벗어나니 살짝만`,
+      };
+    }
     case "hold":
       return {
         what: `${name ?? "그 자리"}${tz > 0.3 ? " 상공" : ""}에서 ${s.holdS}초 정지하세요. 위치·고도·기수를 유지합니다.`,
@@ -445,7 +491,8 @@ export function deviation(s: GuideStep, L: LiveState): Deviation {
     back: [rx - L.x, ry - L.y],
     eyaw: wrapDeg(refHeading - L.heading),
     remain,
-    checkHeading: s.kind !== "yaw" && !L.onGround,
+    // 러더 점검은 기수를 일부러 돌려 보는 단계라 기수를 따지지 않는다
+    checkHeading: s.kind !== "yaw" && !(s.kind === "stick" && s.axis === "yaw") && !L.onGround,
   };
 }
 
@@ -484,7 +531,7 @@ export function correction(
     return d.ev < 0
       ? { key: "up", text: "조금 더 올라가세요.", how: stickWord("throttle", 1, mode, keyboard) }
       : { key: "down", text: "조금 내려가세요.", how: stickWord("throttle", -1, mode, keyboard) };
-  const lim = s.kind === "hold" ? TOL.position_radius_m : TOL.path_lateral_m;
+  const lim = s.kind === "hold" || s.kind === "stick" ? TOL.position_radius_m : TOL.path_lateral_m;
   if (d.eh > lim) {
     const off = dirWords(-d.back[0], -d.back[1]);
     const back = dirWords(d.back[0], d.back[1]);
@@ -533,6 +580,7 @@ export function reached(s: GuideStep, L: LiveState, d: Deviation, arcTurned: num
     case "yaw":
       return Math.abs(wrapDeg(s.heading - L.heading)) < 8;
     case "hold":
+    case "stick":
       return false;
   }
   void d;

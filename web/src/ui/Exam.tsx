@@ -1,7 +1,7 @@
 // 실기시험 자동 채점표: 정지비행(위치·고도·기수·시간)과 이동 구간(머뭇거림·멈춤·기수 이탈).
 // 행을 누르면 리플레이가 그 시각으로 이동한다.
 import rules from "../../../rules/ts-1jong.json";
-import type { ExamScore, PreflightScore } from "../sim/protocol";
+import type { ExamScore, PreflightScore, StickCheckResult } from "../sim/protocol";
 import { variantText } from "../sim/variant";
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -26,6 +26,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       {exam.variant && <div className="small">🧭 코스: {variantText(exam.variant)}</div>}
       {exam.preflight && <PreflightLine p={exam.preflight} />}
       {exam.postflight && <PostflightLine p={exam.postflight} />}
+      {exam.stick_checks && exam.stick_checks.length > 0 && <StickCheckLine checks={exam.stick_checks} />}
       <div className="muted small">
         기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}
         {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중 {tol.stop_speed_mps}m/s 미만으로{" "}
@@ -102,6 +103,28 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       <div className="muted small">
         자동 채점은 참고용이며, 최종 판정은 교수가 확인합니다. 기준값은 규정팩 초안({rules.version})입니다.
       </div>
+    </div>
+  );
+}
+
+/** 이륙 후 조종면 점검: 축마다 스틱을 실제로 움직여 본 뒤 "○○ 이상 무"를 외쳤는지(참고, 감점 기준 없음) */
+export function StickCheckLine({ checks }: { checks: StickCheckResult[] }) {
+  const all = checks.every((c) => c.done);
+  return (
+    <div className="exam-pre stick-check">
+      <span className={all ? "ok" : "warn"}>{all ? "✓" : "△"} 조종면 점검</span>
+      {checks.map((c) => (
+        <span key={c.axis} className={c.done ? "ok" : "warn"}>
+          {" "}
+          · {c.name} {c.done ? "✓" : "✗ 움직여 보지 않음"}
+        </span>
+      ))}
+      {!all && (
+        <div className="muted small">
+          이상 무를 외치기 전에 그 스틱을 양쪽으로 살짝 움직여 기체가 따라 움직이는지 보세요. 규정팩에 감점 기준이 없어
+          참고로만 보여 줍니다.
+        </div>
+      )}
     </div>
   );
 }
