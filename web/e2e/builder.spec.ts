@@ -248,7 +248,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   errors,
 }) => {
   void errors;
-  test.setTimeout(900_000); // 느린 CI 러너에서는 로컬(약 4분)의 2~3배, 10분 넘게 걸리기도 한다
+  test.setTimeout(1_500_000); // 느린 CI 러너에서는 로컬(약 4분)의 2~4배, 15분 넘게 걸리기도 한다
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
@@ -561,7 +561,7 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
   errors,
 }) => {
   void errors;
-  test.setTimeout(300_000); // CI 러너는 로컬보다 2~3배 느리다
+  test.setTimeout(720_000); // CI 러너는 로컬보다 2~3배 느리다
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
