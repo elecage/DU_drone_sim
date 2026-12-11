@@ -251,6 +251,7 @@ export function reconBounds(m: ReconMap, margin = 8): Bounds {
   return boundsOf(
     [
       ...m.waypoints.map((w) => [w[0], w[1]] as XY),
+      ...(m.route ?? []).map((n) => n.at as XY),
       ...m.pois.map((p) => p.pos as XY),
       ...m.buildings.flatMap((b) => rect(b[0], b[1], b[2], b[3])),
       ...m.lots.flatMap((l) => rect(l[0], l[1], l[2], l[3])),
@@ -301,8 +302,10 @@ export function drawRecon(
   for (const r of m.roads) drawPoly(ctx, v, r, { stroke: "#5b5e63", width: roadW }, false);
   for (const [x, y, w, d] of m.lots) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#5b5e63" });
   for (const [x, y, w, d] of m.buildings) drawPoly(ctx, v, rect(x, y, w, d), { fill: "#9aa0a6", stroke: "#2b2f33" });
-  // 경로(출발 → 경로점 → 출발)
-  const route: XY[] = [m.start, ...m.waypoints.map((w) => [w[0], w[1]] as XY), m.start];
+  // 경로(출발 → 경로점 → 출발). 순찰 선이 있는 지도(송도 서쪽·동쪽)는 경유점·옆걸음 구간까지 그 선으로
+  const route: XY[] = m.route?.length
+    ? [m.start, ...m.route.map((n) => n.at), m.start]
+    : [m.start, ...m.waypoints.map((w) => [w[0], w[1]] as XY), m.start];
   drawPoly(ctx, v, route, { stroke: "rgba(255,255,255,0.45)", width: 1, dash: [3, 4] }, false);
   m.waypoints.forEach((w, i) => {
     const done = i < next;

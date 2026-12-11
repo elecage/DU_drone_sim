@@ -214,9 +214,10 @@ mod tests {
         assert!(p.seg_dist2d([-30.0, 20.0], [30.0, 20.0]) > 5.0);
     }
 
-    /// 송도 센트럴파크 지도(maps/recon-songdo.json, tools/osm2recon.mjs로 만든 것): 이착륙장·조종자 자리는 빈 땅,
-    /// 경로점은 건물 밖이고, 경로(이착륙장 → 경로점 → 이착륙장)의 다리마다 양옆 15m 안 옥상보다 10m 넘게 높다
-    /// (데모 조종사 safeAlt와 같은 규칙: 그래야 300m 포스코타워 같은 고층 사이로 오르내리지 않고 난다)
+    /// 송도 센트럴파크 지도(maps/recon-songdo.json, tools/osm2recon.mjs로 만든 것)의 순찰 시나리오 둘(서쪽·동쪽):
+    /// 이착륙장·조종자 자리는 빈 땅, 경로점은 건물 밖이고, 순찰 선(이착륙장 → 경유점·경로점 → 이착륙장)의 구간마다
+    /// 양옆 15m 안 옥상보다 10m 넘게 높다(데모 조종사 safeAlt와 같은 규칙: 그래야 300m 포스코타워 같은 고층 사이로
+    /// 오르내리지 않고 순찰 높이 30m로 난다)
     #[test]
     fn songdo_map_mission_is_valid() {
         let v: serde_json::Value =
@@ -229,56 +230,59 @@ mod tests {
             .collect();
         assert!(prisms.len() > 200, "건물 {}채", prisms.len());
         assert!(prisms.iter().any(|p| p.h > 300.0), "포스코타워(305m)");
-        let m = &v["mission"];
         let xy = |p: &serde_json::Value| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()];
-        let start = xy(&m["start"]);
-        let pilot = xy(&m["pilot"]);
-        for p in [start, pilot] {
-            let d = prisms
+        let missions = v["missions"].as_array().unwrap();
+        assert_eq!(missions.len(), 2, "송도 서쪽·동쪽");
+        for m in missions {
+            let name = m["name"].as_str().unwrap();
+            let start = xy(&m["start"]);
+            let pilot = xy(&m["pilot"]);
+            for p in [start, pilot] {
+                let d = prisms
+                    .iter()
+                    .map(|b| b.dist2d(p[0], p[1]))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    d > 20.0,
+                    "{name}: 이착륙장·조종자 둘레 20m는 빈 땅: {d:.1}m"
+                );
+            }
+            let wps: Vec<[f64; 3]> = m["waypoints"]
+                .as_array()
+                .unwrap()
                 .iter()
-                .map(|b| b.dist2d(p[0], p[1]))
-                .fold(f64::INFINITY, f64::min);
-            assert!(d > 20.0, "이착륙장·조종자 둘레 20m는 빈 땅: {d:.1}m");
+                .map(|w| {
+                    [
+                        w[0].as_f64().unwrap(),
+                        w[1].as_f64().unwrap(),
+                        w[2].as_f64().unwrap(),
+                    ]
+                })
+                .collect();
+            assert!(wps.len() >= 6);
+            for (i, w) in wps.iter().enumerate() {
+                assert!(
+                    prisms.iter().all(|b| !b.contains(w[0], w[1])),
+                    "{name}: 경로점 {}이 건물 안",
+                    i + 1
+                );
+            }
+            // 순찰 선 전체(경유점 포함)를 경로점 가장 낮은 높이로 난다
+            let alt = wps.iter().map(|w| w[2]).fold(f64::INFINITY, f64::min);
+            let mut line = vec![start];
+            line.extend(m["route"].as_array().unwrap().iter().map(|n| xy(&n["at"])));
+            line.push(start);
+            for (k, seg) in line.windows(2).enumerate() {
+                let top = prisms
+                    .iter()
+                    .filter(|b| b.seg_dist2d(seg[0], seg[1]) < 15.0)
+                    .map(|b| b.h)
+                    .fold(0.0, f64::max);
+                assert!(
+                    top + 10.0 <= alt + 1e-9,
+                    "{name}: {k}번째 구간 옆 옥상 {top}m, 순찰 높이 {alt}m"
+                );
+            }
         }
-        let wps: Vec<[f64; 3]> = m["waypoints"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|w| {
-                [
-                    w[0].as_f64().unwrap(),
-                    w[1].as_f64().unwrap(),
-                    w[2].as_f64().unwrap(),
-                ]
-            })
-            .collect();
-        assert!(wps.len() >= 6);
-        let mut prev = start;
-        for (i, w) in wps.iter().enumerate() {
-            assert!(
-                prisms.iter().all(|b| !b.contains(w[0], w[1])),
-                "경로점 {}이 건물 안",
-                i + 1
-            );
-            let top = prisms
-                .iter()
-                .filter(|b| b.seg_dist2d(prev, [w[0], w[1]]) < 15.0)
-                .map(|b| b.h)
-                .fold(0.0, f64::max);
-            assert!(
-                top + 10.0 <= w[2] + 1e-9,
-                "경로점 {}로 가는 길 옆 옥상 {top}m, 경로점 높이 {}m",
-                i + 1,
-                w[2]
-            );
-            prev = [w[0], w[1]];
-        }
-        let last = wps[wps.len() - 1];
-        let top = prisms
-            .iter()
-            .filter(|b| b.seg_dist2d([last[0], last[1]], start) < 15.0)
-            .map(|b| b.h)
-            .fold(0.0, f64::max);
-        assert!(top + 10.0 <= last[2], "귀환 길 옆 옥상 {top}m");
     }
 }

@@ -330,11 +330,16 @@ pub struct ReconRun {
     pub used_wh: f64,
     pub below_reserve: bool,
     pub landed_home: bool,
+    /// 상황마다 마지막으로 화면에 든(0.1초 판정) 임무 시각(s). 한 번도 안 들었으면 음의 무한대
+    pub last_seen: Vec<f64>,
     was_airborne: bool,
     ticks: u32,
 }
 
 const VIEW_EVERY: u32 = 100;
+/// 데모 조종사에게 '방금 화면에 든 상황'으로 알려 주는 시간(s). 사람은 영상을 계속 보므로 0.3초만 스쳐도 알아챈다.
+/// 조종사 판단 간격(헤드리스 브라우저에서 0.7~1초)보다 길게 둔다
+pub const SEEN_RECENT_S: f64 = 1.5;
 /// 임무 완수에 허용하는 오보 수
 pub const MAX_FALSE_REPORTS: u32 = 3;
 
@@ -358,6 +363,7 @@ impl ReconRun {
             used_wh: 0.0,
             below_reserve: false,
             landed_home: false,
+            last_seen: vec![f64::NEG_INFINITY; n],
             was_airborne: false,
             ticks: 0,
         }
@@ -436,6 +442,7 @@ impl ReconRun {
             if camera_sees3(pos, heading_rad, self.camera, target, range)
                 && !self.map.blocked(pos, DVec3::from(target))
             {
+                self.last_seen[k] = self.elapsed;
                 self.observed_s[k] += VIEW_EVERY as f64 * dt;
                 if self.found[k].is_some() {
                     self.track_s[k] += VIEW_EVERY as f64 * dt;
@@ -520,6 +527,14 @@ impl ReconRun {
                 camera_sees3(pos, heading_rad, self.camera, target, range)
                     && !self.map.blocked(pos, DVec3::from(target))
             })
+            .collect()
+    }
+
+    /// 지난 `window`초 안에 0.1초 판정에서 한 번이라도 화면 안·식별 거리 안·가리지 않음이었던 상황 번호.
+    /// 사람이 영상을 계속 볼 때와 같은 정보다(데모 조종사가 판단 틱 사이에 스친 상황을 놓치지 않게)
+    pub fn seen_recent(&self, window: f64) -> Vec<usize> {
+        (0..self.map.pois.len())
+            .filter(|&k| self.elapsed - self.last_seen[k] <= window)
             .collect()
     }
 
@@ -728,6 +743,42 @@ mod tests {
         assert!(!st.pass, "다른 지점·귀환이 남음");
         // 배터리: 1000W로 지금까지 쓴 만큼 줄었다
         assert!(st.battery_pct < 100.0 && st.used_wh > 1.0);
+    }
+
+    /// 판단 틱 사이에 스친 상황: 화면에서 벗어나도 1.5초 동안은 '방금 본 상황'으로 남는다
+    #[test]
+    fn seen_recent_keeps_a_brief_glimpse_for_a_while() {
+        let map = test_map();
+        let mut run = ReconRun::new(map.clone());
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+            thermal: false,
+        };
+        let p = map.pois[0].pos;
+        let dt = 0.001;
+        let over = DVec3::new(p[0] + 1.0, p[1], 15.0);
+        let away = DVec3::new(p[0] + 200.0, p[1], 15.0);
+        let mut fly = |run: &mut ReconRun, at: DVec3, n: usize| {
+            for _ in 0..n {
+                run.step(0.0, at, 15.0, 0.0, true, false, 300.0, dt);
+            }
+        };
+        assert!(
+            run.seen_recent(SEEN_RECENT_S).is_empty(),
+            "아직 아무것도 안 봄"
+        );
+        // 0.3초만 스침
+        fly(&mut run, over, 300);
+        assert!(run.seen_recent(SEEN_RECENT_S).contains(&0));
+        fly(&mut run, away, 1000);
+        assert!(run.visible(away, 0.0).is_empty(), "지금은 화면 밖");
+        assert!(run.seen_recent(SEEN_RECENT_S).contains(&0), "1초 전에 봄");
+        fly(&mut run, away, 1000);
+        assert!(
+            !run.seen_recent(SEEN_RECENT_S).contains(&0),
+            "2초가 지나면 잊음"
+        );
     }
 
     #[test]

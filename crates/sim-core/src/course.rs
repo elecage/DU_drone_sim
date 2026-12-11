@@ -118,7 +118,26 @@ pub struct Segment {
     /// 판정하는 정지비행이 아니다(`scored` false). 그 축의 "○○ 이상 무" 구호는 움직여 본 뒤, 다음 구간을 시작할 때 외친다
     #[serde(default)]
     pub stick_check: Option<StickAxis>,
+    /// 정찰 데모: 이동하는 동안 기수를 좌우로 흔든다 [진폭(도), 주기(s)]. 길(위치)은 그대로, 기수만 흔든다.
+    /// 처음·끝 3초는 0에서 커지고 0으로 줄어 끝 기수 = 시작 기수(직선) 또는 진행 방향(이어진 곡선)
+    #[serde(default)]
+    pub weave: Option<[f64; 2]>,
 }
+
+/// 기수 흔들기(위빙) 몫(도): 사인을 1.6배 해서 ±1로 자른 꼴(양 끝에서 조금 머문다), 처음·끝 `WEAVE_FADE_S`초는 서서히
+pub fn weave_offset(weave: [f64; 2], tau: f64, duration: f64) -> f64 {
+    let [amp, period] = weave;
+    if period <= 0.0 || amp == 0.0 {
+        return 0.0;
+    }
+    let s = (1.6 * (std::f64::consts::TAU * tau / period).sin()).clamp(-1.0, 1.0);
+    let fade = (tau / WEAVE_FADE_S)
+        .min((duration - tau) / WEAVE_FADE_S)
+        .clamp(0.0, 1.0);
+    amp * s * fade
+}
+/// 위빙을 켜고 끄는 시간(s)
+pub const WEAVE_FADE_S: f64 = 3.0;
 
 /// 조종면 점검으로 움직여 보는 스틱(기능 이름)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +253,8 @@ struct Builder {
     gps: Option<bool>,
     /// 다음 구간에서 움직여 볼 조종면(이륙 후 조종면 점검)
     stick_check: Option<StickAxis>,
+    /// 다음 이동 구간의 기수 흔들기(정찰 데모)
+    weave: Option<[f64; 2]>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -339,6 +360,7 @@ impl Builder {
             acro: self.acro.take(),
             gps: self.gps.take(),
             stick_check: self.stick_check.take(),
+            weave: self.weave.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -773,6 +795,7 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         acro: None,
         gps: None,
         stick_check: None,
+        weave: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -855,6 +878,9 @@ pub enum DemoOp {
         /// 방제 자동 비행: 이 이동에서 살포하는 거리 범위(속도 연동 살포일 때)
         #[serde(default)]
         spray_span: Option<[f64; 2]>,
+        /// 정찰 데모: 이동하는 동안 기수를 좌우로 흔든다 [진폭(도), 주기(s)]
+        #[serde(default)]
+        weave: Option<[f64; 2]>,
     },
     /// 수색·정찰 데모: 짐벌 카메라(아래로 숙인 각, 줌, 열화상). 다음 구간부터
     Camera {
@@ -876,6 +902,9 @@ pub enum DemoOp {
         speed: Option<f64>,
         #[serde(default)]
         label: Option<String>,
+        /// 정찰 데모: 기수를 진행 방향 둘레로 좌우로 흔든다 [진폭(도), 주기(s)]
+        #[serde(default)]
+        weave: Option<[f64; 2]>,
     },
     /// 수색 데모: 제자리에서 구조 물품 투하
     Drop {
@@ -956,6 +985,7 @@ pub fn lesson_course(
         acro: None,
         gps: None,
         stick_check: None,
+        weave: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -1007,10 +1037,16 @@ pub fn lesson_course(
                 bd.report = true;
                 bd.hover(2.5, &txt(label, "발견 보고"));
             }
-            DemoOp::Route { pts, speed, label } => {
+            DemoOp::Route {
+                pts,
+                speed,
+                label,
+                weave,
+            } => {
                 bd.maneuver = "lesson".into();
                 bd.note = note;
                 bd.call = Some(String::new());
+                bd.weave = *weave;
                 let mut all = vec![bd.pos];
                 all.extend(pts.iter().copied());
                 let lens = route_lengths(&all);
@@ -1116,6 +1152,7 @@ pub fn lesson_course(
                 face,
                 label,
                 spray_span,
+                weave,
             } => {
                 bd.maneuver = "lesson".into();
                 let (dx, dy) = (to[0] - bd.pos[0], to[1] - bd.pos[1]);
@@ -1132,6 +1169,7 @@ pub fn lesson_course(
                 bd.note = note;
                 bd.call = Some(String::new());
                 bd.spray_span = *spray_span;
+                bd.weave = *weave;
                 bd.line(*to, speed.unwrap_or(c.v), &txt(label, "이동"));
             }
             DemoOp::Yaw { deg, label } => {
@@ -1259,6 +1297,16 @@ impl Course {
                     rp.yaw_rate_dps = (to_deg - from_deg) / span;
                 }
             }
+        }
+        // 정찰 데모 위빙: 길은 그대로, 기수만 흔든다(각속도는 앞뒤 차로)
+        if let (Some(w), true) = (s.weave, is_translation(&s.path)) {
+            let off = weave_offset(w, tau, s.duration);
+            let h = 0.01;
+            let rate = (weave_offset(w, (tau + h).min(s.duration), s.duration)
+                - weave_offset(w, (tau - h).max(0.0), s.duration))
+                / (2.0 * h);
+            rp.heading_deg += off;
+            rp.yaw_rate_dps += rate;
         }
         rp.heading_deg = wrap_deg(rp.heading_deg);
         rp
@@ -1626,6 +1674,62 @@ mod tests {
         let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
         let g = c.segments.iter().find(|g| g.label == "기수").unwrap();
         assert!(matches!(g.path, Path::Yaw { to_deg, .. } if (to_deg - 180.0).abs() < 1e-9));
+    }
+
+    /// 정찰 위빙: 길(위치)은 흔들지 않고 기수만 ±진폭 안에서 흔들며, 끝 기수는 시작 기수로 돌아온다.
+    /// 위빙을 적지 않은 동작은 예전과 같다(교과 JSON에 영향 없음)
+    #[test]
+    fn weave_swings_heading_only_and_ends_straight() {
+        let rules = test_rules();
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0],"z":30,"heading":0},
+                {"op":"fly","to":[0,200,30],"speed":6,"weave":[40,10],"label":"훑기"},
+                {"op":"fly","to":[0,260,30],"speed":6,"label":"곧게"}]"#,
+        )
+        .unwrap();
+        let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let g = c.segments.iter().find(|g| g.label == "훑기").unwrap();
+        assert_eq!(g.weave, Some([40.0, 10.0]));
+        let (mut lo, mut hi, mut max_rate) = (0.0f64, 0.0f64, 0.0f64);
+        let n = 400;
+        for i in 0..=n {
+            let t = g.t0 + g.duration * i as f64 / n as f64;
+            let rp = c.sample(t);
+            assert!(rp.pos[0].abs() < 1e-9, "옆으로 비켜 나지 않음");
+            lo = lo.min(rp.heading_deg);
+            hi = hi.max(rp.heading_deg);
+            max_rate = max_rate.max(rp.yaw_rate_dps.abs());
+        }
+        assert!(
+            hi > 39.9 && hi <= 40.0 + 1e-9 && lo < -39.9 && lo >= -40.0 - 1e-9,
+            "{lo}..{hi}"
+        );
+        // 최대 기수 속도 ≈ 40 × 1.6 × 2π / 10 ≈ 40°/s (기체 한계 120°/s 안)
+        assert!(max_rate > 30.0 && max_rate < 45.0, "{max_rate}");
+        let end = c.sample(g.t0 + g.duration);
+        assert!(
+            end.heading_deg.abs() < 1e-6,
+            "끝 기수 = 시작 기수: {}",
+            end.heading_deg
+        );
+        // 위빙을 적지 않은 다음 구간은 기수를 흔들지 않는다
+        let g2 = c.segments.iter().find(|g| g.label == "곧게").unwrap();
+        assert_eq!(g2.weave, None);
+        for i in 0..=50 {
+            let rp = c.sample(g2.t0 + g2.duration * i as f64 / 50.0);
+            assert!(rp.heading_deg.abs() < 1e-9);
+        }
+        // 이어진 곡선(Route)도 진행 방향 둘레로 흔든다
+        let ops: Vec<DemoOp> = serde_json::from_str(
+            r#"[{"op":"start","xy":[0,0],"z":30,"heading":90},
+                {"op":"route","pts":[[100,0,30],[200,0,30]],"speed":6,"weave":[40,10],"label":"곡선"}]"#,
+        )
+        .unwrap();
+        let c = lesson_course(&rules, &ops, CourseOptions::default()).unwrap();
+        let g = c.segments.iter().find(|g| g.label == "곡선").unwrap();
+        let mid = c.sample(g.t0 + 12.5);
+        assert!((mid.heading_deg - 130.0).abs() < 1.0, "{}", mid.heading_deg);
+        assert!((c.sample(g.t0 + g.duration).heading_deg - 90.0).abs() < 1e-6);
     }
 
     #[test]

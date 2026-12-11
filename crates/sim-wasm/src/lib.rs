@@ -570,6 +570,8 @@ impl WasmSim {
                     r.visible(pos, self.sim.state.heading_rad())
                 };
                 v["visible"] = serde_json::json!(seen);
+                // 판단 틱 사이에 스친 상황(지난 1.5초 안에 화면에 들었던 것)
+                v["seen_recent"] = serde_json::json!(r.seen_recent(sim_core::recon::SEEN_RECENT_S));
                 Ok(serde_json::to_string(&v)?)
             }
             None => Ok("null".into()),

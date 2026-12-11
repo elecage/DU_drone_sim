@@ -531,6 +531,8 @@ export interface InspectStats {
 export interface ReconStats {
   /** 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모 조종사가 '보일 때만' 보고하게) */
   visible?: number[];
+  /** 지난 1.5초 안에 화면에 들었던 상황(데모 조종사가 판단 틱 사이에 스친 것을 놓치지 않게) */
+  seen_recent?: number[];
   waypoints_done: number;
   waypoints_total: number;
   waypoint_times: number[];

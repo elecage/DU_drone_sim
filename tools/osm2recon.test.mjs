@@ -1,6 +1,7 @@
 // osm2recon 변환기 단위 시험: node --test tools/
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   assembleRings,
   buildingHeight,
@@ -11,6 +12,8 @@ import {
   parseHeight,
   planMission,
   polygonArea,
+  SONGDO_MISSIONS,
+  topAlong,
   roadWidth,
   simplifyLine,
 } from "./osm2recon.mjs";
@@ -220,4 +223,60 @@ test("순찰 높이: 들어오고 나가는 길 양옆 옥상 + 여유, 가장 �
   assert.deepEqual(m.waypoints[1], [150, -100, 65]);
   assert.deepEqual(m.waypoints[2], [250, -100, 30]);
   assert.deepEqual(m.waypoint_names, ["탑 남쪽", "탑에서 오는 길", "먼 곳"]);
+});
+
+test("순찰 선(경유점·옆걸음): 경로점 높이는 앞뒤 경유 구간으로, 옆걸음 기수는 진행 방향과 직각으로 건물 쪽", () => {
+  const shop = {
+    id: 7,
+    name: "마트",
+    h: 12,
+    pts: [
+      [10, 20],
+      [60, 20],
+      [60, 50],
+      [10, 50],
+    ],
+  };
+  const m = planMission(
+    {
+      id: "t",
+      name: "시험",
+      start: [0, 0],
+      pilot: [0, -5],
+      startName: "출발",
+      route: [{ at: [0, 10] }, { at: [70, 10], side: "마트" }, { at: [70, 60], wp: "마트 동쪽" }, { at: [0, 60] }],
+      fronts: ["마트"],
+    },
+    [shop],
+  );
+  assert.deepEqual(m.waypoints, [[70, 60, 30]]);
+  assert.deepEqual(m.waypoint_names, ["마트 동쪽"]);
+  // 동쪽으로 가며(진행 90°) 북쪽(0°)의 마트를 본다
+  assert.equal(m.route[1].face, 0);
+  assert.equal(m.route[2].wp, 0);
+  assert.equal(m.route[0].wp, undefined);
+  assert.deepEqual(m.fronts, [7]);
+  assert.throws(() => planMission({ ...m, startName: "x", route: [{ at: [1, 1], side: "없는 건물" }] }, [shop]));
+});
+
+test("송도 순찰 시나리오(서쪽·동쪽): 모든 구간이 높은 건물 옆 15m 밖이라 높이 30m, 지도 파일과 같다", () => {
+  const map = JSON.parse(readFileSync(new URL("../maps/recon-songdo.json", import.meta.url), "utf8"));
+  assert.deepEqual(
+    map.missions,
+    SONGDO_MISSIONS.map((c) => planMission(c, map.buildings)),
+    "지도 파일의 순찰 시나리오가 SONGDO_MISSIONS와 다릅니다: node tools/osm2recon.mjs --missions",
+  );
+  for (const m of map.missions) {
+    const line = [m.start, ...m.route.map((n) => n.at), m.start];
+    let len = 0;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const top = topAlong(line[i], line[i + 1], map.buildings, 15);
+      assert.ok(top + 10 <= 30, `${m.name} ${i}번째 구간: 옆 15m 안 옥상 ${top}m`);
+      len += Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+    }
+    // 배터리 하나로 돈다(약 2.5~2.9km)
+    assert.ok(len > 2300 && len < 3000, `${m.name} ${len}m`);
+    assert.equal(m.waypoints.length, 8);
+    assert.ok(m.waypoints.every((w) => w[2] === 30));
+  }
 });
