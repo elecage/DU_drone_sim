@@ -586,20 +586,27 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
   // 인두만으로는 걷어 낼 수 없다
   await tools.getByRole("button", { name: "인두" }).click();
   await expect(wb.getByText(/인두만으로는 납을 걷어 낼 수 없습니다/)).toBeVisible();
-  const holdFor = async (name: RegExp, ms: number) => {
-    const b = (await wb.getByRole("button", { name }).boundingBox())!;
+  /**
+   * 꾹 누르는 버튼을 화면의 값이 목표에 닿을 때까지 누른다(시간을 정해 누르면 느린 CI 러너에서 덜 데워진다).
+   * done: 버튼 글자(예: "… 2.1초", "… 95%")나 화면을 보고 그만 누를지
+   */
+  const holdUntil = async (name: RegExp, done: (label: string) => Promise<boolean> | boolean) => {
+    const btn = wb.getByRole("button", { name });
+    const b = (await btn.boundingBox())!;
     await page.mouse.move(b.x + 20, b.y + 10);
     await page.mouse.down();
-    await page.waitForTimeout(ms);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 30_000 && !(await done((await btn.textContent()) ?? ""))) await page.waitForTimeout(100);
     await page.mouse.up();
   };
+  const num = (label: string) => Number(/([\d.]+)\s*(초|%)/.exec(label)?.[1] ?? 0);
   // 이음 A·B·C: 플럭스 → 솔더 윅 → 윅 위에 인두(약 2초면 녹고, 3.5초쯤이면 다 빨림) → 떼기
   for (const j of ["A", "B", "C"]) {
     await expect(wb.getByText(new RegExp(`납 제거: ${j}`))).toBeVisible();
     await tools.getByRole("button", { name: "플럭스" }).click();
     await wb.getByRole("button", { name: /플럭스 바르기/ }).click();
     await tools.getByRole("button", { name: "솔더 윅(납 제거)" }).click();
-    await holdFor(/윅 위에 인두 대고 데우기/, 3600);
+    await holdUntil(/윅 위에 인두 대고 데우기/, (l) => num(l) >= 3.5);
     await wb.getByRole("button", { name: "윅·인두 떼기" }).click();
   }
   // 납을 모두 걷었으면 다시 납땜(인두 온도·데우기·납 넣기)
@@ -610,8 +617,8 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
     await wb.getByRole("button", { name: /플럭스 바르기/ }).click();
     await tools.getByRole("button", { name: "인두" }).click();
     await wb.getByRole("slider").fill("350");
-    await holdFor(/인두 대고 데우기/, 2200);
-    await holdFor(/납 넣기/, 1800);
+    await holdUntil(/^🔥 인두 대고 데우기/, (l) => num(l) >= 2.1);
+    await holdUntil(/납 넣기/, (l) => num(l) >= 95);
     await wb.getByRole("button", { name: "인두 떼기" }).click();
   }
   await expect(status).toContainText("부품이나 공구를 끌어다");
