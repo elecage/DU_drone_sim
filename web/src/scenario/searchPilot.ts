@@ -96,7 +96,7 @@ type HoldReason = "가림" | "빗나감" | "확인 안 됨";
 const HOLD_TEXT: Record<HoldReason, string> = {
   가림: "나무·지형에 가려 확인하지 못함",
   빗나감: "조준점이 빗나감(오보)",
-  "확인 안 됨": "다가가는 사이 화면에서 놓침",
+  "확인 안 됨": "보고했지만 '지금은 확인할 수 없음'(멀거나 잠깐 가림)",
 };
 interface Hold {
   reason: HoldReason;
@@ -532,7 +532,7 @@ export class SearchPilot {
     this.io.caption(
       h
         ? overhead
-          ? "가려서 확인하지 못한 사람 — 이번에는 바로 위에서 짐벌 90°로 내려다봅니다"
+          ? "확인하지 못한 사람 — 이번에는 바로 위에서 짐벌 90°로 수관 사이를 내려다봅니다"
           : `보류했던 사람이 다른 자리에서 다시 보입니다 — 다른 방향에서 다가가 다시 확인합니다(${h.retries + 1}/${MAX_RETRIES}번째)`
         : walking
           ? "사람으로 보이는 것이 있습니다 — 걷고 있어 멈추고 다가간 뒤 자리를 다시 봅니다"
@@ -580,7 +580,8 @@ export class SearchPilot {
     };
     this.holds.set(target, h);
     const left = MAX_RETRIES - h.retries;
-    if (reason === "가림" && !h.overhead && left > 0) {
+    // 오보가 아니면(가림·확인할 수 없음) 바로 위에서 한 번 더: 수관 사이로 가장 잘 보이는 자리
+    if (reason !== "빗나감" && !h.overhead && left > 0) {
       h.retries += 1;
       this.holds.set(target, { ...h, overhead: true });
       return this.aim(inp, target, true);
@@ -707,7 +708,7 @@ export class SearchPilot {
         const k = this.newlySeen(inp);
         if (k !== null) {
           const h = this.holds.get(k);
-          return this.aim(inp, k, !!h && h.reason === "가림" && !h.overhead);
+          return this.aim(inp, k, !!h && h.reason !== "빗나감" && !h.overhead);
         }
         if (this.legDone(inp)) {
           this.legIdx = s.i + 1;
