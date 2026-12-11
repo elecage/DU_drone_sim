@@ -2,6 +2,7 @@
 // 만든 기체 저장(브라우저)·과정마다 쓸 기체 고르기, 3D 모양 치수(BuildVisual) 뽑기.
 import type { BuildVisual } from "../scene/builtdrone";
 import { flightAirframe } from "./maintenance";
+import type { GpsPlug, RxMode, WiringInfo } from "./wiring";
 
 export type PartClass = "fpv5" | "mid" | "agri";
 
@@ -231,6 +232,56 @@ export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
         .match(/O3|O4|Avatar/),
     vtx: !!spec.vtx,
     tankL: num(get(spec.spray_system), "tank_l") ?? num(frame, "tank_l"),
+    wiring: wiringInfo(get, spec, frame.class, fcName.includes("pixhawk") || fcName.includes("cube")),
+  };
+}
+
+/** 배선 작업(커넥터·포트·전원 경로)에 쓰는 부품 정보 */
+function wiringInfo(
+  get: (id?: string) => Part | undefined,
+  spec: BuildSpec,
+  cls: PartClass,
+  pixhawk: boolean,
+): WiringInfo {
+  const str = (p: Part | undefined, k: string) => (p && typeof p[k] === "string" ? (p[k] as string) : "");
+  const fc = get(spec.flight_controller);
+  const rx = get(spec.receiver);
+  const gps = get(spec.gps);
+  const esc = get(spec.esc);
+  const pm = get(spec.bec_pdb);
+  const pdb = get(spec.pdb) ?? (typeof pm?.pdb_outputs === "number" ? pm : undefined);
+  const proto = str(rx, "protocol");
+  const rxModes: RxMode[] = [];
+  // CRSF(ExpressLRS·Crossfire) 수신기는 SBUS로도 내보낼 수 있다(ArduPilot RC 시스템 표: CRSF·ELRS → SBUS/CRSF)
+  if (/CRSF|ExpressLRS|Crossfire/i.test(proto)) rxModes.push("crsf", "sbus");
+  else if (/SBUS/i.test(proto)) rxModes.push("sbus");
+  if (/PWM/i.test(proto)) rxModes.push("pwm");
+  const pv = rx?.power_v;
+  const rxMaxV = Array.isArray(pv) ? Math.max(...(pv as number[])) : typeof pv === "number" ? pv * 1.1 : undefined;
+  const conn = `${str(gps, "connector")} ${str(gps, "interface")}`;
+  const gpsPlug: GpsPlug | undefined = !gps
+    ? undefined
+    : !pixhawk && cls === "fpv5"
+      ? "pads"
+      : /CAN/i.test(conn)
+        ? "can"
+        : /6-pin/i.test(conn)
+          ? "gh6"
+          : "gh10";
+  const outs = (p?: Part) => (Array.isArray(p?.outputs) ? (p.outputs as { v: number }[]) : []);
+  return {
+    fcName: fc ? `${fc.brand} ${fc.model}` : undefined,
+    fcMcu: str(fc, "mcu") || undefined,
+    rxName: rx ? `${rx.brand} ${rx.model}` : undefined,
+    rxModes: rxModes.length ? rxModes : undefined,
+    rxMaxV,
+    gpsName: gps ? `${gps.brand} ${gps.model}` : undefined,
+    gpsPlug,
+    gpsCompass: gps ? gps.has_compass !== false : undefined,
+    // 개별 변속기 신호선의 빨강 선에 BEC 출력이 있다(카탈로그 bec_outputs)
+    escBec: esc?.type === "single" && Array.isArray(esc.bec_outputs) && esc.bec_outputs.length > 0,
+    pmName: pm ? `${pm.brand} ${pm.model}` : undefined,
+    pdbBec: outs(pdb).some((o) => o.v >= 4.5 && o.v <= 5.5),
   };
 }
 

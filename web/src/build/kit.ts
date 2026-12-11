@@ -3,6 +3,7 @@
 // 단계 목록을 따라 누르는 대신, 무엇을 어디에 어떤 순서로 다는지를 학생이 스스로 고르게 한다.
 import type { PartClass, SavedBuild } from "./builds";
 import { motorSpinsCw, type Fault, type Step, type Tool } from "./assembly";
+import { planFor } from "./wiring";
 
 export type IconKey =
   | "frame"
@@ -27,7 +28,10 @@ export type IconKey =
   | "tank"
   | "pump"
   | "flowmeter"
-  | "nozzle";
+  | "nozzle"
+  | "pm"
+  | "inverter"
+  | "encoder";
 
 export interface KitItem {
   id: string;
@@ -63,6 +67,8 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   const rotors = ((b.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
   const single = v.escType ? v.escType === "single" : b.class === "mid";
   const fpv = b.class === "fpv5";
+  const plan = planFor(b);
+  const spinsCw = (i: number) => motorSpinsCw(i, plan.firstCw);
   // 스택 아래 판(4-in-1 변속기 또는 분배 보드): 비행제어기보다 먼저
   const board: KitItem | null =
     fpv && !single
@@ -77,7 +83,7 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   ];
   // 중형·방제기 모터는 회전 방향별로 나온다(셀프 타이트닝 프롭 너트의 나사 방향이 다름): 너트 색으로 구분
   // FPV 모터는 하나로 같고 회전 방향은 변속기 설정으로 정한다
-  const cwCount = Array.from({ length: rotors }, (_, i) => i).filter(motorSpinsCw).length;
+  const cwCount = Array.from({ length: rotors }, (_, i) => i).filter(spinsCw).length;
   if (fpv) items.push({ id: "motor", name: "모터", icon: "motor", count: rotors });
   else {
     items.push({ id: "motor_cw", name: "모터 ↻ 시계용(검은 너트)", icon: "motor", count: cwCount });
@@ -95,6 +101,21 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
   if (single && b.class !== "agri")
     items.push({ id: "esc", name: "변속기(모터마다 하나)", icon: "esc", count: rotors });
   items.push({ id: "pigtail", name: "배터리 선(XT 커넥터)", icon: "pigtail", count: 1 });
+  // 전원 경로: Pixhawk는 전원 모듈, 방제기는 같은 배터리 두 개
+  if (ids.has("fcpower") && plan.power === "pm")
+    items.push({
+      id: "pm",
+      name: `전원 모듈(${plan.info.pmName?.replace(/^Holybro /, "") ?? "PM"})`,
+      icon: "pm",
+      count: 1,
+    });
+  if (ids.has("fcpower") && plan.power === "agri")
+    items.push({ id: "battery", name: "배터리 2개(같은 종류)", icon: "battery", count: 1 });
+  // 수신기 연결 부품: F4 비행제어기에 SBUS를 쓸 때 반전기, PWM 수신기를 RC IN에 쓸 때 PPM 인코더
+  if (ids.has("rx") && plan.fc === "fpv" && plan.rxModes.includes("sbus"))
+    items.push({ id: "inverter", name: "SBUS 반전기(인버터)", icon: "inverter", count: 1 });
+  if (ids.has("rx") && plan.fc !== "fpv" && plan.rxModes.includes("pwm"))
+    items.push({ id: "encoder", name: "PPM 인코더(PWM → PPM)", icon: "encoder", count: 1 });
   if (ids.has("rx")) items.push({ id: "rx", name: "수신기", icon: "rx", count: 1 });
   if (ids.has("gps")) items.push({ id: "gps", name: "GPS", icon: "gps", count: 1 });
   if (ids.has("vtx")) items.push({ id: "vtx", name: "영상 송신기·카메라", icon: "vtx", count: 1 });
@@ -166,7 +187,7 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     .map((s) => s.id);
   add("frame", { item: "frame" }, "frame", []);
   add("standoff", { item: "standoff" }, "standoff", ["frame"]);
-  const motorItem = (i: number) => (fpv ? "motor" : motorSpinsCw(i) ? "motor_cw" : "motor_ccw");
+  const motorItem = (i: number) => (fpv ? "motor" : spinsCw(i) ? "motor_cw" : "motor_ccw");
   for (let i = 0; i < rotors; i++) add(`motor${i}`, { item: motorItem(i) }, `motor${i}`, ["frame"]);
   if (board) add("board", { item: "board" }, "board", ["standoff"]);
   for (let i = 0; i < rotors; i++) {
@@ -184,7 +205,9 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     // FPV: 변속기 판 → 납땜 → 방진 고무 → 비행제어기 → 수신기 → 윗판
     add("damper", { item: "damper" }, "stack", ["board", ...boardWork]);
     add("stack", { item: "fc" }, "stack", ["board", "damper", ...boardWork]);
-    add("escsig", { tool: "hand" }, "fcout", ["stack", "orient"]);
+    // 개별 변속기: 비행제어기 전원(분배 보드) → 신호선
+    add("fcpower", { tool: "hand" }, "stack", ["stack", "orient"]);
+    add("escsig", { tool: "hand" }, "fcout", ["stack", "orient", ...(ids.has("fcpower") ? ["fcpower"] : [])]);
     add("rx", { item: "rx" }, "rx", ["stack", "orient"]);
     add("top", { item: "top" }, "top", ["standoff", "stack", "orient", "rx", "escsig"]);
     add("vtx", { item: "vtx" }, "vtx", ["top"]);
@@ -196,6 +219,9 @@ export function kitFor(b: SavedBuild, steps: Step[]): { items: KitItem[]; action
     add("top", { item: "top" }, "top", ["standoff", ...boardWork, ...(b.class === "agri" ? ["battlead"] : ["gimbal"])]);
     add("damper", { item: "damper" }, "stack", ["top"]);
     add("stack", { item: "fc" }, "stack", ["top", "damper"]);
+    // 전원: 전원 모듈(Pixhawk)·배터리 두 개(방제기)를 배터리 선 자리에
+    if (plan.power === "pdb") add("fcpower", { tool: "hand" }, "stack", ["stack", "orient"]);
+    else add("fcpower", { item: plan.power === "agri" ? "battery" : "pm" }, "xt", ["stack", "battlead"]);
     add("escsig", { tool: "hand" }, "fcout", [
       "stack",
       "orient",
@@ -236,6 +262,16 @@ const CRITICAL: Fault["kind"][] = [
   "pump_reversed",
   "arm_unlocked",
   "motor_map",
+  // 배선: 시동이 걸리지 않거나·타거나·이륙하자마자 뒤집힘·비행 중 추락
+  "rx_port",
+  "rx_burn",
+  "fc_unpowered",
+  "fc_burn",
+  "batt_series",
+  "batt_mismatch",
+  "esc_no_sig",
+  "rx_chmap",
+  "batt_group",
 ];
 
 export interface Report {

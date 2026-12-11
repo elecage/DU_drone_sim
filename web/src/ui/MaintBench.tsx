@@ -20,6 +20,7 @@ import {
 } from "../build/assembly";
 import type { IconKey, Mistake, Report } from "../build/kit";
 import { wearOf, type MaintLog, type Wear } from "../build/maintenance";
+import { firstCwOf } from "../build/wiring";
 import {
   batteryDead,
   inspectTool,
@@ -226,7 +227,7 @@ export function MaintBench({
   const say = (text: string, bad = false) => setMsg({ text, bad });
   const mistake = (kind: Mistake["kind"], text: string) => setMistakes((m) => [...m, { kind, text }]);
 
-  const natural = (i: number): "cw" | "ccw" => (motorSpinsCw(i) ? "cw" : "ccw");
+  const natural = (i: number): "cw" | "ccw" => (motorSpinsCw(i, firstCwOf(build)) ? "cw" : "ccw");
   const start = (m: "practice" | "eval") => {
     const base = wearOf(build);
     const seed = (Math.random() * 2 ** 32) >>> 0;

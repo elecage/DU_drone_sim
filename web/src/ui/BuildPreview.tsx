@@ -22,12 +22,12 @@ import {
 import type { AirframeInfo } from "../sim/protocol";
 
 /** 모터 배치(오른쪽 x, 앞 z, 시계 방향 여부): 시뮬레이터 motor_layout과 같은 규칙 */
-export function layoutOf(n: number, arm: number, firstAzDeg: number): number[] {
+export function layoutOf(n: number, arm: number, firstAzDeg: number, firstCw = true): number[] {
   const out: number[] = [];
   for (let i = 0; i < n; i++) {
-    // X형: 앞오른쪽부터 시계 방향으로, 회전 방향은 번갈아(첫 모터 시계)
+    // X형: 앞오른쪽부터 시계 방향으로, 회전 방향은 번갈아(첫 모터 방향은 기체마다 — 새 기체는 펌웨어 기본대로 반시계)
     const az = ((firstAzDeg + (i * 360) / n) * Math.PI) / 180;
-    out.push(Math.sin(az) * arm, Math.cos(az) * arm, i % 2 === 0 ? 1 : 0);
+    out.push(Math.sin(az) * arm, Math.cos(az) * arm, (i % 2 === 0) === firstCw ? 1 : 0);
   }
   return out;
 }
@@ -239,6 +239,7 @@ export function Preview({
     k.model = null;
     if (!visual) return;
     const rot = (airframe?.rotors ?? {}) as Record<string, number>;
+    const firstCw = (airframe?.rotors as { first_motor_cw?: boolean } | undefined)?.first_motor_cw ?? true;
     const arm = rot.arm_length_m ?? visual.wheelbaseMm / 2000;
     const info: AirframeInfo = {
       name: "",
@@ -257,7 +258,7 @@ export function Preview({
       },
     };
     const n = info.rotors.count;
-    const model = new BuiltDroneModel(k.scene, info, layoutOf(n, arm, 180 / n), visual);
+    const model = new BuiltDroneModel(k.scene, info, layoutOf(n, arm, 180 / n, firstCw), visual);
     model.root.position.y = info.skid_height_m + 0.01;
     k.model = model;
     const span = arm * 2 + visual.propD * 0.0254;

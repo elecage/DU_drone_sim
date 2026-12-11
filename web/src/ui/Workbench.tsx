@@ -5,7 +5,9 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
-import { LockTask, OrientTask, PlumbTask, WireTask, useStepLive, type Done } from "./DragTasks";
+import { LockTask, OrientTask, PlumbTask, useStepLive, type Done } from "./DragTasks";
+import { GpsTask, HarnessTask, MotorOrderTask, PowerTask, RxTask } from "./WiringTasks";
+import { motorLabel, planFor, posName, type Plan } from "../build/wiring";
 import { POWER_SOLDER } from "../build/assembly";
 import { kitFor, scoreAssembly, type Action, type KitItem, type Mistake } from "../build/kit";
 import { pushAssessment } from "../data/assessments";
@@ -16,6 +18,7 @@ import {
   FAULT_TEXT,
   TOOL_NAME,
   assemblySteps,
+  faultWhere,
   judgeBolt,
   judgeSolder,
   solderNeed,
@@ -470,7 +473,9 @@ function ShortTask({
   rework,
   done,
   step,
+  plan,
 }: {
+  plan: Plan;
   tool: Tool | null;
   faults: Fault[];
   rework: (f: Fault) => void;
@@ -488,7 +493,7 @@ function ShortTask({
           setResult(
             bad
               ? bad.kind === "bridge"
-                ? `🔊 삐— 합선! 모터 ${bad.motor + 1} 쪽 납땜 자리의 브릿지`
+                ? `🔊 삐— 합선! ${motorLabel(plan, bad.motor)} 쪽 납땜 자리의 브릿지`
                 : `🔊 극성이 뒤바뀐 자리가 있습니다(${bad.where ?? "배터리 선"})`
               : "조용함 — 단락 없음. 스모크 스토퍼로 전원을 넣어도 됩니다",
           )
@@ -701,104 +706,15 @@ function PlugTask({
   );
 }
 
-/**
- * 변속기 신호선 → 비행제어기 출력(M1~): 3D 비행제어기의 출력 핀 점에 꽂는다.
- * 4-in-1 변속기는 8핀 케이블 하나로 끝난다.
- */
-function SignalTask({
-  rotors,
-  harness,
-  setPickCtx,
-  stepLive,
-  hint,
-  done,
-}: {
-  rotors: number;
-  harness: boolean;
-  setPickCtx: (c: PickCtx) => void;
-  stepLive: MutableRefObject<StepLive | null>;
-  hint: boolean;
-  done: Done;
-}) {
-  const [links, setLinks] = useState<Record<number, number>>({});
-  const [pick, setPick] = useState<number | null>(null);
-  useEffect(() => {
-    setPickCtx(
-      pick === null
-        ? null
-        : {
-            slots: Array.from({ length: rotors }, (_, j) => `fc:M${j + 1}`),
-            onPad: (slot) => {
-              const j = Number(slot.replace("fc:M", "")) - 1;
-              setLinks((l) => {
-                const x = Object.fromEntries(Object.entries(l).filter(([, v]) => v !== j));
-                return { ...x, [pick]: j };
-              });
-              setPick(null);
-            },
-          },
-    );
-  }, [pick, setPickCtx, rotors]);
-  useEffect(() => () => setPickCtx(null), [setPickCtx]);
-  useStepLive(stepLive, { kind: "signal", links: harness ? {} : links });
-  if (harness)
-    return (
-      <div className="wb-task">
-        <div className="small">
-          4-in-1 변속기와 비행제어기 사이 8핀 케이블을 꽂습니다(모터 신호 1~4·전원·전류 센서가 한 케이블에).
-        </div>
-        {hint && (
-          <div className="small muted">커넥터 모양이 한쪽으로만 들어갑니다 — 빨강 선(배터리 전압) 쪽을 맞춥니다</div>
-        )}
-        <button className="on" onClick={() => done({ faults: [], notes: [] })}>
-          🔌 8핀 케이블 꽂기
-        </button>
-      </div>
-    );
-  const complete = Array.from({ length: rotors }, (_, i) => links[i] !== undefined).every(Boolean);
-  const finish = () => {
-    // 출력 j 에 꽂힌 변속기(= 실제 모터)
-    const map = Array.from({ length: rotors }, (_, j) =>
-      Number(Object.keys(links).find((i) => links[Number(i)] === j)),
-    );
-    const wrong = map.some((m, j) => m !== j);
-    done({ faults: wrong ? [{ kind: "motor_map", map }] : [], notes: [] });
-  };
-  return (
-    <div className="wb-task">
-      <div className="small muted">
-        변속기 신호선을 집어 3D 화면의 비행제어기 출력 핀(M1~M{rotors})에 꽂으세요
-        {hint ? " — 변속기 번호 = 모터 번호 = 출력 번호(모터 1 → M1)" : ""}
-      </div>
-      <div className="row wrap">
-        {Array.from({ length: rotors }, (_, i) => (
-          <button key={i} className={pick === i ? "on" : ""} onClick={() => setPick(pick === i ? null : i)}>
-            변속기 {i + 1} 신호선
-          </button>
-        ))}
-      </div>
-      {pick !== null && <div className="small ok">집었습니다 — 3D 화면의 출력 핀 점을 누르세요</div>}
-      <ul className="small">
-        {Array.from({ length: rotors }, (_, i) => (
-          <li key={i}>
-            변속기 {i + 1}(모터 {i + 1}) → {links[i] !== undefined ? `M${links[i] + 1}` : "아직 안 꽂음"}
-          </li>
-        ))}
-      </ul>
-      <button className="on" disabled={!complete} onClick={finish}>
-        꽂은 대로 끝내기
-      </button>
-    </div>
-  );
-}
-
 /** 프롭 너트: 모터 위에 놓은 프롭을 프롭 렌치로 조인다 */
 function PropNutTask({
   waiting,
   tool,
   hint,
   tighten,
+  plan,
 }: {
+  plan: Plan;
   waiting: number[];
   tool: Tool | null;
   hint: boolean;
@@ -811,7 +727,7 @@ function PropNutTask({
       <div className="row wrap">
         {waiting.map((i) => (
           <button key={i} disabled={!tool} onClick={() => tighten(i)}>
-            🔩 모터 {i + 1} 프롭 너트 조이기
+            🔩 {motorLabel(plan, i)} 프롭 너트 조이기
           </button>
         ))}
       </div>
@@ -824,23 +740,24 @@ function PropNutTask({
 }
 
 /** 놓을 자리 이름(부품끼리의 자리로): 연습 모드 이름표·읽어 주기 */
-function slotName(id: string): string {
+function slotName(id: string, plan: Plan): string {
   let m: RegExpExecArray | null;
+  const n = plan.rotors;
   if (id === "frame") return "작업대 가운데";
   if (id === "standoff") return "아래판 기둥 구멍";
   if (id === "top") return "스탠드오프 위";
   if (id === "stack" || id === "board") return "아래판 가운데(스택)";
   if ((m = /^(?:motor|props)(\d+)$/.exec(id)))
-    return `모터 ${Number(m[1]) + 1} 자리 ${motorSpinsCw(Number(m[1])) ? "↻ 시계" : "↺ 반시계"}`;
-  if ((m = /^plug(\d+)$/.exec(id))) return `변속기 ${Number(m[1]) + 1} 끝(모터선 커넥터)`;
+    return `${motorLabel(plan, Number(m[1]))} 자리 ${motorSpinsCw(Number(m[1]), plan.firstCw) ? "↻ 시계" : "↺ 반시계"}`;
+  if ((m = /^plug(\d+)$/.exec(id))) return `${posName(n, Number(m[1]))} 변속기 끝(모터선 커넥터)`;
   if ((m = /^bullet(\d+):(\d)$/.exec(id))) return `커넥터 ${ABC[Number(m[2])]}`;
   if ((m = /^fc:M(\d+)$/.exec(id))) return `출력 M${m[1]}`;
-  if ((m = /^esc(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 위`;
-  if ((m = /^pads?:(?:solder|power)(\d+)$/.exec(id))) return `모터 ${Number(m[1]) + 1} 납땜 패드`;
-  if ((m = /^nozzle(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 아래`;
-  if ((m = /^arm(\d+)$/.exec(id))) return `암 ${Number(m[1]) + 1} 관절`;
+  if ((m = /^esc(\d+)$/.exec(id))) return `${posName(n, Number(m[1]))} 암 위`;
+  if ((m = /^pads?:(?:solder|power)(\d+)$/.exec(id))) return `${motorLabel(plan, Number(m[1]))} 납땜 패드`;
+  if ((m = /^nozzle(\d+)$/.exec(id))) return `${posName(n, Number(m[1]))} 암 아래`;
+  if ((m = /^arm(\d+)$/.exec(id))) return `${posName(n, Number(m[1]))} 암 관절`;
   const named: Record<string, string> = {
-    xt: "배터리 선 자리",
+    xt: "배터리 선 자리(전원)",
     fcout: "비행제어기 출력 핀(M1~)",
     rx: "수신기 자리",
     gps: "GPS 기둥",
@@ -853,7 +770,7 @@ function slotName(id: string): string {
   };
   return named[id] ?? id;
 }
-const slotLabel = (ids: string[]) => [...new Set(ids.map(slotName))].join(" · ");
+const slotLabel = (ids: string[], plan: Plan) => [...new Set(ids.map((x) => slotName(x, plan)))].join(" · ");
 
 const TOOLS: Tool[] = ["hex15", "hex20", "hex25", "hex30", "torque", "iron", "flux", "multimeter", "propwrench"];
 
@@ -874,6 +791,10 @@ export function Workbench({
   onClose: () => void;
 }) {
   const steps = useMemo(() => assemblySteps(build), [build]);
+  const plan = useMemo(() => planFor(build), [build]);
+  const spinsCw = (i: number) => motorSpinsCw(i, plan.firstCw);
+  /** 수신기가 차지한 패드(GPS가 같은 UART를 못 쓰게) */
+  const [rxPads, setRxPads] = useState<string[]>([]);
   const kit = useMemo(() => kitFor(build, steps), [build, steps]);
   const byId = useMemo(() => new Map(steps.map((s) => [s.id, s])), [steps]);
   // 연습(안내 있음) / 평가(안내·범위·목록 없이, 끝나면 채점)
@@ -940,6 +861,27 @@ export function Workbench({
   // 공구함: 손(방제기 접이식 암 잠금)은 쓰는 기체에만
   const tools = useMemo(() => (toolSlots.has("hand") ? [...TOOLS, "hand" as Tool] : TOOLS), [toolSlots]);
   const say = (text: string, bad = false) => setMsg({ text, bad });
+  /** 배선만 연습: 배선(전원·신호선·수신기·GPS) 말고는 다 끝난 기체로 시작한다 */
+  const WIRING = ["fcpower", "escsig", "rx", "gps"];
+  const startWiring = () => {
+    const pre = new Set([...allIds].filter((id) => !WIRING.includes(id)));
+    setDone(pre);
+    // 이미 단 부품은 부품함에서 뺀다(배선에 쓰는 부품만 남김)
+    setLeft(
+      Object.fromEntries(
+        kit.items.map((it) => {
+          const acts = kit.actions.filter((a) => "item" in a.by && a.by.item === it.id);
+          const used = acts.length > 0 && acts.every((a) => pre.has(a.step));
+          return [it.id, used || it.decoy ? 0 : it.count];
+        }),
+      ),
+    );
+    setPicks(Object.fromEntries(Array.from({ length: rotors }, (_, i) => [i, spinsCw(i) ? "cw" : "ccw"])));
+    setNuts(new Set(Array.from({ length: rotors }, (_, i) => i)));
+    setNozz(new Set(Array.from({ length: rotors }, (_, i) => i)));
+    setMode("practice");
+    say("배선만 연습: 몸체·납땜·프롭까지 끝난 기체입니다 — 배선 작업만 하세요");
+  };
   const titleOf = (id: string) =>
     id === "board"
       ? "스택 아래 판(변속기·분배 보드) 올리기"
@@ -966,7 +908,7 @@ export function Workbench({
     // 단락 검사로 찾아 다시 했다는 것은 기록에 남긴다(평가에서 지워지지 않게)
     setNotes((n) => [
       ...n,
-      `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `모터 ${f.motor + 1} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`,
+      `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `${motorLabel(plan, f.motor)} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`,
     ]);
     setDone((d) => {
       const n = new Set(d);
@@ -998,16 +940,20 @@ export function Workbench({
       a.slot === sl &&
       ("item" in a.by ? h.kind === "item" && a.by.item === h.id : h.kind === "tool" && a.by.tool === h.id);
     const slot = slots.find((sl) => kit.actions.some((x) => x.slot === sl && matches(x, sl))) ?? slots[0];
-    let a = kit.actions.find((x) => matches(x, slot));
+    // 같은 공구·자리로 하는 작업이 여럿이면(손: 비행제어기 전원·신호선) 아직 안 한 것부터
+    let a = kit.actions.find((x) => matches(x, slot) && !done.has(x.step)) ?? kit.actions.find((x) => matches(x, slot));
     // 회전 방향이 다른 모터(너트 색)를 그 자리에: 연습 모드는 알려 주고, 평가 모드는 달리되 결함(프롭 너트가 풀림)
     const mm = /^motor(\d+)$/.exec(slot);
     if (!a && mm && h.kind === "item" && (h.id === "motor_cw" || h.id === "motor_ccw")) {
       const i = Number(mm[1]);
-      const want = motorSpinsCw(i) ? "↻ 시계용(검은 너트)" : "↺ 반시계용(은색 너트)";
+      const want = spinsCw(i) ? "↻ 시계용(검은 너트)" : "↺ 반시계용(은색 너트)";
       if (hint) {
-        setMistakes((m) => [...m, { kind: "wrong_slot", text: `모터 ${i + 1} 자리에 회전 방향이 다른 모터를 놓음` }]);
+        setMistakes((m) => [
+          ...m,
+          { kind: "wrong_slot", text: `${motorLabel(plan, i)} 자리에 회전 방향이 다른 모터를 놓음` },
+        ]);
         return say(
-          `✗ 모터 ${i + 1} 자리는 ${motorSpinsCw(i) ? "↻ 시계" : "↺ 반시계"} 방향 — ${want} 모터를 다세요`,
+          `✗ ${motorLabel(plan, i)} 자리는 ${spinsCw(i) ? "↻ 시계" : "↺ 반시계"} 방향 — ${want} 모터를 다세요`,
           true,
         );
       }
@@ -1086,8 +1032,8 @@ export function Workbench({
       setActive("props");
       return say(
         hint
-          ? `모터 ${i + 1}에 프롭을 놓았습니다 — 오른쪽에서 프롭 렌치로 너트를 조이세요`
-          : `모터 ${i + 1}에 프롭을 놓았습니다`,
+          ? `${motorLabel(plan, i)}에 프롭을 놓았습니다 — 오른쪽에서 프롭 렌치로 너트를 조이세요`
+          : `${motorLabel(plan, i)}에 프롭을 놓았습니다`,
       );
     }
     setActive(a.step);
@@ -1102,14 +1048,14 @@ export function Workbench({
     stepLive.current = { kind: "props", picks, last: i };
     if (Object.keys(picks).length >= rotors && nn.size >= rotors) {
       const pf = Array.from({ length: rotors }, (_, k) => k)
-        .filter((k) => (picks[k] === "cw") !== motorSpinsCw(k))
+        .filter((k) => (picks[k] === "cw") !== spinsCw(k))
         .map((k) => ({ kind: "prop_wrong", motor: k }) as Fault);
       for (const f of pf) faultStep.current.set(f, "props");
       setFaults((f) => [...f, ...pf]);
       setDone((d) => new Set(d).add("props"));
       setTimeout(() => setActive((x) => (x === "props" ? null : x)), 1800);
       say("프롭을 모두 달았습니다");
-    } else say(`모터 ${i + 1} 프롭 너트를 조였습니다`);
+    } else say(`${motorLabel(plan, i)} 프롭 너트를 조였습니다`);
   };
 
   // 놓을 자리(아직 끝내지 않은 자리) 화면 좌표: 부품·공구를 들고 있는 동안
@@ -1281,6 +1227,7 @@ export function Workbench({
               📘 연습 모드 — 안내·알맞은 범위를 보며
             </button>
             <button onClick={() => setMode("eval")}>📝 평가 모드 — 안내 없이, 끝나면 채점</button>
+            <button onClick={startWiring}>🔌 배선만 연습 — 몸체·납땜을 마친 기체에서 커넥터·포트·전원만</button>
           </div>
         </div>
       ) : (
@@ -1341,7 +1288,7 @@ export function Workbench({
                   <button
                     className="wb-dot"
                     data-slot={d.ids.join(",")}
-                    aria-label={`놓을 자리 ${k + 1}: ${slotLabel(d.ids)}`}
+                    aria-label={`놓을 자리 ${k + 1}: ${slotLabel(d.ids, plan)}`}
                     style={{ left: d.x, top: d.y }}
                     onClick={() => {
                       if (pickCtx) {
@@ -1354,7 +1301,7 @@ export function Workbench({
                   {/* 연습 모드: 어느 부품의 어디인지 이름표(평가 모드는 점만) */}
                   {hint && (
                     <span className="wb-dot-label small" style={{ left: d.x, top: d.y }} aria-hidden>
-                      {slotLabel(d.ids)}
+                      {slotLabel(d.ids, plan)}
                     </span>
                   )}
                 </span>
@@ -1416,7 +1363,31 @@ export function Workbench({
                   />
                 )}
                 {step.kind === "orient" && <OrientTask key={step.id} done={done_} step={stepLive} />}
-                {step.kind === "wire" && <WireTask key={step.id} device={step.device} done={done_} step={stepLive} />}
+                {step.kind === "wire" && step.device === "GPS" && (
+                  <GpsTask key={step.id} plan={plan} hint={hint} done={done_} step={stepLive} taken={rxPads} />
+                )}
+                {step.kind === "wire" && step.device !== "GPS" && (
+                  <RxTask
+                    key={step.id}
+                    plan={plan}
+                    hint={hint}
+                    done={done_}
+                    step={stepLive}
+                    kitLeft={(id) => left[id] ?? 0}
+                    takeKit={(id) => setLeft((l) => ({ ...l, [id]: Math.max(0, (l[id] ?? 0) - 1) }))}
+                    onPads={setRxPads}
+                  />
+                )}
+                {step.kind === "power" && (
+                  <PowerTask
+                    key={step.id}
+                    plan={plan}
+                    hint={hint}
+                    done={done_}
+                    buildId={build.id}
+                    cells={visual?.battCells ?? 12}
+                  />
+                )}
                 {step.kind === "polarity" && (
                   <BattLeadTask
                     key={step.id}
@@ -1447,19 +1418,22 @@ export function Workbench({
                     }}
                   />
                 )}
-                {step.kind === "signal" && (
-                  <SignalTask
-                    key={step.id}
-                    rotors={rotors}
-                    harness={step.harness}
-                    setPickCtx={setPickCtx}
-                    stepLive={stepLive}
-                    hint={hint}
-                    done={done_}
-                  />
-                )}
+                {step.kind === "signal" &&
+                  (step.harness ? (
+                    <HarnessTask key={step.id} plan={plan} hint={hint} done={done_} />
+                  ) : (
+                    <MotorOrderTask key={step.id} plan={plan} hint={hint} done={done_} step={stepLive} />
+                  ))}
                 {step.kind === "short" && (
-                  <ShortTask key={step.id} tool={tool} faults={faults} rework={rework} done={done_} step={stepLive} />
+                  <ShortTask
+                    key={step.id}
+                    plan={plan}
+                    tool={tool}
+                    faults={faults}
+                    rework={rework}
+                    done={done_}
+                    step={stepLive}
+                  />
                 )}
                 {step.kind === "lock" && <LockTask key={step.id} motor={step.motor} done={done_} hint={hint} />}
                 {step.kind === "plumb" && <PlumbTask key={step.id} done={done_} hint={hint} />}
@@ -1483,6 +1457,7 @@ export function Workbench({
                       .filter((i) => !nuts.has(i))}
                     tool={tool}
                     hint={hint}
+                    plan={plan}
                     tighten={tightenNut}
                   />
                 )}
@@ -1558,12 +1533,7 @@ export function Workbench({
                   ))}
                   {faults.map((f, i) => (
                     <li key={i} className="bad">
-                      ⛔{" "}
-                      {"where" in f
-                        ? `${f.where}: `
-                        : "motor" in f && f.motor !== undefined
-                          ? `모터 ${f.motor + 1}: `
-                          : ""}
+                      ⛔ {faultWhere(f, plan)}
                       {FAULT_TEXT[f.kind]}
                       {"why" in f && f.why ? ` (${f.why})` : ""}
                     </li>
@@ -1599,6 +1569,7 @@ export function Workbench({
                       setPickCtx(null);
                       setFlips(new Set());
                       setNuts(new Set());
+                      setRxPads([]);
                     }}
                   >
                     처음부터 다시 조립
