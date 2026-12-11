@@ -281,6 +281,8 @@ pub enum ReportOutcome {
     Found(usize),
     /// 조준점 가까이 실종자가 있지만 나무에 가려(또는 아직 알아볼 수 없어) 확인할 수 없다 — 오보로 세지 않는다
     Hidden(usize),
+    /// 이미 찾아 보고한 실종자를 다시 보고했다 — 사람이 있는 자리이므로 오보로 세지 않는다
+    Again(usize),
     /// 오보
     Miss,
 }
@@ -719,6 +721,25 @@ impl SearchRun {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         if hit.is_none() {
+            // 이미 찾은 사람을 다시 보고: 조준점 가까이에 보이는(또는 방금 본) 찾은 사람이 있으면 오보가 아니다
+            let again = self
+                .targets
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.found_at.is_some())
+                .map(|(k, g)| {
+                    let p = g.pos_at(self.t);
+                    (k, (p[0] - aim[0]).hypot(p[1] - aim[1]))
+                })
+                .filter(|&(k, d)| {
+                    d <= self.map.report_radius_m && self.target_visible(k, pos, heading_rad)
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, _)) = again {
+                return Some(ReportOutcome::Again(k));
+            }
+        }
+        if hit.is_none() {
             // 조금 전(HIDDEN_MEMORY_S 안)에 본 사람만: 본 적 없는 사람의 자리를 '가려짐'으로 알려 주지 않는다
             let seen_before = near
                 .iter()
@@ -958,6 +979,42 @@ mod tests {
     }
 
     /// 환경: 밤에는 가시광이 짧아지고 열화상은 그대로, 안개·비에서는 둘 다 줄지만 열화상이 덜 준다(안개)
+    #[test]
+    fn reporting_a_found_person_again_is_not_a_false_report() {
+        let mut map =
+            SearchMap::from_json(include_str!("../../../maps/search-field.json")).unwrap();
+        map.terrain = None;
+        map.trees.clear();
+        let mut run = SearchRun::new(map, 1);
+        run.camera = Camera {
+            pitch_deg: 90.0,
+            zoom: 1.0,
+            thermal: false,
+        };
+        run.targets[0].walk_to = None;
+        let p = run.targets[0].pos;
+        let pos = DVec3::new(p[0], p[1], 12.0);
+        run.t = 10.0;
+        assert_eq!(
+            run.report_outcome(10.0, pos, 0.0),
+            Some(ReportOutcome::Found(0))
+        );
+        // 같은 사람을 다시 보고 → 이미 보고함(오보 아님, 찾은 수 그대로)
+        assert_eq!(
+            run.report_outcome(12.0, pos, 0.0),
+            Some(ReportOutcome::Again(0))
+        );
+        assert_eq!(run.stats().false_reports, 0);
+        assert_eq!(run.stats().found, 1);
+        // 아무도 없는 곳 → 오보
+        let empty = DVec3::new(p[0] + 40.0, p[1] + 40.0, 12.0);
+        assert_eq!(
+            run.report_outcome(14.0, empty, 0.0),
+            Some(ReportOutcome::Miss)
+        );
+        assert_eq!(run.stats().false_reports, 1);
+    }
+
     #[test]
     fn night_fog_rain_change_who_can_see() {
         let day = SearchEnv::default();
