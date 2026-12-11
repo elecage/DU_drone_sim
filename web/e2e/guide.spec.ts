@@ -65,10 +65,21 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   // 스틱을 움직이지 않으면 넘어가지 않는다
   await page.waitForTimeout(1500);
   await expect(panel).toContainText("에일러론 점검");
-  /** 키를 잠깐 눌러 스틱을 살짝 움직였다 놓는다(GPS 모드에서 길게 누르면 멀리 가므로 짧게) */
+  /**
+   * 키를 눌러 스틱을 살짝 움직였다 놓는다. 그쪽 ✓가 뜰 때까지만 누른다
+   * (GPS 모드에서 길게 누르면 멀리 가고, 느린 CI 러너에서는 짧게 누르면 스틱 값을 읽기 전에 놓아 버린다)
+   */
+  const side: Record<string, string> = {
+    ArrowRight: "✓ 오른쪽",
+    ArrowLeft: "✓ 왼쪽",
+    ArrowUp: "✓ 위(앞)",
+    ArrowDown: "✓ 아래(뒤)",
+    KeyD: "✓ 오른쪽",
+    KeyA: "✓ 왼쪽",
+  };
   const tap = async (key: string) => {
     await page.keyboard.down(key);
-    await page.waitForTimeout(250);
+    await expect(panel.locator(".guide-stick")).toContainText(side[key], { timeout: 10_000 });
     await page.keyboard.up(key);
     await page.waitForTimeout(600);
   };
