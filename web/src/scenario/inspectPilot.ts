@@ -726,16 +726,17 @@ export class InspectPilot {
   }
 
   private resume(inp: InspectPilotInput) {
+    // 다시 확인하던 결함을 찾았으면 먼저 성공으로 적는다(마지막 결함이어도 디브리핑에 남게)
+    if (this.recheck && inp.stats?.defects[this.recheck.d]?.found) {
+      this.closeRecheck(inp, true);
+      this.io.caption("✅ 다시 확인 성공 — 보류했던 결함을 찾아 보고했습니다");
+    }
     if (this.enough(inp.stats))
       return this.startReturn(
         inp,
         `정한 결함 ${this.o.count}곳을 모두 찾아 보고했습니다 — 실제 점검이라면 남은 부재도 끝까지 훑습니다. 빠져나와 귀환`,
       );
-    if (this.recheck) {
-      if (!inp.stats?.defects[this.recheck.d]?.found) return this.continueRecheck(inp);
-      this.closeRecheck(inp, true);
-      this.io.caption("✅ 다시 확인 성공 — 보류했던 결함을 찾아 보고했습니다");
-    }
+    if (this.recheck) return this.continueRecheck(inp);
     if (this.legIdx < this.legs.length) return this.startLeg(inp, this.legIdx, "here");
     return this.nextRecheck(inp);
   }
@@ -931,6 +932,13 @@ export class InspectPilot {
         if (s.reported === undefined && steady && visible) {
           s.reported = inp.now;
           this.io.caption("📍 멈춘 채 조준선이 결함 위에 머뭅니다 — 결함 보고(F)");
+          this.log(
+            "report",
+            def.id,
+            `조준 ${err.toFixed(2)}/${tol.toFixed(2)}m`,
+            `초속 ${v.toFixed(2)}m`,
+            shadow ? "음영" : "GPS",
+          );
           this.io.report();
           return;
         }

@@ -2,9 +2,17 @@
 // 한 번에 한 줄씩 결과를 찍는다 — 현장, 회차, seed, 찾음/6, 분, 배터리 교체, 오보, 보류 까닭, 추락.
 // 시뮬레이터가 실제 시간으로 돌아 한 번에 10~30분 걸린다. 실행 예(빌드 뒤, 커밋하지 않는 설정 파일로):
 //   pw.measure.local.ts: import base from "./pw.app.config"; export default { ...base, testMatch: /\.measure\.ts$/, workers: 3 };
-//   npx playwright test -c pw.measure.local.ts --reporter=line
+//   MEASURE_OUT=/tmp/measure.log VERBOSE=1 npx playwright test -c pw.measure.local.ts --reporter=line
+//   (VERBOSE=1: 보류·다시 확인 기록도 찍는다)
 // seed는 주소의 ?inspectSeed=숫자 로 고정한다(App.tsx inspectSeedOr). INSPECT_SEEDS=1,2,3 으로 바꿀 수 있다.
+import { appendFileSync } from "node:fs";
 import { test, expect } from "../fixtures";
+
+/** MEASURE_OUT=파일 이면 결과·기록 줄을 그 파일에도 바로 덧붙인다(오래 도는 측정이 중간에 끊겨도 남게) */
+const out = (line: string) => {
+  console.log(line);
+  if (process.env.MEASURE_OUT) appendFileSync(process.env.MEASURE_OUT, line + "\n");
+};
 
 const SEEDS = (process.env.INSPECT_SEEDS ?? "101,202,303").split(",").map(Number);
 const RUNS = [
@@ -23,8 +31,7 @@ for (const r of RUNS)
       page.on("console", (m) => {
         const t = m.text();
         if (!t.startsWith("[inspect-demo]")) return;
-        if (process.env.VERBOSE)
-          console.log(`  ${r.site} w${r.w} seed ${seed} ${((Date.now() - t0) / 1000).toFixed(0)}s ${t}`);
+        if (process.env.VERBOSE) out(`  ${r.site} w${r.w} seed ${seed} ${((Date.now() - t0) / 1000).toFixed(0)}s ${t}`);
         if (t.includes(" summary ")) summary = JSON.parse(t.slice(t.indexOf("{")));
       });
       await page.goto(`/?inspectSeed=${seed}`);
@@ -58,7 +65,7 @@ for (const r of RUNS)
         recheckOk: number;
         crashed: boolean;
       };
-      console.log(
+      out(
         `MEASURE site=${r.site} week=${r.w} seed=${seed} found=${s.found}/${s.total} ` +
           `min=${(s.elapsed / 60).toFixed(1)} wall=${((Date.now() - t0) / 60_000).toFixed(1)} swaps=${s.swaps} ` +
           `false=${s.falseReports} rechecks=${s.recheckOk}/${s.rechecks} holds=[${s.holds.join("; ")}] crash=${s.crashed}`,
