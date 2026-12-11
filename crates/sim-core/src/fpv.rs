@@ -168,6 +168,7 @@ impl FpvCourse {
                 "레이싱 선 {}바퀴 — 게이트 사이를 멈추지 않고, 곡선은 미리 돌며",
                 laps.max(1)
             )),
+            weave: None,
         });
         let last = *keys.last().unwrap();
         for via in detour(&obstacles, last, [self.start[0], self.start[1], last[2]]) {
@@ -177,6 +178,7 @@ impl FpvCourse {
                 face: true,
                 label: Some("기둥을 피해 돌아가기".into()),
                 spray_span: None,
+                weave: None,
             });
         }
         ops.push(DemoOp::Fly {
@@ -185,6 +187,7 @@ impl FpvCourse {
             face: true,
             label: Some("출발점 상공으로".into()),
             spray_span: None,
+            weave: None,
         });
         ops.push(DemoOp::Land {
             label: Some("착륙".into()),
@@ -222,6 +225,7 @@ impl FpvCourse {
                     face: true,
                     label: Some("기둥을 피해 돌아가기".into()),
                     spray_span: None,
+                    weave: None,
                 });
             }
             ops.push(DemoOp::Fly {
@@ -230,6 +234,7 @@ impl FpvCourse {
                 face: true,
                 label: Some(label),
                 spray_span: None,
+                weave: None,
             });
             *pos = to;
         };
