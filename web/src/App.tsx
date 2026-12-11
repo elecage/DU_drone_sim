@@ -341,6 +341,8 @@ const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], 
 const RECON_BASE = reconMapJson as unknown as ReconMap;
 /** 무작위를 끄면 쓰는 고정 시가지 */
 const RECON_FIXED_CITY = 7;
+/** 고정 시가지 seed: 데모 측정용 수동 시험(e2e/measure)이 localStorage로 바꿔 같은 시가지를 되풀이해 난다 */
+const reconFixedCity = () => Number(localStorage.getItem("du-drone-sim.recon.fixed-seed")) || RECON_FIXED_CITY;
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
@@ -4735,12 +4737,12 @@ export default function App() {
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, {
+      ? generateCity(RECON_BASE, seed || reconFixedCity(), {
           must: reconMustRef.current,
           // 섞기면 임무(seed)마다 유형을 고른다
           district:
             reconDistrictRef.current === "mix"
-              ? DISTRICTS[(seed || RECON_FIXED_CITY) % DISTRICTS.length]
+              ? DISTRICTS[(seed || reconFixedCity()) % DISTRICTS.length]
               : reconDistrictRef.current,
         })
       : seed
