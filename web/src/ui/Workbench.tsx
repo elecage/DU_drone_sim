@@ -270,6 +270,10 @@ function JointView({
   );
 }
 
+/** 인두 온도 조절 범위(°C) */
+const T_MIN = 250;
+const T_MAX = 460;
+
 export function SolderTask({
   step,
   tool,
@@ -373,16 +377,36 @@ export function SolderTask({
         {hint && ` · 알맞은 인두 ${sp.temp[0]}~${sp.temp[1]}°C · 플럭스를 바르면 더 빨리 녹습니다`}
       </div>
       <label className="small">
-        인두 온도 {temp}°C
+        인두 온도 {temp}°C{hint ? ` (알맞은 범위 ${sp.temp[0]}~${sp.temp[1]}°C)` : ""}
         <input
           type="range"
-          min={250}
-          max={460}
+          min={T_MIN}
+          max={T_MAX}
           step={5}
           value={temp}
           onChange={(e) => setTemp(Number(e.target.value))}
         />
       </label>
+      {/* 연습 모드: 온도에도 알맞은 범위(초록)를 — 굵은 전원선(360~410°C)은 FPV 모터선보다 뜨거워야 녹는다 */}
+      {hint && (
+        <div className="wb-meter" aria-label="인두 온도">
+          <i
+            className="wb-band"
+            style={{
+              left: `${((sp.temp[0] - T_MIN) / (T_MAX - T_MIN)) * 100}%`,
+              width: `${((sp.temp[1] - sp.temp[0]) / (T_MAX - T_MIN)) * 100}%`,
+            }}
+          />
+          <span style={{ width: `${((temp - T_MIN) / (T_MAX - T_MIN)) * 100}%` }} className="heat" />
+        </div>
+      )}
+      {hint && !tempOk && (
+        <div className="warn small">
+          {temp < sp.temp[0]
+            ? `인두가 너무 차갑습니다 — 이 온도로는 납이 녹지 않아 냉납만 됩니다. ${sp.temp[0]}~${sp.temp[1]}°C로 올리세요`
+            : `인두가 너무 뜨겁습니다 — 패드가 들뜹니다. ${sp.temp[0]}~${sp.temp[1]}°C로 내리세요`}
+        </div>
+      )}
       <div className="row wrap">
         <button className={flux ? "on" : ""} disabled={tool !== "flux" && !flux} onClick={() => setFlux(true)}>
           🧴 플럭스 바르기{tool !== "flux" && !flux ? "(플럭스를 드세요)" : ""}
@@ -404,7 +428,11 @@ export function SolderTask({
         burnt={heat.v > sp.heat[1] * 1.6 || temp > sp.temp[1] + 40}
       />
       <div className="small muted">
-        가열{hint && tempOk ? ` — 지금 온도·플럭스로는 ${need.toFixed(1)}~${burnAt.toFixed(1)}초(초록)` : ""}
+        가열
+        {hint &&
+          (tempOk
+            ? ` — 지금 온도·플럭스로는 ${need.toFixed(1)}~${burnAt.toFixed(1)}초(초록)`
+            : " — 인두 온도를 알맞은 범위로 맞추면 초록 구간이 나타납니다")}
       </div>
       <div className="wb-meter">
         {hint && tempOk && need < burnAt && (
@@ -418,11 +446,6 @@ export function SolderTask({
         )}
         <span style={{ width: `${Math.min(100, (heat.v / heatMax) * 100)}%` }} className="heat" />
       </div>
-      {hint && !tempOk && (
-        <div className="warn small">
-          인두 온도가 알맞은 범위({sp.temp[0]}~{sp.temp[1]}°C) 밖입니다 — 낮으면 납이 녹지 않고 높으면 패드가 들뜹니다
-        </div>
-      )}
       <div className="small muted">납 양</div>
       <div className="wb-meter">
         {hint && <i className="wb-band" style={{ left: `${(0.6 / 2.2) * 100}%`, width: `${(0.75 / 2.2) * 100}%` }} />}
