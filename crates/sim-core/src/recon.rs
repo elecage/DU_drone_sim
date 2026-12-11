@@ -5,6 +5,7 @@
 //! 전자 장비 소비를 더한다. 실제 기체의 수치는 교수 검수 후 맞춘다(지금은 교육용 가정).
 
 use crate::damage::Obstacle;
+use crate::footprint::{Footprint, Prism};
 use crate::search::{aim_point, camera_sees3, Camera};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,12 @@ pub struct ReconMap {
     /// 건물: [x, y, 가로(동서), 세로(남북), 높이] — 축에 맞춘 상자(충돌·시야 가림)
     #[serde(default)]
     pub buildings: Vec<[f64; 5]>,
+    /// 다각형 바닥 건물(실제 지형 바탕 지도): 바닥 윤곽 × 높이 — 비스듬한 건물도 실제 모양으로 충돌·시야 가림
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub footprints: Vec<Footprint>,
+    /// 다각형 건물의 계산용 각기둥(처음 쓸 때 한 번 만든다)
+    #[serde(skip)]
+    prism_cache: std::sync::OnceLock<Vec<Prism>>,
     /// 배터리 용량(Wh), 귀환 기준(%)
     pub battery_wh: f64,
     #[serde(default = "default_reserve")]
@@ -128,13 +135,30 @@ impl ReconMap {
         vec![]
     }
 
+    /// 다각형 건물을 계산용 각기둥으로
+    pub fn prisms(&self) -> Vec<Prism> {
+        self.prism_list().to_vec()
+    }
+    fn prism_list(&self) -> &[Prism] {
+        self.prism_cache.get_or_init(|| {
+            self.footprints
+                .iter()
+                .filter(|f| f.pts.len() >= 3)
+                .map(Prism::from)
+                .collect()
+        })
+    }
+
     /// 선분 a–b가 어느 건물(상자)을 지나는지: 카메라에서 관심 지점이 가리는지
     /// 카메라 a에서 대상 b까지 건물이 가리는지. 대상이 서 있는 건물(대상 발밑이 그 건물 바닥 안: 옥상 시설 등)은 빼고 본다
     pub fn blocked(&self, a: DVec3, b: DVec3) -> bool {
         self.buildings.iter().any(|bx| {
             let under = (b.x - bx[0]).abs() <= bx[2] / 2.0 && (b.y - bx[1]).abs() <= bx[3] / 2.0;
             !under && segment_hits_box(a, b, bx)
-        })
+        }) || self
+            .prism_list()
+            .iter()
+            .any(|p| !p.contains(b.x, b.y) && p.segment_hits(a, b))
     }
 }
 
@@ -798,6 +822,37 @@ mod tests {
             "옥상 대상: {}",
             run.observed_s[0]
         );
+    }
+
+    /// 다각형 건물(실제 지형 바탕 지도)도 시야를 가린다. 대상이 그 옥상 위면 가리지 않는다
+    #[test]
+    fn footprints_block_the_view() {
+        let fp = |pts: Vec<[f64; 2]>, h: f64| crate::footprint::Footprint { pts, h };
+        let mut map = test_map();
+        map.buildings = vec![];
+        // 비스듬한 벽(남서–북동 방향 얇은 건물)이 카메라(0,10,21)와 대상(0,30,1) 사이
+        map.footprints = vec![fp(
+            vec![[-10.0, 16.0], [-8.0, 14.0], [12.0, 24.0], [10.0, 26.0]],
+            30.0,
+        )];
+        assert!(map.blocked(DVec3::new(0.0, 10.0, 21.0), DVec3::new(0.0, 30.0, 1.0)));
+        // 위로 넘겨 보면 안 가림
+        assert!(!map.blocked(DVec3::new(0.0, 10.0, 60.0), DVec3::new(0.0, 10.5, 31.0)));
+        let mut map = test_map();
+        map.buildings = vec![];
+        map.footprints = vec![fp(
+            vec![[-5.0, 25.0], [5.0, 25.0], [5.0, 35.0], [-5.0, 35.0]],
+            12.0,
+        )];
+        assert!(
+            !map.blocked(DVec3::new(0.0, 10.0, 21.0), DVec3::new(0.0, 30.0, 12.9)),
+            "옥상 위 대상"
+        );
+        assert_eq!(map.prisms().len(), 1);
+        // JSON에서 읽기(없으면 빈 목록)
+        let json = serde_json::to_string(&map).unwrap();
+        assert_eq!(ReconMap::from_json(&json).unwrap().footprints.len(), 1);
+        assert!(test_map().footprints.is_empty());
     }
 
     #[test]
