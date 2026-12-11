@@ -89,7 +89,7 @@ import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
-import { SearchEnvPanel, envLabel, type SearchEnvState } from "./ui/SearchEnv";
+import { SearchEnvPanel, envLabel, visibility, type SearchEnvState } from "./ui/SearchEnv";
 import {
   GimbalFrame,
   pipAvoiding,
@@ -115,7 +115,7 @@ import {
 } from "./scenario/scenarios";
 import { autoDemoLines, expandDemo } from "./scenario/demos";
 import { ReconPilot, type ReconPilotOptions } from "./scenario/reconPilot";
-import { SearchPilot, type SearchPilotOptions } from "./scenario/searchPilot";
+import { SearchPilot, fromStart, witnessSpot, WITNESS_R, type SearchPilotOptions } from "./scenario/searchPilot";
 import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
@@ -341,6 +341,8 @@ const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], 
 const RECON_BASE = reconMapJson as unknown as ReconMap;
 /** 무작위를 끄면 쓰는 고정 시가지 */
 const RECON_FIXED_CITY = 7;
+/** 고정 시가지 seed: 데모 측정용 수동 시험(e2e/measure)이 localStorage로 바꿔 같은 시가지를 되풀이해 난다 */
+const reconFixedCity = () => Number(localStorage.getItem("du-drone-sim.recon.fixed-seed")) || RECON_FIXED_CITY;
 /** 정찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
@@ -1001,6 +1003,7 @@ export default function App() {
     }
     const p = reconPilotRef.current ?? searchPilotRef.current ?? inspectPilotRef.current;
     if (!p) return;
+    if (searchPilotRef.current) sceneRef.current?.search?.setLastSeen(null);
     reconPilotRef.current = null;
     searchPilotRef.current = null;
     inspectPilotRef.current = null;
@@ -1260,6 +1263,9 @@ export default function App() {
           "info",
         );
         speak("지금은 확인할 수 없습니다. 다시 잘 보이게 하고 보고하세요.", { mode: "interrupt" });
+      } else if (r === -4) {
+        toastRef.current("이미 발견을 보고한 실종자입니다 — 다른 곳을 찾으세요(오보 아님)", "info");
+        speak("이미 보고한 실종자입니다.", { mode: "interrupt" });
       } else if (r === -1) {
         toastRef.current("조준점 근처에서 실종자를 확인하지 못했습니다(오보)", "warn");
         speak("조준한 곳에서 사람을 확인하지 못했습니다. 오보로 기록합니다.", { mode: "interrupt" });
@@ -1831,7 +1837,10 @@ export default function App() {
     // 다음 묻는 실종자(줄 선 차례)
     statusQueue.current = statusQueue.current.filter((k) => k !== target);
     setStatusAsk(statusQueue.current[0] ?? null);
-    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견, 상태 ${POSE_STATUS[pose]}.`;
+    // 위치는 그 사람을 보고한 조준점으로(SOP 325: 누가·어디·상태)
+    const aim = searchStatsRef.current?.reports.filter((r) => r.target === target).pop()?.aim;
+    const where = aim ? `, 위치 ${fromStart(searchMapRef.current.start, aim)}` : "";
+    const t = `현장지휘소, 여기는 드론 1. 구조대상자 1명 발견${where}, 상태 ${POSE_STATUS[pose]}.`;
     toastRef.current(`📻 ${t}`, "info");
     // 무전 보고는 지금 말하는 것 바로 다음에(뒤에 쌓인 데모 안내보다 먼저)
     speak(t, { mode: "next" });
@@ -1900,6 +1909,12 @@ export default function App() {
     sim.reset(map.start);
     setDemoTitle(title);
     if (o.thermal !== thermalRef.current) setThermal(o.thermal);
+    sceneRef.current?.search?.setLastSeen(o.lastSeen ?? null, o.lastSeenR ?? 0);
+    if (o.lastSeen)
+      toastRef.current(
+        `신고자 진술: 주황 원 안(반경 약 ${Math.round(o.lastSeenR ?? 0)}m) 어딘가에서 마지막으로 봤다고 합니다 — 정확한 자리는 모릅니다`,
+        "info",
+      );
     const pilot = new SearchPilot(
       map,
       {
@@ -3295,7 +3310,7 @@ export default function App() {
     }
     // 시설물 점검 과정: 회차 현장(교량·건물), 결함 새로, 짐벌 수평
     if (inspectModeRef.current) {
-      loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), Math.floor(Math.random() * 1e6) + 1);
+      loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), inspectSeedOr());
       setGimbal({ pitch: 0, zoom: 1 });
     }
     // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
@@ -3317,7 +3332,11 @@ export default function App() {
         if (opts.demo) {
           // 회차 데모는 늘 같은 배치(지도에 정해진 지형 + 고정 실종자 자리)로 난다:
           // 무작위 자리(빽빽한 수관 아래·먼 곳)에 따라 데모가 오보를 내거나 늦게 찾지 않게, 학생 연습 자리도 미리 보여 주지 않게
-          searchSeedRef.current = SEARCH_DEMO_SEEDS[searchMapRef.current.id] ?? 1;
+          // (수동 측정 시험 e2e/measure는 window.__searchDemoSeed로 다른 배치를 고정해 여러 번 잰다)
+          searchSeedRef.current =
+            (window as unknown as { __searchDemoSeed?: number }).__searchDemoSeed ??
+            SEARCH_DEMO_SEEDS[searchMapRef.current.id] ??
+            1;
           searchTerrainSeedRef.current = 0;
         } else rollSearch();
         searchTargetsKey.current = "";
@@ -3510,13 +3529,21 @@ export default function App() {
               Number(trees.some(([x, y, , , r]) => Math.hypot(x - b.pos[0], y - b.pos[1]) < r + 0.8)),
           );
           heliDemoAfter.current = w.setup.heli_after_s;
+          // 신고자 진술은 정확하지 않다: 실제 자리에서 seed로 정한 방향으로 20~30m 어긋난 곳을 알려 주고,
+          // 화면에는 반경 30m 불확실 원으로 보인다(데모가 정답 자리를 엿보지 않게)
+          const lastSeen = ts[0] ? witnessSpot(ts[0].pos, searchSeedRef.current, searchMapRef.current.area) : undefined;
+          const env = searchEnvRef.current;
+          const thermalOn = !!sop.thermal;
           startSearchPilot(title, {
             legs: sop.legs ?? 0,
             reports: sop.reports ?? 0,
-            thermal: !!sop.thermal,
+            thermal: thermalOn,
             pattern: sop.pattern,
             drop: !!sop.drop,
-            lastSeen: ts[0] ? [ts[0].pos[0] + 15, ts[0].pos[1] - 10] : undefined,
+            lastSeen,
+            lastSeenR: WITNESS_R,
+            env: { night: env.night, weather: env.weather },
+            detectRange: searchMapRef.current.detect_range_m * visibility(env, thermalOn),
             ...(tr
               ? {
                   top: topSampler(tr.info, tr.heights),
@@ -4735,12 +4762,12 @@ export default function App() {
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
     stopReconPilot();
     const map = city
-      ? generateCity(RECON_BASE, seed || RECON_FIXED_CITY, {
+      ? generateCity(RECON_BASE, seed || reconFixedCity(), {
           must: reconMustRef.current,
           // 섞기면 임무(seed)마다 유형을 고른다
           district:
             reconDistrictRef.current === "mix"
-              ? DISTRICTS[(seed || RECON_FIXED_CITY) % DISTRICTS.length]
+              ? DISTRICTS[(seed || reconFixedCity()) % DISTRICTS.length]
               : reconDistrictRef.current,
         })
       : seed
@@ -4798,6 +4825,14 @@ export default function App() {
     setView("pilot");
   };
 
+  /**
+   * 점검 결함 seed: 보통은 무작위. 주소에 `?inspectSeed=숫자`가 있으면 그 값으로 고정한다
+   * (데모 조종사 성공률을 같은 결함 배치로 재는 수동 측정 시험 web/e2e/measure/inspect.measure.ts가 쓴다)
+   */
+  const inspectSeedOr = () => {
+    const v = Number(new URLSearchParams(window.location.search).get("inspectSeed"));
+    return Number.isInteger(v) && v > 0 ? v : Math.floor(Math.random() * 1e6) + 1;
+  };
   /** 점검 현장을 올린다(seed로 결함 몇 곳을 고르고 균열 폭을 정한다) */
   const loadInspect = (siteId: InspectSiteId, seed: number) => {
     const map = INSPECT_SITES[siteId];
@@ -4832,7 +4867,7 @@ export default function App() {
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL, activeAirframeJson("mid"));
     inspectModeRef.current = true;
     setGimbal({ pitch: 0, zoom: 1 });
-    loadInspect(inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
+    loadInspect(inspectSiteRef.current, inspectSeedOr());
     setScenario("inspect");
     setGps(true);
     setThermal(false);
@@ -4868,7 +4903,7 @@ export default function App() {
   /** 새 점검: 같은 현장에서 결함 자리·종류·균열 폭을 새로 */
   const newInspection = (siteId: InspectSiteId = inspectSiteRef.current) => {
     showReconSpot(null); // 결함 자리 보기 중이면 끝낸다(결함 번호가 새로 정해진다)
-    loadInspect(siteId, Math.floor(Math.random() * 1e6) + 1);
+    loadInspect(siteId, inspectSeedOr());
     resetMission();
     trailRef.current.length = 0;
     sceneRef.current?.overlay?.clearTrails();

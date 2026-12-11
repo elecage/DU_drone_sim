@@ -901,7 +901,8 @@ mod tests {
         assert_eq!(crack_grade(1.2), 4);
     }
 
-    /// 데모 조종사의 점검 계획(scan): 출발점 → (돌아가는 길) → 줄 → … → 나가는 길 → 출발점이 구조물과 1.6m 넘게 떨어진다
+    /// 데모 조종사의 점검 계획(scan): 출발점 → (돌아가는 길) → 줄 → … → 나가는 길 → 출발점이 구조물과 1.6m 넘게 떨어진다.
+    /// GPS 음영(바닥판 아래) 안의 줄·길은 2.0m 넘게(자세모드로 밀려도 이격 한계 1.5m 안에 들지 않게)
     #[test]
     fn scan_plans_keep_standoff() {
         for src in [
@@ -959,9 +960,12 @@ mod tests {
                 for k in 0..=n {
                     let p = w[0] + (w[1] - w[0]) * (k as f64 / n as f64);
                     let near = m.nearest(p);
+                    // GPS 음영(바닥판 아래)에서는 자세모드로 바람에 밀리므로 더 떨어진다(2.0m 넘게)
+                    let shadow = m.slabs().iter().any(|b| under_slab(p, b));
+                    let min = if shadow { 2.0 } else { 1.6 };
                     assert!(
-                        near > 1.6,
-                        "{}: {:?} → {:?} 사이 {p:?}에서 구조물까지 {near:.2}m",
+                        near > min,
+                        "{}: {:?} → {:?} 사이 {p:?}에서 구조물까지 {near:.2}m(음영 {shadow}, 기준 {min}m)",
                         m.id,
                         w[0],
                         w[1]

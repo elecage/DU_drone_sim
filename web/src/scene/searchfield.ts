@@ -56,6 +56,9 @@ export interface SearchMap {
   terrain?: { kind: string; bounds: [number, number, number, number] };
   terrain_name?: string;
   description?: string;
+  /** 배터리 용량(Wh)·귀환 기준(%): 지도에 없으면 sim-core 기본값(74Wh, 25%) */
+  battery_wh?: number;
+  reserve_pct?: number;
 }
 
 /** 열화상 카메라에만 보이는 메시 */
@@ -333,6 +336,24 @@ export class SearchField {
     b.parent = this.root;
     this.guideBeacon = b;
   }
+  /** 신고자가 '마지막으로 본 자리'와 불확실 반경(m): 땅 위 주황 원(바깥 화면에만). null이면 지운다 */
+  setLastSeen(center: [number, number] | null, r = 0) {
+    this.lastSeenRing?.dispose();
+    this.lastSeenRing = null;
+    if (!center || r <= 0) return;
+    const pts = Array.from({ length: 49 }, (_, k) => {
+      const a = (k / 48) * Math.PI * 2;
+      const [x, y] = [center[0] + Math.sin(a) * r, center[1] + Math.cos(a) * r];
+      return enu(x, y, this.personZ(x, y) + 1.2);
+    });
+    const ring = CreateLines("lastSeenRing", { points: pts }, this.scene);
+    ring.color = new Color3(1, 0.55, 0.1);
+    ring.layerMask = OVERLAY_LAYER;
+    ring.isPickable = false;
+    ring.parent = this.root;
+    this.lastSeenRing = ring;
+  }
+  private lastSeenRing: import("@babylonjs/core/Meshes/linesMesh").LinesMesh | null = null;
   private guideLine: import("@babylonjs/core/Meshes/linesMesh").LinesMesh | null = null;
   private guideBeacon: Mesh | null = null;
 
