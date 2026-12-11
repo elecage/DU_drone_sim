@@ -60,6 +60,13 @@ export function inspectNearest(m: InspectMap, x: number, y: number, z: number): 
   return best;
 }
 
+/** 점이 GPS 음영(공중에 뜬 상자 — 바닥판·거더 — 아래, 상자 밖 1m까지)인지 — sim-core inspect::under_slab와 같게 */
+export function inspectShadow(m: InspectMap, x: number, y: number, z: number): boolean {
+  return m.structures.some(
+    ([cx, cy, w, d, z0]) => z0 > 0.05 && Math.abs(x - cx) <= w / 2 + 1 && Math.abs(y - cy) <= d / 2 + 1 && z < z0,
+  );
+}
+
 /**
  * 회차가 정한 현장 종류(교량·건물)를 지키되, 학생이 고른 현장이 같은 종류면 그대로 쓴다
  * (교량 회차에 현수교를 골랐으면 현수교에서, 건물 회차에 상가를 골랐으면 상가에서)

@@ -3295,7 +3295,7 @@ export default function App() {
     }
     // 시설물 점검 과정: 회차 현장(교량·건물), 결함 새로, 짐벌 수평
     if (inspectModeRef.current) {
-      loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), Math.floor(Math.random() * 1e6) + 1);
+      loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), inspectSeedOr());
       setGimbal({ pitch: 0, zoom: 1 });
     }
     // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
@@ -4798,6 +4798,14 @@ export default function App() {
     setView("pilot");
   };
 
+  /**
+   * 점검 결함 seed: 보통은 무작위. 주소에 `?inspectSeed=숫자`가 있으면 그 값으로 고정한다
+   * (데모 조종사 성공률을 같은 결함 배치로 재는 수동 측정 시험 web/e2e/measure/inspect.measure.ts가 쓴다)
+   */
+  const inspectSeedOr = () => {
+    const v = Number(new URLSearchParams(window.location.search).get("inspectSeed"));
+    return Number.isInteger(v) && v > 0 ? v : Math.floor(Math.random() * 1e6) + 1;
+  };
   /** 점검 현장을 올린다(seed로 결함 몇 곳을 고르고 균열 폭을 정한다) */
   const loadInspect = (siteId: InspectSiteId, seed: number) => {
     const map = INSPECT_SITES[siteId];
@@ -4832,7 +4840,7 @@ export default function App() {
     simRef.current?.setAirframe(QUAD_AIRFRAME_URL, activeAirframeJson("mid"));
     inspectModeRef.current = true;
     setGimbal({ pitch: 0, zoom: 1 });
-    loadInspect(inspectSiteRef.current, Math.floor(Math.random() * 1e6) + 1);
+    loadInspect(inspectSiteRef.current, inspectSeedOr());
     setScenario("inspect");
     setGps(true);
     setThermal(false);
@@ -4868,7 +4876,7 @@ export default function App() {
   /** 새 점검: 같은 현장에서 결함 자리·종류·균열 폭을 새로 */
   const newInspection = (siteId: InspectSiteId = inspectSiteRef.current) => {
     showReconSpot(null); // 결함 자리 보기 중이면 끝낸다(결함 번호가 새로 정해진다)
-    loadInspect(siteId, Math.floor(Math.random() * 1e6) + 1);
+    loadInspect(siteId, inspectSeedOr());
     resetMission();
     trailRef.current.length = 0;
     sceneRef.current?.overlay?.clearTrails();
