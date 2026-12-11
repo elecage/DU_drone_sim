@@ -617,12 +617,45 @@ function BattLeadTask({
         <li>검정 선 → {padName(pol.blk)}</li>
         <li>콘덴서 띠(−) → {padName(pol.cap)}</li>
       </ul>
-      {same && <div className="warn small">두 선을 한 패드에 댈 수 없습니다</div>}
+      {same && (
+        <div className="warn small">
+          두 선을 한 패드에 댈 수 없습니다 — 잘못 댄 선 끝을 다시 집어 다른 패드 점을 누르면 옮겨집니다
+        </div>
+      )}
+      {(pol.red || pol.blk || pol.cap) && (
+        <button className="small" onClick={() => setPol({ red: null, blk: null, cap: null })}>
+          ↺ 댄 것 모두 떼기
+        </button>
+      )}
       <button className="on" disabled={!placed || !!same} onClick={() => setSoldering(true)}>
         인두로 납땜하기
       </button>
     </div>
   );
+}
+
+/** 화면 점끼리 `min` px보다 가까우면 서로 반대쪽으로 밀어 떼어 놓는다(같은 자리면 좌우로) */
+export function spreadDots(ds: { x: number; y: number }[], min: number) {
+  for (let it = 0; it < 4; it++)
+    for (let i = 0; i < ds.length; i++)
+      for (let j = i + 1; j < ds.length; j++) {
+        const a = ds[i];
+        const b = ds[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d = Math.hypot(dx, dy);
+        if (d >= min) continue;
+        if (d < 0.5) {
+          dx = 1;
+          dy = 0;
+          d = 1;
+        }
+        const push = (min - d) / 2;
+        a.x -= (dx / d) * push;
+        a.y -= (dy / d) * push;
+        b.x += (dx / d) * push;
+        b.y += (dy / d) * push;
+      }
 }
 
 const ABC = ["A", "B", "C"];
@@ -813,6 +846,8 @@ export function Workbench({
   const [held, setHeld] = useState<Held | null>(null);
   /** 3D 자리 점에 선 끝 등을 대는 중(배터리 선·모터선 커넥터·신호선) */
   const [pickCtx, setPickCtx] = useState<PickCtx>(null);
+  /** "이 작업 처음부터 다시"를 누른 횟수: 작업 화면을 새로 연다 */
+  const [redo, setRedo] = useState(0);
   /** 모터선을 두 가닥 바꿔 꽂은 모터(회전 방향이 반대 — 설정의 모터 시험에서 바로잡는다) */
   const [flips, setFlips] = useState<Set<number>>(new Set());
   /** 프롭 너트를 조인 모터 */
@@ -1096,6 +1131,8 @@ export function Workbench({
         if (m) m.ids.push(p.id);
         else merged.push({ ids: [p.id], x: p.x, y: p.y });
       }
+      // 선 끝을 대는 중에는 점이 겹치면(기체가 커서 패드가 화면에서 붙어 보일 때) 누를 수 없다 → 화면에서 서로 떼어 그린다
+      if (pickCtx) spreadDots(merged, 28);
       setDots(merged);
       raf = requestAnimationFrame(tick);
     };
@@ -1347,13 +1384,26 @@ export function Workbench({
               <>
                 {/* 평가 모드는 제목의 요령(— 뒤: 'TX·RX 엇갈림' 등)을 숨긴다 */}
                 <div className="builder-status">{hint ? step.title : step.title.split(" — ")[0]}</div>
+                <button
+                  className="small"
+                  onClick={() => {
+                    // 지금 작업만 처음부터: 작업 화면을 새로 열고(대던 선·고른 포트를 비움) 든 것·공구를 내려놓는다
+                    setRedo((n) => n + 1);
+                    setPickCtx(null);
+                    setHeld(null);
+                    stepLive.current = null;
+                    say("이 작업을 처음부터 다시 합니다");
+                  }}
+                >
+                  ↺ 이 작업 처음부터 다시
+                </button>
                 {hint && <div className="muted small">💡 {step.tip}</div>}
                 {step.kind === "bolt" && (
-                  <BoltTask key={step.id} step={step} tool={tool} done={done_} live={live} hint={hint} />
+                  <BoltTask key={`${step.id}#${redo}`} step={step} tool={tool} done={done_} live={live} hint={hint} />
                 )}
                 {step.kind === "solder" && (
                   <SolderTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     step={step}
                     tool={tool}
                     done={done_}
@@ -1362,13 +1412,20 @@ export function Workbench({
                     hint={hint}
                   />
                 )}
-                {step.kind === "orient" && <OrientTask key={step.id} done={done_} step={stepLive} />}
+                {step.kind === "orient" && <OrientTask key={`${step.id}#${redo}`} done={done_} step={stepLive} />}
                 {step.kind === "wire" && step.device === "GPS" && (
-                  <GpsTask key={step.id} plan={plan} hint={hint} done={done_} step={stepLive} taken={rxPads} />
+                  <GpsTask
+                    key={`${step.id}#${redo}`}
+                    plan={plan}
+                    hint={hint}
+                    done={done_}
+                    step={stepLive}
+                    taken={rxPads}
+                  />
                 )}
                 {step.kind === "wire" && step.device !== "GPS" && (
                   <RxTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     plan={plan}
                     hint={hint}
                     done={done_}
@@ -1380,7 +1437,7 @@ export function Workbench({
                 )}
                 {step.kind === "power" && (
                   <PowerTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     plan={plan}
                     hint={hint}
                     done={done_}
@@ -1390,7 +1447,7 @@ export function Workbench({
                 )}
                 {step.kind === "polarity" && (
                   <BattLeadTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     setPickCtx={setPickCtx}
                     tool={tool}
                     hint={hint}
@@ -1402,7 +1459,7 @@ export function Workbench({
                 )}
                 {step.kind === "plug" && (
                   <PlugTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     motor={step.motor}
                     setPickCtx={setPickCtx}
                     stepLive={stepLive}
@@ -1420,13 +1477,13 @@ export function Workbench({
                 )}
                 {step.kind === "signal" &&
                   (step.harness ? (
-                    <HarnessTask key={step.id} plan={plan} hint={hint} done={done_} />
+                    <HarnessTask key={`${step.id}#${redo}`} plan={plan} hint={hint} done={done_} />
                   ) : (
-                    <MotorOrderTask key={step.id} plan={plan} hint={hint} done={done_} step={stepLive} />
+                    <MotorOrderTask key={`${step.id}#${redo}`} plan={plan} hint={hint} done={done_} step={stepLive} />
                   ))}
                 {step.kind === "short" && (
                   <ShortTask
-                    key={step.id}
+                    key={`${step.id}#${redo}`}
                     plan={plan}
                     tool={tool}
                     faults={faults}
@@ -1435,8 +1492,10 @@ export function Workbench({
                     step={stepLive}
                   />
                 )}
-                {step.kind === "lock" && <LockTask key={step.id} motor={step.motor} done={done_} hint={hint} />}
-                {step.kind === "plumb" && <PlumbTask key={step.id} done={done_} hint={hint} />}
+                {step.kind === "lock" && (
+                  <LockTask key={`${step.id}#${redo}`} motor={step.motor} done={done_} hint={hint} />
+                )}
+                {step.kind === "plumb" && <PlumbTask key={`${step.id}#${redo}`} done={done_} hint={hint} />}
                 {step.kind === "nozzles" && (
                   <div className="wb-task small">
                     노즐을 부품함에서 끌어 모터 아래 자리에 놓으세요 ({nozz.size}/{rotors})
