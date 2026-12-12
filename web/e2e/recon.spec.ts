@@ -66,7 +66,14 @@ test("정찰 무작위 임무: 새 임무마다 시가지·상황·순찰 경로
   await open(page);
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "정찰·감시 시작" }).click();
-  await expect(page.getByRole("button", { name: "🎲 무작위 켬" })).toBeVisible({ timeout: 20_000 });
+  // 무작위 임무는 지역 고르기 창 안에서 켜고 끈다(수색 무작위 지형과 같은 자리)
+  const areaBtn = page.getByRole("button", { name: /🏙 지역:/ });
+  const areas = page.getByRole("dialog", { name: "정찰 지역 고르기" });
+  const random = areas.getByRole("checkbox", { name: /무작위 임무/ });
+  await areaBtn.click({ timeout: 20_000 });
+  await expect(random).toBeChecked();
+  await areas.getByRole("button", { name: "닫기" }).click();
+  await expect(areas).toHaveCount(0);
   await page.getByRole("button", { name: "🔄 새 임무" }).click();
   await expect(page.locator(".toasts")).toContainText("시가지·상황·순찰 경로가 바뀌었습니다");
   await page.getByRole("button", { name: "📋 임무 결과" }).click();
@@ -74,6 +81,7 @@ test("정찰 무작위 임무: 새 임무마다 시가지·상황·순찰 경로
   await expect(res).toContainText("경로점");
   await expect(res).toContainText("0/12");
   // 끄면 기본 지도
-  await page.getByRole("button", { name: "🎲 무작위 켬" }).click();
+  await areaBtn.click();
+  await random.uncheck();
   await expect(page.locator(".toasts")).toContainText("새 정찰 임무(기본 시가지)");
 });

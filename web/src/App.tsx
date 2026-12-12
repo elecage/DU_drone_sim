@@ -89,6 +89,7 @@ import type { SearchMap } from "./scene/searchfield";
 import { heightAt, topSampler, type TerrainInfo } from "./scene/terrainview";
 import { wireLines } from "./scene/sprayfield";
 import { SearchMaps } from "./ui/SearchMaps";
+import { ChoiceDialog, PickerButton } from "./ui/ChoiceDialog";
 import { SearchEnvPanel, envLabel, visibility, type SearchEnvState } from "./ui/SearchEnv";
 import {
   GimbalFrame,
@@ -119,7 +120,7 @@ import { SearchPilot, fromStart, witnessSpot, WITNESS_R, type SearchPilotOptions
 import { InspectPilot, type InspectPilotOptions } from "./scenario/inspectPilot";
 import { generateRecon } from "./scenario/reconGen";
 import { DISTRICTS, DISTRICT_NAME, generateCity, type District } from "./scenario/cityGen";
-import { SONGDO_TITLE, generateSongdo, songdoName, type SongdoArea } from "./scenario/songdoGen";
+import { SONGDO_TITLE, generateSongdo, songdoMission, songdoName, type SongdoArea } from "./scenario/songdoGen";
 import { reconDemoLog } from "./scenario/reconMeasure";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
@@ -358,6 +359,30 @@ const songdoAreaOf = (a: SongdoReconArea): SongdoArea => (a === "songdo-east" ? 
 /** 저장된 값 읽기(예전 "songdo" = 송도 서쪽) */
 const reconAreaFrom = (v: string | null | undefined): ReconArea | null =>
   v === "songdo" ? "songdo-west" : (RECON_AREAS as string[]).includes(v ?? "") ? (v as ReconArea) : null;
+/** 방제 연습장 고르기 창: 꼬리표·설명 */
+const CROP_SITE_ICON: Record<string, string> = { spray: "🌾", terrace: "⛰", upland: "🫘" };
+const CROP_SITE_ABOUT: Record<string, string> = {
+  spray: "반듯한 평지 논 필지 — 처음 살포 연습하기 좋습니다",
+  terrace: "층마다 높이가 다른 계단식 논과 전선 — 논둑을 넘을 때 높이를 맞추고 전선을 피해 뿌립니다",
+  upland: "밭작물(콩) — 10a당 살포량이 벼의 두 배라 유량을 다시 맞춥니다",
+};
+/** 정찰 지역 고르기 창: 꼬리표·설명 */
+const RECON_AREA_ICON: Record<ReconArea, string> = {
+  downtown: "🏙",
+  residential: "🏘",
+  industrial: "🏭",
+  oldtown: "🏮",
+  mix: "🔀",
+  "songdo-west": "🌳 서",
+  "songdo-east": "🌳 동",
+};
+const RECON_AREA_ABOUT: Record<District | "mix", string> = {
+  downtown: "고층 업무·상가 건물과 넓은 차로, 사람·차가 많은 번화가",
+  residential: "아파트 단지와 놀이터·주차장, 단지 사이 길",
+  industrial: "넓은 공장 부지와 화물차가 다니는 공단 길, 사람이 적다",
+  oldtown: "낮은 건물과 좁은 골목, 전통시장 둘레의 붐비는 길",
+  mix: "새 임무마다 네 유형 중 하나를 골라 띄웁니다",
+};
 const reconAreaName = (a: ReconArea) =>
   a === "mix" ? "지역 섞기" : isSongdo(a) ? `${SONGDO_TITLE} · ${songdoName(songdoAreaOf(a))}` : DISTRICT_NAME[a];
 
@@ -784,6 +809,9 @@ export default function App() {
   searchMapRef.current = searchMap;
   const searchTerrainRef = useRef<{ info: TerrainInfo; heights: Float32Array } | null>(null);
   const [searchMapsOpen, setSearchMapsOpen] = useState(false);
+  /** 정찰 지역·방제 연습장 고르기 창 */
+  const [reconAreasOpen, setReconAreasOpen] = useState(false);
+  const [spraySitesOpen, setSpraySitesOpen] = useState(false);
   /** 수색 환경(밤·안개·비·탐조등) */
   const [searchEnv, setSearchEnvState] = useState<SearchEnvState>({ night: false, weather: "clear", spotlight: false });
   const searchEnvRef = useRef(searchEnv);
@@ -5042,6 +5070,8 @@ export default function App() {
     else if (fpvEditing) setFpvEditing(null);
     else if (fpvCoursesOpen) setFpvCoursesOpen(false);
     else if (searchMapsOpen) setSearchMapsOpen(false);
+    else if (reconAreasOpen) setReconAreasOpen(false);
+    else if (spraySitesOpen) setSpraySitesOpen(false);
     else if (searchEnvOpen) setSearchEnvOpen(false);
     else if (searchResult) setSearchResult(false);
     else if (inspectCard !== null) setInspectCard(null);
@@ -5962,19 +5992,6 @@ export default function App() {
                 <button onClick={() => resetToPad()} title="출발점으로 옮긴다(찾은 결함은 그대로, 배터리 새로)">
                   출발점으로 리셋
                 </button>
-                <button
-                  className={inspectSitesOpen ? "on" : ""}
-                  onClick={() => {
-                    if (demo) {
-                      toastRef.current("데모 중에는 현장을 바꿀 수 없습니다", "warn");
-                      return;
-                    }
-                    setInspectSitesOpen((v) => !v);
-                  }}
-                  title="점검 현장 고르기: 교량(거더교·현수교·사장교), 건물(아파트·사무용 빌딩·상가)"
-                >
-                  🏗 {INSPECT_SITE_NAME[inspectSite]} ▾
-                </button>
                 <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
                   🔄 새 점검
                 </button>
@@ -6008,6 +6025,20 @@ export default function App() {
                 >
                   📋 점검 결과
                 </button>
+                <PickerButton
+                  icon="🏗"
+                  noun="현장"
+                  value={INSPECT_SITE_NAME[inspectSite]}
+                  open={inspectSitesOpen}
+                  onClick={() => {
+                    if (demo) {
+                      toastRef.current("데모 중에는 현장을 바꿀 수 없습니다", "warn");
+                      return;
+                    }
+                    setInspectSitesOpen((v) => !v);
+                  }}
+                  title="점검 현장 고르기: 교량(거더교·현수교·사장교), 건물(아파트·사무용 빌딩·상가)"
+                />
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -6110,36 +6141,17 @@ export default function App() {
                 >
                   🔄 새 임무
                 </button>
-                <button
-                  onClick={() => {
-                    const next = RECON_AREAS[(RECON_AREAS.indexOf(reconDistrict) + 1) % RECON_AREAS.length];
-                    localStorage.setItem(RECON_DISTRICT_KEY, next);
-                    reconDistrictRef.current = next;
-                    // 직접 고른 지역은 지금 회차에도 쓴다
-                    reconWeekRef.current = false;
-                    setReconDistrictState(next);
-                    newReconMission();
-                  }}
-                  title="정찰 지역: 도심 번화가 → 아파트 주거 단지 → 공업 단지 → 구도심·전통시장 → 섞기(새 임무마다) → 송도 센트럴파크(OpenStreetMap 실제 지형 바탕)"
-                >
-                  🏙 {reconAreaName(reconDistrict)}
-                </button>
-                <button
-                  className={reconRandom ? "on" : ""}
-                  onClick={() => {
-                    const on = !reconRandom;
-                    localStorage.setItem(RECON_RANDOM_KEY, on ? "1" : "0");
-                    reconRandomRef.current = on;
-                    setReconRandomState(on);
-                    newReconMission();
-                  }}
-                  title="켜면 새 임무마다 정찰 구역의 배치와 문제가 바뀝니다. 끄면 기본 지도(같은 조건으로 비교할 때)"
-                >
-                  🎲 무작위 {reconRandom ? "켬" : "끔"}
-                </button>
                 <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
                   🔬 비행 분석
                 </button>
+                <PickerButton
+                  icon="🏙"
+                  noun="지역"
+                  value={reconAreaName(reconDistrict)}
+                  open={reconAreasOpen}
+                  onClick={() => setReconAreasOpen((v) => !v)}
+                  title="정찰 지역 고르기: 격자 시가지(도심·주거·공업·구도심, 섞기)와 송도 센트럴파크(실제 지형 바탕) 서쪽·동쪽. 무작위 임무도 여기서"
+                />
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -6212,20 +6224,22 @@ export default function App() {
                   🔬 비행 분석
                 </button>
                 <button onClick={newSearch}>🔄 새 수색</button>
-                <button
-                  className={searchMapsOpen ? "on" : "attn"}
+                <PickerButton
+                  icon="🗺"
+                  noun="지형"
+                  value={searchMap.terrain_name ?? "기본"}
+                  open={searchMapsOpen}
                   onClick={() => setSearchMapsOpen((v) => !v)}
-                  title="강·해안가·갯벌·산림 중에서 고릅니다"
-                >
-                  🗺 지형: {searchMap.terrain_name ?? "기본"} ▾
-                </button>
-                <button
-                  className={searchEnvOpen ? "on" : "attn"}
+                  title="수색 지형 고르기: 강·해안가·갯벌·산림 중에서 고릅니다. 무작위 지형도 여기서"
+                />
+                <PickerButton
+                  icon={searchEnv.night ? "🌙" : "☀"}
+                  noun="환경"
+                  value={envLabel(searchEnv).replace(/[☀🌙🌫🌧]\uFE0F?\s?/gu, "")}
+                  open={searchEnvOpen}
                   onClick={() => setSearchEnvOpen((v) => !v)}
-                  title="낮·밤, 맑음·안개·비, 탐조등"
-                >
-                  {envLabel(searchEnv)} ▾
-                </button>
+                  title="수색 환경 고르기: 낮·밤, 맑음·안개·비, 탐조등"
+                />
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -6243,13 +6257,6 @@ export default function App() {
                 {keySensGroup}
                 <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터">
                   출발점으로 리셋
-                </button>
-                <button
-                  className={fpvCoursesOpen ? "on" : "attn"}
-                  onClick={() => setFpvCoursesOpen((v) => !v)}
-                  title="난이도별 코스·내 코스 고르기, 코스 편집기"
-                >
-                  🏁 코스: {fpvCourse.level || "내 코스"} ▾
                 </button>
                 <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
                   🔬 비행 분석
@@ -6275,6 +6282,14 @@ export default function App() {
                 <button className={fpvResult ? "on" : ""} onClick={() => showFpvResult(!fpvResult)}>
                   ⏱ 랩 기록
                 </button>
+                <PickerButton
+                  icon="🏁"
+                  noun="코스"
+                  value={fpvCourse.level || "내 코스"}
+                  open={fpvCoursesOpen}
+                  onClick={() => setFpvCoursesOpen((v) => !v)}
+                  title="FPV 코스 고르기: 난이도별 코스·내 코스, 코스 편집기"
+                />
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -6309,26 +6324,6 @@ export default function App() {
                 >
                   🧭 작업 계획
                 </button>
-                {scenario === "spray" && (
-                  <button
-                    onClick={() => {
-                      if (demo || autoState) {
-                        toastRef.current("데모·자동 비행 중에는 연습장을 바꿀 수 없습니다", "warn");
-                        return;
-                      }
-                      const i = CROP_SITES.findIndex((c) => c.id === site().id);
-                      const next = CROP_SITES[(i + 1) % CROP_SITES.length];
-                      loadSpraySite(next.id);
-                      toastRef.current(
-                        `연습장: ${next.name} — 작물마다 10a당 살포량이 다릅니다(약제 표시사항). 방제 설정에서 유량을 맞추세요`,
-                        "info",
-                      );
-                    }}
-                    title="농작물 연습장 바꾸기: 평지 논(벼) → 다랑이 논(벼) → 콩밭. 작물마다 목표 살포량이 다르다"
-                  >
-                    🌾 {CROP_SITES.find((c) => c.id === site().id)?.name ?? "연습장"}
-                  </button>
-                )}
                 <button className={openPanel === "spray" ? "on" : ""} onClick={() => togglePanel("spray")}>
                   🛢 방제 설정
                 </button>
@@ -6359,6 +6354,22 @@ export default function App() {
                 >
                   🗺 살포 지도
                 </button>
+                {scenario === "spray" && (
+                  <PickerButton
+                    icon="🌾"
+                    noun="연습장"
+                    value={CROP_SITES.find((c) => c.id === site().id)?.name ?? "연습장"}
+                    open={spraySitesOpen}
+                    onClick={() => {
+                      if (demo || autoState) {
+                        toastRef.current("데모·자동 비행 중에는 연습장을 바꿀 수 없습니다", "warn");
+                        return;
+                      }
+                      setSpraySitesOpen((v) => !v);
+                    }}
+                    title="방제 연습장 고르기: 평지 논(벼)·다랑이 논(벼)·콩밭. 작물마다 목표 살포량이 다르다"
+                  />
+                )}
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
@@ -6893,6 +6904,75 @@ export default function App() {
             if (isInspectSite(id) && id !== inspectSite) newInspection(id);
           }}
           onClose={() => setInspectSitesOpen(false)}
+        />
+      )}
+      {reconAreasOpen && reconMode && !rp && (
+        <ChoiceDialog
+          icon="🏙"
+          title="정찰 지역"
+          noun="지역"
+          hint="지역을 바꾸면 새 임무가 시작됩니다"
+          random={{
+            on: reconRandom,
+            label: "무작위 임무 — 새 임무마다 정찰 구역의 배치(건물·차량·순찰 경로)와 상황·문제가 바뀝니다",
+            note: "끄면 기본 지도(평가처럼 같은 조건으로 비교할 때).",
+            onChange: (on) => {
+              localStorage.setItem(RECON_RANDOM_KEY, on ? "1" : "0");
+              reconRandomRef.current = on;
+              setReconRandomState(on);
+              newReconMission();
+            },
+          }}
+          groups={[
+            { name: "격자 시가지", note: "(경찰 상황 순찰)" },
+            { name: "실제 지형 바탕", note: "(송도 센트럴파크 · 지도 자료 © OpenStreetMap 기여자)" },
+          ]}
+          items={RECON_AREAS.map((a) => ({
+            id: a,
+            tag: RECON_AREA_ICON[a],
+            name: isSongdo(a) ? songdoName(songdoAreaOf(a)) : reconAreaName(a),
+            about: isSongdo(a) ? songdoMission(songdoAreaOf(a)).brief : RECON_AREA_ABOUT[a as District | "mix"],
+            group: isSongdo(a) ? "실제 지형 바탕" : "격자 시가지",
+          }))}
+          current={reconDistrict}
+          onChoose={(id) => {
+            setReconAreasOpen(false);
+            const next = id as ReconArea;
+            if (next === reconDistrictRef.current) return;
+            localStorage.setItem(RECON_DISTRICT_KEY, next);
+            reconDistrictRef.current = next;
+            // 직접 고른 지역은 지금 회차에도 쓴다
+            reconWeekRef.current = false;
+            setReconDistrictState(next);
+            newReconMission();
+          }}
+          onClose={() => setReconAreasOpen(false)}
+        />
+      )}
+      {spraySitesOpen && scenario === "spray" && !rp && (
+        <ChoiceDialog
+          icon="🌾"
+          title="방제 연습장"
+          noun="연습장"
+          hint="작물마다 10a당 살포량이 다릅니다(약제 표시사항)"
+          items={CROP_SITES.map((c) => ({
+            id: c.id,
+            tag: CROP_SITE_ICON[c.id] ?? "🌾",
+            name: c.name,
+            about: CROP_SITE_ABOUT[c.id],
+          }))}
+          current={site().id}
+          onChoose={(id) => {
+            setSpraySitesOpen(false);
+            const next = CROP_SITES.find((c) => c.id === id);
+            if (!next || next.id === site().id) return;
+            loadSpraySite(next.id);
+            toastRef.current(
+              `연습장: ${next.name} — 작물마다 10a당 살포량이 다릅니다(약제 표시사항). 방제 설정에서 유량을 맞추세요`,
+              "info",
+            );
+          }}
+          onClose={() => setSpraySitesOpen(false)}
         />
       )}
       {searchMapsOpen && searchMode && !rp && (

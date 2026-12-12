@@ -90,14 +90,27 @@ test("송도 서쪽·동쪽을 고르면 출처가 보이고, 데모 비행이 �
   await expect(bar).toContainText("순찰 경로점 1/8", { timeout: 60_000 });
   await expect(page.getByRole("button", { name: /송도 센트럴파크\(실제 지형 바탕\) · 송도 서쪽/ })).toBeVisible();
   await expect(page.getByLabel("지도 출처")).toContainText("지도 자료 © OpenStreetMap 기여자");
-  // 지역을 돌리면 송도 동쪽(출처 그대로) → 격자 시가지(출처 표시 사라짐) → … → 다시 송도 서쪽
-  const picker = page.getByRole("button", { name: /🏙/ });
+  // 지역 고르기 창(수색 지형·점검 현장과 같은 모양): 송도 동쪽(출처 그대로) → 격자 시가지(출처 표시 사라짐) → 다시 송도 서쪽
+  const picker = page.getByRole("button", { name: /🏙 지역:/ });
+  const areas = page.getByRole("dialog", { name: "정찰 지역 고르기" });
+  const choose = async (name: string) => {
+    await picker.click();
+    await areas.locator(".fpv-course", { hasText: name }).getByRole("button", { name: "이 지역으로" }).click();
+    await expect(areas).toHaveCount(0);
+  };
   await picker.click();
+  await expect(areas.locator(".fpv-course.on")).toContainText("송도 서쪽");
+  await expect(areas.getByRole("button", { name: "✓ 지금 지역" })).toHaveCount(1);
+  await expect(areas).toContainText("실제 지형 바탕");
+  await picker.click();
+  await expect(areas).toHaveCount(0);
+  await choose("송도 동쪽");
   await expect(picker).toContainText("송도 동쪽");
   await expect(page.getByLabel("지도 출처")).toContainText("OpenStreetMap");
-  await picker.click();
+  await choose("도심 번화가");
+  await expect(picker).toContainText("도심 번화가");
   await expect(page.getByLabel("지도 출처")).toHaveCount(0);
-  for (let k = 0; k < 5; k++) await picker.click();
+  await choose("송도 서쪽");
   await expect(picker).toContainText("송도 서쪽");
   await expect(page.getByLabel("지도 출처")).toBeVisible();
   // 데모 비행: 공원 광장에서 순찰 높이(30m)까지 올라 첫 경로점(호수 다리)으로 좌우로 나눠 훑으며 가고, 추락하지 않는다
