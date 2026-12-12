@@ -1,5 +1,6 @@
 // 시설물 점검 화면 조각: 점검 상태 줄(찾음·오보·이격 거리·GPS 음영·배터리), 결함 보고 카드(종류·폭 등급·부재), 점검 결과.
 import { useEffect, useMemo } from "react";
+import { ChoiceDialog } from "./ChoiceDialog";
 import type { InspectStats } from "../sim/protocol";
 
 export const DEFECT_NAME: Record<string, string> = {
@@ -340,41 +341,23 @@ export function InspectSites({
   onChoose: (id: string) => void;
   onClose: () => void;
 }) {
-  const group = (bridge: boolean) => (
-    <ul className="fpv-course-list">
-      {sites
-        .filter((s) => s.bridge === bridge)
-        .map((s) => (
-          <li key={s.id} className={s.id === current ? "fpv-course on" : "fpv-course"}>
-            <div className="row">
-              <span className="lv lv0">{bridge ? "🌉" : "🏢"}</span>
-              <strong>{s.name}</strong>
-            </div>
-            <div className="small">{s.about}</div>
-            <div className="row">
-              <button className={s.id === current ? "on" : ""} onClick={() => onChoose(s.id)}>
-                {s.id === current ? "✓ 지금 현장" : "이 현장으로"}
-              </button>
-            </div>
-          </li>
-        ))}
-    </ul>
-  );
   return (
-    <div className="panel result fpv-courses" role="dialog" aria-label="점검 현장 고르기">
-      <div className="row">
-        <strong>🏗 점검 현장</strong>
-        <span className="muted small">현장을 바꾸면 결함 자리·종류가 새로 정해집니다</span>
-        <button onClick={onClose}>닫기</button>
-      </div>
-      <div className="small">
-        <strong>교량</strong>
-      </div>
-      {group(true)}
-      <div className="small">
-        <strong>건물 외벽</strong>
-      </div>
-      {group(false)}
-    </div>
+    <ChoiceDialog
+      icon="🏗"
+      title="점검 현장"
+      noun="현장"
+      hint="현장을 바꾸면 결함 자리·종류가 새로 정해집니다"
+      groups={[{ name: "교량" }, { name: "건물 외벽" }]}
+      items={sites.map((s) => ({
+        id: s.id,
+        tag: s.bridge ? "🌉" : "🏢",
+        name: s.name,
+        about: s.about,
+        group: s.bridge ? "교량" : "건물 외벽",
+      }))}
+      current={current}
+      onChoose={onChoose}
+      onClose={onClose}
+    />
   );
 }

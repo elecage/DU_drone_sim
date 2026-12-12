@@ -127,3 +127,20 @@ test("처음 열면 교육 과정을 고른다: 준비 중 과정은 고를 수 
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
 });
+
+test("방제 연습장 고르기: 다른 과정의 지형·현장·코스·지역과 같은 고르기 창으로 바꾼다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "방제 실무 시작" }).click();
+  const btn = page.getByRole("button", { name: /🌾 연습장:/ });
+  await expect(btn).toContainText("평지 논", { timeout: 30_000 });
+  await btn.click();
+  const sites = page.getByRole("dialog", { name: "방제 연습장 고르기" });
+  await expect(sites.locator(".fpv-course.on")).toContainText("평지 논");
+  await expect(sites.getByRole("button", { name: "✓ 지금 연습장" })).toHaveCount(1);
+  await sites.locator(".fpv-course", { hasText: "콩밭" }).getByRole("button", { name: "이 연습장으로" }).click();
+  await expect(sites).toHaveCount(0);
+  await expect(btn).toContainText("콩밭");
+  await expect(page.locator(".toasts")).toContainText("연습장: 콩밭");
+});
