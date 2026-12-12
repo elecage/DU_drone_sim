@@ -41,6 +41,7 @@ export function strategyTag(s: ReconStrategy) {
     s.carFallback && "car",
     s.sidepass && "side",
     s.exitLooks && "exit",
+    s.roofPass !== "off" && `roofpass-${s.roofPass}`,
   ].filter(Boolean);
   return on.length ? on.join("+") : "old";
 }

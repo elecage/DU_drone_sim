@@ -18,6 +18,7 @@ import { floorAt, pathPos, poiQuestions, type ReconMap } from "../scene/reconfie
 import { centroid, pointInPolygon, polygonDist, segDist, segPolygonDist, segmentHitsPrism } from "./realMap";
 import { NEW_STRATEGY, type PilotStats, type ReconStrategy } from "./reconStrategy";
 import { BingoMeter } from "./bingo";
+import { planRoofPass } from "./roofPass";
 export {
   NEW_STRATEGY,
   OLD_STRATEGY,
@@ -72,6 +73,15 @@ const ROOF_SWEPT = 9;
 /** 옥상 끝 따로 보기는 배터리가 남은 순찰 + 집까지 + 예비 + 이만큼(%) 남을 때만. 측정(송도 40회): 10%면 찾음 +6이지만
  * 귀환 길에 상황을 여럿 보고한 비행이 착륙 24%(기준 28% 미달), 15%면 한 번도 하지 않아 효과 없음 → 새 전략에 넣지 않았다 */
 const ROOF_MARGIN = 10;
+
+/**
+ * 옥상 옆 지나며 보기: 기수를 옥상 쪽으로 돌려 보는 길이 상한(m)·담을 옥상 끝 비율 — 그동안은 길을 못 본다.
+ * 측정(송도 40회, 옆보기): 상한 없음 찾음 +22·잃음 13, 80m +18·7, 60m +18·4, 40m(80%) +18·6 → 60m
+ */
+const ROOF_PASS_MAX = 60;
+const ROOF_PASS_COVER = 0.9;
+/** 측정: 옥상 옆을 지나며 짐벌을 든 동안 하던 일 */
+const ROOF_PASS_ACT = "옥상 지나며";
 
 const deg = (r: number) => (r * 180) / Math.PI;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -759,6 +769,77 @@ export class ReconPilot {
   }
 
   /**
+   * 낮은 옥상 옆을 지나는 동안만 짐벌을 드는 조각(이어진 곡선 위 거리): 옥상 쪽 조각(짐벌을 들고, "look"이면 기수도 옥상 쪽으로)과
+   * 다시 길을 보는 조각을 번갈아. 지도에 있는 건물 윤곽·높이와 순찰 선만 쓴다(roofPass.ts)
+   */
+  private roofParts(
+    poly: XY[],
+    alt: number,
+    weave: boolean,
+    sweep: { pitch: number; zoom: number },
+    label: string,
+  ): Op[] {
+    if (this.sg.roofPass === "off" || !this.o.observe || !this.patrolLine) return [];
+    // 가림 판정은 이 길 둘레(식별 거리 안)의, 옥상 끝 사람보다 높은 건물만(recon.rs blocked와 같은 규칙)
+    const fps = this.map.footprints ?? [];
+    const xs = poly.map((q) => q[0]);
+    const ys = poly.map((q) => q[1]);
+    const m = this.range(4) + 10;
+    const [x0, x1, y0, y1] = [Math.min(...xs) - m, Math.max(...xs) + m, Math.min(...ys) - m, Math.max(...ys) + m];
+    const near = fps.filter(
+      (f) =>
+        f.h > ROOF_MIN_H &&
+        f.pts.some((q) => q[0] >= x0) &&
+        f.pts.some((q) => q[0] <= x1) &&
+        f.pts.some((q) => q[1] >= y0) &&
+        f.pts.some((q) => q[1] <= y1),
+    );
+    const boxes = this.map.buildings.filter((b) => b[4] > ROOF_MIN_H);
+    const blocked = (a: XYZ, b: XYZ) =>
+      boxes.some((bx) => {
+        const under = Math.abs(b[0] - bx[0]) <= bx[2] / 2 && Math.abs(b[1] - bx[1]) <= bx[3] / 2;
+        return !under && segmentHitsBox(a, b, bx);
+      }) || near.some((f) => !pointInPolygon([b[0], b[1]], f.pts) && segmentHitsPrism(a, b, f.pts, f.h));
+    const wins = planRoofPass({
+      poly,
+      alt,
+      roofs: fps,
+      range: (z) => this.range(z),
+      blocked,
+      mode: this.sg.roofPass,
+      ...(weave ? { weave: WEAVE } : {}),
+      speed: CRUISE,
+      maxLen: ROOF_PASS_MAX,
+      cover: ROOF_PASS_COVER,
+    });
+    const parts: Op[] = [];
+    for (const w of wins) {
+      const side = w.look === undefined ? "" : `, 기수 ${w.look > 0 ? "오른쪽" : "왼쪽"} ${Math.abs(w.look)}°`;
+      parts.push({
+        at: Math.round(w.from * 10) / 10,
+        pitch: w.pitch,
+        zoom: w.zoom,
+        ...(w.look !== undefined ? { look: w.look } : {}),
+        label: `낮은 옥상(${Math.round(w.h)}m) 옆 — 짐벌을 들어 옥상 끝을 보며 지나감(짐벌 ${w.pitch}°·줌 ${w.zoom}×${side})`,
+      });
+      parts.push({ at: Math.round(w.to * 10) / 10, pitch: sweep.pitch, zoom: sweep.zoom, label });
+    }
+    if (wins.length && !this.said.has("roofPass")) {
+      this.said.add("roofPass");
+      const w = wins[0];
+      const turn = { look: " 기수를 옥상 쪽으로 돌려", auto: " (먼 옥상은 기수도 옥상 쪽으로 돌려)", tilt: "" }[
+        this.sg.roofPass
+      ];
+      this.io.caption(
+        `낮은 옥상 옆을 지납니다 — 길을 보는 짐벌(${sweep.pitch}°)로는 순찰 높이보다 10m 넘게 낮은 옥상 끝이 화면 위로 벗어납니다. ` +
+          `멈추지 않고 지나가며 짐벌을 ${w.pitch}°쯤으로 들고${turn} 옥상 끝에 사람이 있는지 본 뒤, 다시 길을 봅니다`,
+        true,
+      );
+    }
+    return parts;
+  }
+
+  /**
    * 순찰 선 점들을 따라가는 동작: 옆걸음이 아닌 점들은 이어진 곡선(멈추지 않음, 60m 넘으면 위빙),
    * 옆걸음 구간은 기수를 건물 쪽에 두고 옆으로 4m/s(짐벌 60°), 옥상 점에서는 멈춰 가장자리를 본다.
    * z = 지금 높이, w = 이 다리의 경로점(높이 ±4m 안이면 그대로), 끝 높이를 돌려준다
@@ -792,7 +873,14 @@ export class ReconPilot {
       const weave = this.sg.weave && this.o.observe && len > WEAVE_MIN_M;
       const act = weave ? "위빙" : "이동 훑기";
       const how = weave ? "좌우로 나눠 훑기" : "길 따라 훑기";
-      if (pts.length === 1) {
+      const parts = this.roofParts(
+        [p, ...pts],
+        alt,
+        weave,
+        c,
+        `${what} · ${how}${pts.length > 1 ? `(경유점 ${pts.length - 1}곳)` : ""}`,
+      );
+      if (pts.length === 1 && !parts.length) {
         tag(
           {
             op: "fly",
@@ -813,8 +901,9 @@ export class ReconPilot {
             op: "route",
             pts: pts.map((t) => [t[0], t[1], alt]),
             speed: CRUISE,
-            label: `${what} · ${how}(경유점 ${pts.length - 1}곳)`,
+            label: `${what} · ${how}${pts.length > 1 ? `(경유점 ${pts.length - 1}곳)` : ""}`,
             ...(weave ? { weave: WEAVE } : {}),
+            ...(parts.length ? { parts } : {}),
           },
           act,
         );
@@ -904,6 +993,12 @@ export class ReconPilot {
         this.labelStep.set(o.label, k);
         if (act) this.labelAct.set(o.label, act);
       }
+      // 이어진 곡선을 나눈 조각(옥상 옆에서 짐벌을 드는 곳)
+      for (const p of (o.parts as Op[] | undefined) ?? [])
+        if (typeof p.label === "string" && p.label !== o.label) {
+          this.labelStep.set(p.label, k);
+          this.labelAct.set(p.label, ROOF_PASS_ACT);
+        }
       ops.push(o);
     };
     const name = `순찰 경로점 ${lg.i + 1}(${this.map.waypoint_names?.[lg.i] ?? "교차로 상공 관찰 지점"})으로`;
@@ -1136,6 +1231,8 @@ export class ReconPilot {
       const wz = this.wps[this.wps.length - 1]?.[2] ?? z;
       z = this.pathOps(inp.pos, nodes, wz, "귀환 순찰 선", (o, act) => {
         if (typeof o.label === "string" && act) this.labelAct.set(o.label, `귀환 ${act}`);
+        for (const p of (o.parts as Op[] | undefined) ?? [])
+          if (typeof p.label === "string" && p.label !== o.label) this.labelAct.set(p.label, `귀환 ${ROOF_PASS_ACT}`);
         ops.push(o);
       });
     }

@@ -169,6 +169,7 @@ impl FpvCourse {
                 laps.max(1)
             )),
             weave: None,
+            parts: vec![],
         });
         let last = *keys.last().unwrap();
         for via in detour(&obstacles, last, [self.start[0], self.start[1], last[2]]) {

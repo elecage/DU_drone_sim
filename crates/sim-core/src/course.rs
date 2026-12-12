@@ -122,7 +122,17 @@ pub struct Segment {
     /// 처음·끝 3초는 0에서 커지고 0으로 줄어 끝 기수 = 시작 기수(직선) 또는 진행 방향(이어진 곡선)
     #[serde(default)]
     pub weave: Option<[f64; 2]>,
+    /// 정찰 데모: 긴 이어진 곡선을 나눈 한 조각 [조각 시작 시각, 곡선 전체 시간](s). 속도(가감속)와 위빙은 곡선 전체로 이어진다
+    /// (조각마다 멈추지 않는다: 이동 중에 짐벌만 바꾸려고 나눈 것)
+    #[serde(default)]
+    pub span: Option<[f64; 2]>,
+    /// 정찰 데모: 이 조각 동안 기수를 진행 방향에서 이만큼(도, 오른쪽 +) 돌려 옆을 본다(위빙 대신, 처음·끝 `LOOK_RAMP_S`초는 서서히)
+    #[serde(default)]
+    pub look: Option<f64>,
 }
+
+/// 옆보기(`look`)로 기수를 돌리고 되돌리는 시간(s)
+pub const LOOK_RAMP_S: f64 = 2.5;
 
 /// 기수 흔들기(위빙) 몫(도): 사인을 1.6배 해서 ±1로 자른 꼴(양 끝에서 조금 머문다), 처음·끝 `WEAVE_FADE_S`초는 서서히
 pub fn weave_offset(weave: [f64; 2], tau: f64, duration: f64) -> f64 {
@@ -255,6 +265,9 @@ struct Builder {
     stick_check: Option<StickAxis>,
     /// 다음 이동 구간의 기수 흔들기(정찰 데모)
     weave: Option<[f64; 2]>,
+    /// 다음 구간: 이어진 곡선의 조각([조각 시작 시각, 전체 시간]), 옆보기 각(정찰 데모)
+    span: Option<[f64; 2]>,
+    look: Option<f64>,
 }
 
 /// 기동을 시작할 때 복창하는 기동 이름
@@ -361,6 +374,8 @@ impl Builder {
             gps: self.gps.take(),
             stick_check: self.stick_check.take(),
             weave: self.weave.take(),
+            span: self.span.take(),
+            look: self.look.take(),
         });
         self.t += duration;
         self.pos = end;
@@ -796,6 +811,8 @@ pub fn exam_course(rules: &RulesPack, o: CourseOptions) -> Course {
         gps: None,
         stick_check: None,
         weave: None,
+        span: None,
+        look: None,
     };
     for id in EXAM_ORDER {
         bd.maneuver_by_id(&c, id);
@@ -905,6 +922,9 @@ pub enum DemoOp {
         /// 정찰 데모: 기수를 진행 방향 둘레로 좌우로 흔든다 [진폭(도), 주기(s)]
         #[serde(default)]
         weave: Option<[f64; 2]>,
+        /// 정찰 데모: 곡선 위 이 거리들에서 짐벌·옆보기를 바꾼다(멈추지 않고 이어 난다, 조각마다 구간이 하나씩)
+        #[serde(default)]
+        parts: Vec<RoutePart>,
     },
     /// 수색 데모: 제자리에서 구조 물품 투하
     Drop {
@@ -926,6 +946,20 @@ pub enum DemoOp {
     },
     /// 시험 기동 전체(takeoff, hover, straight, triangle, circle, emergency, normal_landing, crosswind_landing)
     Maneuver { id: String },
+}
+
+/// 이어진 곡선 한 조각의 시작: 곡선 시작에서 잰 거리(m)부터 이 짐벌(아래로 숙인 각·줌)로, `look`이 있으면 기수를 진행 방향에서
+/// 그만큼(도, 오른쪽 +) 돌려 옆을 본다(위빙 대신)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutePart {
+    pub at: f64,
+    pub pitch: f64,
+    #[serde(default = "one")]
+    pub zoom: f64,
+    #[serde(default)]
+    pub look: Option<f64>,
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 fn yes() -> bool {
@@ -986,6 +1020,8 @@ pub fn lesson_course(
         gps: None,
         stick_check: None,
         weave: None,
+        span: None,
+        look: None,
     };
     let txt = |l: &Option<String>, d: &str| l.clone().unwrap_or_else(|| d.to_string());
     // 바로 상승하는 동작으로 시작하면 시동(CSC) 시간을 먼저 둔다
@@ -1042,6 +1078,7 @@ pub fn lesson_course(
                 speed,
                 label,
                 weave,
+                parts,
             } => {
                 bd.maneuver = "lesson".into();
                 bd.note = note;
@@ -1059,15 +1096,57 @@ pub fn lesson_course(
                 } else {
                     bd.heading
                 };
-                bd.push(
-                    &txt(label, "레이싱 선"),
-                    Path::Route { pts: all },
-                    trapezoid_time(total, v),
-                    v,
-                    false,
-                    end,
-                    end_heading,
-                );
+                let full = trapezoid_time(total, v);
+                // 조각: 곡선 안쪽(양 끝 1m 안은 뺌)의 나눌 거리만, 차례대로
+                let mut cuts: Vec<&RoutePart> = parts
+                    .iter()
+                    .filter(|p| p.at > 1.0 && p.at < total - 1.0)
+                    .collect();
+                cuts.sort_by(|a, b| a.at.total_cmp(&b.at));
+                if cuts.is_empty() {
+                    bd.push(
+                        &txt(label, "레이싱 선"),
+                        Path::Route { pts: all },
+                        full,
+                        v,
+                        false,
+                        end,
+                        end_heading,
+                    );
+                } else {
+                    let thermal = bd.camera.map_or(0.0, |c| c[2]);
+                    let mut t_prev = 0.0;
+                    let mut name = txt(label, "레이싱 선");
+                    let mut look = None;
+                    for k in 0..=cuts.len() {
+                        let (t_next, at, h) = if k < cuts.len() {
+                            let tn = trapezoid_tau(cuts[k].at, total, v);
+                            let (p, u) = route_at(&all, &lens, cuts[k].at);
+                            (tn, p, u[0].atan2(u[1]).to_degrees())
+                        } else {
+                            (full, end, end_heading)
+                        };
+                        bd.weave = *weave;
+                        bd.span = Some([t_prev, full]);
+                        bd.look = look;
+                        bd.call = Some(String::new());
+                        bd.push(
+                            &name,
+                            Path::Route { pts: all.clone() },
+                            (t_next - t_prev).max(1e-3),
+                            v,
+                            false,
+                            at,
+                            h,
+                        );
+                        if let Some(c) = cuts.get(k) {
+                            bd.camera = Some([c.pitch, c.zoom, thermal]);
+                            name = txt(&c.label, &name);
+                            look = c.look;
+                        }
+                        t_prev = t_next;
+                    }
+                }
             }
             DemoOp::Drop { label } => {
                 bd.maneuver = "lesson".into();
@@ -1273,7 +1352,8 @@ impl Course {
             Path::Route { pts } => {
                 let lens = route_lengths(pts);
                 let total = *lens.last().unwrap_or(&0.0);
-                let (d, v) = trapezoid(tau, total, s.speed);
+                // 나눈 조각이면 곡선 전체의 가감속으로(조각 사이에서 멈추지 않는다)
+                let (d, v) = trapezoid(tau + s.span.map_or(0.0, |p| p[0]), total, s.speed);
                 let (pos, u) = route_at(pts, &lens, d);
                 rp.pos = pos;
                 rp.vel = [u[0] * v, u[1] * v, u[2] * v];
@@ -1299,14 +1379,28 @@ impl Course {
             }
         }
         // 정찰 데모 위빙: 길은 그대로, 기수만 흔든다(각속도는 앞뒤 차로)
-        if let (Some(w), true) = (s.weave, is_translation(&s.path)) {
-            let off = weave_offset(w, tau, s.duration);
+        // 나눈 조각이면 곡선 전체 시간으로 이어 흔든다. 옆보기 조각은 위빙에서 옆보기 각으로 서서히 옮겨 갔다 돌아온다
+        if is_translation(&s.path) && (s.weave.is_some() || s.look.is_some()) {
+            let [t_off, full] = s.span.unwrap_or([0.0, s.duration]);
+            let dur = s.duration;
+            let off = |tau: f64| {
+                let tau = tau.clamp(0.0, dur);
+                let w = s.weave.map_or(0.0, |w| weave_offset(w, tau + t_off, full));
+                match s.look {
+                    Some(look) => {
+                        let b = (tau / LOOK_RAMP_S)
+                            .min((dur - tau) / LOOK_RAMP_S)
+                            .clamp(0.0, 1.0);
+                        // 부드럽게(처음·끝 각속도 0)
+                        let b = b * b * (3.0 - 2.0 * b);
+                        w + (look - w) * b
+                    }
+                    None => w,
+                }
+            };
             let h = 0.01;
-            let rate = (weave_offset(w, (tau + h).min(s.duration), s.duration)
-                - weave_offset(w, (tau - h).max(0.0), s.duration))
-                / (2.0 * h);
-            rp.heading_deg += off;
-            rp.yaw_rate_dps += rate;
+            rp.heading_deg += off(tau);
+            rp.yaw_rate_dps += (off(tau + h) - off(tau - h)) / (2.0 * h);
         }
         rp.heading_deg = wrap_deg(rp.heading_deg);
         rp
@@ -1356,6 +1450,20 @@ fn trapezoid_time(len: f64, v: f64) -> f64 {
     } else {
         2.0 * ta + (len - 2.0 * da) / v
     }
+}
+
+/// 사다리꼴 속도 프로파일에서 거리 d에 닿는 시각(이분법)
+fn trapezoid_tau(d: f64, len: f64, v: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, trapezoid_time(len, v));
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if trapezoid(mid, len, v).0 < d {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
 }
 
 /// 사다리꼴 속도 프로파일: 시각 τ의 (이동 거리, 속도)
@@ -1730,6 +1838,54 @@ mod tests {
         let mid = c.sample(g.t0 + 12.5);
         assert!((mid.heading_deg - 130.0).abs() < 1.0, "{}", mid.heading_deg);
         assert!((c.sample(g.t0 + g.duration).heading_deg - 90.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn route_parts_change_camera_without_stopping() {
+        let rules = test_rules();
+        let one = |parts: &str| {
+            let ops: Vec<DemoOp> = serde_json::from_str(&format!(
+                r#"[{{"op":"start","xy":[0,0],"z":30,"heading":0}},
+                    {{"op":"camera","pitch":55,"zoom":2}},
+                    {{"op":"route","pts":[[0,100,30],[0,200,30]],"speed":6,"weave":[40,10],"label":"곡선"{parts}}}]"#
+            ))
+            .unwrap();
+            lesson_course(&rules, &ops, CourseOptions::default()).unwrap()
+        };
+        let whole = one("");
+        let c = one(
+            r#","parts":[{"at":80,"pitch":25,"zoom":2,"look":90,"label":"옥상"},{"at":130,"pitch":55,"zoom":2,"label":"곡선"}]"#,
+        );
+        let segs: Vec<&Segment> = c.segments.iter().filter(|g| g.speed > 0.0).collect();
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[0].camera, Some([55.0, 2.0, 0.0]));
+        assert_eq!(segs[1].camera, Some([25.0, 2.0, 0.0]));
+        assert_eq!(segs[1].label, "옥상");
+        assert_eq!(segs[2].camera, Some([55.0, 2.0, 0.0]));
+        // 조각으로 나눠도 걸리는 시간·자리·속도는 나누지 않은 곡선과 같다(조각 사이에서 멈추지 않음)
+        let g0 = whole.segments.iter().find(|g| g.label == "곡선").unwrap();
+        let dur: f64 = segs.iter().map(|g| g.duration).sum();
+        assert!((dur - g0.duration).abs() < 1e-6, "{dur} vs {}", g0.duration);
+        let t1 = segs[1].t0;
+        let at = c.sample(t1);
+        assert!((at.pos[1] - 80.0).abs() < 0.05, "{:?}", at.pos);
+        assert!((at.vel[1] - 6.0).abs() < 1e-6, "순항 그대로: {:?}", at.vel);
+        let n = 600;
+        let mut max_rate = 0.0f64;
+        for i in 0..=n {
+            let t = g0.t0 + g0.duration * i as f64 / n as f64;
+            let (a, b) = (c.sample(t), whole.sample(t));
+            assert!((a.pos[1] - b.pos[1]).abs() < 1e-6 && (a.vel[1] - b.vel[1]).abs() < 1e-6);
+            // 옥상 조각 밖은 위빙 그대로
+            if t < segs[1].t0 - 1e-6 || t > segs[2].t0 + 1e-6 {
+                assert!((a.heading_deg - b.heading_deg).abs() < 1e-6, "t {t}");
+            }
+            max_rate = max_rate.max(a.yaw_rate_dps.abs());
+        }
+        // 옥상 조각 가운데서는 기수를 오른쪽 90°로(옆을 본다), 기수 속도는 기체 한계(120°/s) 안
+        let mid = c.sample(segs[1].t0 + segs[1].duration / 2.0);
+        assert!((mid.heading_deg - 90.0).abs() < 1e-6, "{}", mid.heading_deg);
+        assert!(max_rate < 100.0, "{max_rate}");
     }
 
     #[test]

@@ -77,6 +77,6 @@ test("측정용 전략 스위치: old·new·일부만 바꾼 JSON, 잘못된 값
   assert.deepEqual(strategyFrom('{"weave":false}'), { ...NEW_STRATEGY, weave: false });
   assert.deepEqual(strategyFrom('{"base":"old","roofScan":true}'), { ...OLD_STRATEGY, roofScan: true });
   assert.deepEqual(strategyFrom("{깨진"), NEW_STRATEGY);
-  // 측정으로 받아들인 것은 위빙뿐(docs/demo-strategies.md "정찰 2차(송도)")
-  assert.deepEqual(NEW_STRATEGY, { ...OLD_STRATEGY, weave: true });
+  // 측정으로 받아들인 것은 위빙(docs/demo-strategies.md "정찰 2차(송도)")과 옥상 옆 지나며 보기("정찰 3차")뿐
+  assert.deepEqual(NEW_STRATEGY, { ...OLD_STRATEGY, weave: true, roofPass: "look" });
 });
