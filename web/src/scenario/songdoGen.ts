@@ -1300,6 +1300,62 @@ export function generateSongdo(
     if (incidents.some(({ at }) => near(at, [v.x, v.y]) < 10)) vehicles.splice(i, 1);
   }
 
+  // 차를 더(배경): 순찰 선에서 먼 지상 주차장과 단지 안 길(service) 가장자리 주차.
+  // 상황 생성과 같은 난수(r)를 쓰면 seed마다 상황이 바뀌므로 따로 둔 난수로, 상황 둘레 12m·다른 차 4.5m 안은 비운다
+  {
+    const r2 = rng(seed ^ 0x3c4a1);
+    const clear = (p: XY) =>
+      !inBuilding(p, 1) &&
+      !inWater(p) &&
+      !incidents.some(({ at }) => near(at, p) < 12) &&
+      !vehicles.some((v) => Math.abs(v.x - p[0]) < 4.5 && Math.abs(v.y - p[1]) < 4.5);
+    let extra = 0;
+    for (const a of city.areas) {
+      if (a.kind !== "parking" || extra > 260) continue;
+      const ar = Math.abs(polygonArea(a.pts));
+      if (ar < 150 || ar > 12000) continue;
+      const ob = orientedBox(a.pts);
+      const v: XY = [-ob.u[1], ob.u[0]];
+      for (let t = -ob.len / 2 + 2; t < ob.len / 2 - 2; t += 2.7)
+        for (let w = -ob.wid / 2 + 3; w < ob.wid / 2 - 2.5; w += 6) {
+          const p: XY = [ob.c[0] + ob.u[0] * t + v[0] * w, ob.c[1] + ob.u[1] * t + v[1] * w];
+          if (r2.f() > 0.7 || !pointInPolygon(p, a.pts) || idx.roadAt(p, 0.5) >= 0 || !clear(p)) continue;
+          vehicles.push({
+            x: p[0],
+            y: p[1],
+            heading: headingOf(v[0], v[1]),
+            color: r2.pick(CAR_COLORS),
+            kind: "car",
+            simple: true,
+          });
+          extra++;
+        }
+    }
+    // 단지 안 길: 길 가장자리 밖에 나란히(다니는 차는 이 길로 들어오지 않는다)
+    for (const rd of roads) {
+      if (rd.cls !== "service" || extra > 420) continue;
+      const L = polylineLength(rd.pts);
+      for (let d = 6; d < L - 6; d += 6.5)
+        for (const side of [1, -1]) {
+          if (r2.f() > 0.35) continue;
+          const at = alongPolyline(rd.pts, d);
+          const n: XY = [at.dir[1] * side, -at.dir[0] * side];
+          const off = rd.w / 2 + 1.1;
+          const p: XY = [at.p[0] + n[0] * off, at.p[1] + n[1] * off];
+          if (idx.roadAt(p, 0.3) >= 0 || !clear(p)) continue;
+          vehicles.push({
+            x: p[0],
+            y: p[1],
+            heading: headingOf(at.dir[0], at.dir[1]),
+            color: r2.pick(CAR_COLORS),
+            kind: "car",
+            simple: true,
+          });
+          extra++;
+        }
+    }
+  }
+
   const mixed = r.shuffle(incidents);
   const lateN = r.int(0, Math.min(2, mixed.length - 1));
   const tStart = mixed.map((it, i) => (i < lateN && !opts.must?.includes(it.poi.id) ? r.int(45, 150) : 0));
