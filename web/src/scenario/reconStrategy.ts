@@ -11,6 +11,9 @@ import type { ReconStats } from "../sim/protocol";
  * carFallback: 움직이는 차를 앞질러 겨눌 수 없으면(교차로 근처) 기수로 따라가며 다시 겨누기
  * sidepass: 순찰 선이 정한 건물 앞 구간은 기수를 건물 쪽에 둔 옆걸음
  * exitLooks: 경로점에서 30~60m 떨어진 역 출구·건물 정문을 줌으로 겨눠 보기
+ * roofPass: 낮은 옥상(순찰 높이 −8m 이하) 옆을 지나는 동안만 짐벌을 들어 옥상 끝 띠를 보기(멈추지 않음) —
+ *   "tilt" 짐벌만(기수는 위빙 그대로), "look" 짐벌을 들고 기수도 옥상 쪽으로 잠깐 돌림,
+ *   "auto" 짐벌만 들고 위빙이 닿지 않는 먼 옥상 끝만 기수도 돌림, "off" 하지 않음
  */
 export interface ReconStrategy {
   weave: boolean;
@@ -19,6 +22,7 @@ export interface ReconStrategy {
   carFallback: boolean;
   sidepass: boolean;
   exitLooks: boolean;
+  roofPass: "off" | "tilt" | "look" | "auto";
 }
 /** 옛 전략(2차 전): 앞 20m 훑기, 모든 경로점에서 네 갈래 보기 */
 export const OLD_STRATEGY: ReconStrategy = {
@@ -28,11 +32,13 @@ export const OLD_STRATEGY: ReconStrategy = {
   carFallback: false,
   sidepass: false,
   exitLooks: false,
+  roofPass: "off",
 };
 /**
- * 측정으로 고른 전략(정찰 2차, docs/demo-strategies.md의 전/후 표): 좌우로 나눠 훑기(위빙)만 받아들였다.
- * 나머지(중점 경로점 둘러보기·옥상 끝 따로 보기·움직이는 차 따라가기·옆걸음·출구 겨눠 보기)는 같은 seed 측정에서
- * 찾음이 늘지 않았거나(또는 줄었거나) 착륙 배터리 기준(28%)을 못 지켜 끄고 둔다(측정용으로는 켤 수 있다)
+ * 측정으로 고른 전략(docs/demo-strategies.md의 전/후 표): 좌우로 나눠 훑기(위빙, 정찰 2차)와
+ * 낮은 옥상 옆을 지나며 짐벌을 들고 기수를 옥상 쪽으로 돌려 보기(옥상 지나며 보기 "look", 정찰 3차)를 받아들였다.
+ * 나머지(중점 경로점 둘러보기·옥상 끝 따로 보기·움직이는 차 따라가기·옆걸음·출구 겨눠 보기·짐벌만 들기)는 같은 seed 측정에서
+ * 찾음이 늘지 않았거나(또는 덜 늘었거나) 착륙 배터리 기준(28%)을 못 지켜 끄고 둔다(측정용으로는 켤 수 있다)
  */
 export const NEW_STRATEGY: ReconStrategy = {
   weave: true,
@@ -41,6 +47,7 @@ export const NEW_STRATEGY: ReconStrategy = {
   carFallback: false,
   sidepass: false,
   exitLooks: false,
+  roofPass: "look",
 };
 /** 측정용 전략 고르기(localStorage "du-drone-sim.recon.strategy"): "old" | "new" | 일부만 바꾼 JSON(새 전략 위에) */
 export const RECON_STRATEGY_KEY = "du-drone-sim.recon.strategy";
