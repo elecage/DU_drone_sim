@@ -5,6 +5,15 @@ import { alongPolyline, polylineLength, type RealRoad, type XY } from "../scenar
 import type { CarKind, Obstacle } from "./traffic";
 
 const CAR_KINDS: CarKind[] = ["sedan", "sedan", "sedan", "suv", "suv", "taxi", "van", "bus", "truck"];
+/** 길 종류별로 한 차로 몇 m마다 한 대 */
+const SPACING: Record<string, number> = {
+  secondary: 30,
+  secondary_link: 45,
+  tertiary: 40,
+  tertiary_link: 45,
+  residential: 70,
+  unclassified: 70,
+};
 const COLORS = ["white", "white", "white", "black", "gray", "silver", "silver", "blue", "red"];
 
 export interface RoadCar {
@@ -52,7 +61,7 @@ export class RoadTraffic {
   /** 길마다 장애물(길 따라 거리 s, 옆 거리 lat, 반지름, 나타나는 시각) */
   private obs: { s: number; lat: number; r: number; from: number }[][];
 
-  constructor(roads: RealRoad[], obstacles: Obstacle[], seed: number, maxCars = 150) {
+  constructor(roads: RealRoad[], obstacles: Obstacle[], seed: number, maxCars = 600) {
     this.r = rng(seed);
     const drive = new Set(["secondary", "secondary_link", "tertiary", "tertiary_link", "residential", "unclassified"]);
     this.roads = roads.map((rd) => ({
@@ -85,14 +94,22 @@ export class RoadTraffic {
       }
       return out;
     });
-    // 차: 길이 100m마다 한 대쯤(차로 수만큼), 최대 maxCars
+    // 차: 한 차로 몇 m마다 한 대(큰길일수록 촘촘히, 송도 대로는 늘 차가 많다). 길마다 돌아가며 한 대씩 얹어 maxCars에서 멈추면
+    // 어느 길이든 고르게 찬다
     const order = this.roads.map((_, i) => i).filter((i) => this.roads[i].len > 30);
+    const want = order.map((ri) => {
+      const rd = this.roads[ri];
+      const per = SPACING[roads[ri].cls] ?? 70;
+      return Math.max(1, Math.floor((rd.len / per) * rd.lanes * (rd.oneway ? 1 : 2)));
+    });
     let id = 0;
-    for (let pass = 0; pass < 3 && this.cars.length < maxCars; pass++)
-      for (const ri of order) {
+    for (let pass = 0, more = true; more && this.cars.length < maxCars; pass++) {
+      more = false;
+      for (let k = 0; k < order.length; k++) {
+        const ri = order[k];
         const rd = this.roads[ri];
-        const n = Math.max(1, Math.floor((rd.len / 110) * rd.lanes * (rd.oneway ? 1 : 2)));
-        if (pass >= n) continue;
+        if (pass >= want[k]) continue;
+        more = true;
         if (this.cars.length >= maxCars) break;
         const dir: 1 | -1 = rd.oneway || this.r() < 0.5 ? 1 : -1;
         const kind = CAR_KINDS[Math.floor(this.r() * CAR_KINDS.length)];
@@ -118,6 +135,7 @@ export class RoadTraffic {
         this.place(car);
         this.cars.push(car);
       }
+    }
   }
 
   /** 진행 거리 s를 화면 자리로(오른쪽 차로) */
@@ -167,11 +185,20 @@ export class RoadTraffic {
   }
 
   step(_t: number, dt: number, missionT: number) {
+    // 같은 길·방향·차로끼리 묶어 앞차를 찾는다(차가 수백 대라 모두 견주면 느리다)
+    const lanes = new Map<number, RoadCar[]>();
+    const key = (c: RoadCar) => (c.road * 2 + (c.dir > 0 ? 1 : 0)) * 16 + c.lane;
+    for (const c of this.cars) {
+      const k = key(c);
+      const l = lanes.get(k);
+      if (l) l.push(c);
+      else lanes.set(k, [c]);
+    }
     for (const c of this.cars) {
       const rd = this.roads[c.road];
       // 앞을 막는 것: 같은 길·방향·차로의 앞차, 같은 차로 안의 장애물
       let gap = Infinity;
-      for (const o of this.cars) {
+      for (const o of lanes.get(key(c)) ?? []) {
         if (o === c || o.road !== c.road || o.dir !== c.dir || o.lane !== c.lane) continue;
         const d = o.s - c.s;
         if (d > 0 && d < gap) gap = d - o.half - c.half;

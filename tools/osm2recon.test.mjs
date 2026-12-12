@@ -8,6 +8,8 @@ import {
   clipPolygon,
   clipPolyline,
   convert,
+  infillBuildings,
+  INFILL_KEEP_OUT,
   makeProjection,
   parseHeight,
   planMission,
@@ -279,4 +281,81 @@ test("송도 순찰 시나리오(서쪽·동쪽): 모든 구간이 높은 건물
     assert.equal(m.waypoints.length, 8);
     assert.ok(m.waypoints.every((w) => w[2] === 30));
   }
+});
+
+test("빈 블록 채우기: 건물이 없는 주거 블록에 아파트를 줄지어, 블록 안·길·풀밭·순찰 선 둘레는 피해서", () => {
+  // 300×200m 주거 블록, 가운데를 동서로 지나는 순찰 선, 북쪽 끝 차도, 남서 귀퉁이 풀밭
+  const block = [
+    [0, 0],
+    [300, 0],
+    [300, 200],
+    [0, 200],
+  ];
+  const areas = [
+    { kind: "landuse", use: "residential", pts: block },
+    {
+      kind: "green",
+      pts: [
+        [0, 0],
+        [60, 0],
+        [60, 60],
+        [0, 60],
+      ],
+    },
+  ];
+  const roads = [
+    {
+      cls: "secondary",
+      w: 20,
+      pts: [
+        [0, 205],
+        [300, 205],
+      ],
+    },
+  ];
+  const missions = [{ start: [-100, 100], route: [{ at: [400, 100], wp: "끝" }] }];
+  const out = infillBuildings([], areas, roads, missions);
+  assert.ok(out.length >= 4, `${out.length}채`);
+  const inside = (p, q) => p[0] >= q[0][0] && p[0] <= q[2][0] && p[1] >= q[0][1] && p[1] <= q[2][1];
+  for (const b of out) {
+    assert.equal(b.kind, "apt");
+    assert.equal(b.infill, 1);
+    assert.ok(b.id < 0);
+    assert.ok(b.h >= 75 && b.h <= 135, `${b.h}m`);
+    assert.ok(polygonArea(b.pts) > 0, "반시계(다른 건물과 같은 방향)");
+    for (const p of b.pts) {
+      assert.ok(inside(p, block) && p[0] >= 8 && p[1] >= 8 && p[1] <= 192, `블록 안 8m: ${p}`);
+      assert.ok(Math.abs(p[1] - 100) >= INFILL_KEEP_OUT.route, `순찰 선 둘레 비움: ${p}`);
+      assert.ok(!(p[0] < 60 && p[1] < 60), `풀밭 피함: ${p}`);
+      assert.ok(p[1] <= 205 - 10 - 6, `차도에서 띄움: ${p}`);
+    }
+  }
+  // 이미 건물이 그려진 블록(바닥이 8% 넘게 덮임)은 그대로
+  const built = [
+    {
+      id: 1,
+      kind: "apt",
+      h: 90,
+      pts: [
+        [20, 120],
+        [150, 120],
+        [150, 190],
+        [20, 190],
+      ],
+    },
+  ];
+  assert.equal(infillBuildings(built, areas, roads, missions).length, 0);
+});
+
+test("송도 지도: 채운 건물은 순찰 선·경로점·이착륙장 둘레 밖이고, 다른 건물·차도와 겹치지 않는다", () => {
+  const map = JSON.parse(readFileSync(new URL("../maps/recon-songdo.json", import.meta.url), "utf8"));
+  const fill = map.buildings.filter((b) => b.infill);
+  assert.ok(fill.length >= 20, `${fill.length}채`);
+  const again = infillBuildings(
+    map.buildings.filter((b) => !b.infill),
+    map.areas,
+    map.roads,
+    SONGDO_MISSIONS,
+  );
+  assert.deepEqual(again, fill, "지도 파일의 채운 건물 = 변환기가 지금 짓는 것");
 });

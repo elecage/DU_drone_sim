@@ -490,6 +490,8 @@ export function convert(xml, opts = {}) {
   }
   entrances.sort((a, b) => a.x - b.x || a.y - b.y);
   busStops.sort((a, b) => a.x - b.x || a.y - b.y);
+  // OSM에 건물이 아직 그려지지 않은 블록(받은 자료 당시 공사 중 등)을 그 용도에 맞는 건물로 채운다(순찰 선 둘레는 비움)
+  if (opts.infill) buildings.push(...infillBuildings(buildings, areas, roads, opts.missions ?? []));
   const missions = opts.missions?.map((m) => planMission(m, buildings));
   const out = {
     id: "recon-songdo",
@@ -511,6 +513,189 @@ export function convert(xml, opts = {}) {
     bus_stops: busStops,
     ...(missions ? { missions } : {}),
   };
+  return out;
+}
+
+// ── 빈 블록 채우기 ──
+/** 채우는 땅 용도와 건물 꼴: 바닥 w×d(m, w가 블록 긴 축), 건물 사이(긴 축·짧은 축), 층수 범위, 층 높이 */
+const INFILL_STYLE = {
+  apt: {
+    w: 36,
+    d: 18,
+    gapW: 24,
+    gapD: 32,
+    floors: [25, 45],
+    fh: 3.0,
+    type: "apartments",
+    kind: "apt",
+  },
+  office: {
+    w: 40,
+    d: 30,
+    gapW: 26,
+    gapD: 26,
+    floors: [12, 32],
+    fh: 3.8,
+    type: "office",
+    kind: "office",
+  },
+  school: {
+    w: 60,
+    d: 16,
+    gapW: 30,
+    gapD: 40,
+    floors: [4, 5],
+    fh: 3.6,
+    type: "school",
+    kind: "school",
+  },
+};
+/** 블록 안 건물 바닥이 이 몫 넘게 덮여 있으면(이미 그려진 블록) 채우지 않는다 */
+const INFILL_MAX_COVER = 0.08;
+/** 블록 경계에서 물러서는 거리(m), 길 가장자리·다른 건물과 띄우는 거리(m) */
+const INFILL_SETBACK = 8;
+const INFILL_GAP = 6;
+/** 순찰 선·경로점·이착륙장에서 비워 두는 거리(m): 순찰 띠(선 30m·경로점 45m) 밖이라 상황 자리·순찰 높이가 바뀌지 않는다 */
+export const INFILL_KEEP_OUT = { route: 34, waypoint: 50, start: 60 };
+
+/** 작은 결정적 난수 */
+function mulberry(seed) {
+  let a = seed >>> 0 || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** 다각형을 감싸는 가장 작은 직사각형(변 방향 중에서): 가운데, 긴 축 단위 벡터, 긴 축·짧은 축 길이 */
+export function minAreaRect(pts) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-6) continue;
+    const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const v = [-u[1], u[0]];
+    let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of pts) {
+      const pu = p[0] * u[0] + p[1] * u[1];
+      const pv = p[0] * v[0] + p[1] * v[1];
+      u0 = Math.min(u0, pu);
+      u1 = Math.max(u1, pu);
+      v0 = Math.min(v0, pv);
+      v1 = Math.max(v1, pv);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area) {
+      const cu = (u0 + u1) / 2;
+      const cv = (v0 + v1) / 2;
+      const c = [u[0] * cu + v[0] * cv, u[1] * cu + v[1] * cv];
+      best =
+        u1 - u0 >= v1 - v0 ? { area, c, u, len: u1 - u0, wid: v1 - v0 } : { area, c, u: v, len: v1 - v0, wid: u1 - u0 };
+    }
+  }
+  return best;
+}
+/** 점과 다각형 테두리 거리 */
+function edgeDist(p, poly) {
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) d = Math.min(d, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+  return d;
+}
+/** 두 다각형 사이 수평 거리(겹치면 0) */
+function polyDist(a, b) {
+  let d = Infinity;
+  for (let i = 0; i < a.length && d > 0; i++) d = Math.min(d, segPolygonDist(a[i], a[(i + 1) % a.length], b));
+  return d;
+}
+/**
+ * OSM에 건물이 아직 없는 땅(주거·상업·공사 중·학교 용지, 바닥이 INFILL_MAX_COVER 이하로 덮인 블록)에 그 용도의 건물을 줄지어 짓는다.
+ * 주거·큰 공사 중 블록 = 아파트 단지(25~45층), 상업·작은 공사 중 블록 = 업무 빌딩(12~32층), 학교 용지 = 학교 동.
+ * 블록 경계에서 8m 물러서고, 길·풀밭·물·주차장·광장과 이미 있는 건물을 피하며, 순찰 선·경로점·이착륙장 둘레는 비운다.
+ * 지은 건물은 infill: 1(실제 모양이 아니라 추정해 채운 것), id는 음수
+ */
+export function infillBuildings(buildings, areas, roads, missions) {
+  const keep = [];
+  for (const m of missions) {
+    const nodes = [m.start, ...(m.route ?? m.waypoints ?? []).map((n) => n.at), m.start];
+    for (let i = 0; i + 1 < nodes.length; i++) keep.push({ a: nodes[i], b: nodes[i + 1], r: INFILL_KEEP_OUT.route });
+    for (const n of m.route ?? m.waypoints ?? [])
+      if (n.wp || n.name) keep.push({ a: n.at, b: n.at, r: INFILL_KEEP_OUT.waypoint });
+    keep.push({ a: m.start, b: m.start, r: INFILL_KEEP_OUT.start });
+  }
+  const avoid = areas.filter((a) => ["green", "water", "parking", "plaza", "island"].includes(a.kind));
+  const out = [];
+  let id = -1;
+  areas.forEach((a, ai) => {
+    if (a.kind !== "landuse" || !["residential", "commercial", "retail", "construction", "education"].includes(a.use))
+      return;
+    const A = Math.abs(polygonArea(a.pts));
+    if (A < 4000) return;
+    // 이미 덮인 몫: 5m 격자로 센다
+    const ob = minAreaRect(a.pts);
+    const v = [-ob.u[1], ob.u[0]];
+    let inside = 0;
+    let covered = 0;
+    for (let t = -ob.len / 2; t <= ob.len / 2; t += 5)
+      for (let w = -ob.wid / 2; w <= ob.wid / 2; w += 5) {
+        const p = [ob.c[0] + ob.u[0] * t + v[0] * w, ob.c[1] + ob.u[1] * t + v[1] * w];
+        if (!pointInPolygon(p, a.pts)) continue;
+        inside++;
+        if (buildings.some((b) => pointInPolygon(p, b.pts))) covered++;
+      }
+    if (!inside || covered / inside > INFILL_MAX_COVER) return;
+    const style =
+      a.use === "education"
+        ? INFILL_STYLE.school
+        : a.use === "commercial" || a.use === "retail" || (a.use === "construction" && A < 20000)
+          ? INFILL_STYLE.office
+          : INFILL_STYLE.apt;
+    const r = mulberry(ai * 7919 + 17);
+    const stepL = style.w + style.gapW;
+    const stepW = style.d + style.gapD;
+    const nL = Math.max(1, Math.floor((ob.len - 2 * INFILL_SETBACK + style.gapW) / stepL));
+    const nW = Math.max(1, Math.floor((ob.wid - 2 * INFILL_SETBACK + style.gapD) / stepW));
+    for (let i = 0; i < nL; i++)
+      for (let j = 0; j < nW; j++) {
+        const t = (i - (nL - 1) / 2) * stepL + (r() - 0.5) * 4;
+        const w = (j - (nW - 1) / 2) * stepW + (r() - 0.5) * 4;
+        const c = [ob.c[0] + ob.u[0] * t + v[0] * w, ob.c[1] + ob.u[1] * t + v[1] * w];
+        const hw = style.w / 2;
+        const hd = style.d / 2;
+        const foot = [
+          [-hw, -hd],
+          [hw, -hd],
+          [hw, hd],
+          [-hw, hd],
+        ].map(([x, y]) => [round1(c[0] + ob.u[0] * x + v[0] * y), round1(c[1] + ob.u[1] * x + v[1] * y)]);
+        const floors = Math.round(style.floors[0] + r() * (style.floors[1] - style.floors[0]));
+        if (!foot.every((p) => pointInPolygon(p, a.pts) && edgeDist(p, a.pts) >= INFILL_SETBACK)) continue;
+        if (keep.some((k) => segPolygonDist(k.a, k.b, foot) < k.r)) continue;
+        if ([...buildings, ...out].some((b) => polyDist(foot, b.pts) < INFILL_GAP * 2)) continue;
+        if (
+          avoid.some((ar) => polyDist(foot, ar.pts) < 2 && (pointInPolygon(c, ar.pts) || polyDist(foot, ar.pts) === 0))
+        )
+          continue;
+        if (
+          roads.some((rd) =>
+            rd.pts.some((p, k) => k > 0 && segPolygonDist(rd.pts[k - 1], p, foot) < rd.w / 2 + INFILL_GAP),
+          )
+        )
+          continue;
+        out.push({
+          id: id--,
+          kind: style.kind,
+          h: round1(floors * style.fh),
+          pts: polygonArea(foot) < 0 ? foot.reverse() : foot,
+          type: style.type,
+          levels: floors,
+          infill: 1,
+        });
+      }
+  });
   return out;
 }
 
@@ -789,6 +974,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const map = convert(xml, {
     exported: process.env.OSM_EXPORTED ?? (last ? `${last.slice(0, 10)} 이후` : null),
     missions: SONGDO_MISSIONS,
+    infill: true,
   });
   writeFileSync(outp, stringify(map));
   console.log(
