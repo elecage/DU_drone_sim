@@ -49,8 +49,11 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
     [0, 0, -1, 0], // 엘리베이터 앞 → 축 2 (뒤집힘)
     [0, 1, 0, 0], // 에일러론 오른쪽 → 축 1
   ];
+  // 화면이 새 축 값을 읽은 뒤에 [다음](느린 CI에서는 읽기 전에 누르면 앞 값으로 축을 찾는다)
+  const raw = panel.locator(".raw-val");
   for (const a of steps) {
     await setAxes(page, a);
+    for (let i = 0; i < a.length; i++) await expect(raw.nth(i)).toHaveText(a[i].toFixed(2));
     await panel.getByRole("button", { name: "다음" }).click();
   }
   // 범위: 앞 단계는 올림·오른쪽·앞만 보았으므로, 아래·왼쪽·뒤 끝까지 돌리기 전에는 [완료]를 누를 수 없다
@@ -58,17 +61,13 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
   await setAxes(page, [1, 1, 1, 1]);
   await expect(check.locator('[data-fn="throttle"]')).toContainText("○ 내림");
   await expect(panel.getByRole("button", { name: "완료" })).toBeDisabled();
-  // 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다
-  for (const a of [
-    [1, 1, 1, 1],
-    [-0.8, -1, -1, -1],
-    [0, 0, 0, 0],
-  ]) {
-    await setAxes(page, a);
-    await page.waitForTimeout(200);
-  }
+  // 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다. 화면이 끝 값을 읽을 때까지(✓) 기다렸다 다음으로(느린 CI)
+  await expect(check.locator('[data-fn="throttle"]')).toContainText("✓ 올림");
+  await setAxes(page, [-0.8, -1, -1, -1]);
   for (const f of ["throttle", "yaw", "pitch", "roll"])
     await expect(check.locator(`[data-fn="${f}"]`)).not.toContainText("○");
+  await setAxes(page, [0, 0, 0, 0]);
+  await expect(panel.getByRole("button", { name: "완료" })).toBeEnabled();
   await panel.getByRole("button", { name: "완료" }).click();
   await expect(panel).toContainText("보정을 저장했습니다");
   await expect(panel.getByLabel("내 조종기(보정값)")).toBeChecked();
