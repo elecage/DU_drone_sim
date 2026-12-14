@@ -5,6 +5,9 @@ import {
   detectAxis,
   firstGamepad,
   autoChosen,
+  getTrim,
+  setTrim,
+  THROTTLE_CENTER_DZ,
   loadCustomProfile,
   rangeReached,
   readGamepad,
@@ -345,6 +348,27 @@ export function ControllerPanel({
         </button>
       )}
       {msg && <div className="small">{msg}</div>}
+
+      {pad && profile.kind === "functions" && (
+        <div className="small" aria-label="스틱 가운데 맞춤">
+          <div className="section-title">
+            스틱 가운데 맞춤 <span className="muted small">(자동)</span>
+          </div>
+          <div className="muted small">
+            조종기·어댑터는 스틱을 놓아도 값이 딱 0이 아닐 때가 많아, 그대로 두면 이륙하자마자 기체가 앞뒤·좌우로
+            흐릅니다. 기체가 땅에 있고 시동이 꺼진 동안 스틱을 놓아 두면 1.5초 뒤 그 자리를 가운데로
+            잡습니다(러더·엘리베이터·에일러론). 스로틀은 스프링이 없는 조종기가 많아 맞추지 않고, 가운데 ±
+            {Math.round(THROTTLE_CENTER_DZ * 50)}%를 "그 높이에서 정지"로 넓게 봅니다(실기체 비행제어기와 같은 방식).
+          </div>
+          <div>
+            스틱을 놓았을 때 값(이만큼 빼서 씀):{" "}
+            {(["yaw", "pitch", "roll"] as const)
+              .map((f) => `${FN_NAME[f]} ${pct(getTrim(profile.id, pad.id)[f] ?? 0)}`)
+              .join(" · ")}{" "}
+            <button onClick={() => setTrim(profile.id, pad.id, {})}>지우기</button>
+          </div>
+        </div>
+      )}
 
       <ControllerAux profile={profile} aux={aux} onAux={onAux} />
 
