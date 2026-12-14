@@ -941,6 +941,30 @@ mod tests {
         s.step_n(3000);
     }
 
+    /// GPS 모드 정지비행은 거의 제자리: GPS 위치 오차가 천천히 바뀌어(몇 분 척도) 30초 동안 0.5m 안에 머문다
+    #[test]
+    fn gps_hover_stays_put() {
+        for seed in [1, 7, 42] {
+            let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+            s.gps.set_config(crate::gps::GpsConfig {
+                seed,
+                ..s.gps.config
+            });
+            s.gps.warm_start();
+            s.mode = FlightMode::Gps;
+            assert!(s.arm(true));
+            takeoff(&mut s, 3.0);
+            s.step_n(5000);
+            let p = s.state.position;
+            let mut worst: f64 = 0.0;
+            for _ in 0..30 {
+                s.step_n(1000);
+                worst = worst.max((s.state.position - p).truncate().length());
+            }
+            assert!(worst < 0.5, "seed {seed}: 30초에 {worst:.2}m 흐름");
+        }
+    }
+
     #[test]
     fn rooftop_pad_takeoff_and_rth_land_on_roof() {
         // 20m 옥상(경찰서)에서 뜨고, 옆 40m 건물을 넘어 갔다가 귀환해 옥상에 내려앉는다

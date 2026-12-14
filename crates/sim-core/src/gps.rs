@@ -31,7 +31,7 @@ pub struct GpsConfig {
     pub reacquire_s: f64,
     /// 하늘이 트인 곳에서 잡히는 위성 수
     pub sats_max: u32,
-    /// 일반 GPS 수평 위치 오차 표준편차(m)와 변화 시간 척도(s)
+    /// 일반 GPS 수평 위치 오차 표준편차(m)와 변화 시간 척도(s): 오래 두면 ±σ 안에서 천천히 옮겨 간다(5초에 약 0.05m, 1분에 약 0.2~0.3m)
     pub sigma_m: f64,
     pub tau_s: f64,
     /// RTK 수평 오차 표준편차(m)
@@ -50,7 +50,9 @@ impl Default for GpsConfig {
             reacquire_s: 4.0,
             sats_max: 18,
             sigma_m: 0.6,
-            tau_s: 25.0,
+            // 일반 GPS 위치 오차는 다중경로·전리층 때문에 몇 분에 걸쳐 천천히 바뀐다. 25초로 두면 제자리 비행 중에도
+            // 5초에 0.5m 넘게 오락가락해 GPS 모드인데 "흐른다"(실기체는 GPS 모드 정지비행이 거의 제자리)
+            tau_s: 600.0,
             rtk_sigma_m: 0.015,
             rate_hz: 10.0,
             seed: 7,
