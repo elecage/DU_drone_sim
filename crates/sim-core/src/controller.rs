@@ -56,6 +56,10 @@ pub struct Nav {
 #[derive(Debug, Clone, Default)]
 pub struct Controller {
     pub armed: bool,
+    /// 기체 수평 오차(트림, 라디안): [앞으로 기울어짐, 오른쪽으로 기울어짐]. 가속도계 수평 보정이 완벽하지 않아
+    /// 자세모드에서 스틱을 놓아도 이만큼 기울어 바람이 없어도 천천히 흐른다(기체 기준이라 기수를 돌리면 흐르는 방향도 돈다).
+    /// GPS 모드는 항법 필터가 GPS로 이 오차를 추정해 없앤다. 리셋해도 기체의 성질이라 그대로 둔다
+    pub level_bias: DVec2,
     /// 키보드 보조: 스로틀이 곧 추력인 FPV 앵글 모드라도 스로틀 가운데 = 고도 유지(키보드로는 추력을 섬세히 못 맞춘다).
     /// 조종기·데모에서는 끈다
     pub alt_assist: bool,
@@ -126,6 +130,7 @@ impl Controller {
     pub fn reset(&mut self, s: &BodyState) {
         *self = Self {
             heading_target_rad: s.heading_rad(),
+            level_bias: self.level_bias,
             ..Default::default()
         };
     }
@@ -219,6 +224,13 @@ impl Controller {
                 (sticks.pitch * max_tilt, sticks.roll * max_tilt)
             }
             FlightMode::Gps => self.gps_tilt(nav.unwrap_or_default(), sticks, fwd, right, a, dt),
+        };
+        // 수평 오차: 자세모드에서는 제어기가 "수평"이라고 믿는 자세가 실제로는 조금 기울어 있어 그대로 흐른다.
+        // GPS 모드는 항법 필터가 GPS로 기울기 오차를 함께 추정해 없애므로 더하지 않는다
+        let (tilt_fwd, tilt_right) = if mode == FlightMode::Atti {
+            (tilt_fwd + self.level_bias.x, tilt_right + self.level_bias.y)
+        } else {
+            (tilt_fwd, tilt_right)
         };
         if mode == FlightMode::Atti {
             self.hold_xy = None;

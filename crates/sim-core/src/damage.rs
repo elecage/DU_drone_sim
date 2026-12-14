@@ -403,6 +403,8 @@ mod tests {
     fn hovering(h: f64, at: [f64; 2]) -> Sim {
         let mut sim = Sim::new(test_airframe(), at, 0.0);
         sim.mode = FlightMode::Atti;
+        // 부딪힘 판정(높이·줄)을 보는 시험들: 기체 수평 오차로 옆으로 흐르지 않게 뺀다
+        sim.controller.level_bias = glam::DVec2::ZERO;
         sim.arm(true);
         sim.set_sticks(Sticks {
             throttle: 0.6,

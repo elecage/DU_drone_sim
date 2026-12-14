@@ -72,6 +72,12 @@ pub struct Sim {
 
 /// 기본 귀환 고도(스키드, m). 실기시험장 크기에 맞춘 낮은 값.
 pub const DEFAULT_RTH_ALT_M: f64 = 6.0;
+/// 기체 수평 오차(트림) 기본값(라디안, [앞, 오른쪽]): 앞으로 0.3°, 왼쪽으로 0.35°(합 약 0.46°).
+/// 실기체도 가속도계 수평 보정이 0.5° 안팎 어긋나, 바람이 없어도 자세모드에서 스틱을 놓으면 천천히 흐른다
+pub const DEFAULT_LEVEL_BIAS: DVec2 = DVec2::new(
+    0.3 * std::f64::consts::PI / 180.0,
+    -0.35 * std::f64::consts::PI / 180.0,
+);
 
 impl Sim {
     /// `start_xy`: 시작 지점(m, ENU), `heading_rad`: 기수 방위(0 = 전방 E지점 방향)
@@ -80,6 +86,7 @@ impl Sim {
         let pos = DVec3::new(start_xy[0], start_xy[1], airframe.skid_height_m);
         let state = BodyState::at_rest(pos, heading_rad);
         let mut controller = Controller::default();
+        controller.level_bias = DEFAULT_LEVEL_BIAS;
         controller.reset(&state);
         Self {
             layout: airframe.motor_layout(),
@@ -795,6 +802,8 @@ mod tests {
     #[test]
     fn pitch_forward_moves_toward_e() {
         let mut s = sim();
+        // 스틱 방향만 보는 시험: 기체 수평 오차(자세모드에서 천천히 흐름)는 뺀다
+        s.controller.level_bias = DVec2::ZERO;
         s.set_sticks(Sticks {
             throttle: 0.6,
             ..Default::default()
@@ -989,6 +998,30 @@ mod tests {
         }
         s.set_sticks(Sticks::default());
         s.step_n(3000);
+    }
+
+    /// 자세모드는 바람이 없어도 기체 수평 오차(트림)로 천천히 흐른다(실기체처럼, 조종자가 계속 바로잡아야 함).
+    /// GPS 모드는 수평 오차를 항법 필터가 없애므로 흐르지 않는다
+    #[test]
+    fn atti_drifts_slowly_without_wind_gps_does_not() {
+        let drift = |mode: FlightMode| {
+            let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+            s.gps.warm_start();
+            s.mode = mode;
+            assert!(s.arm(true));
+            takeoff(&mut s, 3.0);
+            let p = s.state.position;
+            s.step_n(10_000);
+            (
+                (s.state.position - p).truncate().length(),
+                s.state.velocity.truncate().length(),
+            )
+        };
+        let (d, v) = drift(FlightMode::Atti);
+        assert!(d > 1.0 && d < 8.0, "자세모드 10초에 {d:.2}m");
+        assert!(v > 0.15 && v < 1.0, "자세모드 흐르는 빠르기 {v:.2}m/s");
+        let (d, _) = drift(FlightMode::Gps);
+        assert!(d < 1.0, "GPS 10초에 {d:.2}m");
     }
 
     /// GPS 모드 정지비행은 거의 제자리: GPS 위치 오차가 천천히 바뀌어(몇 분 척도) 30초 동안 0.5m 안에 머문다

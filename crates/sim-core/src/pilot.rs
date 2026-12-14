@@ -58,6 +58,8 @@ const ATTI_I_ZONE_M: f64 = 1.0;
 /// 기체는 한쪽으로 기울었다가 반대로 기울어 멈추고, 조금 밀려난 자리는 놓은 뒤 평소처럼 바로잡는다
 const CHECK_LEAD_S: f64 = 1.0;
 const CHECK_GAP_S: f64 = 0.15;
+/// 조종면 점검에서 스틱이 가운데를 넘어 적어도 이만큼은 가게(버팀이 커도 양쪽으로)
+const CHECK_CROSS: f64 = 0.24;
 
 /// 조종면 점검 구간을 시작하고 `t`초 뒤 손이 가려는 스틱 값(+ = 오른쪽·앞, 먼저 + 쪽, 다음 - 쪽).
 /// 자세모드: 에일러론·엘리베이터 0.25(기울기 약 6°)를 0.4초. GPS 모드는 스틱이 곧 속도라 같은 시간이면 멀리 가므로
@@ -388,7 +390,18 @@ impl DemoPilot {
                     StickAxis::Yaw => 0.0,
                     _ => *now,
                 });
-                *now = base + self.check_hand;
+                // 버팀(바람·수평 오차) 위에 더하되, 양쪽 모두 가운데를 확실히 넘게(±CHECK_CROSS): 버팀이 한쪽으로 크면
+                // 반대쪽은 가운데 근처에서 멈춰 "양쪽으로 움직여 봤다"가 안 되므로
+                let (amp, _) = check_shape(axis, gps);
+                let frac = (self.check_hand / amp).clamp(-1.0, 1.0);
+                let v = base + self.check_hand;
+                *now = if axis == StickAxis::Yaw {
+                    v
+                } else if frac > 0.0 {
+                    v.max(frac * CHECK_CROSS)
+                } else {
+                    v.min(frac * CHECK_CROSS)
+                };
             }
             _ => self.check_base = None,
         }
@@ -1423,8 +1436,9 @@ mod tests {
         assert!(hold > 0.06, "바람 버팀 몫 {hold}");
         // 돌풍에 밀릴 때마다 눈에 띄게 고친다. 초당 움직임은 A지점 호버링 동안 어떤 돌풍이 걸리느냐에 따라
         // 0.05~0.12로 달라진다(이륙 후 조종면 점검으로 코스 시각이 10.5초 늦어지며 0.12 → 0.07: 점검을 빼고 같은 시각에 날아도 0.075)
+        // (무풍에서도 기체 수평 오차로 천천히 흐르는 것을 바로잡으므로 무풍 흔들림이 0.047쯤 → 바람 쪽이 1.3배 넘게)
         assert!(
-            sd > 0.05 && sd > calm_sd * 1.4 && travel > 0.06,
+            sd > 0.05 && sd > calm_sd * 1.3 && travel > 0.06,
             "흔들림 {sd}(무풍 {calm_sd}) 움직임 {travel}"
         );
         // GPS 모드는 FC가 버티므로 스틱이 거의 중립
