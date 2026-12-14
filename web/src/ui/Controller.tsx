@@ -17,6 +17,8 @@ import {
 } from "../input/input";
 import type { Sticks } from "../sim/protocol";
 import { LiveSticks } from "./Curriculum";
+import { ControllerAux } from "./ControllerAux";
+import type { AuxMap } from "../input/aux";
 
 type Fn = keyof Sticks;
 const FNS: Fn[] = ["throttle", "yaw", "pitch", "roll"];
@@ -106,10 +108,15 @@ export function ControllerPanel({
   onChange,
   stickMode,
   keyboardSticks,
+  aux,
+  onAux,
   onClose,
 }: {
   profile: GamepadProfile;
   onChange: (p: GamepadProfile) => void;
+  /** 스위치·다이얼·버튼 배정 */
+  aux: AuxMap;
+  onAux: (m: AuxMap) => void;
   stickMode: StickMode;
   /** 조종기가 없을 때 보여 줄 지금 스틱 값(키보드) */
   keyboardSticks?: Sticks;
@@ -307,6 +314,8 @@ export function ControllerPanel({
         </button>
       )}
       {msg && <div className="small">{msg}</div>}
+
+      <ControllerAux profile={profile} aux={aux} onAux={onAux} />
 
       {profile.id === "skydroid" && (
         <details className="small">

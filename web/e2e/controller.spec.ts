@@ -3,15 +3,20 @@ import { test, expect, open } from "./fixtures";
 declare global {
   interface Window {
     __axes: number[];
+    __buttons: boolean[];
   }
 }
 
-// 가짜 조종기(SBUS→USB 어댑터처럼 축 4개)
+// 가짜 조종기(SBUS→USB 어댑터처럼 축 4개, 시험에 따라 스위치 축·버튼을 더 둔다)
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.__axes = [0, 0, 0, 0];
-    const pad = { id: "SBUS adapter (test)", index: 0, connected: true, buttons: [], mapping: "", timestamp: 0 };
+    window.__buttons = [];
+    const pad = { id: "SBUS adapter (test)", index: 0, connected: true, mapping: "", timestamp: 0 };
     Object.defineProperty(pad, "axes", { get: () => window.__axes });
+    Object.defineProperty(pad, "buttons", {
+      get: () => window.__buttons.map((b) => ({ pressed: b, touched: b, value: b ? 1 : 0 })),
+    });
     navigator.getGamepads = () => [pad as unknown as Gamepad];
   });
 });
@@ -83,4 +88,45 @@ test("Flysky FS-i6를 고르면 엘리베이터(채널 2)가 반대로 읽힌다
   await expect(bars.locator('[data-fn="pitch"] .fn-val')).toHaveText("+100%");
   await page.reload();
   await expect(page.locator(".panel.hud")).toContainText("Flysky FS-i6");
+});
+
+test("시동 직후 스로틀이 아래 끝(실제 조종기)이어도 2초 만에 꺼지지 않는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  const hud = page.locator(".panel.hud");
+  await expect(hud).toContainText("Skydroid T12/H12");
+  await setAxes(page, [0, 0, -1, 0]); // 스로틀(채널 3) 아래 끝: 실제 조종기는 놓아도 가운데로 돌아오지 않는다
+  await page.keyboard.press("KeyE");
+  await expect(hud).toContainText("시동 켜짐");
+  await page.waitForTimeout(3500);
+  await expect(hud).toContainText("시동 켜짐");
+  // 스로틀을 올려 이륙하면 그대로 난다
+  await setAxes(page, [0, 0, 0.6, 0]);
+  await expect(hud).toContainText("비행 중", { timeout: 10_000 });
+});
+
+test("조종기 스위치를 비행 모드에 배정하면 스위치로 GPS ↔ 자세모드를 바꾼다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0, 0, 1, 0]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  const table = panel.getByRole("table", { name: "스위치·다이얼·버튼 배정" });
+  const row = table.locator('tr[data-fn="mode"]');
+  await row.getByRole("button", { name: "배정" }).click();
+  await expect(row).toContainText("움직이거나 누르세요");
+  await setAxes(page, [0, 0, 0, 0, -1, 0]); // 채널 5 스위치를 아래로
+  await expect(row).toContainText("채널 5 (축 4)");
+  await expect(row).toContainText("아래");
+  await setAxes(page, [0, 0, 0, 0, 1, 0]);
+  await expect(row).toContainText("위");
+  await panel.getByRole("button", { name: "닫기" }).first().click();
+  const atti = page.getByRole("button", { name: "자세모드(ATTI)" });
+  const gps = page.getByRole("button", { name: "GPS", exact: true });
+  // 스위치 아래 = 자세모드, 위 = GPS
+  await setAxes(page, [0, 0, 0, 0, -1, 0]);
+  await expect(atti).toHaveClass(/on/);
+  await setAxes(page, [0, 0, 0, 0, 1, 0]);
+  await expect(gps).toHaveClass(/on/);
+  await expect(atti).not.toHaveClass(/on/);
 });
