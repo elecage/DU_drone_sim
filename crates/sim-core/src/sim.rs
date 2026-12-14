@@ -693,6 +693,8 @@ mod tests {
     fn throttle_down_two_seconds_disarms_and_idle_timeout() {
         use crate::controller::{DISARM_HOLD_S, IDLE_TIMEOUT_S};
         let mut s = sim();
+        // 시동 뒤 스로틀을 가운데로 한 번 올렸다가(키보드·스프링 스틱) 끝까지 내리고 2초
+        s.step_n(100);
         s.set_sticks(Sticks {
             throttle: -1.0,
             ..Default::default()
@@ -705,6 +707,54 @@ mod tests {
         let mut s = sim();
         s.step_n((IDLE_TIMEOUT_S * 1000.0) as u32 + 100);
         assert!(!s.controller.armed, "이륙 없이 15초 → 자동 정지");
+    }
+
+    /// 실제 조종기: 스로틀은 놓아도 아래 끝에 머문다. CSC로 시동을 걸고 스로틀을 아래 끝에 둔 채면 2초 만에 꺼지지 않고,
+    /// 이륙하지 않으면 15초 뒤에 꺼진다. 날았다가 내려앉아 끝까지 내리고 2초면 꺼진다
+    #[test]
+    fn throttle_resting_low_after_csc_does_not_disarm() {
+        use crate::controller::{CSC_STICKS, DISARM_HOLD_S, IDLE_TIMEOUT_S};
+        let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+        s.set_sticks(CSC_STICKS);
+        s.step_n(700);
+        assert!(s.controller.armed);
+        // CSC를 풀어도 스로틀은 아래 끝 그대로
+        s.set_sticks(Sticks {
+            throttle: -1.0,
+            ..Default::default()
+        });
+        s.step_n((DISARM_HOLD_S * 1000.0) as u32 * 3);
+        assert!(
+            s.controller.armed,
+            "시동 직후 스로틀이 아래 끝에 있어도 2초 만에 꺼지지 않음"
+        );
+        s.step_n((IDLE_TIMEOUT_S * 1000.0) as u32);
+        assert!(!s.controller.armed, "이륙 없이 15초 → 자동 정지");
+        // 다시 시동 → 이륙 → 내려앉아 끝까지 내리고 2초 → 정지
+        s.set_sticks(CSC_STICKS);
+        s.step_n(700);
+        assert!(s.controller.armed);
+        s.set_sticks(Sticks {
+            throttle: 0.6,
+            ..Default::default()
+        });
+        s.step_n(2000);
+        assert!(!s.state.on_ground, "이륙");
+        s.set_sticks(Sticks {
+            throttle: -1.0,
+            ..Default::default()
+        });
+        let mut t = 0;
+        while !s.state.on_ground && t < 30_000 {
+            s.step_n(100);
+            t += 100;
+        }
+        assert!(s.state.on_ground, "내려앉음");
+        s.step_n((DISARM_HOLD_S * 1000.0) as u32 + 400);
+        assert!(
+            !s.controller.armed,
+            "날았다 내려앉아 끝까지 내리고 2초 → 정지"
+        );
     }
 
     #[test]
@@ -972,6 +1022,30 @@ mod tests {
         assert!(v > 0.15 && v < 1.0, "자세모드 흐르는 빠르기 {v:.2}m/s");
         let (d, _) = drift(FlightMode::Gps);
         assert!(d < 1.0, "GPS 10초에 {d:.2}m");
+    }
+
+    /// GPS 모드 정지비행은 거의 제자리: GPS 위치 오차가 천천히 바뀌어(몇 분 척도) 30초 동안 0.5m 안에 머문다
+    #[test]
+    fn gps_hover_stays_put() {
+        for seed in [1, 7, 42] {
+            let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);
+            s.gps.set_config(crate::gps::GpsConfig {
+                seed,
+                ..s.gps.config
+            });
+            s.gps.warm_start();
+            s.mode = FlightMode::Gps;
+            assert!(s.arm(true));
+            takeoff(&mut s, 3.0);
+            s.step_n(5000);
+            let p = s.state.position;
+            let mut worst: f64 = 0.0;
+            for _ in 0..30 {
+                s.step_n(1000);
+                worst = worst.max((s.state.position - p).truncate().length());
+            }
+            assert!(worst < 0.5, "seed {seed}: 30초에 {worst:.2}m 흐름");
+        }
     }
 
     #[test]

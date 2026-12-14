@@ -3,15 +3,20 @@ import { test, expect, open } from "./fixtures";
 declare global {
   interface Window {
     __axes: number[];
+    __buttons: boolean[];
   }
 }
 
-// 가짜 조종기(SBUS→USB 어댑터처럼 축 4개)
+// 가짜 조종기(SBUS→USB 어댑터처럼 축 4개, 시험에 따라 스위치 축·버튼을 더 둔다)
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.__axes = [0, 0, 0, 0];
-    const pad = { id: "SBUS adapter (test)", index: 0, connected: true, buttons: [], mapping: "", timestamp: 0 };
+    window.__buttons = [];
+    const pad = { id: "SBUS adapter (test)", index: 0, connected: true, mapping: "", timestamp: 0 };
     Object.defineProperty(pad, "axes", { get: () => window.__axes });
+    Object.defineProperty(pad, "buttons", {
+      get: () => window.__buttons.map((b) => ({ pressed: b, touched: b, value: b ? 1 : 0 })),
+    });
     navigator.getGamepads = () => [pad as unknown as Gamepad];
   });
 });
@@ -44,19 +49,25 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
     [0, 0, -1, 0], // 엘리베이터 앞 → 축 2 (뒤집힘)
     [0, 1, 0, 0], // 에일러론 오른쪽 → 축 1
   ];
+  // 화면이 새 축 값을 읽은 뒤에 [다음](느린 CI에서는 읽기 전에 누르면 앞 값으로 축을 찾는다)
+  const raw = panel.locator(".raw-val");
   for (const a of steps) {
     await setAxes(page, a);
+    for (let i = 0; i < a.length; i++) await expect(raw.nth(i)).toHaveText(a[i].toFixed(2));
     await panel.getByRole("button", { name: "다음" }).click();
   }
-  // 범위: 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다
-  for (const a of [
-    [1, 1, 1, 1],
-    [-0.8, -1, -1, -1],
-    [0, 0, 0, 0],
-  ]) {
-    await setAxes(page, a);
-    await page.waitForTimeout(200);
-  }
+  // 범위: 앞 단계는 올림·오른쪽·앞만 보았으므로, 아래·왼쪽·뒤 끝까지 돌리기 전에는 [완료]를 누를 수 없다
+  const check = panel.getByLabel("끝까지 확인");
+  await setAxes(page, [1, 1, 1, 1]);
+  await expect(check.locator('[data-fn="throttle"]')).toContainText("○ 내림");
+  await expect(panel.getByRole("button", { name: "완료" })).toBeDisabled();
+  // 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다. 화면이 끝 값을 읽을 때까지(✓) 기다렸다 다음으로(느린 CI)
+  await expect(check.locator('[data-fn="throttle"]')).toContainText("✓ 올림");
+  await setAxes(page, [-0.8, -1, -1, -1]);
+  for (const f of ["throttle", "yaw", "pitch", "roll"])
+    await expect(check.locator(`[data-fn="${f}"]`)).not.toContainText("○");
+  await setAxes(page, [0, 0, 0, 0]);
+  await expect(panel.getByRole("button", { name: "완료" })).toBeEnabled();
   await panel.getByRole("button", { name: "완료" }).click();
   await expect(panel).toContainText("보정을 저장했습니다");
   await expect(panel.getByLabel("내 조종기(보정값)")).toBeChecked();
@@ -83,4 +94,66 @@ test("Flysky FS-i6를 고르면 엘리베이터(채널 2)가 반대로 읽힌다
   await expect(bars.locator('[data-fn="pitch"] .fn-val')).toHaveText("+100%");
   await page.reload();
   await expect(page.locator(".panel.hud")).toContainText("Flysky FS-i6");
+});
+
+test("Flysky FS-i6: 러더가 축 4로 오는 동글(축 3은 비어 있음)이면 러더를 축 4로 알아서 찾는다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0, 0, 0]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  await panel.getByRole("radio", { name: /Flysky FS-i6/ }).check();
+  const bars = panel.getByLabel("스틱 동작");
+  // 러더 스틱을 천천히 끝까지 돌린다(축 4만 움직임)
+  for (const v of [0.2, 0.4, 0.6, 0.8, 1, 0.5, 0, -0.5, -1]) {
+    await setAxes(page, [0, 0, 0, 0, v]);
+    await page.waitForTimeout(80);
+  }
+  await setAxes(page, [0, 0, 0, 0, 1]);
+  await expect(bars.locator('[data-fn="yaw"] .fn-val')).toHaveText("+100%");
+  await expect(bars.locator('[data-fn="yaw"] .fn-axis')).toContainText("축 4 (알아서 찾음)");
+});
+
+test("시동 직후 스로틀이 아래 끝(실제 조종기)이어도 2초 만에 꺼지지 않는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  const hud = page.locator(".panel.hud");
+  await expect(hud).toContainText("Skydroid T12/H12");
+  await setAxes(page, [0, 0, -1, 0]); // 스로틀(채널 3) 아래 끝: 실제 조종기는 놓아도 가운데로 돌아오지 않는다
+  await page.keyboard.press("KeyE");
+  await expect(hud).toContainText("시동 켜짐");
+  await page.waitForTimeout(3500);
+  await expect(hud).toContainText("시동 켜짐");
+  // 스로틀을 올려 이륙하면 그대로 난다
+  await setAxes(page, [0, 0, 0.6, 0]);
+  await expect(hud).toContainText("비행 중", { timeout: 10_000 });
+});
+
+test("조종기 스위치를 비행 모드에 배정하면 스위치로 GPS ↔ 자세모드를 바꾼다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0, 0, 1, 0]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  const table = panel.getByRole("table", { name: "스위치·다이얼·버튼 배정" });
+  const row = table.locator('tr[data-fn="mode"]');
+  await row.getByRole("button", { name: "배정" }).click();
+  await expect(row).toContainText("움직이거나 누르세요");
+  await setAxes(page, [0, 0, 0, 0, -1, 0]); // 채널 5 스위치를 아래로
+  await expect(row).toContainText("채널 5 (축 4)");
+  await expect(row).toContainText("아래");
+  await setAxes(page, [0, 0, 0, 0, 1, 0]);
+  await expect(row).toContainText("위");
+  await panel.getByRole("button", { name: "닫기" }).first().click();
+  const atti = page.getByRole("button", { name: "자세모드(ATTI)" });
+  const gps = page.getByRole("button", { name: "GPS", exact: true });
+  // 스위치 아래 = 자세모드, 위 = GPS
+  await setAxes(page, [0, 0, 0, 0, -1, 0]);
+  await expect(atti).toHaveClass(/on/);
+  await setAxes(page, [0, 0, 0, 0, 1, 0]);
+  await expect(gps).toHaveClass(/on/);
+  await expect(atti).not.toHaveClass(/on/);
 });

@@ -3067,3 +3067,25 @@ button.mini {
 .wb-examples {
   justify-content: space-between;
 }
+
+/* 조종기 스위치·다이얼·버튼 배정 표 */
+.aux-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+.aux-table td {
+  padding: 2px 4px;
+  vertical-align: middle;
+}
+.aux-table tr.hot td {
+  background: rgba(255, 196, 0, 0.18);
+}
+.aux-table button {
+  margin-right: 4px;
+}
+.range-check {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+}
