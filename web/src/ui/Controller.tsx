@@ -4,6 +4,7 @@ import {
   BUILTIN_PROFILES,
   detectAxis,
   firstGamepad,
+  autoChosen,
   loadCustomProfile,
   rangeReached,
   readGamepad,
@@ -162,8 +163,9 @@ export function ControllerPanel({
     }
   } else if (profile.kind === "functions") {
     for (const f of FNS) {
-      axisRole.set(profile.axes[f].index, FN_NAME[f]);
-      axisInvert.set(profile.axes[f].index, profile.axes[f].invert);
+      const i = (pad && autoChosen(profile.id, pad.id, f)) ?? profile.axes[f].index;
+      axisRole.set(i, FN_NAME[f]);
+      axisInvert.set(i, profile.axes[f].invert);
     }
   } else {
     for (const k of Object.keys(RAW_NAME) as (keyof RawSticks)[]) {
@@ -265,7 +267,8 @@ export function ControllerPanel({
                 <span className="fn-val">{pct(sticks[f])}</span>
                 {pad && a && (
                   <span className="muted small fn-axis">
-                    축 {a.index}
+                    축 {autoChosen(profile.id, pad.id, f) ?? a.index}
+                    {autoChosen(profile.id, pad.id, f) !== undefined ? " (알아서 찾음)" : ""}
                     {a.invert ? " 반전" : ""}
                   </span>
                 )}

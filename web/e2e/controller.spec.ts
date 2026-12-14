@@ -97,6 +97,27 @@ test("Flysky FS-i6를 고르면 엘리베이터(채널 2)가 반대로 읽힌다
   await expect(page.locator(".panel.hud")).toContainText("Flysky FS-i6");
 });
 
+test("Flysky FS-i6: 러더가 축 4로 오는 동글(축 3은 비어 있음)이면 러더를 축 4로 알아서 찾는다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0, 0, 0]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  await panel.getByRole("radio", { name: /Flysky FS-i6/ }).check();
+  const bars = panel.getByLabel("스틱 동작");
+  // 러더 스틱을 천천히 끝까지 돌린다(축 4만 움직임)
+  for (const v of [0.2, 0.4, 0.6, 0.8, 1, 0.5, 0, -0.5, -1]) {
+    await setAxes(page, [0, 0, 0, 0, v]);
+    await page.waitForTimeout(80);
+  }
+  await setAxes(page, [0, 0, 0, 0, 1]);
+  await expect(bars.locator('[data-fn="yaw"] .fn-val')).toHaveText("+100%");
+  await expect(bars.locator('[data-fn="yaw"] .fn-axis')).toContainText("축 4 (알아서 찾음)");
+});
+
 test("시동 직후 스로틀이 아래 끝(실제 조종기)이어도 2초 만에 꺼지지 않는다", async ({ page, errors }) => {
   void errors;
   await open(page);

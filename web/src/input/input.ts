@@ -27,6 +27,12 @@ export interface AxisMap {
   min: number;
   center: number;
   max: number;
+  /**
+   * 어댑터에 따라 이 기능이 나올 수 있는 다른 축 번호. 기본 축이 한 번도 움직이지 않는데 다른 축이 스틱처럼(여러 값으로 넓게)
+   * 움직이면 그 축으로 바꾼다(autoAxis). 브라우저(Chrome·Windows)는 축 번호를 HID 축 종류(X=0·Y=1·Z=2·Rx=3·Ry=4·Rz=5…)로 매겨,
+   * 같은 채널 4(러더)라도 어댑터가 Rx로 보내면 축 3, Ry로 보내면 축 4가 된다
+   */
+  alt?: number[];
 }
 
 /**
@@ -56,14 +62,15 @@ export const SKYDROID_PROFILE: GamepadProfile = {
 
 /**
  * Flysky FS-i6: USB 단자가 없어, 뒤쪽 트레이너 포트에 시뮬레이터 동글(FS-SM100 등)을 꽂으면 PC 조이스틱으로 잡힌다.
- * 채널 1~4(에일러론·엘리베이터·스로틀·러더)가 축 0~3. 플라이스카이 기본 방향은 엘리베이터를 밀면 값이 작아지므로
- * 엘리베이터만 뒤집는다. 동글마다 축 순서·방향이 다를 수 있어 보정 마법사로 확인한다.
+ * 채널 1~4(에일러론·엘리베이터·스로틀·러더)가 축 0~3. 다만 동글에 따라 채널 4(러더)를 HID Ry로 보내 브라우저에서 축 4가 되는
+ * 것이 있어(축 3은 비어 늘 0), 러더는 축 3이 한 번도 움직이지 않고 축 4가 스틱처럼 움직이면 축 4로 알아서 바꾼다.
+ * 플라이스카이 기본 방향은 엘리베이터를 밀면 값이 작아지므로 엘리베이터만 뒤집는다. 그래도 다르면 보정 마법사로 맞춘다.
  */
 export const FLYSKY_I6_PROFILE: GamepadProfile = {
   id: "flysky-i6",
   name: "Flysky FS-i6 (트레이너 포트 시뮬레이터 동글)",
   kind: "functions",
-  axes: { roll: axis(0), pitch: axis(1, true), throttle: axis(2), yaw: axis(3) },
+  axes: { roll: axis(0), pitch: axis(1, true), throttle: axis(2), yaw: { ...axis(3), alt: [4] } },
   deadzone: 0.03,
 };
 
@@ -121,6 +128,62 @@ export function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
   return m.invert ? -n : n;
 }
 
+/** 기본 축이 움직였다고 보는 값(비어 있는 축은 늘 정확히 0) */
+const ALIVE = 0.02;
+/** 다른 축이 스틱처럼 움직였다고 보는 조건: 서로 다른 값(0.05 단위) 개수, 움직인 폭 — 2·3단 스위치는 값이 2~3개뿐이라 안 걸린다 */
+const STICK_VALUES = 5;
+const STICK_SPAN = 0.6;
+interface AutoTrack {
+  primaryAlive: boolean;
+  seen: Map<number, { vals: Set<number>; lo: number; hi: number }>;
+  chosen?: number;
+}
+const autoTracks = new Map<string, AutoTrack>();
+const autoKey = (profileId: string, padId: string, fn: string) => `du-drone-sim.autoaxis.${profileId}.${padId}.${fn}`;
+const store = (): Storage | null => (typeof localStorage === "undefined" ? null : localStorage);
+
+/** 자동으로 바꾼 축 번호(없으면 undefined): 조종기 창 표시용 */
+export function autoChosen(profileId: string, padId: string, fn: string): number | undefined {
+  const k = autoKey(profileId, padId, fn);
+  const t = autoTracks.get(k);
+  if (t?.chosen !== undefined) return t.chosen;
+  const v = store()?.getItem(k);
+  return v == null ? undefined : Number(v);
+}
+
+/**
+ * 기능 축 고르기: alt가 있으면, 기본 축이 한 번도 움직이지 않는 동안 alt 축이 스틱처럼 움직이면 그 축으로 바꾼다
+ * (한 번 바꾸면 이 조종기·종류에 저장). 기본 축이 한 번이라도 움직였으면 바꾸지 않는다
+ */
+export function autoAxis(profileId: string, padId: string, fn: string, m: AxisMap, axes: readonly number[]): AxisMap {
+  if (!m.alt?.length) return m;
+  const k = autoKey(profileId, padId, fn);
+  let t = autoTracks.get(k);
+  if (!t) {
+    const saved = store()?.getItem(k);
+    t = { primaryAlive: false, seen: new Map(), chosen: saved == null ? undefined : Number(saved) };
+    autoTracks.set(k, t);
+  }
+  if (t.chosen !== undefined) return { ...m, index: t.chosen };
+  if (Math.abs((axes[m.index] ?? 0) - m.center) > ALIVE) t.primaryAlive = true;
+  if (t.primaryAlive) return m;
+  for (const i of m.alt) {
+    const v = axes[i];
+    if (v === undefined) continue;
+    let s = t.seen.get(i);
+    if (!s) t.seen.set(i, (s = { vals: new Set(), lo: v, hi: v }));
+    s.vals.add(Math.round(v * 20));
+    s.lo = Math.min(s.lo, v);
+    s.hi = Math.max(s.hi, v);
+    if (s.vals.size >= STICK_VALUES && s.hi - s.lo > STICK_SPAN) {
+      t.chosen = i;
+      store()?.setItem(k, String(i));
+      return { ...m, index: i };
+    }
+  }
+  return m;
+}
+
 /** 연결된 첫 조종기(축 4개 이상) */
 export function firstGamepad(): Gamepad | null {
   const pads = navigator.getGamepads?.() ?? [];
@@ -136,13 +199,14 @@ export function readGamepad(
   const d = profile.deadzone;
   if (profile.kind === "functions") {
     const a = profile.axes;
+    const ax = (fn: keyof Sticks) => autoAxis(profile.id, gp.id, fn, a[fn], gp.axes);
     return {
       id: gp.id,
       sticks: {
-        throttle: readAxis(gp, a.throttle, d),
-        yaw: readAxis(gp, a.yaw, d),
-        pitch: readAxis(gp, a.pitch, d),
-        roll: readAxis(gp, a.roll, d),
+        throttle: readAxis(gp, ax("throttle"), d),
+        yaw: readAxis(gp, ax("yaw"), d),
+        pitch: readAxis(gp, ax("pitch"), d),
+        roll: readAxis(gp, ax("roll"), d),
       },
     };
   }

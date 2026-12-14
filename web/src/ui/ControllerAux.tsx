@@ -14,7 +14,7 @@ import {
   type AuxMap,
   type PadState,
 } from "../input/aux";
-import { firstGamepad, type GamepadProfile } from "../input/input";
+import { autoChosen, firstGamepad, type GamepadProfile } from "../input/input";
 
 /** 배정을 기다리는 시간(s) */
 const LEARN_S = 10;
@@ -45,7 +45,10 @@ export function ControllerAux({
   const pad = usePadState();
   const [learn, setLearn] = useState<{ fn: AuxFn; base: PadState; t0: number } | null>(null);
   const [msg, setMsg] = useState("");
-  const stickAxes = Object.values(profile.axes).map((a) => a.index);
+  // 스틱 축(자동으로 바꾼 축 포함)은 배정에서 뺀다
+  const stickAxes = Object.entries(profile.axes).map(
+    ([fn, a]) => (pad && autoChosen(profile.id, pad.id, fn)) ?? a.index,
+  );
   const set = (m: AuxMap) => {
     saveAux(profile.id, m);
     onAux(m);
