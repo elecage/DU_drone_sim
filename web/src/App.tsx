@@ -128,6 +128,7 @@ import { AuxInput, loadAux, padState, type AuxAction, type AuxMap } from "./inpu
 import {
   firstGamepad,
   loadProfile,
+  observeCenter,
   type GamepadProfile,
   KEY_SENSITIVITY,
   KeyboardSticks,
@@ -1528,6 +1529,11 @@ export default function App() {
       sim.setAltAssist(useKb && fpvModeRef.current);
       kbAssistRef.current = useKb && fpvModeRef.current;
       keyboard.onGround = !!sim.latest && sim.latest[STATE.onGround] > 0.5;
+      // 조종기 스틱 가운데 자동 맞춤: 땅에서 시동이 꺼진 채 스틱을 놓아 둔 자리를 가운데로(중립 어긋남 보정)
+      if (pad?.untrimmed && sim.latest) {
+        const idle = sim.latest[STATE.onGround] > 0.5 && sim.latest[STATE.armed] < 0.5;
+        observeCenter(padProfileRef.current.id, pad.id, pad.untrimmed, idle, dt);
+      }
       // 기능 채널 조종기(Skydroid 등)는 송신기가 이미 모드를 적용했으므로 그대로 쓴다
       sticks = useKb
         ? toFunctions(kb, stickModeRef.current)

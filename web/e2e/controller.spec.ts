@@ -157,3 +157,26 @@ test("조종기 스위치를 비행 모드에 배정하면 스위치로 GPS ↔ 
   await expect(gps).toHaveClass(/on/);
   await expect(atti).not.toHaveClass(/on/);
 });
+
+test("스틱 가운데 자동 맞춤: 놓아도 0이 아닌 조종기는 땅에서 시동이 꺼진 동안 가운데를 잡고, 스로틀 가운데 ±0.2는 정지", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  // 스틱을 놓아도 에일러론 +0.06·엘리베이터 축 -0.05·러더 +0.04로 어긋나 있는 조종기(Skydroid 기본 배치)
+  await page.addInitScript(() => (window.__axes = [0.06, -0.05, 0.15, 0.04]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  const bars = panel.getByLabel("스틱 동작");
+  // 1.5초 가만히 → 가운데로 잡힘
+  for (const f of ["yaw", "pitch", "roll"]) await expect(bars.locator(`[data-fn="${f}"] .fn-val`)).toHaveText("0%");
+  await expect(panel.getByLabel("스틱 가운데 맞춤")).toContainText("에일러론 +6%");
+  // 스로틀 0.15는 가운데 폭(±0.2) 안이라 정지, 0.6이면 +50%
+  await expect(bars.locator('[data-fn="throttle"] .fn-val')).toHaveText("0%");
+  await setAxes(page, [0.06, -0.05, 0.6, 0.04]);
+  await expect(bars.locator('[data-fn="throttle"] .fn-val')).toHaveText("+50%");
+  // 맞춘 뒤에도 스틱을 끝까지 밀면 ±100%
+  await setAxes(page, [1, -0.05, 0.6, 0.04]);
+  await expect(bars.locator('[data-fn="roll"] .fn-val')).toHaveText("+100%");
+});

@@ -120,12 +120,88 @@ export function saveProfileChoice(id: string) {
   localStorage.setItem(PROFILE_KEY, id);
 }
 
-export function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
+/** 축 값(-1..1, 보정·뒤집기 적용, 데드존 전) */
+export function axisValue(gp: Gamepad, m: AxisMap): number {
   const v = gp.axes[m.index] ?? 0;
   let n = v >= m.center ? (v - m.center) / (m.max - m.center || 1) : (v - m.center) / (m.center - m.min || 1);
   n = Math.max(-1, Math.min(1, n));
-  if (Math.abs(n) < deadzone) n = 0;
   return m.invert ? -n : n;
+}
+
+/** 데드존: 가운데 ±dz는 0, 그 밖은 끝까지 다시 펴서 ±1까지 그대로 쓴다(데드존 끝에서 값이 튀지 않게) */
+export function applyDeadzone(n: number, dz: number): number {
+  const a = Math.abs(n);
+  if (a <= dz) return 0;
+  return (Math.sign(n) * (a - dz)) / (1 - dz || 1);
+}
+
+export function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
+  return applyDeadzone(axisValue(gp, m), deadzone);
+}
+
+/**
+ * 스로틀 가운데 폭(±): 고도 유지 모드(GPS·자세모드)는 스로틀 가운데 = 그 높이에서 정지, 위 = 상승, 아래 = 하강이다
+ * (ArduPilot AltHold·Loiter, DJI와 같은 방식). 스프링이 없는 스로틀(FS-i6 등)로는 딱 가운데에 두기 어려워
+ * 실기체도 가운데 둘레를 넓게 잡는다(ArduPilot THR_DZ 기본 100µs = 전체 폭의 10% = ±0.2)
+ */
+export const THROTTLE_CENTER_DZ = 0.2;
+
+/** 스틱 가운데 자동 맞춤으로 잡을 수 있는 최대 어긋남(이보다 크면 스틱을 잡고 있는 것으로 본다) */
+export const TRIM_MAX = 0.2;
+/** 기체가 땅에서 시동이 꺼진 채 스틱이 이 시간(s) 넘게 가만히 있으면 그 자리를 가운데로 잡는다 */
+const TRIM_STILL_S = 1.5;
+const TRIM_STILL_EPS = 0.006;
+type TrimFn = "yaw" | "pitch" | "roll";
+export type StickTrim = Partial<Record<TrimFn, number>>;
+const trimKey = (profileId: string, padId: string) => `du-drone-sim.stick-trim.${profileId}.${padId}`;
+const trims = new Map<string, StickTrim>();
+const trimWatch = new Map<string, { last: StickTrim; still: number }>();
+
+/** 이 조종기의 스틱 가운데 어긋남(러더·엘리베이터·에일러론) */
+export function getTrim(profileId: string, padId: string): StickTrim {
+  const k = trimKey(profileId, padId);
+  let t = trims.get(k);
+  if (!t) {
+    try {
+      t = JSON.parse(store()?.getItem(k) ?? "{}") as StickTrim;
+    } catch {
+      t = {};
+    }
+    trims.set(k, t);
+  }
+  return t;
+}
+export function setTrim(profileId: string, padId: string, t: StickTrim) {
+  const k = trimKey(profileId, padId);
+  trims.set(k, t);
+  store()?.setItem(k, JSON.stringify(t));
+}
+
+/**
+ * 스틱 가운데 자동 맞춤: 기체가 땅에 있고 시동이 꺼진 동안(idle) 스프링 스틱(러더·엘리베이터·에일러론)이
+ * 가운데 근처(±TRIM_MAX)에서 1.5초 넘게 가만히 있으면, 그 자리를 가운데로 잡는다(조종기·어댑터의 중립 어긋남 보정).
+ * raw = 가운데 맞춤 전 값
+ */
+export function observeCenter(
+  profileId: string,
+  padId: string,
+  raw: Pick<Sticks, TrimFn>,
+  idle: boolean,
+  dt: number,
+): boolean {
+  const k = trimKey(profileId, padId);
+  const fns: TrimFn[] = ["yaw", "pitch", "roll"];
+  const w = trimWatch.get(k) ?? { last: {}, still: 0 };
+  const near = fns.every((f) => Math.abs(raw[f]) <= TRIM_MAX);
+  const still = fns.every((f) => Math.abs(raw[f] - (w.last[f] ?? 99)) < TRIM_STILL_EPS);
+  w.still = idle && near && still ? w.still + dt : 0;
+  if (!still) w.last = { yaw: raw.yaw, pitch: raw.pitch, roll: raw.roll };
+  trimWatch.set(k, w);
+  if (w.still < TRIM_STILL_S) return false;
+  const cur = getTrim(profileId, padId);
+  if (fns.every((f) => Math.abs((cur[f] ?? 0) - raw[f]) < TRIM_STILL_EPS)) return false;
+  setTrim(profileId, padId, { yaw: raw.yaw, pitch: raw.pitch, roll: raw.roll });
+  return true;
 }
 
 /** 기본 축이 움직였다고 보는 값(비어 있는 축은 늘 정확히 0) */
@@ -193,20 +269,32 @@ export function firstGamepad(): Gamepad | null {
 /** 조종기 입력. 축이 물리 스틱이면 `raw`, 기능 채널이면 `sticks`를 준다 */
 export function readGamepad(
   profile: GamepadProfile,
-): { id: string; raw: RawSticks; sticks?: undefined } | { id: string; sticks: Sticks; raw?: undefined } | null {
+):
+  | { id: string; raw: RawSticks; sticks?: undefined; untrimmed?: undefined }
+  | { id: string; sticks: Sticks; raw?: undefined; untrimmed: Sticks }
+  | null {
   const gp = firstGamepad();
   if (!gp) return null;
   const d = profile.deadzone;
   if (profile.kind === "functions") {
     const a = profile.axes;
-    const ax = (fn: keyof Sticks) => autoAxis(profile.id, gp.id, fn, a[fn], gp.axes);
+    const ax = (fn: keyof Sticks) => axisValue(gp, autoAxis(profile.id, gp.id, fn, a[fn], gp.axes));
+    const untrimmed: Sticks = { throttle: ax("throttle"), yaw: ax("yaw"), pitch: ax("pitch"), roll: ax("roll") };
+    const t = getTrim(profile.id, gp.id);
+    // 놓았을 때 자리(t)를 가운데로 옮기고 양쪽 끝까지 다시 펴서, 끝까지 밀면 ±1 그대로
+    const trimmed = (f: TrimFn) => {
+      const n = untrimmed[f];
+      const c = t[f] ?? 0;
+      return Math.max(-1, Math.min(1, n >= c ? (n - c) / (1 - c || 1) : (n - c) / (1 + c || 1)));
+    };
     return {
       id: gp.id,
+      untrimmed,
       sticks: {
-        throttle: readAxis(gp, ax("throttle"), d),
-        yaw: readAxis(gp, ax("yaw"), d),
-        pitch: readAxis(gp, ax("pitch"), d),
-        roll: readAxis(gp, ax("roll"), d),
+        throttle: applyDeadzone(untrimmed.throttle, Math.max(d, THROTTLE_CENTER_DZ)),
+        yaw: applyDeadzone(trimmed("yaw"), d),
+        pitch: applyDeadzone(trimmed("pitch"), d),
+        roll: applyDeadzone(trimmed("roll"), d),
       },
     };
   }
