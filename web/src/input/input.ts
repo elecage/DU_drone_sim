@@ -285,6 +285,18 @@ export class KeyboardSticks {
 
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
+/** 보정 끝까지 돌리기 단계에서 한쪽 끝까지 갔다고 보는 거리(원시 축 값, 중립에서) */
+export const RANGE_REACH = 0.5;
+/**
+ * 끝까지 돌리기 단계에서 이 기능의 양쪽 끝(내림·왼쪽·뒤 = low, 올림·오른쪽·앞 = high)까지 가 보았는지.
+ * 축이 뒤집혀 있으면 기능의 아래 끝은 원시 값의 큰 쪽이다
+ */
+export function rangeReached(m: AxisMap, lo: number, hi: number): { low: boolean; high: boolean } {
+  const up = hi - m.center >= RANGE_REACH;
+  const down = m.center - lo >= RANGE_REACH;
+  return m.invert ? { low: up, high: down } : { low: down, high: up };
+}
+
 /**
  * 보정 마지막 단계: 스틱을 끝까지 돌리며 본 축 값의 최소·최대로 양쪽 끝을 따로 잡는다.
  * (어댑터는 중립에서 위아래 폭이 다를 수 있다.) 한쪽을 거의 안 움직였으면 그쪽은 반대쪽 폭으로 둔다.

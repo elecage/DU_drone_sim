@@ -5,6 +5,7 @@ import {
   detectAxis,
   firstGamepad,
   loadCustomProfile,
+  rangeReached,
   readGamepad,
   saveCustomProfile,
   saveProfileChoice,
@@ -44,7 +45,10 @@ const STEPS: { key: Fn | "center" | "range"; text: string }[] = [
   { key: "yaw", text: "러더를 끝까지 오른쪽으로 민 채로 두세요." },
   { key: "pitch", text: "엘리베이터를 끝까지 앞으로(위로) 민 채로 두세요." },
   { key: "roll", text: "에일러론을 끝까지 오른쪽으로 민 채로 두세요." },
-  { key: "range", text: "두 스틱을 끝까지 크게 여러 번 돌리세요. 막대의 끝 표시가 양쪽 끝까지 가면 [완료]." },
+  {
+    key: "range",
+    text: "두 스틱을 끝까지 크게 여러 번 돌리세요(아래·왼쪽·뒤 끝까지). 앞 단계는 올림·오른쪽·앞만 보았으므로, 여기서 기능마다 양쪽 끝이 모두 ✓가 되어야 [완료]를 누를 수 있습니다.",
+  },
 ];
 
 interface Wizard {
@@ -173,6 +177,17 @@ export function ControllerPanel({
     const used = Object.values(wizard.axes).map((a) => a!.index);
     moving = detectAxis(wizard.center, pad.axes, used)?.index ?? -1;
   }
+  // 끝까지 돌리기 단계: 기능마다 양쪽 끝(내림·올림, 왼쪽·오른쪽, 뒤·앞)까지 가 보았는지 — 모두 가야 [완료]
+  const reach =
+    wizard && step?.key === "range"
+      ? (Object.fromEntries(
+          FNS.map((f) => {
+            const a = wizard.axes[f]!;
+            return [f, rangeReached(a, wizard.lo[a.index] ?? a.center, wizard.hi[a.index] ?? a.center)];
+          }),
+        ) as Record<Fn, { low: boolean; high: boolean }>)
+      : null;
+  const reachAll = !!reach && FNS.every((f) => reach[f].low && reach[f].high);
   const fnAxis = (f: Fn): AxisMap | null => (profile.kind === "functions" ? profile.axes[f] : null);
 
   const next = () => {
@@ -183,6 +198,10 @@ export function ControllerPanel({
       return;
     }
     if (step.key === "range") {
+      if (!reachAll) {
+        setMsg("아직 끝까지 가 보지 않은 쪽(○)이 있습니다. 스틱을 아래·왼쪽·뒤 끝까지도 돌려 주세요.");
+        return;
+      }
       const axes = Object.fromEntries(
         FNS.map((f) => {
           const a = wizard.axes[f]!;
@@ -297,8 +316,17 @@ export function ControllerPanel({
           <div>
             보정 {wizard.step + 1}/{STEPS.length}: {step.text}
           </div>
+          {reach && (
+            <ul className="range-check small" aria-label="끝까지 확인">
+              {FNS.map((f) => (
+                <li key={f} data-fn={f}>
+                  {FN_NAME[f]}: {reach[f].low ? "✓" : "○"} {FN_ENDS[f][0]} · {reach[f].high ? "✓" : "○"} {FN_ENDS[f][1]}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="row">
-            <button className="on" onClick={next} disabled={!pad}>
+            <button className="on" onClick={next} disabled={!pad || (!!reach && !reachAll)}>
               {step.key === "range" ? "완료" : "다음"}
             </button>
             <button onClick={() => setWizard(null)}>취소</button>

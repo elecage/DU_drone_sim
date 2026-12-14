@@ -53,7 +53,12 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
     await setAxes(page, a);
     await panel.getByRole("button", { name: "다음" }).click();
   }
-  // 범위: 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다
+  // 범위: 앞 단계는 올림·오른쪽·앞만 보았으므로, 아래·왼쪽·뒤 끝까지 돌리기 전에는 [완료]를 누를 수 없다
+  const check = panel.getByLabel("끝까지 확인");
+  await setAxes(page, [1, 1, 1, 1]);
+  await expect(check.locator('[data-fn="throttle"]')).toContainText("○ 내림");
+  await expect(panel.getByRole("button", { name: "완료" })).toBeDisabled();
+  // 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다
   for (const a of [
     [1, 1, 1, 1],
     [-0.8, -1, -1, -1],
@@ -62,6 +67,8 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
     await setAxes(page, a);
     await page.waitForTimeout(200);
   }
+  for (const f of ["throttle", "yaw", "pitch", "roll"])
+    await expect(check.locator(`[data-fn="${f}"]`)).not.toContainText("○");
   await panel.getByRole("button", { name: "완료" }).click();
   await expect(panel).toContainText("보정을 저장했습니다");
   await expect(panel.getByLabel("내 조종기(보정값)")).toBeChecked();

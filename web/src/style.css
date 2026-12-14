@@ -3084,3 +3084,8 @@ button.mini {
 .aux-table button {
   margin-right: 4px;
 }
+.range-check {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+}
