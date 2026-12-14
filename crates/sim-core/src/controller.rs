@@ -11,7 +11,8 @@ use crate::physics::{BodyState, GRAVITY, MAX_MOTORS};
 const TAKEOFF_THROTTLE: f64 = 0.15;
 /// 시동 조작(CSC: 두 스틱을 아래 안쪽 또는 아래 바깥쪽으로)을 이 시간 유지하면 시동이 걸리거나 꺼진다.
 pub const CSC_HOLD_S: f64 = 0.5;
-/// 지상에서 스로틀을 끝까지 내린 채 이 시간이 지나면 모터가 멈춘다.
+/// 지상에서 스로틀을 끝까지 내린 채 이 시간이 지나면 모터가 멈춘다. 다만 시동 뒤 스로틀을 아래 끝에서 한 번이라도 올린 다음부터 센다
+/// (실제 조종기 스로틀은 놓아도 가운데로 돌아오지 않아 시동을 건 직후엔 아래 끝에 있다 — 그대로 두었다고 바로 꺼지면 안 된다)
 pub const DISARM_HOLD_S: f64 = 2.0;
 /// 시동 후 이륙하지 않고 지상에서 이 시간이 지나면 모터가 저절로 멈춘다(안전 기능).
 pub const IDLE_TIMEOUT_S: f64 = 15.0;
@@ -78,6 +79,8 @@ pub struct Controller {
     csc_latched: bool,
     /// 시동 후 지상에 머문 시간
     armed_ground_s: f64,
+    /// 시동 뒤 스로틀이 아래 끝을 한 번 벗어났는지(벗어난 뒤에야 "끝까지 내리고 2초" 정지를 센다)
+    throttle_raised: bool,
 }
 
 /// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N): 가운데 = 제자리 비행 추력,
@@ -117,6 +120,7 @@ impl Controller {
         self.armed = on;
         self.ground_low_s = 0.0;
         self.armed_ground_s = 0.0;
+        self.throttle_raised = false;
     }
 
     pub fn reset(&mut self, s: &BodyState) {
@@ -151,7 +155,7 @@ impl Controller {
         let w_idle = rpm_to_rad(a.rotors.idle_rpm);
 
         // ── 시동·정지 (지상에서만) ──
-        // 시동: 두 스틱 CSC 0.5초. 정지: 스로틀 끝까지 내리고 2초, 또는 CSC 다시, 또는 이륙 없이 15초.
+        // 시동: 두 스틱 CSC 0.5초. 정지: (시동 뒤 스로틀을 한 번 올린 다음) 스로틀 끝까지 내리고 2초, 또는 CSC 다시, 또는 이륙 없이 15초.
         let csc = is_csc(sticks);
         if !csc {
             self.csc_s = 0.0;
@@ -176,10 +180,11 @@ impl Controller {
             if !takeoff {
                 if self.armed && !self.csc_latched {
                     self.armed_ground_s += dt;
-                    if sticks.throttle < -STICK_END {
-                        self.ground_low_s += dt;
-                    } else {
+                    if sticks.throttle >= -STICK_END {
+                        self.throttle_raised = true;
                         self.ground_low_s = 0.0;
+                    } else if self.throttle_raised {
+                        self.ground_low_s += dt;
                     }
                     if self.ground_low_s >= DISARM_HOLD_S || self.armed_ground_s >= IDLE_TIMEOUT_S {
                         self.set_armed(false);
@@ -194,6 +199,7 @@ impl Controller {
         }
         self.ground_low_s = 0.0;
         self.armed_ground_s = 0.0;
+        self.throttle_raised = true;
 
         // ── 기수: 러더 = 요 각속도 명령, 중립이면 방위 유지 ──
         let yaw_rate_cmd = sticks.yaw * lim.max_yaw_rate_dps.to_radians();

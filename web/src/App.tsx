@@ -124,7 +124,9 @@ import { SONGDO_TITLE, generateSongdo, songdoMission, songdoName, type SongdoAre
 import { reconDemoLog } from "./scenario/reconMeasure";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
+import { AuxInput, loadAux, padState, type AuxAction, type AuxMap } from "./input/aux";
 import {
+  firstGamepad,
   loadProfile,
   type GamepadProfile,
   KEY_SENSITIVITY,
@@ -565,6 +567,11 @@ export default function App() {
   const [padProfile, setPadProfile] = useState<GamepadProfile>(loadProfile);
   const padProfileRef = useRef(padProfile);
   padProfileRef.current = padProfile;
+  /** 조종기 스위치·다이얼·버튼 배정(조종기 종류마다) */
+  const [padAux, setPadAux] = useState<AuxMap>(() => loadAux(padProfile.id));
+  const padAuxRef = useRef(padAux);
+  padAuxRef.current = padAux;
+  const auxActRef = useRef<(acts: AuxAction[]) => void>(() => {});
   const [padPanel, setPadPanel] = useState(false);
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
@@ -1491,6 +1498,7 @@ export default function App() {
     let seenMode = "";
     let seenAt = 0;
     let throttleWhileOff = 0;
+    const auxInput = new AuxInput();
     let sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
     const obs = scene.scene.onBeforeRenderObservable.add(() => {
       const now = performance.now();
@@ -1500,6 +1508,12 @@ export default function App() {
       // 입력: 키보드를 누르고 있으면 키보드 우선, 아니면 조종기
       const kb = keyboard.update(dt);
       const pad = readGamepad(padProfileRef.current);
+      // 조종기 스위치·다이얼·버튼(리플레이 중에는 받지 않는다)
+      const gp = firstGamepad();
+      if (gp && !rpLive.current.session) {
+        const acts = auxInput.poll(padState(gp), padAuxRef.current, dt);
+        if (acts.length) auxActRef.current(acts);
+      } else auxInput.reset();
       const useKb = keyboard.active || !pad;
       const source = useKb ? "키보드" : `조종기: ${padProfileRef.current.name}`;
       if (source !== lastSource) {
@@ -4752,6 +4766,36 @@ export default function App() {
     return true;
   };
 
+  /** 조종기 스위치·다이얼·버튼 동작(키보드 단축키와 같은 일을 한다) */
+  auxActRef.current = (acts) => {
+    const camMode = searchModeRef.current || reconModeRef.current || inspectModeRef.current;
+    for (const a of acts) {
+      if (a.fn === "mode") {
+        // FPV: 스위치 아래 = 아크로, 위 = 앵글. 그 밖: 아래 = 자세모드(ATTI), 가운데·위 = GPS
+        if (fpvModeRef.current) setAcroRef.current(a.toggle ? !acroRef.current : !a.gps);
+        else if (a.toggle) setGps((g) => !g);
+        else setGps(!!a.gps);
+      } else if (a.fn === "spray") {
+        if (!sprayModeRef.current) continue;
+        const sp = simRef.current?.latestSpray;
+        const isOn = !!sp && sp[SPRAY.switchOn] > 0.5;
+        if (a.toggle || a.on !== isOn) toggleSprayRef.current();
+      } else if (!camMode) continue;
+      else if (a.fn === "gimbal") {
+        const g = gimbalRef.current;
+        // 다이얼 끝(-1) = 앞(0°), 반대 끝(+1) = 바로 아래(90°). 점검은 위(-90°)부터 아래(90°)까지
+        const pitch = Math.round(inspectModeRef.current ? a.t * 90 : ((a.t + 1) / 2) * 90);
+        if (pitch !== g.pitch) setGimbal({ ...g, pitch });
+      } else if (a.fn === "gimbalStep") searchKeyRef.current(a.dir < 0 ? "KeyI" : "KeyK");
+      else if (a.fn === "zoom") {
+        const g = gimbalRef.current;
+        if (a.cycle) searchKeyRef.current("KeyZ");
+        else if (a.level !== undefined && ZOOMS[a.level] !== g.zoom) setGimbal({ ...g, zoom: ZOOMS[a.level] });
+      } else if (a.fn === "report") searchKeyRef.current("KeyF");
+      else if (a.fn === "thermal" && !inspectModeRef.current) setThermal(a.toggle ? !thermalRef.current : !!a.on);
+    }
+  };
+
   /** 정찰·감시로: 정찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
   const enterRecon = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
@@ -5875,7 +5919,12 @@ export default function App() {
       {padPanel && (
         <ControllerPanel
           profile={padProfile}
-          onChange={setPadProfile}
+          onChange={(p) => {
+            setPadProfile(p);
+            setPadAux(loadAux(p.id));
+          }}
+          aux={padAux}
+          onAux={setPadAux}
           stickMode={stickMode}
           keyboardSticks={hud?.sticks}
           onClose={() => setPadPanel(false)}
