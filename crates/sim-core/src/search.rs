@@ -676,8 +676,8 @@ impl SearchRun {
         }
     }
 
-    /// 발견 보고: 조준점 가까이(report_radius_m)에 아직 못 찾은 대상이 있고 알아볼 수 있는 거리 안이면 발견, 아니면 오보.
-    /// 맞힌 대상 번호(오보·가려짐·하늘이면 None)
+    /// 발견 보고: 아직 못 찾은 실종자가 지금 짐벌 화면 안에 알아볼 수 있게 보이면 발견(조준선 가운데에 맞추지 않아도 된다),
+    /// 아니면 오보. 맞힌 대상 번호(오보·가려짐·하늘이면 None)
     pub fn report(&mut self, t: f64, pos: DVec3, heading_rad: f64) -> Option<usize> {
         match self.report_outcome(t, pos, heading_rad)? {
             ReportOutcome::Found(k) => Some(k),
@@ -685,61 +685,81 @@ impl SearchRun {
         }
     }
 
-    /// 발견 보고(결과 자세히). 지금 보이거나, 방금(SEEN_GRACE_S 안) 보였고 아직 식별 거리 안이면 발견.
-    /// 조준점 가까이 있지만 가려 확인할 수 없으면 Hidden(오보로 세지 않음). 카메라가 하늘을 보면 None
+    /// 점 `q`가 화면 가운데에서 얼마나 벗어났는지(시선 방향 기준 기울기, 0 = 정가운데)
+    fn off_center(&self, pos: DVec3, heading_rad: f64, q: [f64; 3]) -> f64 {
+        let (f, r, u) = axes(heading_rad, self.camera.pitch_deg);
+        let d = DVec3::from(q) - pos;
+        let z = d.dot(f).max(1e-6);
+        (d.dot(r) / z).hypot(d.dot(u) / z)
+    }
+
+    /// 발견 보고(결과 자세히).
+    /// - 발견: 아직 못 찾은 실종자가 지금 화면 안에 알아볼 수 있게(식별 거리 안, 가리지 않고) 보인다. 여럿이면 화면 가운데에
+    ///   가장 가까운 사람. 조준선 가까이(report_radius_m)에서 방금(SEEN_GRACE_S 안) 보인 사람도 잎에 잠깐 가린 것으로 보고 발견
+    /// - 이미 찾은 사람이 화면에 보이면 Again, 조준선 가까이에 조금 전 본 사람이 지금 가려 있으면 Hidden(둘 다 오보로 세지 않음)
+    /// - 카메라가 하늘을 보고 화면에 아무도 없으면 None
     pub fn report_outcome(
         &mut self,
         t: f64,
         pos: DVec3,
         heading_rad: f64,
     ) -> Option<ReportOutcome> {
-        let a3 = aim_point_on(pos, heading_rad, self.camera, self.terrain(), self.t)?;
-        let aim = [a3[0], a3[1]];
+        let aim = aim_point_on(pos, heading_rad, self.camera, self.terrain(), self.t)
+            .map(|a| [a[0], a[1]]);
         let range = self.detect_range();
-        let near: Vec<(usize, f64)> = self
-            .targets
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| g.found_at.is_none())
-            .map(|(k, g)| {
-                let p = g.pos_at(self.t);
-                (k, (p[0] - aim[0]).hypot(p[1] - aim[1]))
-            })
-            .filter(|&(_, d)| d <= self.map.report_radius_m)
+        let dist_to_aim = |p: [f64; 2]| aim.map(|a| (p[0] - a[0]).hypot(p[1] - a[1]));
+        let open: Vec<usize> = (0..self.targets.len())
+            .filter(|&k| self.targets[k].found_at.is_none())
             .collect();
-        let hit = near
+        // 화면 안에 보이는 사람(가운데에서 벗어난 정도와 함께)
+        let in_frame = open
             .iter()
             .copied()
-            .filter(|&(k, _)| {
+            .filter(|&k| self.target_visible(k, pos, heading_rad))
+            .map(|k| {
                 let g = &self.targets[k];
-                let recent = g
-                    .last_seen_t
-                    .is_some_and(|s| self.t - s <= SEEN_GRACE_S && self.t >= s);
-                let q = self.target_point(g.pos_at(self.t), g.body_h());
-                let in_range = (DVec3::from(q) - pos).length() <= range;
-                self.target_visible(k, pos, heading_rad) || (recent && in_range)
+                (
+                    k,
+                    self.off_center(
+                        pos,
+                        heading_rad,
+                        self.target_point(g.pos_at(self.t), g.body_h()),
+                    ),
+                )
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k);
+        // 조준선 가까이 있는 사람(지금 가려 있어도)
+        let near: Vec<(usize, f64)> = open
+            .iter()
+            .filter_map(|&k| {
+                let d = dist_to_aim(self.targets[k].pos_at(self.t))?;
+                (d <= self.map.report_radius_m).then_some((k, d))
+            })
+            .collect();
+        let hit = in_frame.or_else(|| {
+            // 조준하는 사이 잎에 잠깐 가린 사람: 조준선 가까이에서 방금 보였고 아직 식별 거리 안
+            near.iter()
+                .copied()
+                .filter(|&(k, _)| {
+                    let g = &self.targets[k];
+                    let recent = g
+                        .last_seen_t
+                        .is_some_and(|s| self.t - s <= SEEN_GRACE_S && self.t >= s);
+                    let q = self.target_point(g.pos_at(self.t), g.body_h());
+                    recent && (DVec3::from(q) - pos).length() <= range
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(k, _)| k)
+        });
         if hit.is_none() {
-            // 이미 찾은 사람을 다시 보고: 조준점 가까이에 보이는(또는 방금 본) 찾은 사람이 있으면 오보가 아니다
-            let again = self
-                .targets
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| g.found_at.is_some())
-                .map(|(k, g)| {
-                    let p = g.pos_at(self.t);
-                    (k, (p[0] - aim[0]).hypot(p[1] - aim[1]))
-                })
-                .filter(|&(k, d)| {
-                    d <= self.map.report_radius_m && self.target_visible(k, pos, heading_rad)
-                })
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((k, _)) = again {
+            // 이미 찾은 사람을 다시 보고: 화면에 찾은 사람이 보이면 오보가 아니다
+            let again = (0..self.targets.len())
+                .filter(|&k| self.targets[k].found_at.is_some())
+                .find(|&k| self.target_visible(k, pos, heading_rad));
+            if let Some(k) = again {
                 return Some(ReportOutcome::Again(k));
             }
-        }
-        if hit.is_none() {
             // 조금 전(HIDDEN_MEMORY_S 안)에 본 사람만: 본 적 없는 사람의 자리를 '가려짐'으로 알려 주지 않는다
             let seen_before = near
                 .iter()
@@ -753,16 +773,24 @@ impl SearchRun {
                 return Some(ReportOutcome::Hidden(k));
             }
         }
-        if let Some((k, d)) = hit {
+        // 하늘을 보고 아무도 찾지 못한 보고는 세지 않는다
+        let aim = match (aim, hit) {
+            (Some(a), _) => a,
+            (None, Some(k)) => self.targets[k].pos_at(self.t),
+            (None, None) => return None,
+        };
+        if let Some(k) = hit {
+            let p = self.targets[k].pos_at(self.t);
             self.targets[k].found_at = Some(t);
-            self.targets[k].error_m = Some(d);
+            // 위치 오차: 조준선이 가리킨 곳과 실종자 사이(화면 가장자리에서 보고하면 커진다)
+            self.targets[k].error_m = Some((p[0] - aim[0]).hypot(p[1] - aim[1]));
         }
         self.reports.push(Report {
             t,
             aim,
-            target: hit.map(|h| h.0),
+            target: hit,
         });
-        Some(hit.map_or(ReportOutcome::Miss, |h| ReportOutcome::Found(h.0)))
+        Some(hit.map_or(ReportOutcome::Miss, ReportOutcome::Found))
     }
 
     pub fn coverage(&self) -> f64 {
@@ -916,7 +944,7 @@ mod tests {
         }
         assert!(run.coverage() > 0.0);
         assert!(run.targets[0].seen);
-        // 조준점이 대상에서 멀면 오보
+        // 화면에 대상이 없으면 오보
         let far = DVec3::new(g[0] + 30.0, g[1] + 30.0, 20.0);
         assert_eq!(run.report(1.0, far, 0.0), None);
         assert_eq!(run.report(2.0, pos, 0.0), Some(0));
@@ -924,8 +952,68 @@ mod tests {
         assert_eq!(st.found, 1);
         assert_eq!(st.false_reports, 1);
         assert!(st.targets[0].error_m.unwrap() < 1.5);
-        // 같은 대상을 다시 보고하면 오보
+        // 같은 대상을 다시 보고하면 발견으로 세지 않음
         assert_eq!(run.report(3.0, pos, 0.0), None);
+    }
+
+    /// 사람이 짐벌 화면 안에 보이기만 하면 조준선 가운데가 아니어도 발견(줌·짐벌 각도와 관계없이).
+    /// 위치 오차는 조준선이 가리킨 곳과의 거리로 남는다
+    #[test]
+    fn person_anywhere_in_frame_counts() {
+        let mut map =
+            SearchMap::from_json(include_str!("../../../maps/search-field.json")).unwrap();
+        map.terrain = None;
+        map.trees.clear();
+        let mut run = SearchRun::new(map, 1);
+        run.targets[0].walk_to = None;
+        run.targets[0].pose = 2;
+        let p = run.targets[0].pos;
+        // 고도 20m, 짐벌 30°(얕게), 줌 1: 조준점은 약 35m 앞, 사람은 20m 앞 화면 아래쪽(조준점에서 약 15m)
+        run.camera = Camera {
+            pitch_deg: 30.0,
+            zoom: 1.0,
+            thermal: false,
+        };
+        let pos = DVec3::new(p[0], p[1] - 20.0, 20.0);
+        run.t = 5.0;
+        assert!(run.target_visible(0, pos, 0.0), "화면 안에 보임");
+        assert_eq!(
+            run.report_outcome(5.0, pos, 0.0),
+            Some(ReportOutcome::Found(0))
+        );
+        assert_eq!(run.stats().false_reports, 0);
+        let e = run.stats().targets[0].error_m.unwrap();
+        assert!(e > 10.0 && e < 20.0, "위치 오차는 조준점과의 거리: {e}");
+        // 줌 4배·짐벌 30°: 화면 위쪽 끝 가까이(조준점에서 약 13m 너머) 보이는 사람도 발견
+        let mut run = SearchRun::new(run.map.clone(), 1);
+        run.targets[0].walk_to = None;
+        run.targets[0].pose = 2;
+        run.camera = Camera {
+            pitch_deg: 30.0,
+            zoom: 4.0,
+            thermal: false,
+        };
+        let pos = DVec3::new(p[0], p[1] - 47.0, 20.0);
+        run.t = 5.0;
+        assert!(run.target_visible(0, pos, 0.0), "줌 화면 안에 보임");
+        assert_eq!(
+            run.report_outcome(5.0, pos, 0.0),
+            Some(ReportOutcome::Found(0))
+        );
+        // 화면 밖(뒤쪽)에 있으면 여전히 오보
+        let mut run = SearchRun::new(run.map.clone(), 1);
+        run.targets[0].walk_to = None;
+        run.camera = Camera {
+            pitch_deg: 30.0,
+            zoom: 1.0,
+            thermal: false,
+        };
+        let behind = DVec3::new(p[0], p[1] + 10.0, 20.0);
+        run.t = 5.0;
+        assert_eq!(
+            run.report_outcome(5.0, behind, 0.0),
+            Some(ReportOutcome::Miss)
+        );
     }
 
     /// 숲: 방금 본 사람은 조준하는 사이 잎에 가려도 발견, 조금 전에 본 사람이 지금 가려 있으면 오보 대신 '가려짐',
