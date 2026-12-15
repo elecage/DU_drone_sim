@@ -124,7 +124,7 @@ import { SONGDO_TITLE, generateSongdo, songdoMission, songdoName, type SongdoAre
 import { reconDemoLog } from "./scenario/reconMeasure";
 import { SimScene, coursePoint, type ViewMode } from "./scene/scene";
 import { SOUND_LEVELS, type SoundLevel } from "./scene/sound";
-import { AuxInput, loadAux, padState, type AuxAction, type AuxMap } from "./input/aux";
+import { AuxInput, loadAux, padState, type AuxAction, type AuxMap, type StateFn } from "./input/aux";
 import {
   firstGamepad,
   loadProfile,
@@ -573,6 +573,11 @@ export default function App() {
   const padAuxRef = useRef(padAux);
   padAuxRef.current = padAux;
   const auxActRef = useRef<(acts: AuxAction[]) => void>(() => {});
+  /** 스위치와 상태가 다른 채로 지난 시간(s), 마지막으로 알린 시각 */
+  const auxHoldState = useRef<Partial<Record<StateFn, number>>>({});
+  const auxHoldToastAt = useRef(0);
+  /** 스위치에 배정한 비행 모드·열화상을 스위치 위치대로 붙잡아 둔다(매 프레임, 위치·경과 시간) */
+  const auxHoldRef = useRef<(pos: Partial<Record<StateFn, boolean>>, dtS: number) => void>(() => {});
   const [padPanel, setPadPanel] = useState(false);
   const stickModeRef = useRef(stickMode);
   stickModeRef.current = stickMode;
@@ -1512,8 +1517,11 @@ export default function App() {
       // 조종기 스위치·다이얼·버튼(리플레이 중에는 받지 않는다)
       const gp = firstGamepad();
       if (gp && !rpLive.current.session) {
-        const acts = auxInput.poll(padState(gp), padAuxRef.current, dt);
+        // 무선 조종기는 버튼으로 잡힌 스위치도 스위치(켜져 있는 동안 = 켬)로 본다
+        const latchDefault = padProfileRef.current.kind === "functions";
+        const acts = auxInput.poll(padState(gp), padAuxRef.current, dt, latchDefault);
         if (acts.length) auxActRef.current(acts);
+        auxHoldRef.current(auxInput.positions(padAuxRef.current, latchDefault), dt);
       } else auxInput.reset();
       const useKb = keyboard.active || !pad;
       const source = useKb ? "키보드" : `조종기: ${padProfileRef.current.name}`;
@@ -4799,6 +4807,41 @@ export default function App() {
         else if (a.level !== undefined && ZOOMS[a.level] !== g.zoom) setGimbal({ ...g, zoom: ZOOMS[a.level] });
       } else if (a.fn === "report") searchKeyRef.current("KeyF");
       else if (a.fn === "thermal" && !inspectModeRef.current) setThermal(a.toggle ? !thermalRef.current : !!a.on);
+    }
+  };
+
+  /**
+   * 실제 조종기처럼 스위치가 정한 상태를 붙잡아 둔다: 키보드(G)·화면 단추·회차 준비가 비행 모드나 열화상을 바꿔도
+   * 스위치 위치와 0.3초 넘게 다르면 스위치 쪽으로 되돌리고 알린다. 살포는 약액이 비면 멈추는 등 기체가 스스로 끄므로
+   * 붙잡지 않는다(스위치를 움직일 때만 적용)
+   */
+  auxHoldRef.current = (pos, dtS) => {
+    const fpv = fpvModeRef.current;
+    const camMode = searchModeRef.current || reconModeRef.current || inspectModeRef.current;
+    const want: { fn: StateFn; differs: boolean }[] = [
+      { fn: "mode", differs: pos.mode !== undefined && (fpv ? !acroRef.current : gpsRef.current) !== pos.mode },
+      {
+        fn: "thermal",
+        differs: pos.thermal !== undefined && camMode && !inspectModeRef.current && thermalRef.current !== pos.thermal,
+      },
+    ];
+    for (const { fn, differs } of want) {
+      const hold = auxHoldState.current;
+      hold[fn] = differs ? (hold[fn] ?? 0) + dtS : 0;
+      if ((hold[fn] ?? 0) < 0.3) continue;
+      hold[fn] = 0;
+      auxActRef.current([fn === "mode" ? { fn, gps: !!pos.mode } : { fn, on: !!pos.thermal }]);
+      const t = performance.now();
+      if (t - auxHoldToastAt.current > 4000) {
+        auxHoldToastAt.current = t;
+        toastRef.current(
+          fn === "mode"
+            ? `비행 모드는 조종기 스위치를 따릅니다 — 스위치가 ${
+                fpv ? (pos.mode ? "앵글" : "아크로") : pos.mode ? "GPS" : "자세모드(ATTI)"
+              } 위치입니다`
+            : `열화상은 조종기 스위치를 따릅니다 — 스위치가 ${pos.thermal ? "켬" : "끔"} 위치입니다`,
+        );
+      }
     }
   };
 

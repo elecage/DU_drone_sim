@@ -1,21 +1,41 @@
 // 조종기 스위치·다이얼·버튼(채널 5 이후 축과 버튼)을 기능에 배정한다: 비행 모드(GPS/자세), 짐벌 각도, 줌, 발견 보고, 열화상, 살포.
-// 실제 조종기처럼 3단 스위치는 위치가 곧 상태이고(바뀔 때 적용), 다이얼은 돌린 만큼 짐벌 각도가 되며, 버튼은 누를 때마다 바뀐다.
+// 실제 조종기처럼 스위치는 위치가 곧 상태다: 비행 모드 스위치를 켜면(위) GPS, 끄면(아래) 자세모드(ATTI), 열화상·살포 스위치는
+// 켜면 켬·끄면 끔. 조종기에 따라 2단 스위치가 축이 아니라 "버튼"으로 잡히는데(켜져 있는 동안 눌림), 무선 조종기는 이것도 스위치로 본다.
+// 다이얼은 돌린 만큼 짐벌 각도가 되고, 게임패드 버튼(누름 버튼)은 누를 때마다 바뀐다.
 // 배정은 조종기 종류마다 따로 저장한다(브라우저 localStorage).
 
 /** 배정할 수 있는 기능 */
 export type AuxFn = "mode" | "gimbal" | "gimbalUp" | "gimbalDown" | "zoom" | "report" | "thermal" | "spray";
 
-/** 스위치·다이얼(축) 또는 버튼 */
-export type AuxSource = { kind: "axis"; index: number; invert: boolean } | { kind: "button"; index: number };
+/**
+ * 스위치·다이얼(축) 또는 버튼.
+ * 버튼의 `latch`: true = 스위치(켜져 있는 동안 눌림 = 켬), false = 누름 버튼(누를 때마다 바뀜),
+ * 정하지 않으면 조종기 종류를 따른다(무선 조종기 = 스위치, 게임패드 = 누름 버튼). `invert`: 켜짐·꺼짐을 반대로
+ */
+export type AuxSource =
+  | { kind: "axis"; index: number; invert: boolean }
+  | { kind: "button"; index: number; latch?: boolean; invert?: boolean };
 export type AuxMap = Partial<Record<AuxFn, AuxSource>>;
 
 export const AUX_FNS: AuxFn[] = ["mode", "gimbal", "gimbalUp", "gimbalDown", "zoom", "report", "thermal", "spray"];
+
+/** 켜짐·꺼짐 상태가 있는 기능: 스위치에 배정하면 스위치 위치가 곧 상태 */
+export type StateFn = "mode" | "thermal" | "spray";
+export const STATE_FNS: StateFn[] = ["mode", "thermal", "spray"];
+export const isStateFn = (fn: AuxFn): fn is StateFn => fn === "mode" || fn === "thermal" || fn === "spray";
+
+/** 버튼을 스위치로 보는지(정하지 않았으면 조종기 종류의 기본값) */
+export const isLatch = (src: AuxSource, latchDefault: boolean): boolean =>
+  src.kind === "button" && (src.latch ?? latchDefault);
+/** 이 배정이 스위치 위치로 상태를 정하는지(축 스위치, 또는 스위치로 보는 버튼) */
+export const isPositional = (fn: AuxFn, src: AuxSource, latchDefault: boolean): boolean =>
+  isStateFn(fn) && (src.kind === "axis" || isLatch(src, latchDefault));
 
 /** 기능 이름·설명(조종기 창), 무엇을 배정하면 좋은지 */
 export const AUX_INFO: Record<AuxFn, { name: string; how: string; axisOk: boolean; buttonOk: boolean }> = {
   mode: {
     name: "비행 모드 (GPS ↔ 자세모드·ATTI)",
-    how: "2단·3단 스위치: 아래 = 자세모드(ATTI), 가운데·위 = GPS. 버튼이면 누를 때마다 바뀝니다. FPV는 앵글 ↔ 아크로",
+    how: "스위치: 켜면(위) GPS, 끄면(아래) 자세모드(ATTI), 3단 스위치 가운데도 GPS. 스위치가 정한 모드를 따르며 키보드·화면으로는 바꾸지 않습니다. 게임패드 버튼은 누를 때마다 바뀝니다. FPV는 켜면 앵글, 끄면 아크로",
     axisOk: true,
     buttonOk: true,
   },
@@ -44,10 +64,15 @@ export const AUX_INFO: Record<AuxFn, { name: string; how: string; axisOk: boolea
     buttonOk: true,
   },
   report: { name: "발견 보고 (F)", how: "버튼, 또는 스위치를 올릴 때마다 한 번", axisOk: true, buttonOk: true },
-  thermal: { name: "열화상", how: "스위치: 위 = 켬. 버튼이면 누를 때마다 켜고 끔", axisOk: true, buttonOk: true },
+  thermal: {
+    name: "열화상",
+    how: "스위치: 켜면(위) 열화상, 끄면 일반 카메라. 게임패드 버튼은 누를 때마다 켜고 끔",
+    axisOk: true,
+    buttonOk: true,
+  },
   spray: {
     name: "살포 (방제)",
-    how: "스위치: 위 = 살포 켬. 버튼이면 누를 때마다 켜고 끔",
+    how: "스위치: 켜면(위) 살포, 끄면 멈춤. 게임패드 버튼은 누를 때마다 켜고 끔",
     axisOk: true,
     buttonOk: true,
   },
@@ -91,9 +116,9 @@ export const padState = (gp: Gamepad): PadState => ({
   buttons: gp.buttons.map((b) => b.pressed || b.value > 0.5),
 });
 
-/** 축 값(뒤집기 반영) */
+/** 축 값(뒤집기 반영). 버튼은 눌림 = +1(위·켬), 뗌 = -1(아래·끔) */
 export const auxValue = (s: PadState, src: AuxSource): number =>
-  src.kind === "axis" ? (src.invert ? -1 : 1) * (s.axes[src.index] ?? 0) : s.buttons[src.index] ? 1 : -1;
+  (src.invert ? -1 : 1) * (src.kind === "axis" ? (s.axes[src.index] ?? 0) : s.buttons[src.index] ? 1 : -1);
 /** 스위치 위치: 0 아래, 1 가운데, 2 위(-1/3·+1/3 경계) */
 export const switchPos = (v: number): 0 | 1 | 2 => (v < -0.33 ? 0 : v > 0.33 ? 2 : 1);
 
@@ -107,38 +132,71 @@ export type AuxAction =
   | { fn: "thermal"; on?: boolean; toggle?: true }
   | { fn: "spray"; on?: boolean; toggle?: true };
 
+/** 스위치 위치 → 상태: 비행 모드는 가운데·위 = GPS(true), 열화상·살포는 위 = 켬(true) */
+export const stateOf = (fn: StateFn, v: number): boolean => (fn === "mode" ? switchPos(v) > 0 : switchPos(v) === 2);
+
 /** 버튼을 누르고 있으면 되풀이하는 간격(s) */
 const REPEAT_S = 0.25;
 /** 다이얼이 이만큼 넘게 움직여야 짐벌을 따라 바꾼다(손 떨림·잡음, 키보드로 바꾼 각을 가만히 있는 다이얼이 덮지 않게) */
 const KNOB_MOVE = 0.03;
 
+const stateAction = (fn: StateFn, on: boolean): AuxAction => (fn === "mode" ? { fn, gps: on } : { fn, on });
+
 /**
- * 스위치·다이얼·버튼의 바뀜을 동작으로. 처음 읽은 값은 기준으로만 삼는다
- * (켜자마자 스위치 위치로 모드를 바꾸지 않는다 — 화면에서 바꾼 상태와 다투지 않게, 스위치를 움직일 때만 적용)
+ * 스위치·다이얼·버튼의 바뀜을 동작으로.
+ * 상태 기능(비행 모드·열화상·살포)을 스위치에 배정했으면 스위치 위치가 곧 상태다: 처음 읽을 때(조종기를 꽂거나 배정을 바꿀 때)
+ * 지금 위치를 바로 적용하고, 움직이면 그 위치를 적용한다. 화면·키보드로 바꾼 상태를 스위치 쪽으로 되돌리는 일은
+ * [AuxInput.positions]로 부르는 쪽이 한다. 다이얼·누름 버튼은 처음 읽은 값을 기준으로만 삼는다
  */
 export class AuxInput {
   private last: PadState | null = null;
+  private lastMap: AuxMap | null = null;
   private knob: number | null = null;
   private held: Partial<Record<AuxFn, number>> = {};
 
   reset() {
     this.last = null;
+    this.lastMap = null;
     this.knob = null;
     this.held = {};
   }
 
-  poll(s: PadState, map: AuxMap, dtS: number): AuxAction[] {
+  /**
+   * 스위치에 배정한 상태 기능의 지금 스위치 위치(켬 = true). 비행 모드는 GPS = true.
+   * 누름 버튼에 배정했거나 배정이 없거나 아직 조종기를 읽지 않았으면 들어 있지 않다
+   */
+  positions(map: AuxMap, latchDefault = false): Partial<Record<StateFn, boolean>> {
+    const out: Partial<Record<StateFn, boolean>> = {};
+    if (!this.last) return out;
+    for (const fn of STATE_FNS) {
+      const src = map[fn];
+      if (src && isPositional(fn, src, latchDefault)) out[fn] = stateOf(fn, auxValue(this.last, src));
+    }
+    return out;
+  }
+
+  /** `latchDefault`: 버튼 배정에 스위치/누름 버튼을 정하지 않았을 때 스위치로 볼지(무선 조종기 = true) */
+  poll(s: PadState, map: AuxMap, dtS: number, latchDefault = false): AuxAction[] {
     const prev = this.last;
+    const mapChanged = this.lastMap !== map;
     this.last = s;
+    this.lastMap = map;
     const out: AuxAction[] = [];
-    if (!prev) {
-      if (map.gimbal) this.knob = auxValue(s, map.gimbal);
-      return out;
+    if (!prev || mapChanged) {
+      // 처음 읽거나 배정이 바뀌면: 스위치 위치를 곧바로 상태로(스위치가 정한 대로 시작)
+      for (const fn of STATE_FNS) {
+        const src = map[fn];
+        if (src && isPositional(fn, src, latchDefault)) out.push(stateAction(fn, stateOf(fn, auxValue(s, src))));
+      }
+      if (!prev) {
+        if (map.gimbal) this.knob = auxValue(s, map.gimbal);
+        return out;
+      }
     }
     for (const fn of AUX_FNS) {
       const src = map[fn];
       if (!src) continue;
-      if (src.kind === "button") {
+      if (src.kind === "button" && !isPositional(fn, src, latchDefault)) {
         const now = !!s.buttons[src.index];
         const was = !!prev.buttons[src.index];
         const pressed = now && !was;
@@ -172,15 +230,20 @@ export class AuxInput {
         }
         continue;
       }
+      if (isStateFn(fn)) {
+        // 같은 스위치 위치라도 상태가 바뀔 때만(3단 스위치 위 ↔ 가운데는 GPS 그대로). 처음 읽을 때는 위에서 냈다
+        if (mapChanged) continue;
+        const on = stateOf(fn, v);
+        if (on !== stateOf(fn, auxValue(prev, src))) out.push(stateAction(fn, on));
+        continue;
+      }
       const p = switchPos(v);
       const was = switchPos(auxValue(prev, src));
       if (p === was) continue;
-      if (fn === "mode") out.push({ fn, gps: p > 0 });
-      else if (fn === "zoom") out.push({ fn, level: p });
+      if (fn === "zoom") out.push({ fn, level: p });
       else if (fn === "report") {
         if (p > was) out.push({ fn });
-      } else if (fn === "thermal" || fn === "spray") out.push({ fn, on: p === 2 });
-      else if (fn === "gimbalUp" || fn === "gimbalDown") {
+      } else if (fn === "gimbalUp" || fn === "gimbalDown") {
         if (p === 2) out.push({ fn: "gimbalStep", dir: fn === "gimbalUp" ? -1 : 1 });
       }
     }
@@ -224,4 +287,4 @@ export function detectAux(base: PadState, now: PadState, stickAxes: readonly num
 export const sourceName = (src: AuxSource) =>
   src.kind === "axis"
     ? `채널 ${src.index + 1} (축 ${src.index})${src.invert ? " · 반대로" : ""}`
-    : `버튼 ${src.index + 1}`;
+    : `버튼 ${src.index + 1}${src.invert ? " · 반대로" : ""}`;

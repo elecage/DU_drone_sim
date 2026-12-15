@@ -144,9 +144,10 @@ test("조종기 스위치를 비행 모드에 배정하면 스위치로 GPS ↔ 
   await expect(row).toContainText("움직이거나 누르세요");
   await setAxes(page, [0, 0, 0, 0, -1, 0]); // 채널 5 스위치를 아래로
   await expect(row).toContainText("채널 5 (축 4)");
-  await expect(row).toContainText("아래");
+  const live = row.locator("td").nth(2);
+  await expect(live).toHaveText("자세모드");
   await setAxes(page, [0, 0, 0, 0, 1, 0]);
-  await expect(row).toContainText("위");
+  await expect(live).toHaveText("GPS");
   await panel.getByRole("button", { name: "닫기" }).first().click();
   const atti = page.getByRole("button", { name: "자세모드(ATTI)" });
   const gps = page.getByRole("button", { name: "GPS", exact: true });
@@ -156,6 +157,37 @@ test("조종기 스위치를 비행 모드에 배정하면 스위치로 GPS ↔ 
   await setAxes(page, [0, 0, 0, 0, 1, 0]);
   await expect(gps).toHaveClass(/on/);
   await expect(atti).not.toHaveClass(/on/);
+  // 스위치가 GPS에 있으면 키보드(G)로 바꿔도 스위치 위치로 되돌아온다
+  await page.keyboard.press("KeyG");
+  await expect(page.getByText("비행 모드는 조종기 스위치를 따릅니다")).toBeVisible();
+  await expect(gps).toHaveClass(/on/);
+});
+
+test("버튼으로 잡힌 조종기 스위치: 켜면 GPS, 끄면 자세모드(누를 때마다 바뀌지 않는다)", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => (window.__buttons = [false, false, false, false]));
+  await open(page);
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  const panel = page.getByRole("dialog", { name: "조종기" });
+  const row = panel.getByRole("table", { name: "스위치·다이얼·버튼 배정" }).locator('tr[data-fn="mode"]');
+  await row.getByRole("button", { name: "배정" }).click();
+  await page.evaluate(() => (window.__buttons = [false, false, true, false])); // 버튼 3으로 잡히는 스위치를 켬
+  await expect(row).toContainText("버튼 3");
+  // 무선 조종기(Skydroid)는 버튼도 스위치로 본다
+  await expect(row.getByRole("button", { name: "스위치" })).toBeVisible();
+  const live = row.locator("td").nth(2);
+  await expect(live).toHaveText("GPS");
+  await panel.getByRole("button", { name: "닫기" }).first().click();
+  const atti = page.getByRole("button", { name: "자세모드(ATTI)" });
+  const gps = page.getByRole("button", { name: "GPS", exact: true });
+  await expect(gps).toHaveClass(/on/);
+  // 스위치를 끄면 자세모드, 다시 켜면 GPS(끌 때 그대로 있지 않는다)
+  await page.evaluate(() => (window.__buttons = [false, false, false, false]));
+  await expect(atti).toHaveClass(/on/);
+  await page.evaluate(() => (window.__buttons = [false, false, true, false]));
+  await expect(gps).toHaveClass(/on/);
+  await page.evaluate(() => (window.__buttons = [false, false, false, false]));
+  await expect(atti).toHaveClass(/on/);
 });
 
 test("스틱 가운데 자동 맞춤: 놓아도 0이 아닌 조종기는 땅에서 시동이 꺼진 동안 가운데를 잡고, 스로틀 가운데 ±0.2는 정지", async ({

@@ -6,9 +6,13 @@ import {
   AUX_INFO,
   auxValue,
   detectAux,
+  isLatch,
+  isPositional,
+  isStateFn,
   padState,
   saveAux,
   sourceName,
+  stateOf,
   switchPos,
   type AuxFn,
   type AuxMap,
@@ -76,9 +80,15 @@ export function ControllerAux({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pad, learn]);
 
+  // 무선 조종기는 버튼으로 잡힌 스위치도 스위치로 본다(게임패드는 누름 버튼)
+  const latchDefault = profile.kind === "functions";
   const live = (fn: AuxFn): string => {
     const src = aux[fn];
     if (!src || !pad) return "";
+    if (isStateFn(fn) && isPositional(fn, src, latchDefault)) {
+      const on = stateOf(fn, auxValue(pad.s, src));
+      return fn === "mode" ? (on ? "GPS" : "자세모드") : on ? "켬" : "끔";
+    }
     if (src.kind === "button") return pad.s.buttons[src.index] ? "눌림" : "";
     const v = auxValue(pad.s, src);
     return fn === "gimbal" ? `${Math.round(((v + 1) / 2) * 100)}%` : POS_NAME[switchPos(v)];
@@ -93,7 +103,9 @@ export function ControllerAux({
       </div>
       <div className="muted small">
         [배정]을 누르고 {LEARN_S}초 안에 쓸 스위치를 움직이거나 버튼을 누르세요. 짐벌 다이얼은 카메라를 숙이는 쪽으로
-        돌리세요. 무선 조종기는 스위치·다이얼이 수신기 채널 5번 이후로 나오도록 조종기에서 채널을 정해 두어야 합니다
+        돌리세요. 비행 모드·열화상·살포를 스위치에 배정하면 스위치 위치가 곧 상태입니다(켜면 GPS·켬, 끄면 자세모드·끔).
+        조종기에 따라 스위치가 버튼으로 잡히는데, 무선 조종기는 이것도 스위치로 봅니다. 무선 조종기는 스위치·다이얼이
+        수신기 채널 5번 이후로 나오도록 조종기에서 채널을 정해 두어야 합니다
         {profile.id === "skydroid" ? "(Skydroid: Device Helper 앱의 채널 설정)" : ""}. SBUS 어댑터는 보통 채널 5~8을 축
         4~7로 보냅니다.
       </div>
@@ -124,10 +136,19 @@ export function ControllerAux({
                   >
                     {waiting ? "취소" : "배정"}
                   </button>
-                  {src?.kind === "axis" && (
+                  {src?.kind === "button" && isStateFn(fn) && (
+                    <button
+                      className={isLatch(src, latchDefault) ? "on" : ""}
+                      onClick={() => set({ ...aux, [fn]: { ...src, latch: !isLatch(src, latchDefault) } })}
+                      title="스위치: 켜져 있는 동안 켬(조종기 스위치) · 누름 버튼: 누를 때마다 켜고 끔(게임패드 버튼)"
+                    >
+                      {isLatch(src, latchDefault) ? "스위치" : "누름 버튼"}
+                    </button>
+                  )}
+                  {src && (src.kind === "axis" || (isStateFn(fn) && isLatch(src, latchDefault))) && (
                     <button
                       onClick={() => set({ ...aux, [fn]: { ...src, invert: !src.invert } })}
-                      title="스위치·다이얼 방향을 반대로"
+                      title="스위치·다이얼 방향을 반대로(켬 ↔ 끔)"
                     >
                       반대로
                     </button>
