@@ -599,6 +599,34 @@ mod tests {
         );
     }
 
+    /// 게임패드(가운데로 돌아오는 스로틀): 손을 떼어 스로틀이 가운데(0)면 제자리 추력이라 솟구치지 않는다
+    #[test]
+    fn gamepad_centered_throttle_hovers_at_center() {
+        let mut s = fpv_sim();
+        s.set_sticks(sticks(0.6, 0.0));
+        while s.skid_altitude_m() < 3.0 {
+            s.step();
+        }
+        settle_vz(&mut s, 3000);
+        s.controller.centered_throttle = true;
+        s.set_sticks(sticks(0.0, 0.0));
+        let z0 = s.skid_altitude_m();
+        s.step_n(1000);
+        assert!(
+            (s.skid_altitude_m() - z0).abs() < 0.6,
+            "게임패드 스로틀 가운데 = 제자리 {z0:.2} → {:.2}",
+            s.skid_altitude_m()
+        );
+        // 조종기 곡선이면 가운데는 무게의 약 2배 → 솟구친다
+        s.controller.centered_throttle = false;
+        s.step_n(1000);
+        assert!(
+            s.state.velocity.z > 3.0,
+            "조종기 가운데 → 상승 {:.1}m/s",
+            s.state.velocity.z
+        );
+    }
+
     /// FPV 기체: 앵글 모드는 스로틀이 곧 추력(가운데 ≈ 제자리 비행 추력, 고도 유지 없음), 스틱을 놓으면 수평으로
     /// 돌아오고, 끝까지 밀면 빠르게 난다
     #[test]

@@ -186,6 +186,9 @@ async function handle(msg: ToWorker) {
       case "altAssist":
         sim?.set_alt_assist(msg.on);
         break;
+      case "centeredThrottle":
+        sim?.set_centered_throttle(msg.on);
+        break;
       case "fpv": {
         if (!sim) break;
         if (sim.is_recording()) post({ type: "recording", on: false });

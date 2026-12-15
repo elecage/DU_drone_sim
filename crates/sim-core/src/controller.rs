@@ -63,6 +63,9 @@ pub struct Controller {
     /// 키보드 보조: 스로틀이 곧 추력인 FPV 앵글 모드라도 스로틀 가운데 = 고도 유지(키보드로는 추력을 섬세히 못 맞춘다).
     /// 조종기·데모에서는 끈다
     pub alt_assist: bool,
+    /// 가운데로 돌아오는 스로틀(게임패드): 스로틀이 곧 추력인 모드라도 가운데 = 제자리 추력([centered_collective]).
+    /// 손을 떼면 스틱이 가운데로 돌아가므로 실제 FPV 곡선(가운데 = 무게의 약 2배)이면 시동만 걸어도 솟구친다
+    pub centered_throttle: bool,
     /// 아크로로 난 시간(s): 조금씩 기우는 몫(트림·자이로 드리프트·프롭 와시)을 만들 때 쓴다
     acro_t: f64,
     heading_target_rad: f64,
@@ -287,7 +290,11 @@ impl Controller {
         if mode == FlightMode::Atti && lim.angle_raw_throttle && !self.alt_assist {
             self.hold_z = None;
             self.climb_integral = 0.0;
-            let collective = raw_collective(a, n, sticks.throttle);
+            let collective = if self.centered_throttle {
+                centered_collective(a, n, sticks.throttle)
+            } else {
+                raw_collective(a, n, sticks.throttle)
+            };
             let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
             let mut out = Output {
                 collective_n: collective,
@@ -377,8 +384,8 @@ impl Controller {
         let alpha = rate_err * g.rate_p + self.rate_integral * g.rate_i;
         let torque =
             inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
-        // 키보드 보조 중에는 가운데 = 제자리 추력(키를 떼면 제자리), 조종기는 실제처럼 아래 끝 = 0
-        let collective = if self.alt_assist {
+        // 키보드 보조·게임패드는 가운데 = 제자리 추력(손을 떼면 제자리), 무선 조종기는 실제처럼 아래 끝 = 0
+        let collective = if self.alt_assist || self.centered_throttle {
             centered_collective(a, n, sticks.throttle)
         } else {
             raw_collective(a, n, sticks.throttle)
