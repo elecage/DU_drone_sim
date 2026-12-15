@@ -87,9 +87,19 @@ pub struct Controller {
     throttle_raised: bool,
 }
 
-/// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N): 가운데 = 제자리 비행 추력,
-/// 끝까지 올리면 최대, 끝까지 내리면 거의 0
+/// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N). 실제 FPV처럼 아래 끝 = 추력 0, 위 끝 = 최대이고
+/// 추력 ∝ (스로틀 위치)^1.5다(모터 회전수가 스로틀을 따라가고 추력은 회전수보다 가파르게 는다).
+/// 추력 대 무게 5.6배인 5인치 기체는 스로틀 약 32%(스틱 -0.36)에서 제자리 비행 — 실제 기체가 25~35%에서 뜨는 것과 같다.
+/// 거듭제곱은 곱셈과 제곱근으로만 계산한다(네이티브·WASM 결과가 같게)
 pub fn raw_collective(a: &AirframeConfig, n_rotors: usize, throttle: f64) -> f64 {
+    let max_total = a.rotors.max_thrust_n * n_rotors as f64;
+    let t = ((throttle + 1.0) * 0.5).clamp(0.0, 1.0);
+    max_total * t * t.sqrt()
+}
+
+/// 키보드 보조용(FPV 아크로를 키보드로 날 때): 가운데 = 제자리 비행 추력, 끝까지 올리면 최대, 끝까지 내리면 거의 0.
+/// 키를 떼면(스틱 0) 제자리 추력이라 키보드로도 높이를 맞출 수 있다
+pub fn centered_collective(a: &AirframeConfig, n_rotors: usize, throttle: f64) -> f64 {
     let hover = a.mass_kg * GRAVITY;
     let max_total = a.rotors.max_thrust_n * n_rotors as f64;
     if throttle >= 0.0 {
@@ -99,15 +109,21 @@ pub fn raw_collective(a: &AirframeConfig, n_rotors: usize, throttle: f64) -> f64
     }
 }
 
-/// `raw_collective`의 거꾸로: 원하는 전체 추력(N) → 스로틀 스틱(-1~1)
+/// `raw_collective`의 거꾸로: 원하는 전체 추력(N) → 스로틀 스틱(-1~1).
+/// t^1.5 = x를 반으로 나누어 찾는다(곱셈·제곱근만 써서 결정적)
 pub fn raw_throttle_for(a: &AirframeConfig, n_rotors: usize, collective: f64) -> f64 {
-    let hover = a.mass_kg * GRAVITY;
     let max_total = a.rotors.max_thrust_n * n_rotors as f64;
-    if collective >= hover {
-        ((collective - hover) / (max_total - hover).max(1e-6)).min(1.0)
-    } else {
-        ((collective / hover - 1.0) / 0.95).max(-1.0)
+    let x = (collective / max_total.max(1e-6)).clamp(0.0, 1.0);
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    for _ in 0..40 {
+        let m = 0.5 * (lo + hi);
+        if m * m.sqrt() < x {
+            lo = m;
+        } else {
+            hi = m;
+        }
     }
+    2.0 * (0.5 * (lo + hi)) - 1.0
 }
 
 /// 제어기 출력: 모터별 회전수 명령과 참고용 내부 값
@@ -317,7 +333,7 @@ impl Controller {
     }
 
     /// 아크로(레이트) 모드: 스틱 = 기체 각속도(가운데 부근은 부드럽게, expo), 놓으면 그 자세를 유지한다.
-    /// 스로틀 = 전체 추력: 가운데가 제자리 비행 추력, 끝까지 올리면 최대, 끝까지 내리면 거의 0.
+    /// 스로틀 = 전체 추력: 아래 끝 0, 위 끝 최대([raw_collective]). 키보드 보조 중에는 가운데 = 제자리 추력.
     fn acro(
         &mut self,
         s: &BodyState,
@@ -361,7 +377,12 @@ impl Controller {
         let alpha = rate_err * g.rate_p + self.rate_integral * g.rate_i;
         let torque =
             inertia * alpha + w.cross(inertia * w) + DVec3::from(a.aero.angular_damping) * w;
-        let collective = raw_collective(a, n, sticks.throttle);
+        // 키보드 보조 중에는 가운데 = 제자리 추력(키를 떼면 제자리), 조종기는 실제처럼 아래 끝 = 0
+        let collective = if self.alt_assist {
+            centered_collective(a, n, sticks.throttle)
+        } else {
+            raw_collective(a, n, sticks.throttle)
+        };
         let thrusts = mix(collective, torque, layout, a, kt * w_idle * w_idle);
         let mut out = Output {
             collective_n: collective,

@@ -539,14 +539,64 @@ mod tests {
         }
     }
 
+    /// 제자리 비행 스로틀(스로틀이 곧 추력: 아래 끝 0, 약 1/3 지점에서 무게와 같음)
+    fn hover(s: &crate::sim::Sim) -> f64 {
+        let a = &s.airframe;
+        crate::controller::raw_throttle_for(a, s.layout.len(), a.mass_kg * crate::physics::GRAVITY)
+    }
+
     /// 사람이 스로틀로 상승 속도를 0에 맞추듯(앵글·아크로 모드는 고도 유지가 없다) 잠깐 바로잡는다
     fn settle_vz(s: &mut crate::sim::Sim, steps: usize) {
+        let h = hover(s);
         for _ in 0..steps {
-            let t = (-s.state.velocity.z * 0.4).clamp(-0.3, 0.3);
+            let t = h + (-s.state.velocity.z * 0.2).clamp(-0.15, 0.15);
             s.set_sticks(sticks(t, 0.0));
             s.step();
         }
-        s.set_sticks(sticks(0.0, 0.0));
+        s.set_sticks(sticks(h, 0.0));
+    }
+
+    /// 스로틀 곡선: 아래 끝 = 추력 0, 위 끝 = 최대. 제자리 비행은 아래쪽 절반(약 1/3 지점)이고, 아래쪽 절반에서도
+    /// 추력이 붙는다(가운데를 넘어야 뜨지 않는다). 거꾸로 계산과 맞는다
+    #[test]
+    fn fpv_throttle_is_zero_at_bottom_and_hovers_low() {
+        let s = fpv_sim();
+        let a = &s.airframe;
+        let n = s.layout.len();
+        let w = a.mass_kg * crate::physics::GRAVITY;
+        let max = a.rotors.max_thrust_n * n as f64;
+        assert!(
+            crate::controller::raw_collective(a, n, -1.0) < 1e-9,
+            "아래 끝 = 0"
+        );
+        assert!(
+            (crate::controller::raw_collective(a, n, 1.0) - max).abs() < 1e-9,
+            "위 끝 = 최대"
+        );
+        let h = hover(&s);
+        assert!(
+            h > -0.5 && h < -0.2,
+            "제자리 비행 스로틀 {h:.2}(아래쪽 절반)"
+        );
+        let pct = (h + 1.0) * 50.0;
+        assert!(pct > 25.0 && pct < 40.0, "제자리 비행 {pct:.0}%");
+        assert!(
+            (crate::controller::raw_collective(a, n, h) - w).abs() < 1e-6,
+            "거꾸로 계산"
+        );
+        // 아래쪽 절반에서도 추력이 스로틀을 따라 늘고, 가운데(0)면 무게보다 크다
+        assert!(
+            crate::controller::raw_collective(a, n, -0.6)
+                > crate::controller::raw_collective(a, n, -0.8)
+        );
+        assert!(crate::controller::raw_collective(a, n, 0.0) > 1.5 * w);
+        // 제자리에서 스틱 0.1(전체 폭의 5%)을 올리면 추력은 무게의 30% 안쪽으로 는다(예전 곡선은 46%)
+        let d = crate::controller::raw_collective(a, n, h + 0.1) - w;
+        assert!(
+            d > 0.0 && d < 0.3 * w,
+            "제자리 위 0.1 → +{:.0}%",
+            100.0 * d / w
+        );
     }
 
     /// FPV 기체: 앵글 모드는 스로틀이 곧 추력(가운데 ≈ 제자리 비행 추력, 고도 유지 없음), 스틱을 놓으면 수평으로
@@ -563,14 +613,15 @@ mod tests {
         let z0 = s.skid_altitude_m();
         s.step_n(2000);
         let z1 = s.skid_altitude_m();
-        // 가운데 스로틀: 거의 제자리(고도 유지 기능이 없어 조금씩 흐를 수는 있음)
+        // 제자리 비행 스로틀: 거의 제자리(고도 유지 기능이 없어 조금씩 흐를 수는 있음)
         assert!(
             (z1 - z0).abs() < 0.6,
-            "가운데 스로틀 ≈ 제자리 추력 {z0:.2} → {z1:.2}"
+            "제자리 비행 스로틀 ≈ 제자리 {z0:.2} → {z1:.2}"
         );
         assert!(s.state.tilt_rad().to_degrees() < 3.0, "수평 유지");
         // 스로틀을 올리면 상승 속도가 계속 붙는다(상승 속도 명령이 아니라 추력)
-        s.set_sticks(sticks(0.2, 0.0));
+        let h = hover(&s);
+        s.set_sticks(sticks(h + 0.2, 0.0));
         s.step_n(1000);
         assert!(
             s.state.velocity.z > 2.0,
@@ -578,14 +629,14 @@ mod tests {
             s.state.velocity.z
         );
         settle_vz(&mut s, 3000);
-        s.set_sticks(sticks(0.1, 1.0));
+        s.set_sticks(sticks(h + 0.25, 1.0));
         s.step_n(4000);
         let v = s.state.velocity.truncate().length();
         assert!(v > 12.0, "최고 속도 {v:.1}m/s");
         assert!(!s.state.crashed && s.damage.events.is_empty());
     }
 
-    /// 아크로: 스틱을 놓아도 수평으로 돌아오지 않고 그 자세를 유지한다. 스로틀 가운데 ≈ 제자리 추력
+    /// 아크로: 스틱을 놓아도 수평으로 돌아오지 않고 그 자세를 유지한다. 제자리 비행 스로틀 ≈ 제자리
     #[test]
     fn acro_holds_attitude_after_release() {
         let mut s = fpv_sim();
@@ -599,12 +650,13 @@ mod tests {
         s.step_n(500);
         assert!(
             (s.skid_altitude_m() - z0).abs() < 0.5,
-            "스로틀 가운데 = 제자리 추력"
+            "제자리 비행 스로틀 = 제자리"
         );
         // 잠깐 앞으로 숙였다가 놓는다
-        s.set_sticks(sticks(0.0, 0.5));
+        let h = hover(&s);
+        s.set_sticks(sticks(h, 0.5));
         s.step_n(150);
-        s.set_sticks(sticks(0.0, 0.0));
+        s.set_sticks(sticks(h, 0.0));
         s.step_n(100);
         let t1 = s.state.tilt_rad().to_degrees();
         s.step_n(300);

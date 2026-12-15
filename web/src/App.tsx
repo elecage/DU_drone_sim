@@ -682,14 +682,18 @@ export default function App() {
   const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
   /** 지금 키보드 보조(FPV 앵글 모드 고도 유지)를 쓰는지 */
   const kbAssistRef = useRef(false);
-  /** FPV OSD: 스로틀(-1~1, 0 = 제자리 추력) → 최대 추력 대비 %(sim-core controller raw_collective와 같은 곡선) */
-  const fpvThrust = (t: number) => {
+  /**
+   * FPV OSD: 스로틀(-1~1) → 최대 추력 대비 %. 조종기는 실제처럼 아래 끝 = 0, 추력 ∝ 위치^1.5(sim-core controller
+   * raw_collective), 키보드 보조(아크로)는 가운데 = 제자리 추력(centered_collective)
+   */
+  const fpvThrust = (t: number, centered: boolean) => {
     const a = airframeInfoRef.current;
     if (!a) return undefined;
     const n = a.rotors.count;
     const max = a.rotors.max_thrust_n * n;
     const hover = a.mass_kg * 9.81;
-    const thrust = t >= 0 ? hover + (max - hover) * t : hover * (1 + 0.95 * t);
+    const u = Math.min(1, Math.max(0, (t + 1) / 2));
+    const thrust = centered ? (t >= 0 ? hover + (max - hover) * t : hover * (1 + 0.95 * t)) : max * u * Math.sqrt(u);
     return { pct: (100 * thrust) / max, hoverPct: (100 * hover) / max };
   };
   // 리플레이: 화면 루프가 읽는 값은 ref, 화면 표시는 state(10Hz로 갱신)
@@ -6808,7 +6812,11 @@ export default function App() {
           speed={hud.speed}
           alt={hud.alt}
           acro={acro}
-          thrust={kbAssistRef.current && !acro && !demo ? undefined : fpvThrust(hud.sticks.throttle)}
+          thrust={
+            kbAssistRef.current && !acro && !demo
+              ? undefined
+              : fpvThrust(hud.sticks.throttle, kbAssistRef.current && !demo)
+          }
           assist={kbAssistRef.current && !acro && !demo}
           frame={fpvScreen}
         />
