@@ -240,7 +240,14 @@ impl DemoPilot {
             if climb_now {
                 throttle = throttle.max(0.3);
             } else if climb_soon {
-                return Sticks::default(); // 시동 건 채 대기
+                // 시동 건 채 대기: 스로틀이 곧 추력인 모드(FPV)는 아래 끝이어야 뜨지 않는다
+                let mode = sim.effective_mode();
+                let raw = mode == FlightMode::Acro
+                    || (mode == FlightMode::Atti && a.limits.angle_raw_throttle);
+                return Sticks {
+                    throttle: if raw { -1.0 } else { 0.0 },
+                    ..Default::default()
+                };
             } else {
                 // 착지 후: 스로틀을 끝까지 내려 모터 정지
                 return Sticks {

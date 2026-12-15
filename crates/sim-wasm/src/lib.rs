@@ -33,6 +33,8 @@ pub struct WasmSim {
     terrain_cache: Option<(String, std::sync::Arc<sim_core::terrain::Terrain>)>,
     /// 키보드 보조(FPV 앵글 모드에서도 스로틀 가운데 = 고도 유지). 데모가 나는 동안은 쓰지 않는다
     alt_assist: bool,
+    /// 게임패드(가운데로 돌아오는 스로틀): FPV 스로틀 가운데 = 제자리 추력. 데모가 나는 동안은 쓰지 않는다
+    centered_throttle: bool,
     /// 데모가 비행 모드(아크로 ↔ 앵글)를 바꿨으면 그 전 모드: 데모가 끝나거나 멈추면 되돌린다
     mode_before_demo: Option<FlightMode>,
 }
@@ -76,6 +78,7 @@ impl WasmSim {
             obstacles: Vec::new(),
             terrain_cache: None,
             alt_assist: false,
+            centered_throttle: false,
             mode_before_demo: None,
         })
     }
@@ -95,6 +98,11 @@ impl WasmSim {
     /// 키보드 보조 켜기·끄기(FPV 앵글 모드에서 스로틀 가운데 = 고도 유지)
     pub fn set_alt_assist(&mut self, on: bool) {
         self.alt_assist = on;
+    }
+
+    /// 게임패드 스로틀(가운데로 돌아옴) 켜기·끄기: FPV에서 스로틀 가운데 = 제자리 추력
+    pub fn set_centered_throttle(&mut self, on: bool) {
+        self.centered_throttle = on;
     }
 
     pub fn set_acro(&mut self, on: bool) {
@@ -860,8 +868,9 @@ impl WasmSim {
     /// 1ms 스텝을 n번 진행
     pub fn step(&mut self, n: u32) {
         // 데모 조종사는 스로틀을 추력으로 쓴다(키보드 보조는 사람이 키보드로 날 때만)
-        self.sim.controller.alt_assist =
-            self.alt_assist && (self.demo.is_none() || self.demo_paused);
+        let human = self.demo.is_none() || self.demo_paused;
+        self.sim.controller.alt_assist = self.alt_assist && human;
+        self.sim.controller.centered_throttle = self.centered_throttle && human;
         for _ in 0..n {
             if self.demo_paused {
                 // 자동 비행 일시정지: 기준 시각을 멈추고 조종자 스틱 그대로

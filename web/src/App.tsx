@@ -682,14 +682,20 @@ export default function App() {
   const airframeInfoRef = useRef<import("./sim/protocol").AirframeInfo | null>(null);
   /** 지금 키보드 보조(FPV 앵글 모드 고도 유지)를 쓰는지 */
   const kbAssistRef = useRef(false);
-  /** FPV OSD: 스로틀(-1~1, 0 = 제자리 추력) → 최대 추력 대비 %(sim-core controller raw_collective와 같은 곡선) */
-  const fpvThrust = (t: number) => {
+  /** 지금 게임패드 스로틀(가운데 = 제자리 추력)을 쓰는지 */
+  const padCenteredRef = useRef(false);
+  /**
+   * FPV OSD: 스로틀(-1~1) → 최대 추력 대비 %. 조종기는 실제처럼 아래 끝 = 0, 추력 ∝ 위치^1.5(sim-core controller
+   * raw_collective), 키보드 보조(아크로)·게임패드는 가운데 = 제자리 추력(centered_collective)
+   */
+  const fpvThrust = (t: number, centered: boolean) => {
     const a = airframeInfoRef.current;
     if (!a) return undefined;
     const n = a.rotors.count;
     const max = a.rotors.max_thrust_n * n;
     const hover = a.mass_kg * 9.81;
-    const thrust = t >= 0 ? hover + (max - hover) * t : hover * (1 + 0.95 * t);
+    const u = Math.min(1, Math.max(0, (t + 1) / 2));
+    const thrust = centered ? (t >= 0 ? hover + (max - hover) * t : hover * (1 + 0.95 * t)) : max * u * Math.sqrt(u);
     return { pct: (100 * thrust) / max, hoverPct: (100 * hover) / max };
   };
   // 리플레이: 화면 루프가 읽는 값은 ref, 화면 표시는 state(10Hz로 갱신)
@@ -1538,6 +1544,9 @@ export default function App() {
       // 손을 떼면 높이를 유지하게 돕는다(조종기는 실제처럼)
       sim.setAltAssist(useKb && fpvModeRef.current);
       kbAssistRef.current = useKb && fpvModeRef.current;
+      // 게임패드는 스로틀 스틱이 가운데로 돌아오므로 FPV에서도 가운데 = 제자리 추력(무선 조종기는 실제처럼 아래 끝 = 0)
+      padCenteredRef.current = !useKb && fpvModeRef.current && padProfileRef.current.kind === "sticks";
+      sim.setCenteredThrottle(padCenteredRef.current);
       keyboard.onGround = !!sim.latest && sim.latest[STATE.onGround] > 0.5;
       // 조종기 스틱 가운데 자동 맞춤: 땅에서 시동이 꺼진 채 스틱을 놓아 둔 자리를 가운데로(중립 어긋남 보정)
       if (pad?.untrimmed && sim.latest) {
@@ -6808,7 +6817,11 @@ export default function App() {
           speed={hud.speed}
           alt={hud.alt}
           acro={acro}
-          thrust={kbAssistRef.current && !acro && !demo ? undefined : fpvThrust(hud.sticks.throttle)}
+          thrust={
+            kbAssistRef.current && !acro && !demo
+              ? undefined
+              : fpvThrust(hud.sticks.throttle, (kbAssistRef.current || padCenteredRef.current) && !demo)
+          }
           assist={kbAssistRef.current && !acro && !demo}
           frame={fpvScreen}
         />

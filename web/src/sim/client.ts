@@ -166,6 +166,13 @@ export class SimClient {
     this.altAssist = on;
     this.send({ type: "altAssist", on });
   }
+  /** 게임패드 스로틀(가운데로 돌아옴): FPV에서 스로틀 가운데 = 제자리 추력. 바뀔 때만 보낸다 */
+  private centeredThrottle: boolean | null = null;
+  setCenteredThrottle(on: boolean) {
+    if (this.centeredThrottle === on) return;
+    this.centeredThrottle = on;
+    this.send({ type: "centeredThrottle", on });
+  }
   fpvOn(courseJson: string, start: [number, number], headingDeg = 0) {
     this.send({ type: "fpv", on: true, courseJson, start, headingDeg });
   }
