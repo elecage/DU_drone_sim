@@ -72,7 +72,7 @@ export const AUX_INFO: Record<AuxFn, { name: string; how: string; axisOk: boolea
   },
   spray: {
     name: "살포 (방제)",
-    how: "스위치: 켜면(위) 살포, 끄면 멈춤. 게임패드 버튼은 누를 때마다 켜고 끔",
+    how: "스위치: 켜면(위) 살포, 끄면 멈춤(약액이 비면 스위치를 켜 두어도 멈춤). 게임패드 버튼은 누를 때마다 켜고 끔",
     axisOk: true,
     buttonOk: true,
   },

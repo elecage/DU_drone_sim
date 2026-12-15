@@ -139,7 +139,10 @@ export function ControllerAux({
                   {src?.kind === "button" && isStateFn(fn) && (
                     <button
                       className={isLatch(src, latchDefault) ? "on" : ""}
-                      onClick={() => set({ ...aux, [fn]: { ...src, latch: !isLatch(src, latchDefault) } })}
+                      onClick={() =>
+                        // 누름 버튼으로 바꾸면 [반대로]는 쓰지 않으므로 지운다
+                        set({ ...aux, [fn]: { ...src, latch: !isLatch(src, latchDefault), invert: undefined } })
+                      }
                       title="스위치: 켜져 있는 동안 켬(조종기 스위치) · 누름 버튼: 누를 때마다 켜고 끔(게임패드 버튼)"
                     >
                       {isLatch(src, latchDefault) ? "스위치" : "누름 버튼"}

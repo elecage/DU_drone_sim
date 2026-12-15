@@ -561,6 +561,8 @@ export default function App() {
     return sg.label;
   };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
+  const demoTitleRef = useRef(demoTitle);
+  demoTitleRef.current = demoTitle;
   const [voiceOn, setVoiceOn] = useState(loadVoiceOn);
   /** 기체 소리(모터·프로펠러) */
   const [sound, setSound] = useState<SoundSetting>(loadSound);
@@ -575,7 +577,7 @@ export default function App() {
   const auxActRef = useRef<(acts: AuxAction[]) => void>(() => {});
   /** 스위치와 상태가 다른 채로 지난 시간(s), 마지막으로 알린 시각 */
   const auxHoldState = useRef<Partial<Record<StateFn, number>>>({});
-  const auxHoldToastAt = useRef(0);
+  const auxHoldToastAt = useRef<Partial<Record<StateFn, number>>>({});
   /** 스위치에 배정한 비행 모드·열화상을 스위치 위치대로 붙잡아 둔다(매 프레임, 위치·경과 시간) */
   const auxHoldRef = useRef<(pos: Partial<Record<StateFn, boolean>>, dtS: number) => void>(() => {});
   const [padPanel, setPadPanel] = useState(false);
@@ -4811,36 +4813,56 @@ export default function App() {
   };
 
   /**
-   * 실제 조종기처럼 스위치가 정한 상태를 붙잡아 둔다: 키보드(G)·화면 단추·회차 준비가 비행 모드나 열화상을 바꿔도
-   * 스위치 위치와 0.3초 넘게 다르면 스위치 쪽으로 되돌리고 알린다. 살포는 약액이 비면 멈추는 등 기체가 스스로 끄므로
-   * 붙잡지 않는다(스위치를 움직일 때만 적용)
+   * 실제 조종기처럼 스위치가 정한 상태를 붙잡아 둔다: 키보드(G·F)·화면 단추·회차 준비가 비행 모드·열화상·살포를 바꿔도
+   * 스위치 위치와 0.3초 넘게 다르면 스위치 쪽으로 되돌리고 알린다. 살포는 약액이 비어 기체가 끈 것은 되돌리지 않는다.
+   * 데모·자동 비행 중에는 붙잡지 않는다(데모가 정한 모드로 난다)
    */
   auxHoldRef.current = (pos, dtS) => {
+    const hold = auxHoldState.current;
+    const autoFlying =
+      demoRef.current ||
+      !!demoTitleRef.current ||
+      !!reconPilotRef.current?.pilot.flying ||
+      !!searchPilotRef.current ||
+      !!inspectPilotRef.current;
+    if (autoFlying) {
+      auxHoldState.current = {};
+      return;
+    }
     const fpv = fpvModeRef.current;
     const camMode = searchModeRef.current || reconModeRef.current || inspectModeRef.current;
+    const sp = simRef.current?.latestSpray;
+    const sprayOn = !!sp && sp[SPRAY.switchOn] > 0.5;
     const want: { fn: StateFn; differs: boolean }[] = [
       { fn: "mode", differs: pos.mode !== undefined && (fpv ? !acroRef.current : gpsRef.current) !== pos.mode },
       {
         fn: "thermal",
         differs: pos.thermal !== undefined && camMode && !inspectModeRef.current && thermalRef.current !== pos.thermal,
       },
+      {
+        fn: "spray",
+        differs:
+          pos.spray !== undefined &&
+          sprayModeRef.current &&
+          !!sp &&
+          sprayOn !== pos.spray &&
+          // 약액이 비어 꺼진 것은 스위치를 켜 두어도 다시 켜지 않는다(채우면 다시 켬)
+          (!pos.spray || sp[SPRAY.liquidL] > 0.01),
+      },
     ];
     for (const { fn, differs } of want) {
-      const hold = auxHoldState.current;
       hold[fn] = differs ? (hold[fn] ?? 0) + dtS : 0;
       if ((hold[fn] ?? 0) < 0.3) continue;
       hold[fn] = 0;
-      auxActRef.current([fn === "mode" ? { fn, gps: !!pos.mode } : { fn, on: !!pos.thermal }]);
+      const on = !!pos[fn];
+      auxActRef.current([fn === "mode" ? { fn, gps: on } : { fn, on }]);
       const t = performance.now();
-      if (t - auxHoldToastAt.current > 4000) {
-        auxHoldToastAt.current = t;
-        toastRef.current(
-          fn === "mode"
-            ? `비행 모드는 조종기 스위치를 따릅니다 — 스위치가 ${
-                fpv ? (pos.mode ? "앵글" : "아크로") : pos.mode ? "GPS" : "자세모드(ATTI)"
-              } 위치입니다`
-            : `열화상은 조종기 스위치를 따릅니다 — 스위치가 ${pos.thermal ? "켬" : "끔"} 위치입니다`,
-        );
+      if (t - (auxHoldToastAt.current[fn] ?? -Infinity) > 4000) {
+        auxHoldToastAt.current[fn] = t;
+        const where =
+          fn === "mode" ? (fpv ? (on ? "앵글" : "아크로") : on ? "GPS" : "자세모드(ATTI)") : on ? "켬" : "끔";
+        const what = fn === "mode" ? "비행 모드는" : fn === "thermal" ? "열화상은" : "살포는";
+        toastRef.current(`${what} 조종기 스위치를 따릅니다 — 스위치가 ${where} 위치입니다`);
       }
     }
   };
