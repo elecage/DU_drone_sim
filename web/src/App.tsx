@@ -1338,8 +1338,8 @@ export default function App() {
         toastRef.current("이미 발견을 보고한 실종자입니다 — 다른 곳을 찾으세요(오보 아님)", "info");
         speak("이미 보고한 실종자입니다.", { mode: "interrupt" });
       } else if (r === -1) {
-        toastRef.current("조준점 근처에서 실종자를 확인하지 못했습니다(오보)", "warn");
-        speak("조준한 곳에서 사람을 확인하지 못했습니다. 오보로 기록합니다.", { mode: "interrupt" });
+        toastRef.current("짐벌 화면에서 실종자를 확인하지 못했습니다(오보)", "warn");
+        speak("화면에서 사람을 확인하지 못했습니다. 오보로 기록합니다.", { mode: "interrupt" });
       } else toastRef.current("카메라가 땅을 보고 있지 않습니다 — 짐벌을 아래로(K 키)", "warn");
     };
     sim.onSprayGrid = (g) => {
