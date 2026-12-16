@@ -35,6 +35,9 @@ test("기본 조종기는 Skydroid T12/H12이고, 스로틀을 올리면 이륙�
 });
 
 test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page, errors }) => {
+  // 단계가 많고(축 4개 × 5단계, 끝까지 돌리기) 단계마다 화면이 새 축 값을 읽을 때까지 기다린다. 뒤에서 3D 장면이 계속
+  // 그려져 GPU 없는 CI에서는 초당 몇 프레임이라, 로컬 22초짜리가 CI에서 36~53초 걸려 기본 60초를 가끔 넘겼다(클릭 중 시간 초과)
+  test.slow();
   void errors;
   await open(page);
   await page.getByRole("button", { name: "🎮 조종기" }).click();
