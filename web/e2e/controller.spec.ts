@@ -35,8 +35,10 @@ test("기본 조종기는 Skydroid T12/H12이고, 스로틀을 올리면 이륙�
 });
 
 test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page, errors }) => {
-  // 단계가 많고(축 4개 × 5단계, 끝까지 돌리기) 단계마다 화면이 새 축 값을 읽을 때까지 기다린다. 뒤에서 3D 장면이 계속
-  // 그려져 GPU 없는 CI에서는 초당 몇 프레임이라, 로컬 22초짜리가 CI에서 36~53초 걸려 기본 60초를 가끔 넘겼다(클릭 중 시간 초과)
+  // 뒤에서 3D 장면이 계속 그려져 GPU 없는 CI에서는 페이지가 초당 2~3프레임이다(프레임 하나에 0.3~0.4초, 그동안 페이지가
+  // 다른 일을 못 함). 클릭 한 번에 프레임 10개쯤(약 4초)이 들어 클릭 8번이 시간의 절반을 쓰고, CI에서 36~55초 걸려 기본
+  // 60초를 가끔 넘겼다. 마지막 클릭인 [완료]에서 시간이 떨어져 "stable 기다리는 중"으로 보였지만 버튼은 움직이지 않는다
+  // (프레임마다 위치가 같음). 그래서 시간 여유를 주고, 기다림은 한 번에 묶어 프레임을 덜 쓴다
   test.slow();
   void errors;
   await open(page);
@@ -56,7 +58,7 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
   const raw = panel.locator(".raw-val");
   for (const a of steps) {
     await setAxes(page, a);
-    for (let i = 0; i < a.length; i++) await expect(raw.nth(i)).toHaveText(a[i].toFixed(2));
+    await expect(raw).toHaveText(a.map((v) => v.toFixed(2)));
     await panel.getByRole("button", { name: "다음" }).click();
   }
   // 범위: 앞 단계는 올림·오른쪽·앞만 보았으므로, 아래·왼쪽·뒤 끝까지 돌리기 전에는 [완료]를 누를 수 없다
@@ -67,8 +69,7 @@ test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page
   // 이 어댑터의 스로틀(축 0)은 아래로 -0.8까지만 내려간다. 화면이 끝 값을 읽을 때까지(✓) 기다렸다 다음으로(느린 CI)
   await expect(check.locator('[data-fn="throttle"]')).toContainText("✓ 올림");
   await setAxes(page, [-0.8, -1, -1, -1]);
-  for (const f of ["throttle", "yaw", "pitch", "roll"])
-    await expect(check.locator(`[data-fn="${f}"]`)).not.toContainText("○");
+  await expect(check).not.toContainText("○");
   await setAxes(page, [0, 0, 0, 0]);
   await expect(panel.getByRole("button", { name: "완료" })).toBeEnabled();
   await panel.getByRole("button", { name: "완료" }).click();
