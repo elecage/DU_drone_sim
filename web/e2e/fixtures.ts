@@ -7,7 +7,16 @@ declare global {
   }
 }
 
-export const test = base.extend<{ errors: string[]; skipSplash: void }>({
+export const test = base.extend<{ errors: string[]; skipSplash: void; cpuThrottle: void }>({
+  // CI처럼 느린 기계 흉내: E2E_CPU_THROTTLE=2 이면 페이지 CPU를 2배 늦춘다(taskset -c 0 과 함께 쓰면 CI 최악과 비슷)
+  cpuThrottle: [
+    async ({ page }, use) => {
+      const rate = Number(process.env.E2E_CPU_THROTTLE ?? 0);
+      if (rate > 1) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
+      await use();
+    },
+    { auto: true },
+  ],
   // 타이틀 화면은 건너뛴다(모든 테스트에: 그 화면을 보는 테스트만 sessionStorage를 지운다)
   skipSplash: [
     async ({ page }, use) => {
