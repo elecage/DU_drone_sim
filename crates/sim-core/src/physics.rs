@@ -35,6 +35,10 @@ pub struct BodyState {
     pub rotor_eff: [f64; MAX_MOTORS],
     /// 이번 스텝에 땅에 닿았으면 그 순간의 충격(파손 판정용, 읽으면 비운다)
     pub impact: Option<Impact>,
+    /// 와류 고리 상태(VRS) 정도: 0 = 없음, 1 = 가장 심함([vrs_severity])
+    pub vrs: f64,
+    /// VRS 흔들림을 만드는 시각(s, 기체가 난 시간)
+    pub vrs_t: f64,
 }
 
 /// 지면 접촉 순간의 속도·자세
@@ -69,6 +73,8 @@ impl BodyState {
             supply: 1.0,
             rotor_eff: [1.0; MAX_MOTORS],
             impact: None,
+            vrs: 0.0,
+            vrs_t: 0.0,
         }
     }
 
@@ -94,6 +100,38 @@ pub fn ground_effect(rotor_alt_m: f64, prop_radius_m: f64) -> f64 {
     let r = prop_radius_m / (4.0 * z);
     (1.0 / (1.0 - r * r)).min(1.3)
 }
+
+/// 제자리 비행 때 로터가 밀어 내리는 공기 속도(유도 속도, m/s): 운동량 이론 v_h = √(T / (2ρA)).
+/// 25kg 방제기(23인치 6개) 약 8m/s, 400mm 수색기 약 5.6m/s, FPV 5인치 약 7.2m/s
+pub fn hover_induced_velocity(a: &AirframeConfig, n_rotors: usize) -> f64 {
+    let r = a.rotors.prop_diameter_m * 0.5;
+    let area = std::f64::consts::PI * r * r;
+    let t = a.mass_kg * GRAVITY / n_rotors.max(1) as f64;
+    (t / (2.0 * AIR_DENSITY * area.max(1e-6))).sqrt()
+}
+
+fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// 와류 고리 상태(Vortex Ring State) 정도 0~1.
+/// - `descent`: 추력축을 따라 자기 하강풍 속으로 내려가는 속도 ÷ 유도 속도(η). 0.5쯤부터 생겨 0.9~1.3에서 가장 심하고,
+///   1.8을 넘으면 공기가 아래에서 위로 로터를 곧게 지나가(풍차 상태) 사라진다
+/// - `inplane`: 로터면을 옆으로 지나는 공기 속도 ÷ 유도 속도. 옆으로 흐르면 와류가 뒤로 쓸려 가 0.7쯤이면 없어진다
+/// - `rotor_alt_d`: 로터면 높이 ÷ 프로펠러 지름. 땅 가까이(지면 효과 영역)에서는 하강풍이 땅에 부딪혀 고리가 못 생긴다
+pub fn vrs_severity(descent: f64, inplane: f64, rotor_alt_d: f64) -> f64 {
+    let rise = smoothstep(0.5, 0.9, descent);
+    let fall = 1.0 - smoothstep(1.3, 1.8, descent);
+    let side = (1.0 - inplane / 0.7).clamp(0.0, 1.0);
+    let ground = smoothstep(1.0, 3.0, rotor_alt_d);
+    rise * fall * side * side * ground
+}
+
+/// VRS가 가장 심할 때 평균 추력 손실(비율)
+pub const VRS_THRUST_LOSS: f64 = 0.35;
+/// VRS가 가장 심할 때 로터마다 출렁이는 추력(비율): 와류가 로터마다 따로 생겼다 터져 기체가 흔들린다
+pub const VRS_FLUCTUATION: f64 = 0.25;
 
 /// 1스텝 적분(반암시적 오일러).
 /// `w_cmd`: 모터별 목표 회전 각속도(rad/s). 모터는 1차 지연으로 따라간다.
@@ -125,6 +163,23 @@ pub fn step(
     };
     let k_yaw = a.yaw_torque_per_thrust();
     let cant_cos = a.rotors.motor_cant_deg.to_radians().cos();
+
+    // 와류 고리 상태: 추력축(기체 위쪽)을 따라 자기 하강풍 속으로 내려가면 로터가 흐트러진 공기를 다시 빨아들인다
+    let up = s.attitude * DVec3::Z;
+    let v_air = s.velocity - wind;
+    let axial = v_air.dot(up);
+    let vh = hover_induced_velocity(a, n);
+    s.vrs = if s.on_ground || s.crashed {
+        0.0
+    } else {
+        vrs_severity(
+            (-axial).max(0.0) / vh,
+            (v_air - up * axial).length() / vh,
+            rotor_alt / a.rotors.prop_diameter_m.max(1e-3),
+        )
+    };
+    s.vrs_t += dt;
+    let vt = s.vrs_t;
     let mut torque = DVec3::ZERO;
     let mut thrust = 0.0;
     for i in 0..n {
@@ -135,7 +190,13 @@ pub fn step(
             a.rotors.spin_down_tau_s
         };
         s.motor_w[i] += (target - s.motor_w[i]) * (dt / tau).min(1.0);
-        let t = kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i] * s.rotor_eff[i];
+        // VRS: 평균 추력이 줄고, 로터마다 다른 박자로 출렁인다(결정적: 시각의 함수)
+        let k = i as f64;
+        let wobble = 0.6 * (vt * (9.0 + 2.3 * k) + 1.7 * k).sin()
+            + 0.4 * (vt * (21.0 + 3.1 * k) + 0.9 * k).sin();
+        let vrs_gain = 1.0 - s.vrs * (VRS_THRUST_LOSS + VRS_FLUCTUATION * wobble);
+        let t =
+            kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i] * s.rotor_eff[i] * vrs_gain;
         s.motor_thrust[i] = t;
         thrust += t * cant_cos;
         let m = layout[i];
@@ -233,6 +294,22 @@ pub fn lying_attitude(att: DQuat, vel: DVec3) -> DQuat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vrs_needs_steep_descent_little_side_flow_and_height() {
+        // 높이 충분(지름의 10배), 옆바람 없음
+        assert_eq!(vrs_severity(0.3, 0.0, 10.0), 0.0, "천천히 내려가면 없음");
+        assert!(
+            vrs_severity(1.0, 0.0, 10.0) > 0.99,
+            "유도 속도만큼 내려가면 가장 심함"
+        );
+        assert_eq!(vrs_severity(2.0, 0.0, 10.0), 0.0, "아주 빠르면 풍차 상태");
+        // 옆으로 흐르면 줄고, 유도 속도의 0.7배면 없음
+        assert!(vrs_severity(1.0, 0.35, 10.0) < 0.3);
+        assert_eq!(vrs_severity(1.0, 0.7, 10.0), 0.0);
+        // 땅 가까이(지름의 1배 안)는 없음
+        assert_eq!(vrs_severity(1.0, 0.0, 0.8), 0.0);
+    }
 
     #[test]
     fn ground_effect_fades_with_height() {

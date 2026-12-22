@@ -653,6 +653,37 @@ mod tests {
         s
     }
 
+    /// 방제기: 비행제어기가 하강 속도를 묶어(2m/s, 유도 속도 약 8m/s의 1/4) 스로틀을 끝까지 내려도 와류 고리 상태에
+    /// 들어가지 않는다(GPS·자세모드 모두)
+    #[test]
+    fn flight_controller_descent_limit_keeps_agri_drone_out_of_vrs() {
+        for gps in [true, false] {
+            let mut s = sim();
+            s.mode = if gps {
+                FlightMode::Gps
+            } else {
+                FlightMode::Atti
+            };
+            s.set_sticks(Sticks {
+                throttle: 1.0,
+                ..Default::default()
+            });
+            while s.skid_altitude_m() < 40.0 {
+                s.step();
+            }
+            s.set_sticks(Sticks {
+                throttle: -1.0,
+                ..Default::default()
+            });
+            let mut worst = 0.0_f64;
+            while s.skid_altitude_m() > 5.0 {
+                s.step();
+                worst = worst.max(s.state.vrs);
+            }
+            assert!(worst < 0.01, "GPS {gps}: 최대 하강에서도 VRS {worst:.3}");
+        }
+    }
+
     #[test]
     fn throttle_alone_does_not_start_motors() {
         let mut s = Sim::new(test_airframe(), [0.0, -7.5], 0.0);

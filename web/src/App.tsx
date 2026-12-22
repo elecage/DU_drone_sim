@@ -231,6 +231,8 @@ import { recordFlight, flightAirframe } from "./build/maintenance";
 
 interface Hud {
   t: number;
+  /** 와류 고리 상태(VRS) 정도 0~1 */
+  vrs: number;
   alt: number;
   heading: number;
   speed: number;
@@ -296,6 +298,7 @@ const SPLIT_LABEL: Record<string, string> = {
 function hudFrom(s: Float64Array): Hud {
   return {
     t: s[STATE.t],
+    vrs: s[STATE.vrs] ?? 0,
     // 넘어진 기체는 스키드가 땅보다 낮게 계산된다
     alt: Math.max(0, s[STATE.skidAlt]),
     heading: Math.round((s[STATE.headingDeg] + 360) % 360) % 360,
@@ -1508,6 +1511,9 @@ export default function App() {
     // 상태 변화 안내용: 직전 시동·모드, 시동 꺼진 채 스로틀을 올린 시간
     let lastArmed: boolean | null = null;
     let lastMode = "";
+    // 와류 고리 상태: 이어진 시간(s), 마지막으로 알린 시각
+    let vrsHeld = 0;
+    let vrsWarnedAt = -Infinity;
     // 모드 알림은 0.6초 넘게 이어질 때만(GPS로 바꾸는 순간 한두 프레임 자세모드로 보이는 것을 알리지 않게)
     let seenMode = "";
     let seenAt = 0;
@@ -1664,6 +1670,16 @@ export default function App() {
           else ghostPause(fp);
         }
         if (!live.session && !demoRef.current) {
+          // 와류 고리 상태: 0.3초 넘게 이어지면 알린다(같은 사건은 한 번, 6초 안에는 다시 알리지 않음)
+          vrsHeld = (s[STATE.vrs] ?? 0) > 0.4 ? vrsHeld + dt : 0;
+          if (vrsHeld > 0.3 && now - vrsWarnedAt > 6000) {
+            vrsWarnedAt = now;
+            toastRef.current(
+              "와류 고리 상태(VRS) — 수직으로 너무 빨리 내려와 자기 하강풍에 갇혔습니다. 스로틀만 올리지 말고 앞이나 옆으로 빠져나가세요",
+              "warn",
+            );
+            speak("와류 고리 상태. 앞이나 옆으로 빠져나가세요.", { mode: "interrupt" });
+          }
           const armed = s[STATE.armed] > 0.5;
           const onGround = s[STATE.onGround] > 0.5;
           if (lastArmed !== null && armed !== lastArmed) {
@@ -7583,6 +7599,11 @@ export default function App() {
             <div>
               {hud.onGround ? "지상" : "비행 중"} · {hud.armed ? "시동 켜짐" : "시동 꺼짐"}
             </div>
+            {hud.vrs > 0.3 && (
+              <div className="bad" aria-label="와류 고리 상태">
+                와류 고리 상태(VRS) {Math.round(hud.vrs * 100)}% — 앞이나 옆으로 빠져나가세요
+              </div>
+            )}
             <div className={hud.crashed ? "bad" : hud.brokenProps.length ? "warn" : ""}>
               기체 상태{" "}
               {hud.crashed
