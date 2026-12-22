@@ -599,6 +599,68 @@ mod tests {
         );
     }
 
+    /// 높이 올라 제자리에 선 FPV 기체(앵글 모드)
+    fn fpv_at(alt: f64) -> crate::sim::Sim {
+        let mut s = fpv_sim();
+        s.set_sticks(sticks(0.6, 0.0));
+        while s.skid_altitude_m() < alt {
+            s.step();
+        }
+        settle_vz(&mut s, 3000);
+        s
+    }
+
+    /// 와류 고리 상태: 스로틀을 낮춰 제자리에서 곧장 떨어지듯 내려가면 VRS에 들어가 추력이 줄고 기체가 흔들린다.
+    /// 앞으로 이동하며 내려가면(깨끗한 공기) 거의 생기지 않는다
+    #[test]
+    fn vertical_drop_enters_vortex_ring_state_forward_descent_does_not() {
+        let descend = |pitch: f64| {
+            let mut s = fpv_at(60.0);
+            let h = hover(&s);
+            s.set_sticks(sticks(h - 0.25, pitch));
+            let (mut worst, mut spin, mut vz) = (0.0_f64, 0.0_f64, 0.0_f64);
+            while s.skid_altitude_m() > 15.0 && !s.state.crashed {
+                s.step();
+                worst = worst.max(s.state.vrs);
+                if s.state.vrs > 0.5 {
+                    spin = spin.max(s.state.angular_velocity.truncate().length());
+                }
+                vz = vz.min(s.state.velocity.z);
+            }
+            (worst, spin, vz)
+        };
+        let (straight, spin, vz) = descend(0.0);
+        assert!(vz < -5.0, "곧장 빠르게 내려감 {vz:.1}m/s");
+        assert!(straight > 0.7, "수직 급강하 → VRS {straight:.2}");
+        assert!(spin > 0.3, "VRS에서 기체가 흔들림(각속도 {spin:.2}rad/s)");
+        let (forward, _, _) = descend(0.8);
+        assert!(
+            forward < 0.3,
+            "앞으로 이동하며 내려가면 VRS가 거의 없음 {forward:.2}"
+        );
+    }
+
+    /// VRS에서는 스로틀을 올려도 잘 멈추지 않고, 앞으로 빠져나가면 추력이 돌아온다
+    #[test]
+    fn vrs_recovers_by_moving_sideways() {
+        let mut s = fpv_at(60.0);
+        let h = hover(&s);
+        s.set_sticks(sticks(h - 0.25, 0.0));
+        while s.state.vrs < 0.8 {
+            s.step();
+            assert!(s.skid_altitude_m() > 10.0, "VRS에 들어가기 전에 땅");
+        }
+        // 앞으로 크게 숙여 빠져나간다(추력은 제자리 비행보다 조금 크게)
+        s.set_sticks(sticks(h + 0.2, 1.0));
+        s.step_n(1500);
+        assert!(
+            s.state.vrs < 0.2,
+            "옆으로 빠져나가면 VRS가 풀림 {:.2}",
+            s.state.vrs
+        );
+        assert!(!s.state.crashed);
+    }
+
     /// 게임패드(가운데로 돌아오는 스로틀): 손을 떼어 스로틀이 가운데(0)면 제자리 추력이라 솟구치지 않는다
     #[test]
     fn gamepad_centered_throttle_hovers_at_center() {
