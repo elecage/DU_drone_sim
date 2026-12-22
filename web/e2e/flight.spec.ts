@@ -204,3 +204,34 @@ test("타이틀 화면: 처음 열면 이름·제작자·주의사항을 보여 
   await page.keyboard.press("Escape");
   await expect(splash).toBeHidden();
 });
+
+test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보이고, 설정이 남는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  // 바람 '보통'
+  await page.locator(".panel.controls button", { hasText: /^바람/ }).click();
+  const windDlg = page.getByRole("dialog", { name: "바람 설정" });
+  await windDlg.getByRole("button", { name: "보통" }).click();
+  await windDlg.getByRole("button", { name: "닫기" }).click();
+  // 화면 표시 → 바람 켜기
+  await page.getByRole("button", { name: /화면 표시/ }).click();
+  const disp = page.getByRole("dialog", { name: "화면 표시 설정" });
+  const box = disp.getByRole("checkbox", { name: /^바람/ });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(box).toBeChecked();
+  await disp.getByRole("button", { name: "닫기" }).click();
+  // 띄워서 하강풍도 보이게
+  await page.keyboard.press("KeyE");
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(2500);
+  await page.keyboard.up("KeyW");
+  await page.waitForTimeout(1000);
+  if (process.env.WIND_SHOT) await page.screenshot({ path: process.env.WIND_SHOT });
+  // 다시 열어도 켜져 있다(브라우저에 저장)
+  await page.reload();
+  await page.getByRole("button", { name: /화면 표시/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "화면 표시 설정" }).getByRole("checkbox", { name: /^바람/ }),
+  ).toBeChecked();
+});

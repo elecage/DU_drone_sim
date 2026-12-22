@@ -31,6 +31,7 @@ import { DroneModel } from "./drone";
 import { PathOverlay } from "./paths";
 import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
+import { WindViz } from "./windviz";
 import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
@@ -241,6 +242,8 @@ export class SimScene {
   private latest: Float64Array | null = null;
   private airframe: AirframeInfo | null = null;
   private debris: Debris;
+  /** 바람 보기: 바람 줄기·화살표(☼ 화면 표시 → 바람) */
+  private windViz: WindViz;
   /** 기체 소리 */
   readonly sound = new DroneSound(MAX_MOTORS);
   /** 마지막으로 본 충돌·파손 사건 수(늘어나면 파편을 뿌린다, 줄면 리셋) */
@@ -277,6 +280,7 @@ export class SimScene {
 
     this.course = new Course(this.scene);
     this.debris = new Debris(this.scene);
+    this.windViz = new WindViz(this.scene);
     const [hx, hy] = coursePoint("H");
     this.anchor = new TransformNode("droneAnchor", this.scene);
     this.anchor.position = enu(hx, hy, 0.5);
@@ -331,15 +335,25 @@ export class SimScene {
         const wx = s[STATE.windX];
         const wy = s[STATE.windY];
         const wz = s[STATE.windZ];
-        this.course.update(
-          (x, y, z) => {
-            if (!wash) return [wx, wy, wz];
-            const [a, b, c] = washAt(wash, x, y, z);
-            return [wx + a, wy + b, wz + c];
-          },
-          dt,
-          this.scene.activeCamera?.globalPosition,
-        );
+        const air = (x: number, y: number, z: number): [number, number, number] => {
+          if (!wash) return [wx, wy, wz];
+          const [a, b, c] = washAt(wash, x, y, z);
+          return [wx + a, wy + b, wz + c];
+        };
+        this.course.update(air, dt, this.scene.activeCamera?.globalPosition);
+        if (this.windViz.visible) {
+          // 기체 밑 지면 높이: 스키드 높이(지면 위)에서 거꾸로
+          const floor = s[STATE.z] - Math.max(0, s[STATE.skidAlt]) - (this.airframe?.skid_height_m ?? 0);
+          this.windViz.update(
+            air,
+            [s[STATE.x], s[STATE.y], s[STATE.z]],
+            floor,
+            [wx, wy, wz],
+            dt,
+            enu,
+            wash && wash.thrust > 1 ? wash.radius : 0,
+          );
+        }
         this.drone?.update(
           s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
           s[STATE.armed] > 0.5,
@@ -361,6 +375,11 @@ export class SimScene {
       this.updateCameras(s, dt);
       if (this.inspecting) this.updateInspect(dt);
     });
+  }
+
+  /** 바람 보기 켜기·끄기(기체 둘레 바람 줄기·하강풍, 기체 위 바람 화살표) */
+  setWindVisible(on: boolean) {
+    this.windViz.setVisible(on);
   }
 
   /** 시뮬레이터가 기체 제원·모터 배치·기준 경로를 알려 주면 기체와 경로를 만든다 */

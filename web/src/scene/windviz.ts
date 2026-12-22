@@ -1,0 +1,248 @@
+// 바람 보기(☼ 화면 표시 → 바람): 기체 둘레 공기의 흐름을 바람 줄기(움직이는 짧은 선)로 보이고, 기체 위에 바람 화살표를 띄운다.
+//
+// - 줄기는 공기 알갱이: 기체가 지금 받는 바람(평균 + 돌풍 + 건물 둘레 바람, sim-core가 계산한 기체 자리 값)에
+//   로터 하강풍·지면 유출류(downwash.ts)를 더한 속도로 떠내려간다. 그래서 바람 방향·세기와 함께 기체 밑으로
+//   내리꽂히는 하강풍, 땅에 닿아 사방으로 퍼지는 바람도 보인다. 줄기 길이 ∝ 속도, 색은 느림(흰) → 빠름(빨강).
+// - 바람은 기체 자리 값 하나를 둘레 전체에 쓴다(건물 뒤 소용돌이처럼 자리마다 다른 바람은 기체가 그 자리에 가야 보인다).
+// - 화살표: 바람이 흘러가는 방향, 길이 ∝ 풍속. 무풍(0.3m/s 아래)이면 숨긴다.
+//
+// 좌표: 입력은 ENU(m), 화면은 enu()로 바꾼다.
+import type { Scene } from "@babylonjs/core/scene";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+
+/** 공기 속도(ENU, m/s)를 주는 함수 */
+export type AirAt = (x: number, y: number, z: number) => [number, number, number];
+
+/** 줄기 수 */
+const COUNT = 420;
+/** 줄기가 떠다니는 상자: 기체 둘레 가로·세로 반 길이(m), 기체 높이 위·아래(m) */
+const HALF_W = 26;
+const ABOVE = 9;
+const BELOW = 12;
+/** 줄기 수명(s): 다 되면 상자 안 아무 데서 다시 태어난다 */
+const LIFE_MIN = 2.5;
+const LIFE_MAX = 5.5;
+/** 이만큼(비율)은 로터 바로 아래에서 태어나 하강풍·지면 유출류를 그린다 */
+const WASH_SHARE = 0.2;
+/** 줄기 길이 = 속도 × 이 시간(s), 최대 길이(m) */
+const TRAIL_S = 0.45;
+const TRAIL_MAX = 3.5;
+
+/** 결정적이지 않아도 되는 화면 효과용 난수(재현이 필요 없음) */
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+/** 속도(m/s) → 색: 1m/s 흰색 → 4m/s 노랑 → 8m/s 주황 → 12m/s 이상 빨강 */
+function speedColor(v: number, out: Color4) {
+  const stops: [number, number, number, number][] = [
+    [0, 0.85, 0.92, 1.0],
+    [4, 1.0, 0.92, 0.35],
+    [8, 1.0, 0.55, 0.15],
+    [12, 0.95, 0.15, 0.1],
+  ];
+  let i = 0;
+  while (i < stops.length - 2 && v > stops[i + 1][0]) i++;
+  const [v0, r0, g0, b0] = stops[i];
+  const [v1, r1, g1, b1] = stops[i + 1];
+  const t = Math.min(1, Math.max(0, (v - v0) / (v1 - v0)));
+  out.r = r0 + (r1 - r0) * t;
+  out.g = g0 + (g1 - g0) * t;
+  out.b = b0 + (b1 - b0) * t;
+}
+
+export class WindViz {
+  private lines: LinesMesh;
+  /** 알갱이 위치(ENU), 나이·수명(s) */
+  private px = new Float64Array(COUNT);
+  private py = new Float64Array(COUNT);
+  private pz = new Float64Array(COUNT);
+  private age = new Float64Array(COUNT);
+  private life = new Float64Array(COUNT);
+  private pos: Float32Array;
+  private col: Float32Array;
+  private arrow: TransformNode;
+  private arrowMat: StandardMaterial;
+  private shown = false;
+  private seeded = false;
+  private tmp = new Color4(1, 1, 1, 1);
+
+  constructor(scene: Scene) {
+    const init: Vector3[][] = [];
+    const cols: Color4[][] = [];
+    for (let i = 0; i < COUNT; i++) {
+      init.push([Vector3.Zero(), Vector3.Zero()]);
+      cols.push([new Color4(1, 1, 1, 0), new Color4(1, 1, 1, 0)]);
+    }
+    this.lines = CreateLineSystem(
+      "windStreaks",
+      { lines: init, colors: cols, updatable: true, useVertexAlpha: true },
+      scene,
+    );
+    this.lines.isPickable = false;
+    this.lines.alwaysSelectAsActiveMesh = true;
+    this.lines.setEnabled(false);
+    this.pos = new Float32Array(this.lines.getVerticesData(VertexBuffer.PositionKind)!);
+    this.col = new Float32Array(this.lines.getVerticesData(VertexBuffer.ColorKind)!);
+
+    // 바람 화살표: 몸통(원기둥) + 머리(원뿔). 기본은 +z(화면) 방향, 길이 1m
+    this.arrow = new TransformNode("windArrow", scene);
+    this.arrowMat = new StandardMaterial("windArrowMat", scene);
+    this.arrowMat.disableLighting = true;
+    this.arrowMat.emissiveColor = new Color3(0.4, 0.85, 1.0);
+    this.arrowMat.alpha = 0.85;
+    const shaft = CreateCylinder("windArrowShaft", { height: 0.7, diameter: 0.07, tessellation: 8 }, scene);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = 0.35;
+    const head = CreateCylinder(
+      "windArrowHead",
+      { height: 0.3, diameterTop: 0, diameterBottom: 0.22, tessellation: 12 },
+      scene,
+    );
+    head.rotation.x = Math.PI / 2;
+    head.position.z = 0.85;
+    for (const m of [shaft, head]) {
+      m.material = this.arrowMat;
+      m.isPickable = false;
+      m.parent = this.arrow;
+    }
+    this.arrow.setEnabled(false);
+  }
+
+  setVisible(on: boolean) {
+    this.shown = on;
+    this.lines.setEnabled(on);
+    if (!on) this.arrow.setEnabled(false);
+    // 다시 켜면 기체 둘레에 새로 뿌린다
+    if (on) this.seeded = false;
+  }
+
+  get visible() {
+    return this.shown;
+  }
+
+  /**
+   * 알갱이 하나를 새로 낳는다. 앞쪽 몇 개(WASH_SHARE)는 로터면 바로 아래(반지름 `washR`)에서 짧게 살며 하강풍을 그리고,
+   * 나머지는 상자 안 아무 데(바람이 불어오는 쪽에 더 많이: 화면 안으로 흘러들어오게)
+   */
+  private spawn(
+    i: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    floor: number,
+    wind: [number, number, number],
+    washR: number,
+  ) {
+    if (washR > 0 && i < COUNT * WASH_SHARE) {
+      const a = Math.random() * 2 * Math.PI;
+      const r = washR * Math.sqrt(Math.random());
+      this.px[i] = cx + r * Math.cos(a);
+      this.py[i] = cy + r * Math.sin(a);
+      this.pz[i] = Math.max(floor + 0.2, cz - rnd(0, 0.6));
+      this.age[i] = 0;
+      this.life[i] = rnd(0.8, 1.8);
+      return;
+    }
+    const sp = Math.hypot(wind[0], wind[1]);
+    // 불어오는 쪽으로 최대 반 상자만큼 치우쳐 낳는다
+    const bias = sp > 0.3 ? Math.min(1, sp / 4) * HALF_W * 0.5 : 0;
+    const ux = sp > 0.3 ? -wind[0] / sp : 0;
+    const uy = sp > 0.3 ? -wind[1] / sp : 0;
+    this.px[i] = cx + rnd(-HALF_W, HALF_W) + ux * bias * Math.random();
+    this.py[i] = cy + rnd(-HALF_W, HALF_W) + uy * bias * Math.random();
+    this.pz[i] = Math.max(floor + 0.2, cz + rnd(-BELOW, ABOVE));
+    this.age[i] = 0;
+    this.life[i] = rnd(LIFE_MIN, LIFE_MAX);
+  }
+
+  /**
+   * 매 프레임: `center`(기체 ENU)·`floor`(기체 밑 지면 높이) 둘레에서 `air`(공기 속도)를 따라 줄기를 흘린다.
+   * `wind`는 기체가 받는 바람(화살표·낳는 자리용), `washR`는 로터 하강풍 기둥 반지름(m, 0이면 하강풍 없음)
+   */
+  update(
+    air: AirAt,
+    center: [number, number, number],
+    floor: number,
+    wind: [number, number, number],
+    dt: number,
+    enu: (x: number, y: number, z: number) => Vector3,
+    washR = 0,
+  ) {
+    if (!this.shown) return;
+    const [cx, cy, cz] = center;
+    if (!this.seeded) {
+      for (let i = 0; i < COUNT; i++) {
+        this.spawn(i, cx, cy, cz, floor, wind, washR);
+        // 처음에는 나이를 흩어 한꺼번에 다시 태어나지 않게
+        this.age[i] = Math.random() * this.life[i];
+      }
+      this.seeded = true;
+    }
+    const c = this.tmp;
+    for (let i = 0; i < COUNT; i++) {
+      this.age[i] += dt;
+      const out =
+        Math.abs(this.px[i] - cx) > HALF_W * 1.3 ||
+        Math.abs(this.py[i] - cy) > HALF_W * 1.3 ||
+        this.pz[i] > cz + ABOVE * 1.5 ||
+        this.pz[i] < floor;
+      if (this.age[i] > this.life[i] || out) this.spawn(i, cx, cy, cz, floor, wind, washR);
+      const [vx, vy, vz] = air(this.px[i], this.py[i], this.pz[i]);
+      this.px[i] += vx * dt;
+      this.py[i] += vy * dt;
+      // 땅 밑으로는 들어가지 않는다(지면 유출류는 땅을 따라 퍼진다)
+      this.pz[i] = Math.max(floor + 0.05, this.pz[i] + vz * dt);
+      const v = Math.hypot(vx, vy, vz);
+      // 꼬리: 지나온 쪽으로 속도에 비례한 길이
+      const len = Math.min(TRAIL_MAX, v * TRAIL_S);
+      const k = v > 1e-3 ? len / v : 0;
+      const head = enu(this.px[i], this.py[i], this.pz[i]);
+      const tail = enu(this.px[i] - vx * k, this.py[i] - vy * k, this.pz[i] - vz * k);
+      const p = i * 6;
+      this.pos[p] = tail.x;
+      this.pos[p + 1] = tail.y;
+      this.pos[p + 2] = tail.z;
+      this.pos[p + 3] = head.x;
+      this.pos[p + 4] = head.y;
+      this.pos[p + 5] = head.z;
+      // 태어날 때·사라질 때 흐리게, 거의 멈춘 공기는 옅게
+      const t = this.age[i] / this.life[i];
+      const fade = Math.min(1, t * 4, (1 - t) * 4);
+      const a = fade * Math.min(1, 0.35 + v / 3);
+      speedColor(v, c);
+      const q = i * 8;
+      this.col[q] = c.r;
+      this.col[q + 1] = c.g;
+      this.col[q + 2] = c.b;
+      this.col[q + 3] = 0; // 꼬리 끝은 투명
+      this.col[q + 4] = c.r;
+      this.col[q + 5] = c.g;
+      this.col[q + 6] = c.b;
+      this.col[q + 7] = a;
+    }
+    this.lines.updateVerticesData(VertexBuffer.PositionKind, this.pos);
+    this.lines.updateVerticesData(VertexBuffer.ColorKind, this.col);
+
+    // 화살표: 기체 1.2m 위, 바람이 흘러가는 방향, 길이 = 0.5m + 풍속 × 0.35m(최대 5m)
+    const sp = Math.hypot(wind[0], wind[1], wind[2]);
+    if (sp < 0.3) {
+      this.arrow.setEnabled(false);
+      return;
+    }
+    this.arrow.setEnabled(true);
+    this.arrow.position.copyFrom(enu(cx, cy, cz + 1.2));
+    const dir = enu(wind[0], wind[1], wind[2]).normalize();
+    // 기본 +z를 dir로: 수평각(y축 둘레)과 올려본 각(x축)
+    this.arrow.rotation.set(-Math.asin(Math.max(-1, Math.min(1, dir.y))), Math.atan2(dir.x, dir.z), 0);
+    const len = Math.min(5, 0.5 + sp * 0.35);
+    this.arrow.scaling.set(1, 1, len);
+    speedColor(Math.hypot(wind[0], wind[1]), c);
+    this.arrowMat.emissiveColor.set(c.r, c.g, c.b);
+  }
+}
