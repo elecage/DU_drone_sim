@@ -335,7 +335,7 @@ export class WindViz {
       this.ring.position.copyFrom(enu(cx, cy, cz + ringR * RING_Z));
       const s = 2 * ringR * RING_R;
       this.ring.scaling.set(s, s, s);
-      this.ringMat.alpha = 0.15 + 0.4 * vrs;
+      this.ringMat.alpha = 0.06 + 0.2 * vrs;
     } else this.ring.setEnabled(false);
 
     // 화살표: 기체 1.2m 위, 바람이 흘러가는 방향, 길이 = 0.5m + 풍속 × 0.35m(최대 5m)

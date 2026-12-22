@@ -341,15 +341,6 @@ export class SimScene {
           return [wx + a, wy + b, wz + c];
         };
         this.course.update(air, dt, this.scene.activeCamera?.globalPosition);
-        if (this.windViz.visible) {
-          // 기체 밑 지면 높이: 스키드 높이(지면 위)에서 거꾸로
-          const floor = s[STATE.z] - Math.max(0, s[STATE.skidAlt]) - (this.airframe?.skid_height_m ?? 0);
-          this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, {
-            washR: wash && wash.thrust > 1 ? wash.radius : 0,
-            vrs: s[STATE.vrs] ?? 0,
-            droneVel: [s[STATE.vx], s[STATE.vy], s[STATE.vz]],
-          });
-        }
         this.drone?.update(
           s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
           s[STATE.armed] > 0.5,
@@ -933,6 +924,35 @@ export class SimScene {
     // 좌표축 교환(x,y,z → x,z,y)은 손잡이 방향을 바꾸므로 벡터부 부호를 뒤집는다
     this.anchor.rotationQuaternion = new Quaternion(-s[STATE.qx], -s[STATE.qz], -s[STATE.qy], s[STATE.qw]);
     this.watchDamage(s);
+    this.updateWindViz(s);
+  }
+
+  /**
+   * 바람 보기: 기체 상태가 들어온 바로 그때(장면의 매 프레임 처리보다 늦게 와서, 거기서 하면 한 프레임 전 기체 자리를 쓴다:
+   * 빠르게 떨어지면 줄기·고리가 기체보다 1m 가까이 위에 남는다) 기체 그림과 같은 자리에서 갱신한다
+   */
+  private windVizAt = 0;
+  private updateWindViz(s: Float64Array) {
+    const now = performance.now();
+    const dt = this.windVizAt ? Math.min(0.1, (now - this.windVizAt) / 1000) : 0;
+    this.windVizAt = now;
+    if (!this.windViz.visible || dt <= 0) return;
+    const wash = this.washSource(s);
+    const wx = s[STATE.windX];
+    const wy = s[STATE.windY];
+    const wz = s[STATE.windZ];
+    const air = (x: number, y: number, z: number): [number, number, number] => {
+      if (!wash) return [wx, wy, wz];
+      const [a, b, c] = washAt(wash, x, y, z);
+      return [wx + a, wy + b, wz + c];
+    };
+    // 기체 밑 지면 높이: 스키드 높이(지면 위)에서 거꾸로
+    const floor = s[STATE.z] - Math.max(0, s[STATE.skidAlt]) - (this.airframe?.skid_height_m ?? 0);
+    this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, {
+      washR: wash && wash.thrust > 1 ? wash.radius : 0,
+      vrs: s[STATE.vrs] ?? 0,
+      droneVel: [s[STATE.vx], s[STATE.vy], s[STATE.vz]],
+    });
   }
 
   /** 새 충돌·파손 사건이면 파편과 흙먼지를 뿌린다. 사건 수가 줄면(리셋) 파편을 치운다 */
