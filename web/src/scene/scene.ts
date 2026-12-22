@@ -344,15 +344,11 @@ export class SimScene {
         if (this.windViz.visible) {
           // 기체 밑 지면 높이: 스키드 높이(지면 위)에서 거꾸로
           const floor = s[STATE.z] - Math.max(0, s[STATE.skidAlt]) - (this.airframe?.skid_height_m ?? 0);
-          this.windViz.update(
-            air,
-            [s[STATE.x], s[STATE.y], s[STATE.z]],
-            floor,
-            [wx, wy, wz],
-            dt,
-            enu,
-            wash && wash.thrust > 1 ? wash.radius : 0,
-          );
+          this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, {
+            washR: wash && wash.thrust > 1 ? wash.radius : 0,
+            vrs: s[STATE.vrs] ?? 0,
+            droneVel: [s[STATE.vx], s[STATE.vy], s[STATE.vz]],
+          });
         }
         this.drone?.update(
           s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),

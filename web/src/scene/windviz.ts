@@ -44,6 +44,8 @@ const TRAIL_MAX = 3.5;
 const RING_R = 0.9;
 const RING_Z = -0.25;
 const RING_RHO = 0.45;
+/** 와류 고리를 그리는 최소 반지름(m): 작은 기체(FPV 로터 반지름 약 0.15m)도 고리를 도는 모습이 보이게 키워 그린다 */
+const RING_MIN_R = 0.8;
 /** VRS 줄기 색(자홍) */
 const VRS_COLOR = [1.0, 0.25, 0.85] as const;
 
@@ -181,15 +183,16 @@ export class WindViz {
     wind: [number, number, number],
     washR: number,
     vrs: number,
+    ringR: number,
   ) {
     if (washR > 0 && i < COUNT * WASH_SHARE && vrs > 0.05) {
       // VRS: 와류 고리 위 아무 데(둘레각 a, 고리를 도는 각 b)
       const a = Math.random() * 2 * Math.PI;
       const b = Math.random() * 2 * Math.PI;
-      const rr = washR * (RING_R + RING_RHO * Math.cos(b) * rnd(0.5, 1.1));
+      const rr = ringR * (RING_R + RING_RHO * Math.cos(b) * rnd(0.5, 1.1));
       this.px[i] = cx + rr * Math.cos(a);
       this.py[i] = cy + rr * Math.sin(a);
-      this.pz[i] = Math.max(floor + 0.2, cz + washR * (RING_Z + RING_RHO * Math.sin(b) * rnd(0.5, 1.1)));
+      this.pz[i] = Math.max(floor + 0.2, cz + ringR * (RING_Z + RING_RHO * Math.sin(b) * rnd(0.5, 1.1)));
       this.age[i] = 0;
       this.life[i] = rnd(1.5, 3.0);
       return;
@@ -233,10 +236,12 @@ export class WindViz {
     const [cx, cy, cz] = center;
     const washR = extras.washR ?? 0;
     const vrs = washR > 0 ? Math.min(1, Math.max(0, extras.vrs ?? 0)) : 0;
+    // 고리를 그리는 반지름(작은 기체는 키워서)
+    const ringR = Math.max(washR, RING_MIN_R);
     const [dvx, dvy, dvz] = extras.droneVel ?? [0, 0, 0];
     if (!this.seeded) {
       for (let i = 0; i < COUNT; i++) {
-        this.spawn(i, cx, cy, cz, floor, wind, washR, vrs);
+        this.spawn(i, cx, cy, cz, floor, wind, washR, vrs, ringR);
         // 처음에는 나이를 흩어 한꺼번에 다시 태어나지 않게
         this.age[i] = Math.random() * this.life[i];
       }
@@ -250,8 +255,10 @@ export class WindViz {
         Math.abs(this.py[i] - cy) > HALF_W * 1.3 ||
         this.pz[i] > cz + ABOVE * 1.5 ||
         this.pz[i] < floor;
-      if (this.age[i] > this.life[i] || out) this.spawn(i, cx, cy, cz, floor, wind, washR, vrs);
+      if (this.age[i] > this.life[i] || out) this.spawn(i, cx, cy, cz, floor, wind, washR, vrs, ringR);
       let [vx, vy, vz] = air(this.px[i], this.py[i], this.pz[i]);
+      // 꼬리를 그릴 흐름(VRS 고리 줄기는 기체 기준)
+      let rx: number, ry: number, rz: number;
       const inRing = vrs > 0.05 && i < COUNT * WASH_SHARE;
       if (inRing) {
         // 와류 고리: 고리 가운데 원에서 본 자리(바깥쪽 dr, 위쪽 dz)에 수직으로 돈다 — 안쪽은 아래로, 바깥쪽은 위로,
@@ -261,28 +268,37 @@ export class WindViz {
         const rh = Math.hypot(dx, dy);
         const ux = rh > 1e-3 ? dx / rh : 1;
         const uy = rh > 1e-3 ? dy / rh : 0;
-        const dr = rh - washR * RING_R;
-        const dz = this.pz[i] - (cz + washR * RING_Z);
+        const dr = rh - ringR * RING_R;
+        const dz = this.pz[i] - (cz + ringR * RING_Z);
         const d = Math.hypot(dr, dz) || 1e-3;
         const spin = 2.5 + 4.5 * vrs;
-        const pull = (d - washR * RING_RHO) * 2.0;
+        const pull = (d - ringR * RING_RHO) * 2.0;
         const vr = (-dz / d) * spin - (dr / d) * pull;
         const vzz = (dr / d) * spin - (dz / d) * pull;
-        // 기체와 함께 움직이고, VRS가 셀수록 고리 흐름이 하강풍·바람을 덮는다
-        vx = (1 - vrs) * vx + vrs * (vr * ux + dvx);
-        vy = (1 - vrs) * vy + vrs * (vr * uy + dvy);
-        vz = (1 - vrs) * vz + vrs * (vzz + dvz);
+        // 기체와 함께 움직이고(기체 기준 흐름 = 바람·하강풍과 고리 흐름을 VRS 정도로 섞음), 꼬리는 기체 기준 흐름으로 그린다
+        // (빠르게 떨어지는 동안 낙하 방향 꼬리 대신 고리를 도는 모습이 보이게)
+        rx = (1 - vrs) * (vx - dvx) + vrs * vr * ux;
+        ry = (1 - vrs) * (vy - dvy) + vrs * vr * uy;
+        rz = (1 - vrs) * (vz - dvz) + vrs * vzz;
+        vx = dvx + rx;
+        vy = dvy + ry;
+        vz = dvz + rz;
+      } else {
+        rx = vx;
+        ry = vy;
+        rz = vz;
       }
       this.px[i] += vx * dt;
       this.py[i] += vy * dt;
       // 땅 밑으로는 들어가지 않는다(지면 유출류는 땅을 따라 퍼진다)
       this.pz[i] = Math.max(floor + 0.05, this.pz[i] + vz * dt);
-      const v = Math.hypot(vx, vy, vz);
+      const v = Math.hypot(rx, ry, rz);
       // 꼬리: 지나온 쪽으로 속도에 비례한 길이
-      const len = Math.min(TRAIL_MAX, v * TRAIL_S);
+      // VRS 고리 줄기는 고리 굵기만큼만(길면 고리를 도는 모습 대신 별 모양이 된다)
+      const len = Math.min(inRing ? ringR * RING_RHO * 1.2 : TRAIL_MAX, v * TRAIL_S);
       const k = v > 1e-3 ? len / v : 0;
       const head = enu(this.px[i], this.py[i], this.pz[i]);
-      const tail = enu(this.px[i] - vx * k, this.py[i] - vy * k, this.pz[i] - vz * k);
+      const tail = enu(this.px[i] - rx * k, this.py[i] - ry * k, this.pz[i] - rz * k);
       const p = i * 6;
       this.pos[p] = tail.x;
       this.pos[p + 1] = tail.y;
@@ -316,8 +332,8 @@ export class WindViz {
     // 와류 고리: 로터 둘레(로터면 조금 아래), VRS 정도만큼 진하게
     if (vrs > 0.05) {
       this.ring.setEnabled(true);
-      this.ring.position.copyFrom(enu(cx, cy, cz + washR * RING_Z));
-      const s = 2 * washR * RING_R;
+      this.ring.position.copyFrom(enu(cx, cy, cz + ringR * RING_Z));
+      const s = 2 * ringR * RING_R;
       this.ring.scaling.set(s, s, s);
       this.ringMat.alpha = 0.15 + 0.4 * vrs;
     } else this.ring.setEnabled(false);
