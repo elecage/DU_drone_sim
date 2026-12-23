@@ -260,7 +260,8 @@ export function streamline(f: RotorFlow, az: number, R: number, a0: number, b0: 
         const [u, w] = sectionAt(f, az, a, b);
         const s = Math.hypot(u, w);
         const [u2, w2] = s > 0.05 ? sectionAt(f, az, a + (dir * h * u) / s / 2, b + (dir * h * w) / s / 2) : [0, 0];
-        const s2 = Math.hypot(u2, w2);
+        // 흐름이 멈춘 점을 넘어 방향이 뒤집히면 그친다(그 점에서 지그재그로 떨지 않게)
+        const s2 = u * u2 + w * w2 > 0 ? Math.hypot(u2, w2) : 0;
         const a1 = a + (s2 > 0.05 ? (dir * h * u2) / s2 : 0);
         const b1 = b + (s2 > 0.05 ? (dir * h * w2) / s2 : 0);
         stop =
