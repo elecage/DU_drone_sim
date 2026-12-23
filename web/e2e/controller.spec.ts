@@ -127,6 +127,9 @@ test("시동 직후 스로틀이 아래 끝(실제 조종기)이어도 2초 만�
   const hud = page.locator(".panel.hud");
   await expect(hud).toContainText("Skydroid T12/H12");
   await setAxes(page, [0, 0, -1, 0]); // 스로틀(채널 3) 아래 끝: 실제 조종기는 놓아도 가운데로 돌아오지 않는다
+  // 앱이 새 스틱 값을 읽은 뒤에 시동: 느린 프레임에서 앞 값(가운데)으로 시동이 걸리면, 곧이어 읽은 아래 끝이
+  // "올렸다가 끝까지 내림"이 되어 2초 뒤 꺼진다
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.keyboard.press("KeyE");
   await expect(hud).toContainText("시동 켜짐");
   await page.waitForTimeout(3500);
@@ -215,4 +218,21 @@ test("스틱 가운데 자동 맞춤: 놓아도 0이 아닌 조종기는 땅에�
   // 맞춘 뒤에도 스틱을 끝까지 밀면 ±100%
   await setAxes(page, [1, -0.05, 0.6, 0.04]);
   await expect(bars.locator('[data-fn="roll"] .fn-val')).toHaveText("+100%");
+});
+
+test("FPV: 스로틀 가운데 여유 폭 없이 스틱 위치 그대로(다른 기체는 ±0.2가 정지)", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0.15, 0]));
+  await open(page);
+  const thr = page.getByRole("dialog", { name: "조종기" }).locator('[data-fn="throttle"] .fn-val');
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  await expect(thr).toHaveText("0%");
+  await page.getByRole("dialog", { name: "조종기" }).getByRole("button", { name: "닫기" }).first().click();
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "FPV 비행 시작" }).click();
+  await expect(page.locator(".panel.hud")).toContainText("FPV 220mm급", { timeout: 20_000 });
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  await expect(thr).toHaveText("+15%");
+  await setAxes(page, [0, 0, -0.15, 0]);
+  await expect(thr).toHaveText("-15%");
 });
