@@ -127,6 +127,9 @@ test("시동 직후 스로틀이 아래 끝(실제 조종기)이어도 2초 만�
   const hud = page.locator(".panel.hud");
   await expect(hud).toContainText("Skydroid T12/H12");
   await setAxes(page, [0, 0, -1, 0]); // 스로틀(채널 3) 아래 끝: 실제 조종기는 놓아도 가운데로 돌아오지 않는다
+  // 앱이 새 스틱 값을 읽은 뒤에 시동: 느린 프레임에서 앞 값(가운데)으로 시동이 걸리면, 곧이어 읽은 아래 끝이
+  // "올렸다가 끝까지 내림"이 되어 2초 뒤 꺼진다
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.keyboard.press("KeyE");
   await expect(hud).toContainText("시동 켜짐");
   await page.waitForTimeout(3500);
