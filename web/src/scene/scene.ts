@@ -32,13 +32,15 @@ import { PathOverlay } from "./paths";
 import { Debris } from "./debris";
 import { washAt, type WashSource } from "./downwash";
 import { WindViz } from "./windviz";
+import { FlowSection } from "./flowsection";
+import { RotorFlow, type FlowView, type Vec3 } from "./rotorflow";
 import { DroneSound } from "./sound";
 import { SprayField, type SprayMap } from "./sprayfield";
 import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
 import { BuiltDroneModel, type BuildVisual } from "./builtdrone";
 import { QuadDroneModel } from "./quaddrone";
-import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
+import { FLOW_LAYER, HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { InspectField, type InspectMap } from "./inspectfield";
 import { ReconField, floorAt, type ReconMap } from "./reconfield";
 import { CityField } from "./cityfield";
@@ -306,6 +308,7 @@ export class SimScene {
     const side = new UniversalCamera("side", new Vector3(14, 3, 0), this.scene);
     side.fov = 0.8;
     this.cameras = { pilot, fpv, examiner, chase, top, side };
+    fpv.layerMask = 0x0fffffff & ~FLOW_LAYER;
     for (const c of Object.values(this.cameras)) {
       c.minZ = 0.05;
       c.inputs.clear(); // 마우스로 시점이 흔들리지 않게 한다. 줌은 setZoom으로만.
@@ -369,6 +372,20 @@ export class SimScene {
     this.windViz.setVisible(on);
   }
 
+  /** 로터 흐름 단면(3D·확대 창) 켜기·끄기 */
+  setFlowVisible(on: boolean) {
+    this.flowOn = on;
+    if (on) this.flowSection ??= new FlowSection(this.scene, this.anchor);
+    else {
+      this.flowSection?.hide();
+      this.flowNow = null;
+    }
+  }
+  /** 지금 로터 흐름(확대 단면 창이 그린다). 꺼져 있거나 로터가 멈췄으면 null */
+  get flowView(): FlowView | null {
+    return this.flowNow;
+  }
+
   /** 시뮬레이터가 기체 제원·모터 배치·기준 경로를 알려 주면 기체와 경로를 만든다 */
   /** 현재 모터 회전수로 본 로터 하강풍 원천 */
   private washSource(s: Float64Array): WashSource | null {
@@ -404,6 +421,10 @@ export class SimScene {
   setAirframe(airframe: AirframeInfo, motorLayout: number[]) {
     this.drone?.root.dispose(false, true);
     this.airframe = airframe;
+    this.motorXY = Array.from({ length: airframe.rotors.count }, (_, i) => [
+      motorLayout[i * 3],
+      motorLayout[i * 3 + 1],
+    ]);
     const style = (airframe as { style?: string }).style;
     const fpv = style === "fpv";
     // 드론 조립으로 만든 기체: 고른 부품 치수로 짓는다
@@ -505,6 +526,7 @@ export class SimScene {
           },
         });
     } else this.examBackdrop();
+    this.groundAt = (x, y) => floorAt(map.buildings, x, y, map.footprints);
     // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다
     this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1], map.footprints));
     this.openGimbal();
@@ -543,6 +565,7 @@ export class SimScene {
   private backdrop: Backdrop | null = null;
   /** 배경을 바꾼다(null이면 없앤다) */
   setBackdrop(spec: BackdropSpec | null) {
+    this.groundAt = null;
     this.backdrop?.dispose();
     this.backdrop = spec ? new Backdrop(this.scene, spec) : null;
   }
@@ -551,6 +574,7 @@ export class SimScene {
     this.setBackdrop({ kind: "rural", rect: [-200, -190, 200, 210], edgeZ: -0.02 });
   }
   /** 지형 연습장(산림·해안·갯벌·강): 지형 가장자리를 이어 받아 산·바다·섬·강줄기 */
+  private groundAt: ((x: number, y: number) => number) | null = null;
   terrainBackdrop(info: TerrainInfo, heights: Float32Array) {
     const kind = info.kind === "coast" || info.kind === "tidal" || info.kind === "river" ? info.kind : "forest";
     this.setBackdrop({
@@ -560,6 +584,7 @@ export class SimScene {
       edge: (x, y) => heightAt(info, heights, x, y),
       waterLevel: info.water?.level0,
     });
+    this.groundAt = (x, y) => Math.max(heightAt(info, heights, x, y), info.water?.level0 ?? -Infinity);
   }
 
   /** 다른 연습장을 모두 정리한다(시험장으로 돌리지는 않음) */
@@ -583,7 +608,7 @@ export class SimScene {
     cam.minZ = 0.1;
     cam.inputs.clear();
     cam.viewport = this.pip;
-    cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER;
+    cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER & ~FLOW_LAYER;
     this.gimbal = cam;
     this.setGimbal(45, 1);
     this.applyCameras();
@@ -623,7 +648,7 @@ export class SimScene {
       this.thermal.dispose(cam);
       this.thermal = null;
     }
-    cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER;
+    cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER & ~FLOW_LAYER;
   }
   // ── 환경: 밤·안개·비, 탐조등 ──
   private sky!: HemisphericLight;
@@ -925,11 +950,70 @@ export class SimScene {
     this.anchor.rotationQuaternion = new Quaternion(-s[STATE.qx], -s[STATE.qz], -s[STATE.qy], s[STATE.qw]);
     this.watchDamage(s);
     this.updateWindViz(s);
+    if (this.flowOn) this.updateFlow(s);
+  }
+
+  // ── 로터 흐름 단면 ──
+  private flowOn = false;
+  private flowSection: FlowSection | null = null;
+  private flowNow: FlowView | null = null;
+  private flowModel = new RotorFlow();
+  private motorXY: [number, number][] = [];
+
+  /** 지금 주로 보는 카메라(scene.activeCamera는 그리고 나면 짐벌 등 마지막 카메라로 바뀌어 있다). 4분할은 첫 화면 */
+  private mainCamera() {
+    if (this.inspecting) return this.inspectCam;
+    return this.spotCam ?? this.cameras[this.split ? SPLIT_VIEWS[0] : this.view];
+  }
+
+  private updateFlow(s: Float64Array) {
+    const a = this.airframe;
+    // 로터 추력: 시뮬레이터 값 그대로. 리플레이에는 없어 회전수로 어림한다(추력 ∝ rpm², 부러진 프로펠러는 0)
+    const live = !this.replayMode;
+    const rotors = this.motorXY.map(([x, y], i) => ({
+      x,
+      y,
+      thrust: live
+        ? s[STATE.motorThrust0 + i]
+        : (a?.rotors.max_thrust_n ?? 0) *
+          (s[STATE.motorRpm0 + i] / (a?.rotors.max_rpm ?? 1)) ** 2 *
+          s[STATE.propHealth0 + i],
+    }));
+    // 방제기는 약제를 뿌릴수록 가벼워진다
+    const mass = (live && s[STATE.massKg]) || (a?.mass_kg ?? 0);
+    const hoverThrust = (mass * 9.80665) / Math.max(1, rotors.length);
+    if (!a || rotors.reduce((t, r) => t + r.thrust, 0) < 0.05 * hoverThrust * rotors.length) {
+      this.flowNow = null;
+      this.flowSection?.hide();
+      return;
+    }
+    // 바깥 공기의 속도(바람 − 기체 속도)를 기체 좌표로. 땅에 있으면 바람만
+    const v = [s[STATE.windX] - s[STATE.vx], s[STATE.windY] - s[STATE.vy], s[STATE.windZ] - s[STATE.vz]];
+    const [x, y, z, w] = [-s[STATE.qx], -s[STATE.qy], -s[STATE.qz], s[STATE.qw]];
+    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+    const rel: Vec3 = [
+      v[0] + w * t[0] + y * t[2] - z * t[1],
+      v[1] + w * t[1] + z * t[0] - x * t[2],
+      v[2] + w * t[2] + x * t[1] - y * t[0],
+    ];
+    const propR = a.rotors.prop_diameter_m / 2;
+    const R = a.rotors.arm_length_m + propR;
+    const vrs = s[STATE.vrs] ?? 0;
+    // 리플레이에는 지면 높이가 없어 지형·건물(옥상)에서 읽는다(그 밖에는 0m)
+    const ground = live ? s[STATE.groundZ] : (this.groundAt?.(s[STATE.x], s[STATE.y]) ?? 0);
+    const height = Math.max(0.02, s[STATE.z] + a.rotor_height_m - ground);
+    this.flowModel.set({ rotors, propR, ringR: R, rel, vrs, height, wakeV: live ? s[STATE.wakeV] : 0 });
+    // FPV 시점은 조종사가 기체 뒤에서 앞을 보는 것과 같다
+    const cam = this.mainCamera();
+    const eye = cam === this.cameras.fpv ? undefined : cam.globalPosition;
+    const az = this.flowSection!.pickAzimuth(rotors, this.flowNow?.az ?? 0, eye);
+    this.flowNow = { flow: this.flowModel, az, R, propR, rotors, hoverThrust, vrs, height, descent: rel[2] };
+    this.flowSection!.update(this.flowNow, a.rotor_height_m);
   }
 
   /**
    * 바람 보기: 기체 상태가 들어온 바로 그때(장면의 매 프레임 처리보다 늦게 와서, 거기서 하면 한 프레임 전 기체 자리를 쓴다:
-   * 빠르게 떨어지면 줄기·고리가 기체보다 1m 가까이 위에 남는다) 기체 그림과 같은 자리에서 갱신한다
+   * 빠르게 떨어지면 줄기가 기체보다 1m 가까이 위에 남는다) 기체 그림과 같은 자리에서 갱신한다
    */
   private windVizAt = 0;
   private updateWindViz(s: Float64Array) {
@@ -948,11 +1032,8 @@ export class SimScene {
     };
     // 기체 밑 지면(물 위면 수면) 높이. 리플레이처럼 값이 없으면 해발 0m
     const floor = s[STATE.groundZ] ?? 0;
-    this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, {
-      washR: wash && wash.thrust > 1 ? wash.radius : 0,
-      vrs: s[STATE.vrs] ?? 0,
-      droneVel: [s[STATE.vx], s[STATE.vy], s[STATE.vz]],
-    });
+    const washR = wash && wash.thrust > 1 ? wash.radius : 0;
+    this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, washR);
   }
 
   /** 새 충돌·파손 사건이면 파편과 흙먼지를 뿌린다. 사건 수가 줄면(리셋) 파편을 치운다 */

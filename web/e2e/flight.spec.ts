@@ -220,6 +220,10 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(box).toBeChecked();
+  // 로터 흐름 단면도 켠다: 로터가 돌기 전에는 비어 있다
+  await disp.getByRole("checkbox", { name: /로터 흐름/ }).check();
+  const flow = page.getByRole("figure", { name: "로터 흐름 단면" });
+  await expect(flow).toContainText("로터가 멈춰 있습니다");
   await disp.getByRole("button", { name: "닫기" }).click();
   // 띄워서 하강풍도 보이게
   await page.keyboard.press("KeyE");
@@ -227,6 +231,10 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await page.waitForTimeout(2500);
   await page.keyboard.up("KeyW");
   await page.waitForTimeout(1000);
+  // 떠 있으면 추력이 무게와 비슷하다(시뮬레이터 추력 값이 화면까지 온다)
+  await expect
+    .poll(async () => Number((await flow.textContent())?.match(/추력\/무게 (\d+)%/)?.[1] ?? 0))
+    .toBeGreaterThan(80);
   if (process.env.WIND_SHOT) await page.screenshot({ path: process.env.WIND_SHOT });
   // 다시 열어도 켜져 있다(브라우저에 저장)
   await page.reload();
@@ -234,4 +242,43 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await expect(
     page.getByRole("dialog", { name: "화면 표시 설정" }).getByRole("checkbox", { name: /^바람/ }),
   ).toBeChecked();
+});
+
+test("로터 흐름 창은 안내 창·툴바·짐벌 화면과 겹치지 않는다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await page.addInitScript(() => localStorage.setItem("du-drone-sim.display", JSON.stringify({ flow: true })));
+  await open(page);
+  // 느린 CI에서는 부를 때마다 몇 초씩 걸리므로 자리를 한 번에 잰다
+  const apartFrom = async (others: string[]) => {
+    for (const o of others) await expect(page.locator(o)).toBeVisible();
+    const [f, ...rest] = await page.evaluate(
+      (sel) =>
+        sel.map((q) => {
+          const r = document.querySelector(q)!.getBoundingClientRect();
+          return { x: r.left, y: r.top, right: r.right, bottom: r.bottom };
+        }),
+      [".flow-panel", ...others],
+    );
+    rest.forEach((o, i) => {
+      const apart = f.x >= o.right || o.x >= f.right || f.y >= o.bottom || o.y >= f.bottom;
+      expect(apart, `${others[i]} ${JSON.stringify([f, o])}`).toBe(true);
+    });
+  };
+  await apartFrom([".panel.controls", ".panel.hud"]);
+  // 가이드 비행 안내 창
+  await page.getByRole("button", { name: "🧑‍🏫 가이드 비행" }).click();
+  await page.getByRole("dialog", { name: "가이드 비행 시작" }).getByRole("button", { name: "시작" }).click();
+  const coach = page.getByRole("region", { name: "가이드 비행" });
+  await apartFrom([".coach", ".panel.controls"]);
+  await coach.getByRole("button", { name: "그만" }).click();
+  // 수색: 상태줄과 짐벌 화면
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  const dlg = page.getByRole("dialog", { name: "교육 과정 고르기" });
+  await dlg
+    .getByRole("button", { name: /수색.* 시작/ })
+    .first()
+    .click();
+  await expect(page.locator(".search-bar")).toBeVisible({ timeout: 20_000 });
+  await apartFrom([".search-bar", ".gimbal-frame", ".panel.controls"]);
 });

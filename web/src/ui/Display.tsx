@@ -14,6 +14,8 @@ export interface DisplaySettings {
   trail: boolean;
   /** 바람 보기: 기체 둘레 바람 줄기·하강풍, 기체 위 바람 화살표 */
   wind: boolean;
+  /** 로터 흐름 단면: 공기 속도 벡터장·유선, 로터마다 추력 화살표(3D 실제 크기 + 확대 창) */
+  flow: boolean;
 }
 
 export const ALL_ON: DisplaySettings = {
@@ -25,6 +27,7 @@ export const ALL_ON: DisplaySettings = {
   zones: true,
   trail: true,
   wind: true,
+  flow: true,
 };
 
 /** 실제 시험처럼: 화면에 보조 표시 없이 기체만 보고 조종 */
@@ -37,6 +40,7 @@ export const EXAM_LIKE: DisplaySettings = {
   zones: false,
   trail: false,
   wind: false,
+  flow: false,
 };
 
 const STORAGE_KEY = "du-drone-sim.display";
@@ -44,10 +48,10 @@ const STORAGE_KEY = "du-drone-sim.display";
 export function loadDisplay(): DisplaySettings {
   try {
     const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<DisplaySettings> | null;
-    // 바람 보기는 처음에는 끔(켜 둔 사람만 이어서)
-    return { ...ALL_ON, wind: false, ...(v ?? {}) };
+    // 바람 보기·로터 흐름은 처음에는 끔(켜 둔 사람만 이어서)
+    return { ...ALL_ON, wind: false, flow: false, ...(v ?? {}) };
   } catch {
-    return { ...ALL_ON, wind: false };
+    return { ...ALL_ON, wind: false, flow: false };
   }
 }
 
@@ -68,6 +72,11 @@ const AIR: { key: Key; label: string; hint: string }[] = [
     key: "wind",
     label: "바람",
     hint: "기체 둘레 바람 줄기(길이·색 = 세기, 흰 → 빨강)·로터 하강풍, 기체 위 바람 화살표",
+  },
+  {
+    key: "flow",
+    label: "로터 흐름",
+    hint: "기체를 자른 단면의 공기 속도 벡터장·유선, 로터마다 추력 화살표 — 와류 고리 상태(VRS)를 볼 때",
   },
 ];
 const PATHS: { key: Key; label: string; hint: string; color?: string }[] = [
