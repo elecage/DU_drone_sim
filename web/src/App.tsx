@@ -187,6 +187,7 @@ import { ExamView } from "./ui/Exam";
 import { ControllerPanel } from "./ui/Controller";
 import { CrashPanel, DamageSummary } from "./ui/Damage";
 import { crashCause, damageToast, setBuildingWord } from "./ui/damageText";
+import { FlowPanel } from "./ui/FlowPanel";
 import { DisplayPanel, EXAM_LIKE, PathToggles, loadDisplay, saveDisplay, type DisplaySettings } from "./ui/Display";
 import { ReplayBar, sampleSegments } from "./ui/Replay";
 import { CurriculumPanel, LessonCoach, LiveSticks, describeSticks, describeWindHold, markDone } from "./ui/Curriculum";
@@ -3019,6 +3020,7 @@ export default function App() {
     o?.setTrailVisible(shown.trail);
     // 바람 보기(모의 평가 중에는 실전처럼 끔)
     sceneRef.current?.setWindVisible(shown.wind);
+    sceneRef.current?.setFlowVisible(shown.flow);
   }, [shown, course, scenario]);
 
   const toastId = useRef(0);
@@ -7575,6 +7577,7 @@ export default function App() {
             {error && <div className="error">오류: {error}</div>}
           </div>
         )}
+      {shown.flow && !sideOpen && <FlowPanel view={() => sceneRef.current?.flowView ?? null} />}
       <div className={`panel hud${hudFolded ? " folded" : ""}`} hidden={!!rp || !shown.hud || sideOpen}>
         <button
           className="hud-fold"

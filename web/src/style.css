@@ -92,6 +92,29 @@ button.on {
   font-size: 13px;
   white-space: nowrap;
 }
+/* 로터 흐름 단면(확대 창): 왼쪽 위, 로그인 단추와 상태 정보 사이 */
+.flow-panel {
+  top: 108px;
+  left: 12px;
+  padding: 6px 10px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.flow-panel canvas {
+  display: block;
+  margin: 4px 0;
+}
+.flow-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flow-scale i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #d9ebff, #ffeb59 33%, #ff8c26 67%, #f2261a);
+}
 .help {
   bottom: 12px;
   right: 12px;

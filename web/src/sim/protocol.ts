@@ -69,9 +69,11 @@ export const STATE = {
   vrs: 63,
   /** 기체 밑 지면(물 위면 수면) 높이(m). skidAlt는 해발 0m 기준이라 지형이 있으면 이것을 뺀다 */
   groundZ: 64,
+  /** 로터마다 지금 내는 추력(N) × MAX_MOTORS(VRS 손실·출렁임, 지면 효과, 파손까지). 리플레이에는 없다(0) */
+  motorThrust0: 65,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 65;
+export const STATE_LEN = 73;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =

@@ -220,6 +220,10 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(box).toBeChecked();
+  // 로터 흐름 단면도 켠다: 로터가 돌기 전에는 비어 있다
+  await disp.getByRole("checkbox", { name: /로터 흐름/ }).check();
+  const flow = page.getByRole("figure", { name: "로터 흐름 단면" });
+  await expect(flow).toContainText("로터가 멈춰 있습니다");
   await disp.getByRole("button", { name: "닫기" }).click();
   // 띄워서 하강풍도 보이게
   await page.keyboard.press("KeyE");
@@ -227,6 +231,10 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await page.waitForTimeout(2500);
   await page.keyboard.up("KeyW");
   await page.waitForTimeout(1000);
+  // 떠 있으면 추력이 무게와 비슷하다(시뮬레이터 추력 값이 화면까지 온다)
+  await expect
+    .poll(async () => Number((await flow.textContent())?.match(/추력\/무게 (\d+)%/)?.[1] ?? 0))
+    .toBeGreaterThan(80);
   if (process.env.WIND_SHOT) await page.screenshot({ path: process.env.WIND_SHOT });
   // 다시 열어도 켜져 있다(브라우저에 저장)
   await page.reload();
