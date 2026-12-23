@@ -610,14 +610,14 @@ mod tests {
         s
     }
 
-    /// 와류 고리 상태: 스로틀을 낮춰 제자리에서 곧장 떨어지듯 내려가면 VRS에 들어가 추력이 줄고 기체가 흔들린다.
+    /// 와류 고리 상태: 스로틀을 제자리보다 조금만 낮춰(추력을 쓰면서) 곧장 내려가면 VRS에 들어가 추력이 줄고 기체가 흔들린다.
     /// 앞으로 이동하며 내려가면(깨끗한 공기) 거의 생기지 않는다
     #[test]
     fn vertical_drop_enters_vortex_ring_state_forward_descent_does_not() {
         let descend = |pitch: f64| {
             let mut s = fpv_at(60.0);
             let h = hover(&s);
-            s.set_sticks(sticks(h - 0.25, pitch));
+            s.set_sticks(sticks(h - 0.06, pitch));
             let (mut worst, mut spin, mut vz) = (0.0_f64, 0.0_f64, 0.0_f64);
             while s.skid_altitude_m() > 15.0 && !s.state.crashed {
                 s.step();
@@ -640,12 +640,39 @@ mod tests {
         );
     }
 
+    /// 추력이 거의 없이 떨어지면 VRS가 아니다(하강풍이 없어 공기가 로터를 그냥 뚫고 지나간다): 스로틀 최저 낙하는
+    /// 추력이 무게에 가까운 하강보다 VRS에 머무는 시간이 훨씬 짧고, 모터가 멈추면 아예 없다
+    #[test]
+    fn falling_without_thrust_is_not_vortex_ring_state() {
+        let time_in_vrs = |throttle: f64, motors_off: bool| {
+            let mut s = fpv_at(60.0);
+            s.set_sticks(sticks(hover(&s) + throttle, 0.0));
+            if motors_off {
+                s.state.rotor_eff = [0.0; crate::physics::MAX_MOTORS];
+            }
+            let mut n = 0;
+            while s.skid_altitude_m() > 10.0 && !s.state.crashed {
+                s.step();
+                n += (s.state.vrs > 0.3) as u32;
+            }
+            n
+        };
+        let powered = time_in_vrs(-0.1, false);
+        let drop = time_in_vrs(-1.0, false);
+        assert!(powered > 1000, "추력이 남은 하강: VRS {powered}ms");
+        assert!(
+            drop < powered / 5,
+            "스로틀 최저 낙하: VRS {drop}ms / {powered}ms"
+        );
+        assert_eq!(time_in_vrs(0.0, true), 0, "모터 멈춤");
+    }
+
     /// VRS에서는 스로틀을 올려도 잘 멈추지 않고, 앞으로 빠져나가면 추력이 돌아온다
     #[test]
     fn vrs_recovers_by_moving_sideways() {
         let mut s = fpv_at(60.0);
         let h = hover(&s);
-        s.set_sticks(sticks(h - 0.25, 0.0));
+        s.set_sticks(sticks(h - 0.06, 0.0));
         while s.state.vrs < 0.8 {
             s.step();
             assert!(s.skid_altitude_m() > 10.0, "VRS에 들어가기 전에 땅");

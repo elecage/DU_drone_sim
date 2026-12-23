@@ -101,13 +101,12 @@ pub fn ground_effect(rotor_alt_m: f64, prop_radius_m: f64) -> f64 {
     (1.0 / (1.0 - r * r)).min(1.3)
 }
 
-/// 제자리 비행 때 로터가 밀어 내리는 공기 속도(유도 속도, m/s): 운동량 이론 v_h = √(T / (2ρA)).
-/// 25kg 방제기(23인치 6개) 약 8m/s, 400mm 수색기 약 5.6m/s, FPV 5인치 약 7.2m/s
-pub fn hover_induced_velocity(a: &AirframeConfig, n_rotors: usize) -> f64 {
+/// 로터 하나가 추력 `thrust_n`(N)을 낼 때 밀어 내리는 공기 속도(유도 속도, m/s): 운동량 이론 v_h = √(T / (2ρA)).
+/// 제자리 비행 추력이면 25kg 방제기(23인치 6개) 약 8m/s, 400mm 수색기 약 5.6m/s, FPV 5인치 약 7.2m/s
+pub fn induced_velocity(a: &AirframeConfig, thrust_n: f64) -> f64 {
     let r = a.rotors.prop_diameter_m * 0.5;
     let area = std::f64::consts::PI * r * r;
-    let t = a.mass_kg * GRAVITY / n_rotors.max(1) as f64;
-    (t / (2.0 * AIR_DENSITY * area.max(1e-6))).sqrt()
+    (thrust_n.max(0.0) / (2.0 * AIR_DENSITY * area.max(1e-6))).sqrt()
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -164,12 +163,27 @@ pub fn step(
     let k_yaw = a.yaw_torque_per_thrust();
     let cant_cos = a.rotors.motor_cant_deg.to_radians().cos();
 
-    // 와류 고리 상태: 추력축(기체 위쪽)을 따라 자기 하강풍 속으로 내려가면 로터가 흐트러진 공기를 다시 빨아들인다
+    // 모터 회전수와, VRS가 없을 때의 추력
+    let mut base = [0.0; MAX_MOTORS];
+    for i in 0..n {
+        let target = w_cmd[i].clamp(0.0, w_max * s.supply);
+        let tau = if target > s.motor_w[i] {
+            a.rotors.spin_up_tau_s
+        } else {
+            a.rotors.spin_down_tau_s
+        };
+        s.motor_w[i] += (target - s.motor_w[i]) * (dt / tau).min(1.0);
+        base[i] = kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i] * s.rotor_eff[i];
+    }
+
+    // 와류 고리 상태: 추력축(기체 위쪽)을 따라 자기 하강풍 속으로 내려가면 로터가 흐트러진 공기를 다시 빨아들인다.
+    // 기준은 지금 내는 추력의 유도 속도다: 스로틀을 확 낮춰 떨어지면 하강풍이 약해 공기가 로터를 아래에서 위로 뚫고
+    // 지나가고(풍차 상태), 모터가 멈췄으면 고리가 생기지 않는다
     let up = s.attitude * DVec3::Z;
     let v_air = s.velocity - wind;
     let axial = v_air.dot(up);
-    let vh = hover_induced_velocity(a, n);
-    s.vrs = if s.on_ground || s.crashed {
+    let vh = induced_velocity(a, base.iter().sum::<f64>() / n.max(1) as f64);
+    s.vrs = if s.on_ground || s.crashed || vh < 1e-3 {
         0.0
     } else {
         vrs_severity(
@@ -183,20 +197,11 @@ pub fn step(
     let mut torque = DVec3::ZERO;
     let mut thrust = 0.0;
     for i in 0..n {
-        let target = w_cmd[i].clamp(0.0, w_max * s.supply);
-        let tau = if target > s.motor_w[i] {
-            a.rotors.spin_up_tau_s
-        } else {
-            a.rotors.spin_down_tau_s
-        };
-        s.motor_w[i] += (target - s.motor_w[i]) * (dt / tau).min(1.0);
         // VRS: 평균 추력이 줄고, 로터마다 다른 박자로 출렁인다(결정적: 시각의 함수)
         let k = i as f64;
         let wobble = 0.6 * (vt * (9.0 + 2.3 * k) + 1.7 * k).sin()
             + 0.4 * (vt * (21.0 + 3.1 * k) + 0.9 * k).sin();
-        let vrs_gain = 1.0 - s.vrs * (VRS_THRUST_LOSS + VRS_FLUCTUATION * wobble);
-        let t =
-            kt * s.motor_w[i] * s.motor_w[i] * ge * s.prop_health[i] * s.rotor_eff[i] * vrs_gain;
+        let t = base[i] * (1.0 - s.vrs * (VRS_THRUST_LOSS + VRS_FLUCTUATION * wobble));
         s.motor_thrust[i] = t;
         thrust += t * cant_cos;
         let m = layout[i];

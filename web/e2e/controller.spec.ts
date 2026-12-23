@@ -216,3 +216,20 @@ test("스틱 가운데 자동 맞춤: 놓아도 0이 아닌 조종기는 땅에�
   await setAxes(page, [1, -0.05, 0.6, 0.04]);
   await expect(bars.locator('[data-fn="roll"] .fn-val')).toHaveText("+100%");
 });
+
+test("FPV: 스로틀 가운데 여유 폭 없이 스틱 위치 그대로(다른 기체는 ±0.2가 정지)", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => (window.__axes = [0, 0, 0.15, 0]));
+  await open(page);
+  const thr = page.getByRole("dialog", { name: "조종기" }).locator('[data-fn="throttle"] .fn-val');
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  await expect(thr).toHaveText("0%");
+  await page.getByRole("dialog", { name: "조종기" }).getByRole("button", { name: "닫기" }).first().click();
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "FPV 비행 시작" }).click();
+  await expect(page.locator(".panel.hud")).toContainText("FPV 220mm급", { timeout: 20_000 });
+  await page.getByRole("button", { name: "🎮 조종기" }).click();
+  await expect(thr).toHaveText("+15%");
+  await setAxes(page, [0, 0, -0.15, 0]);
+  await expect(thr).toHaveText("-15%");
+});
