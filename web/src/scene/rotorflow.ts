@@ -30,6 +30,8 @@ export interface RotorFlowInput {
   vrs: number;
   /** 로터면에서 땅(수면)까지 높이(m) */
   height: number;
+  /** 하강풍의 유도 속도(m/s, sim-core). 없으면(리플레이) 지금 추력으로 구한다 */
+  wakeV?: number;
 }
 
 /** 하강 속도에 따른 유도 속도 비 v_i/v_h. `mu` = 공기에 대한 추력축 방향 상승 속도 ÷ v_h(내려가면 음수) */
@@ -147,7 +149,7 @@ export class RotorFlow {
   private ringV = 0;
   /** 후류가 옆으로 눕는 정도(아래로 1m마다 옆으로 몇 m) */
   private skew: [number, number] = [0, 0];
-  /** 제자리 비행 유도 속도(지금 추력, 로터 평균) */
+  /** 하강풍의 유도 속도(로터 평균). 시뮬레이터의 값(wakeV)이 있으면 그것 */
   vh = 0;
 
   set(q: RotorFlowInput) {
@@ -160,18 +162,26 @@ export class RotorFlow {
     const side = Math.hypot(q.rel[0], q.rel[1]);
     let sumT = 0;
     let sumV = 0;
+    let sumTT = 0;
+    for (const r of q.rotors) {
+      sumT += Math.max(0, r.thrust);
+      sumTT += Math.max(0, r.thrust) ** 2;
+    }
+    // 힘을 내는 로터의 평균 추력(추력으로 가중)의 유도 속도: sim-core와 같은 방식
+    const now = sumT > 0 ? Math.sqrt(sumTT / sumT / (2 * RHO * area)) : 0;
+    // 하강풍은 추력을 늦게 따라가므로 로터마다 같은 비율로 맞춘다(VRS 판정과 같은 기준)
+    const lag = q.wakeV && now > 1e-3 ? q.wakeV / now : 1;
     this.rotors = q.rotors.map((r) => {
-      const vh = Math.sqrt(Math.max(0, r.thrust) / (2 * RHO * area));
+      const vh = lag * Math.sqrt(Math.max(0, r.thrust) / (2 * RHO * area));
       if (vh < 1e-3) return { x: r.x, y: r.y, vi: 0, up: 0 };
       const mu = -q.rel[2] / vh;
       // 옆으로 빠르게 날면 유도 속도가 준다(Glauert: 빠를 때 v_h²/V)
       const vi = (vh * inducedRatio(mu)) / Math.sqrt(1 + (side / vh) ** 2);
-      sumT += r.thrust;
       sumV += vi * r.thrust;
       // 풍차 상태(μ < −2)면 후류가 위로 간다
       return { x: r.x, y: r.y, vi, up: smooth(1.8, 2.2, -mu) };
     });
-    this.vh = q.rotors.length ? Math.sqrt(sumT / q.rotors.length / (2 * RHO * area)) : 0;
+    this.vh = lag * now;
     this.ringV = sumT > 0 ? sumV / sumT : 0;
     const down = Math.max(0.35 * Math.max(this.vh, 0.1), this.ringV - q.rel[2]);
     this.skew = [q.rel[0] / down, q.rel[1] / down];
@@ -227,6 +237,18 @@ export class RotorFlow {
 }
 
 // ── 세로 단면: 로터축과 방위 `az`(기체 기준, 0 = 앞, 시계 방향)를 지나는 평면. a = 옆(바깥), b = 위 ──
+
+/**
+ * 로터 방위 `az`들 가운데, 기체 좌표로 (cx, cz)(오른쪽, 앞) 쪽에 있는 카메라에서 가장 정면으로 보이고 +쪽이 화면
+ * 오른쪽인 것. 짝이 없는 로터 배치도 있어 반대 방향도 후보다. `now`와 비슷하면 그대로 둔다
+ */
+export function faceOn(az: number[], now: number, cx: number, cz: number): number {
+  const all = az.flatMap((a) => [a, a > 0 ? a - Math.PI : a + Math.PI]);
+  const right = (a: number) => Math.cos(a) * cx - Math.sin(a) * cz;
+  let best = all.includes(now) ? now : all[0];
+  for (const a of all) if (right(a) > right(best) + 0.12) best = a;
+  return best;
+}
 
 /** 단면에 투영한 속도(옆, 위)와 전체 속도 크기 */
 export function sectionAt(f: RotorFlow, az: number, a: number, b: number): [number, number, number] {

@@ -40,7 +40,7 @@ import { FpvField, type FpvCourse } from "./fpvfield";
 import { FpvDroneModel } from "./fpvdrone";
 import { BuiltDroneModel, type BuildVisual } from "./builtdrone";
 import { QuadDroneModel } from "./quaddrone";
-import { HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
+import { FLOW_LAYER, HEAT_LAYER, OVERLAY_LAYER, SearchField, type SearchMap } from "./searchfield";
 import { InspectField, type InspectMap } from "./inspectfield";
 import { ReconField, floorAt, type ReconMap } from "./reconfield";
 import { CityField } from "./cityfield";
@@ -308,6 +308,7 @@ export class SimScene {
     const side = new UniversalCamera("side", new Vector3(14, 3, 0), this.scene);
     side.fov = 0.8;
     this.cameras = { pilot, fpv, examiner, chase, top, side };
+    fpv.layerMask = 0x0fffffff & ~FLOW_LAYER;
     for (const c of Object.values(this.cameras)) {
       c.minZ = 0.05;
       c.inputs.clear(); // 마우스로 시점이 흔들리지 않게 한다. 줌은 setZoom으로만.
@@ -563,6 +564,7 @@ export class SimScene {
   private backdrop: Backdrop | null = null;
   /** 배경을 바꾼다(null이면 없앤다) */
   setBackdrop(spec: BackdropSpec | null) {
+    this.groundAt = null;
     this.backdrop?.dispose();
     this.backdrop = spec ? new Backdrop(this.scene, spec) : null;
   }
@@ -571,6 +573,7 @@ export class SimScene {
     this.setBackdrop({ kind: "rural", rect: [-200, -190, 200, 210], edgeZ: -0.02 });
   }
   /** 지형 연습장(산림·해안·갯벌·강): 지형 가장자리를 이어 받아 산·바다·섬·강줄기 */
+  private groundAt: ((x: number, y: number) => number) | null = null;
   terrainBackdrop(info: TerrainInfo, heights: Float32Array) {
     const kind = info.kind === "coast" || info.kind === "tidal" || info.kind === "river" ? info.kind : "forest";
     this.setBackdrop({
@@ -580,6 +583,7 @@ export class SimScene {
       edge: (x, y) => heightAt(info, heights, x, y),
       waterLevel: info.water?.level0,
     });
+    this.groundAt = (x, y) => Math.max(heightAt(info, heights, x, y), info.water?.level0 ?? -Infinity);
   }
 
   /** 다른 연습장을 모두 정리한다(시험장으로 돌리지는 않음) */
@@ -603,7 +607,7 @@ export class SimScene {
     cam.minZ = 0.1;
     cam.inputs.clear();
     cam.viewport = this.pip;
-    cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER;
+    cam.layerMask = 0x0fffffff & ~OVERLAY_LAYER & ~FLOW_LAYER;
     this.gimbal = cam;
     this.setGimbal(45, 1);
     this.applyCameras();
@@ -643,7 +647,7 @@ export class SimScene {
       this.thermal.dispose(cam);
       this.thermal = null;
     }
-    cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER;
+    cam.layerMask = (on ? 0x0fffffff | HEAT_LAYER : 0x0fffffff) & ~OVERLAY_LAYER & ~FLOW_LAYER;
   }
   // ── 환경: 밤·안개·비, 탐조등 ──
   private sky!: HemisphericLight;
@@ -957,16 +961,20 @@ export class SimScene {
 
   private updateFlow(s: Float64Array) {
     const a = this.airframe;
-    // 로터 추력: 시뮬레이터 값 그대로. 리플레이에는 없어 회전수로 어림한다(추력 ∝ rpm²)
-    const live = this.motorXY.some((_, i) => s[STATE.motorThrust0 + i] > 0);
+    // 로터 추력: 시뮬레이터 값 그대로. 리플레이에는 없어 회전수로 어림한다(추력 ∝ rpm², 부러진 프로펠러는 0)
+    const live = !this.replayMode;
     const rotors = this.motorXY.map(([x, y], i) => ({
       x,
       y,
       thrust: live
         ? s[STATE.motorThrust0 + i]
-        : (a?.rotors.max_thrust_n ?? 0) * (s[STATE.motorRpm0 + i] / (a?.rotors.max_rpm ?? 1)) ** 2,
+        : (a?.rotors.max_thrust_n ?? 0) *
+          (s[STATE.motorRpm0 + i] / (a?.rotors.max_rpm ?? 1)) ** 2 *
+          s[STATE.propHealth0 + i],
     }));
-    const hoverThrust = ((a?.mass_kg ?? 0) * 9.80665) / Math.max(1, rotors.length);
+    // 방제기는 약제를 뿌릴수록 가벼워진다
+    const mass = (live && s[STATE.massKg]) || (a?.mass_kg ?? 0);
+    const hoverThrust = (mass * 9.80665) / Math.max(1, rotors.length);
     if (!a || rotors.reduce((t, r) => t + r.thrust, 0) < 0.05 * hoverThrust * rotors.length) {
       this.flowNow = null;
       this.flowSection?.hide();
@@ -984,12 +992,15 @@ export class SimScene {
     const propR = a.rotors.prop_diameter_m / 2;
     const R = a.rotors.arm_length_m + propR;
     const vrs = s[STATE.vrs] ?? 0;
-    const height = Math.max(0.02, s[STATE.z] + a.rotor_height_m - (s[STATE.groundZ] ?? 0));
-    this.flowModel.set({ rotors, propR, ringR: R, rel, vrs, height });
-    const cam = this.scene.activeCamera?.globalPosition;
+    // 리플레이에는 지면 높이가 없어 지형에서 읽는다(지형이 아니면 0m)
+    const ground = live ? s[STATE.groundZ] : (this.groundAt?.(s[STATE.x], s[STATE.y]) ?? 0);
+    const height = Math.max(0.02, s[STATE.z] + a.rotor_height_m - ground);
+    this.flowModel.set({ rotors, propR, ringR: R, rel, vrs, height, wakeV: live ? s[STATE.wakeV] : 0 });
+    // FPV 시점은 조종사가 기체 뒤에서 앞을 보는 것과 같다
+    const cam = this.view === "fpv" && !this.split ? undefined : this.scene.activeCamera?.globalPosition;
     const az = this.flowSection!.pickAzimuth(rotors, this.flowNow?.az ?? 0, cam);
     this.flowNow = { flow: this.flowModel, az, R, propR, rotors, hoverThrust, vrs, height, descent: rel[2] };
-    this.flowSection!.update(this.flowNow, a.rotor_height_m, cam);
+    this.flowSection!.update(this.flowNow, a.rotor_height_m);
   }
 
   /**

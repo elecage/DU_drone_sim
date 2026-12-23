@@ -1,7 +1,7 @@
 // 로터 흐름 모델(rotorflow.ts): 운동량 이론·질량 보존·땅·와류 고리의 되돌이 흐름을 지키는지
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RotorFlow, inducedRatio, type RotorFlowInput } from "../src/scene/rotorflow.ts";
+import { RotorFlow, faceOn, inducedRatio, type RotorFlowInput } from "../src/scene/rotorflow.ts";
 
 /** FPV 쿼드(0.65kg, 5인치): 로터 4개, 유도 속도 약 7.2m/s */
 const fpv = (o: Partial<RotorFlowInput> = {}): RotorFlowInput => ({
@@ -106,4 +106,26 @@ test("추력이 없으면 바깥 공기 그대로", () => {
     f.at(0.05, 0, -0.1).map((v) => Math.round(v * 1e6) / 1e6),
     [1, 2, 3],
   );
+});
+
+test("하강풍은 시뮬레이터의 값(wakeV)을 따른다: VRS 판정과 같은 기준", () => {
+  const now = flow(fpv()).vh;
+  const f = flow(fpv({ wakeV: 0.5 * now }));
+  assert.ok(Math.abs(f.vh / now - 0.5) < 1e-9);
+  assert.ok(Math.abs(f.at(0.078, 0.078, 0)[2] / flow(fpv()).at(0.078, 0.078, 0)[2] - 0.5) < 0.05);
+  // 멈춘 로터는 평균에서 빠진다
+  const q = fpv();
+  q.rotors[0].thrust = 0;
+  assert.ok(Math.abs(flow(q).vh / now - 1) < 1e-9);
+});
+
+test("단면 방위: 카메라 쪽에서 +쪽이 화면 오른쪽이고, 비슷하면 지금 것을 지킨다", () => {
+  const az = [0, 90, 180, 270].map((d) => (d * Math.PI) / 180);
+  const deg = (r: number) => Math.round((((r * 180) / Math.PI) % 360) + 360) % 360;
+  assert.equal(deg(faceOn(az, NaN, 0, -1)), 90); // 뒤에서 앞을 봄: 오른쪽 = 기체 오른쪽
+  assert.equal(deg(faceOn(az, NaN, 0, 1)), 270); // 앞에서 마주 봄: 오른쪽 = 기체 왼쪽
+  assert.equal(deg(faceOn(az, NaN, 1, 0)), 0); // 오른쪽에서 봄: 오른쪽 = 앞
+  const c = Math.SQRT1_2;
+  assert.equal(deg(faceOn(az, az[0], c, -c)), 0);
+  assert.equal(deg(faceOn(az, az[1], c, -c)), 90);
 });

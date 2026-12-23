@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { test, expect, open, takeOff, crash, said, type Page } from "./fixtures";
 
 test("앱이 뜨고 이륙할 수 있다", async ({ page, errors }) => {
@@ -242,4 +243,36 @@ test("바람 보기: 화면 표시에서 켜면 바람 줄기·화살표가 보�
   await expect(
     page.getByRole("dialog", { name: "화면 표시 설정" }).getByRole("checkbox", { name: /^바람/ }),
   ).toBeChecked();
+});
+
+test("로터 흐름 창은 안내 창·툴바·짐벌 화면과 겹치지 않는다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => localStorage.setItem("du-drone-sim.display", JSON.stringify({ flow: true })));
+  await open(page);
+  const flow = page.getByRole("figure", { name: "로터 흐름 단면" });
+  const apartFrom = async (others: Locator[]) => {
+    const f = (await flow.boundingBox())!;
+    for (const other of others) {
+      await expect(other).toBeVisible();
+      const o = (await other.boundingBox())!;
+      const apart = f.x >= o.x + o.width || o.x >= f.x + f.width || f.y >= o.y + o.height || o.y >= f.y + f.height;
+      expect(apart, JSON.stringify([f, o])).toBe(true);
+    }
+  };
+  await apartFrom([page.locator(".panel.controls"), page.locator(".panel.hud")]);
+  // 가이드 비행 안내 창
+  await page.getByRole("button", { name: "🧑‍🏫 가이드 비행" }).click();
+  await page.getByRole("dialog", { name: "가이드 비행 시작" }).getByRole("button", { name: "시작" }).click();
+  const coach = page.getByRole("region", { name: "가이드 비행" });
+  await apartFrom([coach, page.locator(".panel.controls")]);
+  await coach.getByRole("button", { name: "그만" }).click();
+  // 수색: 상태줄과 짐벌 화면
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  const dlg = page.getByRole("dialog", { name: "교육 과정 고르기" });
+  await dlg
+    .getByRole("button", { name: /수색.* 시작/ })
+    .first()
+    .click();
+  await expect(page.locator(".search-bar")).toBeVisible({ timeout: 20_000 });
+  await apartFrom([page.locator(".search-bar"), page.locator(".gimbal-frame"), page.locator(".panel.controls")]);
 });

@@ -100,6 +100,24 @@ button.on {
   line-height: 1.35;
   pointer-events: none;
 }
+/* 수색·정찰·점검 상태줄이 있으면 그 아래 */
+body:has(.search-bar) .flow-panel {
+  top: 160px;
+}
+/* 왼쪽 위에 안내 창(과정·가이드·점검·추락)이 있으면 오른쪽 아래 미니맵 왼쪽으로(가운데 이착륙장을 가리지 않게) */
+body:has(.coach, .crash) .flow-panel {
+  top: auto;
+  left: auto;
+  bottom: 84px;
+  right: 252px;
+}
+/* 그 자리에 짐벌 화면이 있으면 안내 창 오른쪽 */
+body:has(.coach, .crash):has(.gimbal-frame) .flow-panel {
+  top: calc(var(--controls-bottom, 152px) + 72px);
+  bottom: auto;
+  right: auto;
+  left: 440px;
+}
 .flow-panel canvas {
   display: block;
   margin: 4px 0;

@@ -71,9 +71,13 @@ export const STATE = {
   groundZ: 64,
   /** 로터마다 지금 내는 추력(N) × MAX_MOTORS(VRS 손실·출렁임, 지면 효과, 파손까지). 리플레이에는 없다(0) */
   motorThrust0: 65,
+  /** 지금 기체 무게(kg, 방제기는 남은 약제까지). 리플레이에는 없다(0) */
+  massKg: 73,
+  /** 로터 하강풍의 유도 속도(m/s): 추력을 늦게 따라가며 VRS 판정의 기준이 된다. 리플레이에는 없다(0) */
+  wakeV: 74,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 73;
+export const STATE_LEN = 75;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =

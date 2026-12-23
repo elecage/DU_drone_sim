@@ -15,15 +15,14 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
-import { LINE_PTS, SECTION, SEEDS, sectionAt, streamline, type FlowView } from "./rotorflow";
+import { LINE_PTS, SECTION, SEEDS, faceOn, sectionAt, streamline, type FlowView } from "./rotorflow";
 import { speedColor } from "./flowcolor";
+import { FLOW_LAYER } from "./searchfield";
 
 const NA = Math.round((2 * SECTION.half) / SECTION.step) + 1;
 const NB = Math.round((SECTION.top + SECTION.bottom) / SECTION.step) + 1;
 const N = NA * NB;
 const MAX_ROTORS = 8;
-/** 카메라가 기체에 이보다 가까우면(FPV 시점) 3D 단면은 숨긴다(m) */
-const NEAR = 0.6;
 
 export class FlowSection {
   private root: TransformNode;
@@ -60,6 +59,7 @@ export class FlowSection {
     this.arrows.parent = this.root;
     this.arrows.isPickable = false;
     this.arrows.alwaysSelectAsActiveMesh = true;
+    this.arrows.layerMask = FLOW_LAYER;
 
     this.lines = CreateLineSystem(
       "flowLines",
@@ -71,6 +71,7 @@ export class FlowSection {
     this.lines.parent = this.root;
     this.lines.isPickable = false;
     this.lines.alwaysSelectAsActiveMesh = true;
+    this.lines.layerMask = FLOW_LAYER;
     this.linePos = new Float32Array(SEEDS.length * LINE_PTS * 3);
 
     // 추력 화살표: 몸통·머리와, 제자리 비행에 필요한 추력 높이의 흰 표시
@@ -96,6 +97,7 @@ export class FlowSection {
       for (const m of [shaft, head, mark]) {
         m.parent = node;
         m.isPickable = false;
+        m.layerMask = FLOW_LAYER;
       }
       this.thrust.push({ node, shaft, head, mark });
     }
@@ -106,28 +108,34 @@ export class FlowSection {
     this.root.setEnabled(false);
   }
 
-  /** 카메라에서 가장 정면으로 보이는 단면 방위를 고른다. 지금 것(`now`)과 비슷하면 그대로 둔다(깜빡이지 않게) */
+  /**
+   * 카메라에서 가장 정면으로 보이는 단면 방위를 고른다. 단면의 +쪽이 카메라의 오른쪽이라 확대 창의 좌우가 3D 화면과 같다.
+   * 지금 것(`now`)과 비슷하면 그대로 둔다(깜빡이지 않게). 카메라가 없으면(FPV) 기체 뒤에서 앞을 보는 것으로 친다
+   */
   pickAzimuth(rotors: { x: number; y: number }[], now: number, camera: Vector3 | undefined): number {
-    const az = rotors.map((r) => Math.atan2(r.x, r.y));
-    if (!az.length) return 0;
-    if (!camera) return az.includes(now) ? now : az[0];
-    this.root.parent!.computeWorldMatrix(true).invertToRef(this.inv);
-    Vector3.TransformCoordinatesToRef(camera, this.inv, this.cam);
-    const d = Math.hypot(this.cam.x, this.cam.z) || 1;
-    // 단면의 법선과 시선이 나란할수록 정면
-    const facing = (a: number) => Math.abs((Math.cos(a) * this.cam.x - Math.sin(a) * this.cam.z) / d);
-    let best = az.includes(now) ? now : az[0];
-    for (const a of az) if (facing(a) > facing(best) + 0.12) best = a;
-    return best;
+    if (!rotors.length) return 0;
+    let cx = 0;
+    let cz = -1;
+    if (camera) {
+      this.root.parent!.computeWorldMatrix(true).invertToRef(this.inv);
+      Vector3.TransformCoordinatesToRef(camera, this.inv, this.cam);
+      const d = Math.hypot(this.cam.x, this.cam.z);
+      // 거의 바로 위에서 보면 앞뒤가 정해지지 않으므로 기체 뒤에서 보는 것으로 친다
+      if (d > 0.2 * Math.abs(this.cam.y)) {
+        cx = this.cam.x / d;
+        cz = this.cam.z / d;
+      }
+    }
+    return faceOn(
+      rotors.map((r) => Math.atan2(r.x, r.y)),
+      now,
+      cx,
+      cz,
+    );
   }
 
   /** 단면을 그린다. `hubZ` = 기체 원점에서 로터면까지 높이(m) */
-  update(v: FlowView, hubZ: number, camera: Vector3 | undefined) {
-    const here = (this.root.parent as TransformNode).getAbsolutePosition();
-    if (camera && Vector3.Distance(camera, here) < NEAR) {
-      this.root.setEnabled(false);
-      return;
-    }
+  update(v: FlowView, hubZ: number) {
     this.root.setEnabled(true);
     this.root.position.y = hubZ;
     const { flow, az, R } = v;

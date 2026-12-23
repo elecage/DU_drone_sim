@@ -65,6 +65,8 @@ export interface SearchMap {
 export const HEAT_LAYER = 0x10000000;
 /** 바깥 시점에만 보이는 표시(본 곳 지도·조준점): 짐벌 카메라는 이 비트를 빼고 본다 */
 export const OVERLAY_LAYER = 0x01000000;
+/** 기체에 붙은 로터 흐름 단면: 기체에 달린 카메라(짐벌·FPV)는 이 비트를 빼고 본다(코앞에서 화면을 가리지 않게) */
+export const FLOW_LAYER = 0x02000000;
 
 export class SearchField {
   readonly root: TransformNode;
