@@ -39,6 +39,8 @@ pub struct BodyState {
     pub vrs: f64,
     /// VRS 흔들림을 만드는 시각(s, 기체가 난 시간)
     pub vrs_t: f64,
+    /// 로터 하강풍의 유도 속도(m/s). 추력이 바뀌어도 후류가 새로 자리 잡는 동안 늦게 따라간다([wake_time])
+    pub wake_v: f64,
 }
 
 /// 지면 접촉 순간의 속도·자세
@@ -75,6 +77,7 @@ impl BodyState {
             impact: None,
             vrs: 0.0,
             vrs_t: 0.0,
+            wake_v: 0.0,
         }
     }
 
@@ -107,6 +110,14 @@ pub fn induced_velocity(a: &AirframeConfig, thrust_n: f64) -> f64 {
     let r = a.rotors.prop_diameter_m * 0.5;
     let area = std::f64::consts::PI * r * r;
     (thrust_n.max(0.0) / (2.0 * AIR_DENSITY * area.max(1e-6))).sqrt()
+}
+
+/// 추력이 바뀐 뒤 후류가 새로 자리 잡는 시간(s): 기체 가운데에서 바깥 날개 끝까지 거리의 5배를 제자리 비행 유도 속도로
+/// 흘러가는 시간(교육용 가정). FPV 약 0.12초, 방제기 약 0.8초
+pub fn wake_time(a: &AirframeConfig, n_rotors: usize) -> f64 {
+    let reach = a.rotors.arm_length_m + a.rotors.prop_diameter_m * 0.5;
+    let hover = induced_velocity(a, a.mass_kg * GRAVITY / n_rotors.max(1) as f64);
+    5.0 * reach / hover.max(0.1)
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -178,12 +189,20 @@ pub fn step(
 
     // 와류 고리 상태: 추력축(기체 위쪽)을 따라 자기 하강풍 속으로 내려가면 로터가 흐트러진 공기를 다시 빨아들인다.
     // 기준은 지금 내는 추력의 유도 속도다: 스로틀을 확 낮춰 떨어지면 하강풍이 약해 공기가 로터를 아래에서 위로 뚫고
-    // 지나가고(풍차 상태), 모터가 멈췄으면 고리가 생기지 않는다
+    // 지나가고(풍차 상태), 모터가 멈췄으면 고리가 생기지 않는다. 하강풍은 추력을 바꾼 순간 바뀌지 않고 늦게 따라가므로
+    // 스로틀을 갑자기 올려도 VRS가 곧바로 풀리지 않는다. 추력은 힘을 내는 로터들의 평균(추력으로 가중: 멈춘 로터는 빠짐)
     let up = s.attitude * DVec3::Z;
     let v_air = s.velocity - wind;
     let axial = v_air.dot(up);
-    let vh = induced_velocity(a, base.iter().sum::<f64>() / n.max(1) as f64);
-    s.vrs = if s.on_ground || s.crashed || vh < 1e-3 {
+    let sum: f64 = base.iter().sum();
+    let mean = if sum > 1e-6 {
+        base.iter().map(|t| t * t).sum::<f64>() / sum
+    } else {
+        0.0
+    };
+    s.wake_v += (induced_velocity(a, mean) - s.wake_v) * (dt / wake_time(a, n)).min(1.0);
+    let vh = s.wake_v;
+    s.vrs = if s.on_ground || s.crashed || sum < 1e-6 || vh < 1e-3 {
         0.0
     } else {
         vrs_severity(
@@ -299,6 +318,32 @@ pub fn lying_attitude(att: DQuat, vel: DVec3) -> DQuat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 로터 하나가 멈춰도 나머지 로터의 하강풍(유도 속도)은 그 로터들의 추력으로 정해진다
+    #[test]
+    fn dead_rotor_does_not_weaken_the_wake() {
+        let a = crate::airframe::test_airframe();
+        let layout = a.motor_layout();
+        let w = vec![rpm_to_rad(a.rotors.max_rpm) * 0.6; layout.len()];
+        let wake = |dead: bool| {
+            let mut s = BodyState::at_rest(DVec3::new(0.0, 0.0, 50.0), 0.0);
+            s.on_ground = false;
+            if dead {
+                s.prop_health[0] = 0.0;
+            }
+            for _ in 0..5000 {
+                // 자리·자세는 붙잡아 두고 후류만 본다
+                s.position = DVec3::new(0.0, 0.0, 50.0);
+                s.velocity = DVec3::ZERO;
+                s.attitude = DQuat::IDENTITY;
+                s.angular_velocity = DVec3::ZERO;
+                step(&mut s, &w, &layout, &a, DVec3::ZERO, 0.001, 0.0, None);
+            }
+            s.wake_v
+        };
+        assert!(wake(false) > 5.0);
+        assert!((wake(true) / wake(false) - 1.0).abs() < 0.01);
+    }
 
     #[test]
     fn vrs_needs_steep_descent_little_side_flow_and_height() {

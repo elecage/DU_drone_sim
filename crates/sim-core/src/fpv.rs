@@ -667,7 +667,45 @@ mod tests {
         assert_eq!(time_in_vrs(0.0, true), 0, "모터 멈춤");
     }
 
-    /// VRS에서는 스로틀을 올려도 잘 멈추지 않고, 앞으로 빠져나가면 추력이 돌아온다
+    /// VRS에 깊이 들어간 기체(추력을 쓰며 수직 하강)
+    fn fpv_in_vrs() -> crate::sim::Sim {
+        let mut s = fpv_at(60.0);
+        s.set_sticks(sticks(hover(&s) - 0.06, 0.0));
+        while s.state.vrs < 0.7 {
+            s.step();
+            assert!(s.skid_altitude_m() > 10.0, "VRS에 들어가기 전에 땅");
+        }
+        s
+    }
+
+    /// VRS에서 스로틀만 올리면 곧바로 풀리지 않는다: 제자리 추력보다 조금 올려도 계속 가라앉고, 최대로 올려도 하강풍이 새로
+    /// 자리 잡는 동안(약 0.1초)은 VRS가 남는다
+    #[test]
+    fn throttle_alone_does_not_cancel_vrs_at_once() {
+        let mut s = fpv_in_vrs();
+        s.set_sticks(sticks(hover(&s) + 0.04, 0.0));
+        s.step_n(1000);
+        assert!(s.state.vrs > 0.3, "1초 뒤에도 VRS {:.2}", s.state.vrs);
+        assert!(
+            s.state.velocity.z < -3.0,
+            "계속 하강 {:.1}m/s",
+            s.state.velocity.z
+        );
+        // 유도 속도보다 빠르게 내려가는 깊은 VRS에서 최대 스로틀
+        let mut s = fpv_in_vrs();
+        while -s.state.velocity.z < 1.1 * s.state.wake_v {
+            s.step();
+        }
+        s.set_sticks(sticks(1.0, 0.0));
+        s.step_n(40);
+        assert!(
+            s.state.vrs > 0.3,
+            "최대 스로틀 0.04초 뒤 {:.2}",
+            s.state.vrs
+        );
+    }
+
+    /// VRS에서는 스로틀만으로 잘 멈추지 않지만, 앞으로 빠져나가면 추력이 돌아온다
     #[test]
     fn vrs_recovers_by_moving_sideways() {
         let mut s = fpv_at(60.0);

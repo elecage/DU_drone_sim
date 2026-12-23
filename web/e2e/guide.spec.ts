@@ -113,9 +113,14 @@ test("가이드 비행(이륙비행): 시동 → 상승 → 정지 5초를 안�
   // 제자리 고도로 돌아오면 끝까지 센다
   await settleAlt(page, 4);
   await expect(panel).toContainText("가이드 비행을 마쳤습니다", { timeout: 40_000 });
-  // 초 세기는 음성이 느리면 조금 늦게 나온다(밀린 숫자는 셋 이상 쌓일 때만 버림): 마지막 "다섯"까지 기다린다
+  // 초 세기는 음성이 느리면 조금 늦게 나온다: 마지막 "다섯"까지 기다린다. 느린 CI에서는 밀린 앞 숫자를 앱이 버리므로
+  // "하나"가 꼭 나오지는 않는다 — 둘 이상을 차례대로 세고 "다섯"으로 끝나면 된다
   await expect.poll(() => said(page), { timeout: 30_000 }).toContain("다섯.");
-  expect(await said(page)).toContain("하나.");
+  const COUNT = ["하나.", "둘.", "셋.", "넷.", "다섯."];
+  const counted = (await said(page)).map((t) => COUNT.indexOf(t)).filter((i) => i >= 0);
+  const last = counted.slice(counted.lastIndexOf(4) - 1);
+  expect(last.length, `센 숫자 ${counted.map((i) => i + 1).join(" ")}`).toBeGreaterThanOrEqual(2);
+  expect(last[0]).toBeLessThan(4);
   // 이상 무 구호는 그 축 점검 안내 뒤에 하나씩 읽어 준다(학생이 빨리 넘어가면 못 읽은 안내는 버려질 수 있다)
   const all = await said(page);
   const first = (w: string) => all.findIndex((t) => t.includes(w));
