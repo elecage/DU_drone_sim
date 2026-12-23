@@ -67,7 +67,10 @@ function draw(ctx: CanvasRenderingContext2D, v: FlowView) {
     ctx.moveTo(X(a - v.propR), Y(0));
     ctx.lineTo(X(a + v.propR), Y(0));
     ctx.stroke();
-    const top = Y((r.thrust / Math.max(1e-3, v.hoverThrust)) * 0.9 * R);
+    // 창보다 길면(제자리 추력의 약 1.7배부터) 창 위 끝에서 멈추고 몇 배인지 적는다
+    const ratio = r.thrust / Math.max(1e-3, v.hoverThrust);
+    const full = Y(ratio * 0.9 * R);
+    const top = Math.max(14, full);
     ctx.strokeStyle = ctx.fillStyle = "#40f280";
     ctx.beginPath();
     ctx.moveTo(X(a), Y(0));
@@ -78,6 +81,11 @@ function draw(ctx: CanvasRenderingContext2D, v: FlowView) {
     ctx.lineTo(X(a) - 5, top + 8);
     ctx.lineTo(X(a) + 5, top + 8);
     ctx.fill();
+    if (full < top) {
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${ratio.toFixed(1)}배`, X(a), 11);
+    }
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);

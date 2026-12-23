@@ -526,6 +526,7 @@ export class SimScene {
           },
         });
     } else this.examBackdrop();
+    this.groundAt = (x, y) => floorAt(map.buildings, x, y, map.footprints);
     // 조종자는 이착륙장과 같은 바닥(옥상이면 옥상)에 선다
     this.placeObservers(map.pilot[0], map.pilot[1], floorAt(map.buildings, map.pilot[0], map.pilot[1], map.footprints));
     this.openGimbal();
@@ -959,6 +960,12 @@ export class SimScene {
   private flowModel = new RotorFlow();
   private motorXY: [number, number][] = [];
 
+  /** 지금 주로 보는 카메라(scene.activeCamera는 그리고 나면 짐벌 등 마지막 카메라로 바뀌어 있다). 4분할은 첫 화면 */
+  private mainCamera() {
+    if (this.inspecting) return this.inspectCam;
+    return this.spotCam ?? this.cameras[this.split ? SPLIT_VIEWS[0] : this.view];
+  }
+
   private updateFlow(s: Float64Array) {
     const a = this.airframe;
     // 로터 추력: 시뮬레이터 값 그대로. 리플레이에는 없어 회전수로 어림한다(추력 ∝ rpm², 부러진 프로펠러는 0)
@@ -992,13 +999,14 @@ export class SimScene {
     const propR = a.rotors.prop_diameter_m / 2;
     const R = a.rotors.arm_length_m + propR;
     const vrs = s[STATE.vrs] ?? 0;
-    // 리플레이에는 지면 높이가 없어 지형에서 읽는다(지형이 아니면 0m)
+    // 리플레이에는 지면 높이가 없어 지형·건물(옥상)에서 읽는다(그 밖에는 0m)
     const ground = live ? s[STATE.groundZ] : (this.groundAt?.(s[STATE.x], s[STATE.y]) ?? 0);
     const height = Math.max(0.02, s[STATE.z] + a.rotor_height_m - ground);
     this.flowModel.set({ rotors, propR, ringR: R, rel, vrs, height, wakeV: live ? s[STATE.wakeV] : 0 });
     // FPV 시점은 조종사가 기체 뒤에서 앞을 보는 것과 같다
-    const cam = this.view === "fpv" && !this.split ? undefined : this.scene.activeCamera?.globalPosition;
-    const az = this.flowSection!.pickAzimuth(rotors, this.flowNow?.az ?? 0, cam);
+    const cam = this.mainCamera();
+    const eye = cam === this.cameras.fpv ? undefined : cam.globalPosition;
+    const az = this.flowSection!.pickAzimuth(rotors, this.flowNow?.az ?? 0, eye);
     this.flowNow = { flow: this.flowModel, az, R, propR, rotors, hoverThrust, vrs, height, descent: rel[2] };
     this.flowSection!.update(this.flowNow, a.rotor_height_m);
   }
