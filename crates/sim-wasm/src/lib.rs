@@ -14,7 +14,7 @@ use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS + 2 + 3 + 1;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS + 2 + 3 + 1 + 1;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -1039,6 +1039,8 @@ impl WasmSim {
         v.extend([s.supply, self.sim.elec.hottest(n), self.sim.elec.current_a]);
         // 와류 고리 상태 정도(0~1)
         v.push(s.vrs);
+        // 기체 밑 지면(물 위면 수면) 높이(m): 스키드 높이 − 지면 위 높이
+        v.push(self.sim.skid_altitude_m() - self.sim.agl_m());
         v
     }
 

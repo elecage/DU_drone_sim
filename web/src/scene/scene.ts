@@ -946,8 +946,8 @@ export class SimScene {
       const [a, b, c] = washAt(wash, x, y, z);
       return [wx + a, wy + b, wz + c];
     };
-    // 기체 밑 지면 높이: 스키드 높이(지면 위)에서 거꾸로
-    const floor = s[STATE.z] - Math.max(0, s[STATE.skidAlt]) - (this.airframe?.skid_height_m ?? 0);
+    // 기체 밑 지면(물 위면 수면) 높이. 리플레이처럼 값이 없으면 해발 0m
+    const floor = s[STATE.groundZ] ?? 0;
     this.windViz.update(air, [s[STATE.x], s[STATE.y], s[STATE.z]], floor, [wx, wy, wz], dt, enu, {
       washR: wash && wash.thrust > 1 ? wash.radius : 0,
       vrs: s[STATE.vrs] ?? 0,
