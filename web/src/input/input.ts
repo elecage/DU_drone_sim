@@ -142,7 +142,9 @@ export function readAxis(gp: Gamepad, m: AxisMap, deadzone: number): number {
 /**
  * 스로틀 가운데 폭(±): 고도 유지 모드(GPS·자세모드)는 스로틀 가운데 = 그 높이에서 정지, 위 = 상승, 아래 = 하강이다
  * (ArduPilot AltHold·Loiter, DJI와 같은 방식). 스프링이 없는 스로틀(FS-i6 등)로는 딱 가운데에 두기 어려워
- * 실기체도 가운데 둘레를 넓게 잡는다(ArduPilot THR_DZ 기본 100µs = 전체 폭의 10% = ±0.2)
+ * 실기체도 가운데 둘레를 넓게 잡는다(ArduPilot THR_DZ 기본 100µs = 전체 폭의 10% = ±0.2).
+ * 스로틀이 곧 추력인 FPV에는 쓰지 않는다(readGamepad의 rawThrottle): 가운데 둘레에서 추력이 무게의 약 2배로 멈춰 있고
+ * 나머지 구간은 그만큼 예민해진다
  */
 export const THROTTLE_CENTER_DZ = 0.2;
 
@@ -266,9 +268,13 @@ export function firstGamepad(): Gamepad | null {
   return pads.find((p): p is Gamepad => !!p && p.connected && p.axes.length >= 4) ?? null;
 }
 
-/** 조종기 입력. 축이 물리 스틱이면 `raw`, 기능 채널이면 `sticks`를 준다 */
+/**
+ * 조종기 입력. 축이 물리 스틱이면 `raw`, 기능 채널이면 `sticks`를 준다.
+ * `rawThrottle`: 스로틀이 곧 추력인 FPV — 가운데 여유 폭 없이 스틱 위치 그대로(무선 조종기만)
+ */
 export function readGamepad(
   profile: GamepadProfile,
+  rawThrottle = false,
 ):
   | { id: string; raw: RawSticks; sticks?: undefined; untrimmed?: undefined }
   | { id: string; sticks: Sticks; raw?: undefined; untrimmed: Sticks }
@@ -291,7 +297,7 @@ export function readGamepad(
       id: gp.id,
       untrimmed,
       sticks: {
-        throttle: applyDeadzone(untrimmed.throttle, Math.max(d, THROTTLE_CENTER_DZ)),
+        throttle: rawThrottle ? untrimmed.throttle : applyDeadzone(untrimmed.throttle, Math.max(d, THROTTLE_CENTER_DZ)),
         yaw: applyDeadzone(trimmed("yaw"), d),
         pitch: applyDeadzone(trimmed("pitch"), d),
         roll: applyDeadzone(trimmed("roll"), d),

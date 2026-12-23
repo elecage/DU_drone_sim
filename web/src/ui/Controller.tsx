@@ -115,6 +115,7 @@ export function ControllerPanel({
   profile,
   onChange,
   stickMode,
+  fpv,
   keyboardSticks,
   aux,
   onAux,
@@ -126,6 +127,8 @@ export function ControllerPanel({
   aux: AuxMap;
   onAux: (m: AuxMap) => void;
   stickMode: StickMode;
+  /** FPV: 스로틀이 곧 추력이라 가운데 여유 폭을 쓰지 않는다 */
+  fpv: boolean;
   /** 조종기가 없을 때 보여 줄 지금 스틱 값(키보드) */
   keyboardSticks?: Sticks;
   onClose: () => void;
@@ -150,7 +153,7 @@ export function ControllerPanel({
       setWizard({ ...wizard, lo, hi });
   }, [pad, wizard, step]);
 
-  const live = pad ? readGamepad(profile) : null;
+  const live = pad ? readGamepad(profile, fpv) : null;
   const sticks: Sticks | null = live ? (live.sticks ?? toFunctions(live.raw!, stickMode)) : (keyboardSticks ?? null);
 
   // 원시 축마다 무슨 기능(또는 스틱)인지
@@ -359,6 +362,7 @@ export function ControllerPanel({
             흐릅니다. 기체가 땅에 있고 시동이 꺼진 동안 스틱을 놓아 두면 1.5초 뒤 그 자리를 가운데로
             잡습니다(러더·엘리베이터·에일러론). 스로틀은 스프링이 없는 조종기가 많아 맞추지 않고, 가운데 ±
             {Math.round(THROTTLE_CENTER_DZ * 50)}%를 "그 높이에서 정지"로 넓게 봅니다(실기체 비행제어기와 같은 방식).
+            FPV는 스로틀이 곧 추력이라 이 폭을 쓰지 않습니다.
           </div>
           <div>
             스틱을 놓았을 때 값(이만큼 빼서 씀):{" "}

@@ -1527,7 +1527,7 @@ export default function App() {
 
       // 입력: 키보드를 누르고 있으면 키보드 우선, 아니면 조종기
       const kb = keyboard.update(dt);
-      const pad = readGamepad(padProfileRef.current);
+      const pad = readGamepad(padProfileRef.current, fpvModeRef.current);
       // 조종기 스위치·다이얼·버튼(리플레이 중에는 받지 않는다)
       const gp = firstGamepad();
       if (gp && !rpLive.current.session) {
@@ -6016,6 +6016,7 @@ export default function App() {
       )}
       {padPanel && (
         <ControllerPanel
+          fpv={fpvMode}
           profile={padProfile}
           onChange={(p) => {
             setPadProfile(p);
