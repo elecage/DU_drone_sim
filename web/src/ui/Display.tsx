@@ -12,6 +12,8 @@ export interface DisplaySettings {
   refLine: boolean;
   zones: boolean;
   trail: boolean;
+  /** 바람 보기: 기체 둘레 바람 줄기·하강풍, 기체 위 바람 화살표 */
+  wind: boolean;
 }
 
 export const ALL_ON: DisplaySettings = {
@@ -22,6 +24,7 @@ export const ALL_ON: DisplaySettings = {
   refLine: true,
   zones: true,
   trail: true,
+  wind: true,
 };
 
 /** 실제 시험처럼: 화면에 보조 표시 없이 기체만 보고 조종 */
@@ -33,6 +36,7 @@ export const EXAM_LIKE: DisplaySettings = {
   refLine: false,
   zones: false,
   trail: false,
+  wind: false,
 };
 
 const STORAGE_KEY = "du-drone-sim.display";
@@ -40,9 +44,10 @@ const STORAGE_KEY = "du-drone-sim.display";
 export function loadDisplay(): DisplaySettings {
   try {
     const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<DisplaySettings> | null;
-    return { ...ALL_ON, ...(v ?? {}) };
+    // 바람 보기는 처음에는 끔(켜 둔 사람만 이어서)
+    return { ...ALL_ON, wind: false, ...(v ?? {}) };
   } catch {
-    return ALL_ON;
+    return { ...ALL_ON, wind: false };
   }
 }
 
@@ -57,6 +62,13 @@ const WINDOWS: { key: Key; label: string; hint: string }[] = [
   { key: "minimap", label: "미니맵", hint: "위에서 본 기체 위치 (오른쪽 아래)" },
   { key: "help", label: "조작 도움말", hint: "키보드 조작 안내" },
   { key: "demoBanner", label: "데모 안내", hint: "데모 비행 중 현재 기동·진행률" },
+];
+const AIR: { key: Key; label: string; hint: string }[] = [
+  {
+    key: "wind",
+    label: "바람",
+    hint: "기체 둘레 바람 줄기(길이·색 = 세기, 흰 → 빨강)·로터 하강풍, 기체 위 바람 화살표",
+  },
 ];
 const PATHS: { key: Key; label: string; hint: string; color?: string }[] = [
   { key: "refLine", label: "기준 경로", hint: "따라가야 할 경로 선 (R 키)", color: COLORS.reference },
@@ -116,6 +128,8 @@ export function DisplayPanel({
           궤적 지우기
         </button>
       )}
+      <div className="muted small">공기 흐름</div>
+      {AIR.map(row)}
       {!replay && <VoicePicker />}
       {!replay && !value.hud && (
         <div className="muted small">

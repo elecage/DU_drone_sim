@@ -3017,6 +3017,8 @@ export default function App() {
     // (수색·FPV·방제에는 시험 코스 기준 경로가 없다)
     o?.setZonesVisible(shown.zones && scenario === "exam1");
     o?.setTrailVisible(shown.trail);
+    // 바람 보기(모의 평가 중에는 실전처럼 끔)
+    sceneRef.current?.setWindVisible(shown.wind);
   }, [shown, course, scenario]);
 
   const toastId = useRef(0);

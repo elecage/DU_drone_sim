@@ -67,9 +67,11 @@ export const STATE = {
   currentA: 62,
   /** 와류 고리 상태(VRS) 정도: 0 없음 ~ 1 가장 심함(자기 하강풍 속으로 곧장 빠르게 내려갈 때) */
   vrs: 63,
+  /** 기체 밑 지면(물 위면 수면) 높이(m). skidAlt는 해발 0m 기준이라 지형이 있으면 이것을 뺀다 */
+  groundZ: 64,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 64;
+export const STATE_LEN = 65;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =
