@@ -6363,10 +6363,10 @@ export default function App() {
         onClick={(e) => {
           // 스마트폰·좁은 창의 서랍: 창을 여는 단추를 누르면 닫는다(고르기 묶음은 여러 번 누르므로 그대로)
           const b = (e.target as HTMLElement).closest("button");
-          // 켜고 끄거나 돌려 가며 고르는 단추(data-stay)도 그대로 둔다
-          if (!b || b.closest(".group, .menu-fold, [data-stay]")) return;
+          if (!b || b.closest(".group, .menu-fold")) return;
           if (phone) setPhoneMenu(false);
-          else if (window.innerWidth <= 800) setMenuFolded(true);
+          // PC에서는 켜고 끄거나 돌려 가며 고르는 단추(data-stay)도 그대로 둔다
+          else if (window.innerWidth <= 800 && !b.closest("[data-stay]")) setMenuFolded(true);
         }}
       >
         {phone && (
@@ -6542,7 +6542,6 @@ export default function App() {
                   🌙 야간
                 </button>
                 <button
-                  data-stay
                   className={thermal ? "on" : ""}
                   onClick={() => setThermal(!thermal)}
                   title="열화상: 사람의 열이 하얗게 보입니다(보조 화면). 야간에는 식별 거리가 줄지 않습니다"
@@ -6666,7 +6665,6 @@ export default function App() {
                   ))}
                 </div>
                 <button
-                  data-stay
                   className={thermal ? "on" : ""}
                   onClick={() => {
                     setThermal(!thermal);
@@ -6677,7 +6675,6 @@ export default function App() {
                   🌡 열화상
                 </button>
                 <button
-                  data-stay
                   className={searchCover ? "on" : ""}
                   onClick={() => setSearchCover((v) => !v)}
                   title="카메라로 알아볼 수 있게 본 곳을 미니맵(관제 화면)에 파랗게 표시합니다. 3D 화면에는 그리지 않습니다"
