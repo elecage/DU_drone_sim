@@ -903,6 +903,9 @@ export default function App() {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
+  // 좁은 창: FPV 화면 옆 칸이 상태 정보를 읽기에 너무 좁은지, 그때 화면 아래에 둘 자리가 있는지
+  const fpvTight = !!fpvScreen && fpvScreen.left - 2 * FPV_GAP < 180;
+  const fpvBelow = fpvTight && winSize.h - (fpvScreen.top + fpvScreen.height + 30) - 12 >= 100;
   // 3D 화면은 창 전체를 채운다
   const pip = useMemo((): PipRect => {
     const W = winSize.w;
@@ -6198,7 +6201,7 @@ export default function App() {
 
   return (
     <div
-      className={`app${fpvScreen ? " fpv-framed" : ""}${fpvScreen && fpvScreen.left - 2 * FPV_GAP < 180 ? " fpv-tight" : ""}${phone ? " phone" : ""}`}
+      className={`app${fpvScreen ? " fpv-framed" : ""}${fpvTight ? " fpv-tight" : ""}${fpvBelow ? " fpv-below" : ""}${phone ? " phone" : ""}`}
       style={
         fpvScreen
           ? ({
