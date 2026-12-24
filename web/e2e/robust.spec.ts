@@ -197,17 +197,22 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   await dlg.getByRole("button", { name: "닫기", exact: true }).click();
   await openBuilder();
   await page.evaluate(() => ((window as unknown as { __full: boolean }).__full = true));
+  // 알림은 3초 뒤 사라진다: 느린 기계에서도 놓치지 않게, 뜨는 순간 페이지 안에서 드론 만들기 창보다 위인지 잰다
+  await page.evaluate(() => {
+    const z = (e: Element) => Number(getComputedStyle(e).zIndex) || 0;
+    const w = window as unknown as { __toastAbove?: boolean };
+    new MutationObserver(() => {
+      const t = [...document.querySelectorAll(".toasts")].find((e) => e.textContent?.includes("저장하지 못했습니다"));
+      if (t && w.__toastAbove === undefined)
+        w.__toastAbove = z(t) > Math.max(...[...document.querySelectorAll(".builder")].map(z));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await dlg.getByRole("button", { name: "이 기체로 날기" }).click();
-  const toast = page.locator(".toast", { hasText: "저장하지 못했습니다" });
-  await expect(toast).toBeVisible();
-  // 드론 만들기 창에 가리지 않는다
-  expect(
-    await toast.evaluate((t) => {
-      const app = [...document.querySelectorAll(".toasts, .builder")];
-      const z = (e: Element) => Number(getComputedStyle(e).zIndex) || 0;
-      return z(t.closest(".toasts")!) > Math.max(...app.filter((e) => e.matches(".builder")).map(z));
-    }),
-  ).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __toastAbove?: boolean }).__toastAbove), {
+      timeout: 15_000,
+    })
+    .toBe(true);
   await dlg.getByRole("button", { name: "⚙ 설정·시험" }).click();
   await page.getByRole("button", { name: /^설정 저장/ }).click();
   const alert = page.getByRole("alert").filter({ hasText: "저장하지 못했습니다" });
