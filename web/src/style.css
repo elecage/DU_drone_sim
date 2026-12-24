@@ -2537,15 +2537,19 @@ button.mini {
 }
 /* 좁은 창이라 옆 칸이 글을 읽기에 너무 좁을 때: 넘치면 안에서 내린다(창 밖으로 자라지 않게) */
 .fpv-tight:not(.phone) .hud:not(.folded) {
-  box-sizing: border-box;
-  max-height: calc(100% - 170px);
+  max-height: calc(100% - 186px);
   overflow-y: auto;
+}
+/* 경고는 수색 상태 줄과 FPV 화면 사이에 */
+.fpv-tight:not(.phone) .alerts {
+  top: max(156px, calc(var(--fpv-top, 0px) - 44px));
 }
 /* FPV 화면 아래에 자리가 있으면 그 왼쪽에 넓게. 데모 중에는 데모 안내가 그 자리를 쓴다 */
 .fpv-below:not(.phone, :has(.demo-banner)) .hud {
   max-width: min(420px, calc(100% - 316px));
 }
 .fpv-below:not(.phone, :has(.demo-banner)) .hud:not(.folded) {
+  box-sizing: border-box;
   max-height: calc(100% - var(--fpv-bottom, 0px) - 12px);
 }
 /* 안에서 내려도 접기 단추는 제자리에 */

@@ -7912,10 +7912,18 @@ export default function App() {
         </div>
       )}
       {!rp &&
-        !shown.hud &&
+        // 상태 정보를 껐거나, 좁은 창이라 그 안에서 경고가 잘릴 수 있을 때 따로 띄운다
+        (!shown.hud || (fpvTight && !phone)) &&
         hud &&
-        (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error || sprayWarn) && (
+        (hud.gps.rthAborted ||
+          !hud.gps.signal ||
+          hud.gps.rthPhase > 0 ||
+          error ||
+          sprayWarn ||
+          (fpvTight && (hud.vrs > 0.3 || hud.elecHeat > 0.35))) && (
           <div className="panel alerts">
+            {fpvTight && hud.vrs > 0.3 && <div className="bad">와류 고리 상태(VRS) — 앞이나 옆으로 빠져나가세요</div>}
+            {fpvTight && hud.elecHeat > 0.35 && <div className="bad">변속기/모터 과열 — 스로틀을 줄이세요</div>}
             {sprayWarn && <div className="bad">⚠ {sprayWarn.text}</div>}
             {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
             {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
