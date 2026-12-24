@@ -77,21 +77,23 @@ export function FpvEditor({
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 640, h: 520 });
-  // 지도 범위: 처음 코스를 넉넉히 담는 고정 범위(끌어 옮겨도 지도가 흔들리지 않게)
-  const bounds = useMemo(() => {
-    const b = boundsOf(
+  // 지도 범위: 코스를 넉넉히 담고, 끄는 동안에는 흔들리지 않게 고정한다. 창 크기가 바뀔 때만 지금 코스로 다시 맞춘다
+  // (여백에 놓은 게이트가 좁아진 창 밖으로 사라지지 않게)
+  const boundsFor = (now: FpvCourse) =>
+    boundsOf(
       [
-        ...course.gates.map((g) => [g.center[0], g.center[1]] as XY),
-        ...(course.poles ?? []).map((p) => [p[0], p[1]] as XY),
-        course.start,
-        course.pilot,
+        ...now.gates.map((g) => [g.center[0], g.center[1]] as XY),
+        ...(now.poles ?? []).map((p) => [p[0], p[1]] as XY),
+        now.start,
+        now.pilot,
         [-30, -12],
         [30, 70],
       ],
       6,
     );
-    return b;
-  }, [course]);
+  const [fit, setFit] = useState(() => ({ size, bounds: boundsFor(c) }));
+  if (fit.size !== size) setFit({ size, bounds: boundsFor(c) });
+  const bounds = fit.bounds;
   const view = useMemo(() => new MapView(bounds, size.w, size.h, 12), [bounds, size]);
   const issues = useMemo(() => review(c), [c]);
   const errors = issues.filter((x) => x.level === "error");

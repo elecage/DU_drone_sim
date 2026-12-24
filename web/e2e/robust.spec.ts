@@ -240,6 +240,10 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
   const unfold = page.getByRole("button", { name: "메뉴 펼치기" });
   await unfold.click();
   expect(await covered()).toEqual([]);
+  // 창을 여는 단추를 누르면 메뉴가 접혀 그 창이 보인다
+  await page.locator(".controls").getByRole("button", { name: /^바람/ }).click();
+  await expect(unfold).toBeVisible();
+  await page.locator(".wind-panel input[type=range]").first().click({ timeout: 5000 });
   // 수색 과정(상태 줄이 있다)과 그 FPV 화면에서도
   await page.evaluate(() => localStorage.setItem("du-drone-sim.scenario", "search"));
   await open(page);

@@ -6359,9 +6359,11 @@ export default function App() {
         className={`panel controls${!phone && menuFolded ? " folded" : ""}`}
         hidden={!!rp || (phone && !phoneMenu)}
         onClick={(e) => {
-          // 스마트폰 서랍: 창을 여는 단추를 누르면 닫는다(고르기 묶음은 여러 번 누르므로 그대로)
+          // 스마트폰·좁은 창의 서랍: 창을 여는 단추를 누르면 닫는다(고르기 묶음은 여러 번 누르므로 그대로)
           const b = (e.target as HTMLElement).closest("button");
-          if (phone && b && !b.closest(".group")) setPhoneMenu(false);
+          if (!b || b.closest(".group, .menu-fold")) return;
+          if (phone) setPhoneMenu(false);
+          else if (window.innerWidth <= 800) setMenuFolded(true);
         }}
       >
         {phone && (
