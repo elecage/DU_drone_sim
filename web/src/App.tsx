@@ -631,7 +631,6 @@ export default function App() {
   const [display, setDisplay] = useState<DisplaySettings>(loadDisplay);
   // 왼쪽 아래 상태 정보 창 접기(다른 창을 가릴 때). 브라우저에 기억한다
   const [hudFolded, setHudFolded] = useState(() => localStorage.getItem("du-drone-sim.hudFolded") === "1");
-  useEffect(() => void safeSet("du-drone-sim.hudFolded", hudFolded ? "1" : "0"), [hudFolded]);
   // 위쪽 메뉴(툴바) 숨기기: 화면을 넓게 본다(M 키)
   /** 스마트폰(가로보기) 화면인지. 물리·채점·3D는 같고 화면 배치·조작만 다르다 */
   const { phone, portrait } = usePhone();
@@ -5483,6 +5482,7 @@ export default function App() {
         (!!m.reconPlace && JSON.stringify(m.reconPlace) !== JSON.stringify(reconPlaceRef.current)))
     ) {
       const ra = reconAreaFrom(m.reconPlace?.area ?? m.reconArea);
+      const must = reconMustRef.current;
       if (m.reconPlace) reconMustRef.current = m.reconPlace.must;
       loadReconMission(
         m.reconSeed ?? 0,
@@ -5490,6 +5490,13 @@ export default function App() {
         m.reconPlace && ra ? ra : isSongdo(ra) ? ra : isSongdo(reconDistrictRef.current) ? "downtown" : undefined,
         m.reconPlace?.citySeed,
       );
+      // 하던 회차의 꼭 나올 상황은 그대로(다음 새 임무에 쓴다)
+      reconMustRef.current = must;
+      // 지역 단추도 지금 도시와 맞춘다(고른 지역으로 저장하지는 않는다)
+      if (m.reconPlace && ra) {
+        reconDistrictRef.current = ra;
+        setReconDistrictState(ra);
+      }
     }
     if (m.scenario === "search") {
       const map = searchMapById(m.searchMap);
@@ -7812,7 +7819,10 @@ export default function App() {
             <button
               onClick={async () => {
                 // 그 사이 과정·지도를 바꿨으면 이 비행을 한 곳으로 돌아간다
-                if (!(await prepareReplay(recorded.mission))) return;
+                const ok = await prepareReplay(recorded.mission);
+                // 과정을 바꾸면 결과 창이 지워진다: 리플레이를 닫은 뒤 저장할 수 있게 되살린다
+                setRecorded(recorded);
+                if (!ok) return;
                 // 모의 평가가 끝나 연습 방향으로 돌아왔으면, 이 비행의 코스 방향으로 기준 경로를 맞춘 뒤 연다
                 await matchVariant(parseVariant(recorded.exam.variant));
                 openReplay(
@@ -7871,7 +7881,11 @@ export default function App() {
       <div className={`panel hud${hudFolded ? " folded" : ""}`} hidden={!!rp || !shown.hud || sideOpen}>
         <button
           className="hud-fold"
-          onClick={() => setHudFolded((v) => !v)}
+          onClick={() => {
+            // 직접 접고 편 것만 저장한다(결과·점검 창이 잠깐 접은 것은 저장하지 않는다)
+            safeSet("du-drone-sim.hudFolded", hudFolded ? "0" : "1");
+            setHudFolded(!hudFolded);
+          }}
           aria-expanded={!hudFolded}
           aria-label={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기"}
           title={hudFolded ? "상태 정보 펼치기" : "상태 정보 접기(다른 창이 가려질 때)"}

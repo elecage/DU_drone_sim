@@ -174,3 +174,41 @@ test("좁은 창(1024px)에서 메뉴 단추가 다른 창에 가려지지 않�
   );
   expect(hidden).toEqual([]);
 });
+
+test("FPV 기록 중 과정을 바꾼 뒤 리플레이해도 그 코스에서 열리고, 닫으면 결과 창이 남는다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  page.on("dialog", (d) => void d.accept());
+  test.slow();
+  await open(page);
+  const pick = async (name: string) => {
+    await page.getByRole("button", { name: /교육 과정: / }).click();
+    await page
+      .getByRole("dialog", { name: "교육 과정 고르기" })
+      .getByRole("button", { name: `${name} 시작` })
+      .click();
+  };
+  await pick("FPV 비행");
+  await expect(hud(page)).toContainText("FPV 220mm급 쿼드콥터", { timeout: 20_000 });
+  await page.getByRole("button", { name: "● 기록 시작" }).click();
+  await takeOff(page);
+  await pick("수색·구조");
+  const rec = page.getByRole("dialog", { name: "비행 기록 결과" });
+  await rec.getByRole("button", { name: "▶ 리플레이" }).click();
+  const bar = page.getByRole("region", { name: "리플레이" });
+  await expect(bar).toBeVisible({ timeout: 30_000 });
+  // 랩 기록 창은 화면 위 랩·다음 게이트 글자 아래에서 연다
+  const laps = await page.getByRole("dialog", { name: "랩 기록" }).boundingBox();
+  const next = await page.locator(".osd-next").boundingBox();
+  expect(laps!.y).toBeGreaterThanOrEqual(next!.y + next!.height);
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await expect(rec).toBeVisible();
+  // 결과 창이 잠깐 접은 상태 정보 창은 다시 열면 펼쳐져 있다
+  await expect(hud(page)).toHaveClass(/folded/);
+  await page.reload();
+  await expect(hud(page)).toBeVisible({ timeout: 40_000 });
+  await expect(hud(page)).not.toHaveClass(/folded/);
+});

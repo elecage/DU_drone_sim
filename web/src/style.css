@@ -3142,6 +3142,12 @@ button.mini {
   max-height: calc(100% - var(--rp-bar-h, 240px) - 180px);
 }
 
+/* FPV는 그 자리에 랩·다음 게이트 글자가 있어 그 아래에서 연다 */
+.app:not(.phone):has(.replay-bar):has(.fpv-osd) .result {
+  top: 270px;
+  max-height: calc(100% - var(--rp-bar-h, 240px) - 294px);
+}
+
 /* 좁은 창(1100px 이하): 메뉴를 상태 줄 아래로 내려 왼쪽 창·미니맵이 단추를 가리지 않게 */
 @media (max-width: 1100px) {
   .controls {
