@@ -3410,6 +3410,46 @@ button.mini {
   background: rgba(20, 24, 28, 0.94);
   z-index: 9;
 }
+/* 보고 카드: 왼쪽 스틱 위에서 끝나게 낮추고, 답한 문항은 고른 답만 남긴다 */
+.phone .recon-card {
+  max-height: max(170px, calc(100% - var(--bar) - var(--sb) - 150px));
+  padding: 0 8px 5px;
+}
+.phone .recon-card > .row:first-child {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 2px 0;
+  background: #14181c;
+  z-index: 1;
+}
+.phone .recon-qs {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+.phone .recon-qs li {
+  scroll-margin-top: 40px;
+}
+.phone .recon-qs .choice {
+  display: inline-block;
+  padding: 5px 10px 5px 0;
+}
+.phone .recon-qs .choice:has(input:disabled:not(:checked)),
+.phone .recon-qs .choice kbd {
+  display: none;
+}
+/* 가이드는 글이 길다: 무엇이 남았는지(점검 표시·벗어난 정도)를 지시문보다 먼저, 긴 조작법은 음성으로만 */
+.phone .coach.guide-panel:not(.folded) {
+  max-height: calc(72% - var(--bar));
+}
+.phone .guide-stick,
+.phone .guide-status {
+  order: -3;
+}
+.phone .guide-how,
+.phone .guide-panel > .coach-head ~ .muted.small {
+  display: none;
+}
 /* 비행 중 안내(회차·가이드): 글 위를 눌러도 스틱이 잡히고 단추만 눌린다. 할 일 → 유지 시간 → 못 채운 조건 순서 */
 .phone .coach:not(.inspect-panel) {
   max-height: calc(62% - var(--bar));

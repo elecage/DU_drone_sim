@@ -49,27 +49,35 @@ export class TouchSticks {
   }
 }
 
+/** 누른 채 이만큼(px) 넘게 움직였으면 누름이 아니라 밀기 */
+const TAP_SLOP = 12;
+
 /**
- * 스틱을 쥔 채 다른 손가락으로 단추를 누를 수 있게 한다: 브라우저는 두 번째 손가락의 탭으로 click을 만들지 않는다.
- * 같은 단추 안에서 눌렀다 뗀 것만 누름으로 친다. 정리 함수를 돌려준다
+ * 스틱을 쥔 채 다른 손가락으로 단추를 누를 수 있게 한다: 브라우저는 두 손가락이 겹쳐 닿으면 탭으로 click을 만들지 않는다.
+ * 같은 단추 안에서 거의 움직이지 않고 뗀 것만 누름으로 친다. 정리 함수를 돌려준다
  */
 export function secondFingerTaps(root: Document): () => void {
-  const downs = new Map<number, HTMLElement>();
+  /** 지금 닿아 있는 손가락. multi: 닿아 있는 동안 다른 손가락도 닿았는지 */
+  const touches = new Map<number, { el: HTMLElement | null; x: number; y: number; multi: boolean }>();
   let last: { el: HTMLElement; at: number } | null = null;
   const button = (t: EventTarget | null) =>
     t instanceof Element ? t.closest<HTMLElement>("button, summary, label, input[type=checkbox], [role=button]") : null;
   const down = (e: PointerEvent) => {
-    const el = e.pointerType === "touch" && !e.isPrimary ? button(e.target) : null;
-    if (el) downs.set(e.pointerId, el);
+    if (e.pointerType !== "touch") return;
+    // 첫 손가락이면 남은 기록이 있을 수 없다(놓친 뗌 정리)
+    if (e.isPrimary) touches.clear();
+    touches.set(e.pointerId, { el: button(e.target), x: e.clientX, y: e.clientY, multi: false });
+    if (touches.size > 1) for (const t of touches.values()) t.multi = true;
   };
   const up = (e: PointerEvent) => {
-    const el = downs.get(e.pointerId);
-    downs.delete(e.pointerId);
-    if (!el || button(root.elementFromPoint(e.clientX, e.clientY)) !== el) return;
-    el.click();
-    last = { el, at: performance.now() };
+    const t = touches.get(e.pointerId);
+    touches.delete(e.pointerId);
+    if (!t?.el || !t.multi || Math.hypot(e.clientX - t.x, e.clientY - t.y) > TAP_SLOP) return;
+    if (button(root.elementFromPoint(e.clientX, e.clientY)) !== t.el) return;
+    t.el.click();
+    last = { el: t.el, at: performance.now() };
   };
-  const cancel = (e: PointerEvent) => downs.delete(e.pointerId);
+  const cancel = (e: PointerEvent) => touches.delete(e.pointerId);
   // 두 번째 손가락에도 click을 보내는 브라우저라면 같은 누름이 두 번 되지 않게 한다
   const click = (e: MouseEvent) => {
     if (e.isTrusted && last && button(e.target) === last.el && performance.now() - last.at < 500) {

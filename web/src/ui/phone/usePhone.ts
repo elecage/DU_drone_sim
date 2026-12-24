@@ -63,7 +63,9 @@ export function phoneText(t: string): string {
     .replace(/E 키/g, "[시동] 단추")
     .replace(/([IKZOP]) 키/g, (_, k: string) => KEY_BUTTON[k])
     .replace(/I\/K: 위·아래/g, "▲▼ 단추")
-    .replace(/\(숫자키 1~4\)|\(P\)$| · F 조준점 보고/g, "")
+    .replace(/맞추고 F/g, "맞추고 [보고]")
+    .replace(/I\/K로/g, "▲▼ 단추로")
+    .replace(/ ?\((?:숫자키(?: 1~4)?|1~4)\)|\(P\)$| · F 조준점 보고/g, "")
     .replace(/휠(·\+\/−)?로/g, "두 손가락으로")
     .replace(/모읍니다\(CSC\)\./g, "모으거나(CSC) 위쪽 [⏻ 시동]을 누릅니다.")
     .replace(/키보드로 조종/g, "화면 스틱으로 조종");

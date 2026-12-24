@@ -1,7 +1,7 @@
 // 정찰·감시 화면 조각: 순찰 상태 줄(경로점·발견·오보·배터리), 상황 보고 카드(조준해 발견한 상황의 문항, 숫자키로 답),
 // 임무 결과(임무가 끝나야 못 찾은 상황을 알려 줌).
 import { isPhone, uiText } from "./phone/usePhone";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RECON, type ReconStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
 import { poiQuestions, type ReconMap } from "../scene/reconfield";
@@ -110,10 +110,15 @@ export function ReconCard({
   onClose: () => void;
 }) {
   const p = map.pois[poi];
-  if (!p) return null;
-  const qs = poiQuestions(p);
+  const qs = p ? poiQuestions(p) : [];
   const answers = stats?.pois[poi]?.answers ?? qs.map(() => null);
   const cur = answers.findIndex((a) => a == null);
+  const list = useRef<HTMLOListElement>(null);
+  // 스마트폰은 카드가 낮다: 답하면 다음 문항이 보이게 올린다
+  useEffect(() => {
+    if (isPhone() && cur > 0) list.current?.lastElementChild?.scrollIntoView({ block: "start" });
+  }, [cur]);
+  if (!p) return null;
   const order = foundOrder(stats);
   const foundN = order.filter((n) => n > 0).length;
   return (
@@ -143,7 +148,7 @@ export function ReconCard({
         )}
         한 번 고른 답은 바꿀 수 없습니다.
       </div>
-      <ol className="recon-qs">
+      <ol className="recon-qs" ref={list}>
         {/* 지금 문항까지만 보인다: 뒷 문항(예: '쓰러진 사람의 옷 색은?')이 앞 문항의 답을 알려 주지 않게 */}
         {qs.slice(0, cur < 0 ? qs.length : cur + 1).map((q, qi) => (
           <li key={qi} className={qi === cur ? "cur" : ""} role="radiogroup" aria-label={q.text}>
@@ -343,8 +348,9 @@ export function ReconResult({
         </div>
       )}
       <div className="muted small">
-        완수 조건: 순찰 경로점을 순서대로 모두 지나고, 일어난 상황의 3/4 이상을 찾아(짐벌 조준점을 맞추고 F) 그 문항의
-        80% 이상을 맞히고, 오보는 3번까지, 배터리가 귀환 기준 아래로 내려가기 전에 출발점에 착륙.
+        완수 조건: 순찰 경로점을 순서대로 모두 지나고, 일어난 상황의 3/4 이상을 찾아(짐벌 조준점을 맞추고{" "}
+        {isPhone() ? "[보고]" : "F"}) 그 문항의 80% 이상을 맞히고, 오보는 3번까지, 배터리가 귀환 기준 아래로 내려가기
+        전에 출발점에 착륙.
       </div>
     </div>
   );

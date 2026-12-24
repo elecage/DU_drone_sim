@@ -118,6 +118,18 @@ test("스틱을 쥔 채 다른 손가락으로 단추를 누를 수 있다", asy
     await expect(label).toContainText(`${deg} 아래`);
   }
   await expect(page.locator(".vstick.left")).toHaveClass(/on/);
+  // 밀면 누름이 아니다
+  await touch("touchStart", [stick, finger]);
+  await touch("touchMove", [stick, { ...finger, y: finger.y - 16 }]);
+  await touch("touchEnd", [{ ...finger, y: finger.y - 16 }]);
+  await page.waitForTimeout(600);
+  await expect(label).toContainText("65° 아래");
+  await touch("touchEnd", []);
+  // 단추를 먼저 누르고 스틱을 잡은 뒤 떼도 눌린다
+  await touch("touchStart", [finger]);
+  await touch("touchStart", [finger, stick]);
+  await touch("touchEnd", [finger]);
+  await expect(label).toContainText("75° 아래");
   await touch("touchEnd", []);
 });
 

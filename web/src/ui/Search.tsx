@@ -161,7 +161,7 @@ export function SearchStatusCard({ target, onAnswer }: { target: number; onAnswe
   return (
     <div className="panel search-status" role="dialog" aria-label="현장지휘소 보고">
       <strong>📻 현장지휘소 보고 — 구조대상자 {target + 1}</strong>
-      <div className="muted small">위치는 보고했습니다. 짐벌 화면을 보고 상태를 고르세요(숫자키 1~4).</div>
+      <div className="muted small">{uiText("위치는 보고했습니다. 짐벌 화면을 보고 상태를 고르세요(숫자키 1~4).")}</div>
       <div className="row wrap">
         {POSE_STATUS.map((t, k) => (
           <button key={t} onClick={() => onAnswer(k)}>
