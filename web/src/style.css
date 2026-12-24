@@ -3410,6 +3410,64 @@ button.mini {
   background: rgba(20, 24, 28, 0.94);
   z-index: 9;
 }
+/* 비행 중 안내(회차·가이드): 글 위를 눌러도 스틱이 잡히고 단추만 눌린다. 할 일 → 유지 시간 → 못 채운 조건 순서 */
+.phone .coach:not(.inspect-panel) {
+  max-height: calc(62% - var(--bar));
+  pointer-events: none;
+}
+.phone .coach:not(.inspect-panel) button {
+  pointer-events: auto;
+}
+.phone .coach:not(.inspect-panel) > .row:last-child {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  position: sticky;
+  bottom: -5px;
+  pointer-events: auto;
+  background: rgb(38, 44, 50);
+}
+.phone .coach:not(.inspect-panel) > .row:last-child button {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) > * {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) .coach-head {
+  flex-wrap: nowrap;
+}
+.phone .coach:not(.inspect-panel) .coach-head > * {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) .coach-head > strong {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .coach-checks li.ok {
+  display: none;
+}
+.app.phone:has(.search-bar) .coach {
+  top: calc(var(--bar) + 48px);
+}
+.app.phone:has(.search-bar) .coach:not(.inspect-panel) {
+  max-height: calc(62% - var(--bar) - 44px);
+}
+.app.phone:has(.search-bar) .inspect-panel {
+  max-height: calc(100% - var(--bar) - 56px);
+}
+.phone .checklist-dock {
+  top: calc(var(--bar) + 4px);
+  bottom: 4px;
+}
+.phone .exam-head {
+  position: sticky;
+  top: -8px;
+  padding: 4px 0;
+  justify-content: space-between;
+  background: #14181c;
+}
 /* 리플레이 막대: 두 줄(제목·단추, 재생·시점)과 시간 줄만. 자세한 수치는 채점표에서 */
 .phone .replay-bar {
   bottom: calc(var(--sb) + 4px);
@@ -3441,9 +3499,15 @@ button.mini {
 }
 /* 가이드 비행: 높이가 낮으니 지금 고칠 것을 맨 위에 */
 .phone .coach .coach-head {
-  order: -2;
+  order: -4;
 }
 .phone .guide-hint {
+  order: -3;
+}
+.phone .coach:not(.inspect-panel) .coach-say {
+  order: -2;
+}
+.phone .coach-hold {
   order: -1;
 }
 .phone .guide-panel .coach-say ~ .row button {
@@ -3523,11 +3587,35 @@ button.mini {
   gap: 4px;
 }
 .phone .builder-body {
-  grid-template-columns: minmax(150px, 27%) 1fr minmax(190px, 32%);
+  grid-template-columns: minmax(150px, 27%) minmax(0, 1fr) minmax(190px, 32%);
   overflow: hidden;
 }
 .phone .builder-canvas {
   min-height: 0;
+}
+/* 작업대: 공구는 옆으로 미는 한 줄, 기체가 보이는 자리를 넓게. 목록은 손가락으로 밀고, 가로질러 끌면 든다 */
+.phone .wb-tools {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.phone .wb-tools .wb-toolcard {
+  flex: none;
+  width: 72px;
+  touch-action: pan-x;
+}
+.phone .wb-toolcard svg {
+  width: 26px;
+  height: 26px;
+}
+.phone .wb-tray .wb-card {
+  touch-action: pan-y;
+}
+.phone .wb-stage {
+  min-height: 45%;
+}
+.phone .wb-stage + .row > span {
+  display: none;
 }
 .phone .splash-foot {
   position: sticky;

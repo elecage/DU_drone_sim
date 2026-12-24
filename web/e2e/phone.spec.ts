@@ -96,3 +96,91 @@ test("주소에 ?ui=pc 를 붙이면 스마트폰에서도 PC 화면이 나온�
   await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
   await expect(page.locator(".app.phone")).toHaveCount(0);
 });
+
+test("스틱을 쥔 채 다른 손가락으로 단추를 누를 수 있다", async ({ page, errors }) => {
+  void errors;
+  await openPhone(page, "search");
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, touchPoints: { x: number; y: number; id: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints });
+  const b = (await page.getByRole("button", { name: "짐벌 아래로" }).boundingBox())!;
+  const finger = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 };
+  const stick = { x: 110, y: 300, id: 1 };
+  const label = page.locator(".gimbal-label");
+  await expect(label).toContainText("45° 아래");
+  await touch("touchStart", [stick]);
+  for (const deg of ["55°", "65°"]) {
+    await touch("touchStart", [stick, finger]);
+    await touch("touchEnd", [finger]);
+    // 한 번 누르면 한 번만 바뀐다
+    await expect(label).toContainText(`${deg} 아래`);
+    await page.waitForTimeout(600);
+    await expect(label).toContainText(`${deg} 아래`);
+  }
+  await expect(page.locator(".vstick.left")).toHaveClass(/on/);
+  await touch("touchEnd", []);
+});
+
+test("점검표는 화면 안에서 열리고, 리플레이 채점표는 닫을 수 있다", async ({ page, errors }) => {
+  void errors;
+  await openPhone(page);
+  const menu = page.locator(".controls");
+  await page.getByRole("button", { name: "메뉴 열기" }).tap();
+  await menu.getByRole("button", { name: /^점검표/ }).tap();
+  const list = page.locator(".checklist-dock .checklist");
+  await expect(list).toBeInViewport({ ratio: 0.9 });
+  await list.getByRole("button", { name: "닫기", exact: true }).tap();
+  await expect(list).toHaveCount(0);
+
+  await page.getByRole("button", { name: "메뉴 열기" }).tap();
+  await menu.getByRole("button", { name: /기록 시작/ }).tap();
+  await page.getByRole("button", { name: "⏻ 시동" }).tap();
+  await expect(page.getByRole("button", { name: "⏻ 시동 켜짐" })).toBeVisible();
+  await hold(page, [0, 0.9], [0, 0], 1200);
+  await page.getByRole("button", { name: "기록 종료" }).tap();
+  await page
+    .getByRole("dialog", { name: "비행 기록 결과" })
+    .getByRole("button", { name: /리플레이/ })
+    .tap();
+  await page
+    .getByRole("region", { name: "리플레이" })
+    .getByRole("button", { name: /채점표/ })
+    .tap();
+  await expect(page.locator(".exam-panel")).toBeVisible();
+  await page.getByRole("button", { name: "채점표 닫기" }).tap();
+  await expect(page.locator(".exam-panel")).toHaveCount(0);
+});
+
+test("조립 작업대: 낮은 화면에서도 기체 자리가 보이고, 부품을 손가락으로 끌어 놓는다", async ({ page, errors }) => {
+  void errors;
+  await page.setViewportSize({ width: 667, height: 375 });
+  await openPhone(page, "fpv");
+  await page.getByRole("button", { name: "메뉴 열기" }).tap();
+  await page
+    .locator(".controls")
+    .getByRole("button", { name: /드론 만들기/ })
+    .tap();
+  await page
+    .locator(".builder")
+    .getByRole("button", { name: /바로 조립/ })
+    .tap();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /연습 모드/ }).tap();
+  const stage = (await wb.locator(".wb-stage").boundingBox())!;
+  expect(stage.height).toBeGreaterThan(150);
+  expect(stage.x + stage.width).toBeLessThan(667);
+  const card = wb.getByRole("listitem", { name: /^아래판/ });
+  const c = (await card.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const from = { x: c.x + c.width / 2, y: c.y + c.height / 2 };
+  const to = { x: stage.x + stage.width / 2, y: stage.y + stage.height / 2 };
+  const at = (k: number) => [{ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, id: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i / 8) });
+    await page.waitForTimeout(40);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(wb.locator(".wb-empty")).toHaveCount(0);
+  await expect(card).toBeDisabled();
+});

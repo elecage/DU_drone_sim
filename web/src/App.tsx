@@ -62,7 +62,7 @@ import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
 import type { FpvCourse } from "./scene/fpvfield";
 import { CamOsd, FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
-import { TouchSticks } from "./input/touch";
+import { TouchSticks, secondFingerTaps } from "./input/touch";
 import { PHONE_BAR, PhoneActions, PhoneBar, RotateNotice, VirtualSticks, type PhoneAction } from "./ui/phone/PhoneUi";
 import { isPhone, phoneText, uiText, usePhone } from "./ui/phone/usePhone";
 import { ASPECT_LABEL, FPV_GAP, fpvScreenRect, type FpvAspect, type ScreenRect } from "./ui/fpvScreen";
@@ -640,6 +640,7 @@ export default function App() {
   useEffect(() => {
     touchSticks.enabled = phone;
     touchSticks.release();
+    if (phone) return secondFingerTaps(document);
   }, [phone]);
   /** 스마트폰: ☰ 서랍, 미니맵(처음에는 끔) */
   const [phoneMenu, setPhoneMenu] = useState(false);
@@ -918,7 +919,9 @@ export default function App() {
     }
     return pipAvoiding([0.69, 0.1, 0.3, 0.32], miniRect, { left: 0, top: 0, width: W, height: H });
   }, [miniRect, winSize, fpvScreen, phone]);
+  const pipRef = useRef(pip);
   useEffect(() => {
+    pipRef.current = pip;
     sceneRef.current?.setGimbalViewport(...pip);
   }, [pip]);
   useEffect(() => {
@@ -1165,6 +1168,8 @@ export default function App() {
     keyboardRef.current = keyboard;
     sceneRef.current = scene;
     simRef.current = sim;
+    // 짐벌 화면 자리는 장면보다 먼저 정해져 있다: 만들자마자 알려 준다(아니면 기본 자리에 그려져 조준 틀과 어긋난다)
+    scene.setGimbalViewport(...pipRef.current);
 
     sim.onReady = (info) => {
       setAirframe({ name: info.airframeName, provisional: info.provisional });
@@ -7773,7 +7778,15 @@ export default function App() {
       {/* 실기시험 채점표: 시험 코스 비행 리플레이에만 */}
       {rp && !rp.mission && showExam && (
         <div className="panel exam-panel">
-          <strong>자동 채점</strong>
+          {phone ? (
+            // 스마트폰에서는 이 창이 리플레이 막대(채점표 단추)를 덮는다
+            <div className="row exam-head">
+              <strong>자동 채점</strong>
+              <button onClick={() => setShowExam(false)}>채점표 닫기</button>
+            </div>
+          ) : (
+            <strong>자동 채점</strong>
+          )}
           <ExamView exam={rp.exam} onSeek={rpSeek} />
         </div>
       )}

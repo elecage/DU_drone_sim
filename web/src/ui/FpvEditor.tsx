@@ -246,7 +246,8 @@ export function FpvEditor({
       return n;
     });
   };
-  const onDown = (e: React.MouseEvent) => {
+  const onDown = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = pt(e);
     if (tool === "gate") {
       const g: FpvGate = { center: [snap(x), snap(y), 1.8], heading_deg: 0, width: 2.4, height: 2 };
@@ -383,12 +384,17 @@ export function FpvEditor({
           <div className="analysis-map" ref={wrapRef}>
             <canvas
               ref={canvas}
-              style={{ width: size.w, height: size.h, cursor: tool === "select" ? "default" : "copy" }}
+              style={{
+                width: size.w,
+                height: size.h,
+                cursor: tool === "select" ? "default" : "copy",
+                touchAction: "none",
+              }}
               aria-label="코스 지도"
-              onMouseDown={onDown}
-              onMouseMove={onMove}
-              onMouseUp={() => (drag.current = null)}
-              onMouseLeave={() => (drag.current = null)}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={() => (drag.current = null)}
+              onPointerCancel={() => (drag.current = null)}
             />
           </div>
           <div className="muted small">

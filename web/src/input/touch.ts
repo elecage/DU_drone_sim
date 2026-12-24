@@ -48,3 +48,44 @@ export class TouchSticks {
     };
   }
 }
+
+/**
+ * 스틱을 쥔 채 다른 손가락으로 단추를 누를 수 있게 한다: 브라우저는 두 번째 손가락의 탭으로 click을 만들지 않는다.
+ * 같은 단추 안에서 눌렀다 뗀 것만 누름으로 친다. 정리 함수를 돌려준다
+ */
+export function secondFingerTaps(root: Document): () => void {
+  const downs = new Map<number, HTMLElement>();
+  let last: { el: HTMLElement; at: number } | null = null;
+  const button = (t: EventTarget | null) =>
+    t instanceof Element ? t.closest<HTMLElement>("button, summary, label, input[type=checkbox], [role=button]") : null;
+  const down = (e: PointerEvent) => {
+    const el = e.pointerType === "touch" && !e.isPrimary ? button(e.target) : null;
+    if (el) downs.set(e.pointerId, el);
+  };
+  const up = (e: PointerEvent) => {
+    const el = downs.get(e.pointerId);
+    downs.delete(e.pointerId);
+    if (!el || button(root.elementFromPoint(e.clientX, e.clientY)) !== el) return;
+    el.click();
+    last = { el, at: performance.now() };
+  };
+  const cancel = (e: PointerEvent) => downs.delete(e.pointerId);
+  // 두 번째 손가락에도 click을 보내는 브라우저라면 같은 누름이 두 번 되지 않게 한다
+  const click = (e: MouseEvent) => {
+    if (e.isTrusted && last && button(e.target) === last.el && performance.now() - last.at < 500) {
+      e.preventDefault();
+      e.stopPropagation();
+      last = null;
+    }
+  };
+  root.addEventListener("pointerdown", down, true);
+  root.addEventListener("pointerup", up, true);
+  root.addEventListener("pointercancel", cancel, true);
+  root.addEventListener("click", click, true);
+  return () => {
+    root.removeEventListener("pointerdown", down, true);
+    root.removeEventListener("pointerup", up, true);
+    root.removeEventListener("pointercancel", cancel, true);
+    root.removeEventListener("click", click, true);
+  };
+}

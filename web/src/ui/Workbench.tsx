@@ -1516,10 +1516,17 @@ export function Workbench({
       setDrag(null);
     };
     window.addEventListener("pointermove", move);
+    // 손가락으로 목록을 민 것: 든 것이 아니다
+    const cancel = () => {
+      setDrag(null);
+      setHeld(null);
+    };
     window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("pointercancel", cancel);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
     };
   });
   const grab = (h: Held, e: React.PointerEvent) => {

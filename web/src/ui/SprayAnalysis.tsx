@@ -229,7 +229,8 @@ export function SprayAnalysis({
     const r = (e.target as HTMLElement).getBoundingClientRect();
     return view.world(e.clientX - r.left, e.clientY - r.top);
   };
-  const onDown = (e: React.MouseEvent) => {
+  const onDown = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
     const p = toWorld(e);
     drag.current = p;
     setSection([p, p]);
@@ -308,12 +309,12 @@ export function SprayAnalysis({
           <div className="analysis-map" ref={wrap}>
             <canvas
               ref={canvas}
-              style={{ width: size.w, height: size.h }}
+              style={{ width: size.w, height: size.h, touchAction: "none" }}
               aria-label="살포량 지도"
-              onMouseDown={onDown}
-              onMouseMove={onMove}
-              onMouseUp={onUp}
-              onMouseLeave={() => {
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerLeave={() => {
                 setHover(null);
                 drag.current = null;
               }}
