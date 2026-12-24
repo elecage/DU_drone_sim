@@ -236,11 +236,15 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
         })
         .map((b) => b.textContent),
     );
+  // 접은 채 시작해 화면을 덮지 않는다
+  const unfold = page.getByRole("button", { name: "메뉴 펼치기" });
+  await unfold.click();
   expect(await covered()).toEqual([]);
   // 수색 과정(상태 줄이 있다)과 그 FPV 화면에서도
   await page.evaluate(() => localStorage.setItem("du-drone-sim.scenario", "search"));
   await open(page);
   await expect(page.locator(".search-bar").first()).toBeVisible();
+  await unfold.click();
   expect(await covered()).toEqual([]);
   await page.locator(".controls").getByRole("button", { name: "FPV", exact: true }).click();
   await expect(page.locator(".app.fpv-framed")).toBeVisible();

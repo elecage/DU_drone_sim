@@ -645,8 +645,13 @@ export default function App() {
   /** 스마트폰: ☰ 서랍, 미니맵(처음에는 끔) */
   const [phoneMenu, setPhoneMenu] = useState(false);
   const [phoneMap, setPhoneMap] = useState(false);
-  const [menuFolded, setMenuFolded] = useState(() => localStorage.getItem("du-drone-sim.menuFolded") === "1");
-  useEffect(() => void safeSet("du-drone-sim.menuFolded", menuFolded ? "1" : "0"), [menuFolded]);
+  // 좁은 PC 창(800px 이하)에서는 접은 채 시작하고, 펴면 서랍처럼 위에 뜬다. 넓은 창에서 고른 것만 기억한다
+  const [menuFolded, setMenuFolded] = useState(
+    () => window.innerWidth <= 800 || localStorage.getItem("du-drone-sim.menuFolded") === "1",
+  );
+  useEffect(() => {
+    if (window.innerWidth > 800) safeSet("du-drone-sim.menuFolded", menuFolded ? "1" : "0");
+  }, [menuFolded]);
   const [rtk, setRtk] = useState(false);
   const [gpsSignal, setGpsSignal] = useState(true);
   const [showChecklist, setShowChecklist] = useState(false);
@@ -906,10 +911,8 @@ export default function App() {
     if (fpvScreen && W > 0 && H > 0) {
       const side = W - (fpvScreen.left + fpvScreen.width) - 2 * FPV_GAP;
       const pw = Math.max(160, Math.min(0.3 * W, side));
+      const top = miniRect ? miniRect.bottom + 8 : 0.1 * H;
       const bottom = H * 0.9;
-      // 좁은 창에서 메뉴를 펴면 미니맵이 숨는다: 위쪽은 메뉴 자리이니 맨 아래로. 어느 때나 창 밖으로는 나가지 않게
-      const want = miniRect ? miniRect.bottom + 8 : W <= 800 ? bottom - pw * 0.62 : 0.1 * H;
-      const top = Math.min(want, bottom - 100);
       const ph = Math.max(100, Math.min(pw * 0.62, bottom - top));
       return [(W - FPV_GAP - pw) / W, 1 - (top + ph) / H, pw / W, ph / H];
     }

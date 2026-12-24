@@ -3155,26 +3155,16 @@ button.mini {
     max-width: max(280px, calc(100% - 500px));
   }
 }
-/* 화면 절반 크기 창: 단추가 화면 아래로 넘치면 메뉴 안에서 내린다(바깥에 달린 숨기기 탭은 안으로) */
+/* 화면 절반 크기 창: 메뉴는 접은 채 시작하고, 펴면 서랍처럼 정보 창 위에 뜬다(넘치면 안에서 내린다).
+   경고·알림·데모 안내는 서랍보다 위 */
 @media (max-width: 800px) {
   .app:not(.phone) .controls {
-    /* 수색 상태 줄·상태 창 같은 정보 창보다 위(대화 창보다는 아래) */
     z-index: 6;
     max-height: calc(100% - 80px);
     overflow-y: auto;
   }
-  /* 메뉴를 펴 둔 동안에는 그 자리를 덮는 미니맵·도움말을 숨긴다(메뉴를 접으면 다시 보인다) */
-  .app:not(.phone):has(.controls:not(.folded):not([hidden])) :is(.map-panel, .scn-map, .panel.help) {
-    display: none;
-  }
-  /* FPV 화면의 상태 창은 옆 칸에 맞추되, 글을 읽을 수 있는 폭은 남긴다 */
-  .app.fpv-framed:not(.phone) .hud {
-    max-width: max(220px, var(--fpv-side, 0px));
-    max-height: calc(100% - 170px);
-    overflow-y: auto;
-  }
-  .app:not(.phone, .fpv-framed) .hud {
-    max-width: calc(100% - 316px);
+  .app:not(.phone) :is(.toasts, .crash, .arm-hint, .demo-banner, .inspect-panel) {
+    z-index: 7;
   }
   .app:not(.phone) .controls .menu-fold.tab {
     position: static;
