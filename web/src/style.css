@@ -2535,6 +2535,22 @@ button.mini {
 .fpv-framed .hud {
   max-width: var(--fpv-side, 420px);
 }
+/* 좁은 창이라 옆 칸이 글을 읽기에 너무 좁으면: 상태 정보를 FPV 화면 아래 왼쪽에 두고, 넘치면 안에서 내린다 */
+.fpv-tight:not(.phone) .hud {
+  max-width: max(200px, calc(100% - 316px));
+}
+.fpv-tight:not(.phone) .hud:not(.folded) {
+  max-height: max(110px, calc(100% - var(--fpv-bottom, 0px) - 12px));
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+/* 안에서 내려도 접기 단추는 제자리에 */
+.fpv-tight:not(.phone) .hud:not(.folded) .hud-fold {
+  position: sticky;
+  top: 0;
+  float: right;
+  margin-right: -30px;
+}
 /* FPV 조종기 화면이 가운데 있으면: 데모 안내는 화면 아래, 알림은 OSD 윗줄 아래, 메뉴 숨기기 탭은 오른쪽 끝 */
 .fpv-framed .demo-banner {
   top: var(--fpv-bottom, auto);

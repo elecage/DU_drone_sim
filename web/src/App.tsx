@@ -3161,7 +3161,17 @@ export default function App() {
       ...t.slice(phoneRef.current ? 0 : -2, phoneRef.current ? 0 : undefined),
       { id, text: uiText(text), tone },
     ]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
+    // 화면에 보인 시간으로 3초를 센다: 지형을 새로 만드는 등으로 화면이 멈춘 동안은 한 장면(0.25초)까지만 센다.
+    // 시계로만 재면 느린 PC에서는 알림이 보이기도 전에 사라진다
+    let shownMs = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      shownMs += Math.min(250, Math.max(0, now - last));
+      last = now;
+      if (shownMs < 3000) requestAnimationFrame(tick);
+      else setToasts((t) => t.filter((x) => x.id !== id));
+    };
+    requestAnimationFrame(tick);
   };
 
   // 로그인하면 회차 진도를 DB와 맞춘다(다른 PC에서 한 것도 이어지게)
@@ -6188,7 +6198,7 @@ export default function App() {
 
   return (
     <div
-      className={`app${fpvScreen ? " fpv-framed" : ""}${phone ? " phone" : ""}`}
+      className={`app${fpvScreen ? " fpv-framed" : ""}${fpvScreen && fpvScreen.left - 2 * FPV_GAP < 180 ? " fpv-tight" : ""}${phone ? " phone" : ""}`}
       style={
         fpvScreen
           ? ({
