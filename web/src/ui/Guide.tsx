@@ -1,4 +1,5 @@
 // 가이드 비행 화면: 시작 창(기동·안내 수준 고르기), 비행 중 안내 창(지금 할 일·조작법·구호·편차), 끝나면 기동별 결과.
+import { uiText } from "./phone/usePhone";
 import { useState } from "react";
 import { HideBtn, ShowBtn } from "./Fold";
 import rules from "../../../rules/ts-1jong.json";
@@ -11,6 +12,7 @@ import type { StickMode } from "../input/input";
 import { variantText, type ExamVariant } from "../sim/variant";
 import type { StickAxis } from "../sim/protocol";
 import { LiveSticks, describeSticks, type StickValues } from "./Curriculum";
+import { safeSet } from "../store";
 
 const TOL = rules.tolerances;
 const MANEUVERS = rules.maneuvers.map((m) => m.id);
@@ -61,7 +63,7 @@ export function GuideStart({
             disabled={detail !== "full"}
             onChange={(e) => {
               setAdaptive(e.target.checked);
-              localStorage.setItem("du-drone-sim.guide.adaptive", e.target.checked ? "1" : "0");
+              safeSet("du-drone-sim.guide.adaptive", e.target.checked ? "1" : "0");
             }}
           />{" "}
           잘하면 조작법 설명 줄이기(다시 흔들리면 자세히)
@@ -158,8 +160,8 @@ export function GuidePanel({
         s && (
           <>
             <div className="muted small">{maneuverName(s.maneuver)}</div>
-            <div className="coach-say">{view.what}</div>
-            {view.how && <div className="small guide-how">🎮 {view.how}</div>}
+            <div className="coach-say">{uiText(view.what)}</div>
+            {view.how && <div className="small guide-how">🎮 {uiText(view.how)}</div>}
             {s.call && (
               <div className={`inspect-callout guide-call${view.callHeard ? " heard" : ""}`}>
                 📣 “{s.call}”{listen === "on" && (view.callHeard ? " ✓ 들었어요" : " — 외쳐 보세요")}
@@ -183,7 +185,7 @@ export function GuidePanel({
               </div>
             )}
             {s.kind === "stick" && view.stick && <StickCheckChips axis={s.axis ?? "roll"} p={view.stick} />}
-            {view.hint && <div className="small warn">💬 {view.hint}</div>}
+            {view.hint && <div className="small warn guide-hint">💬 {uiText(view.hint)}</div>}
           </>
         )
       )}

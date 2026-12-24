@@ -3,6 +3,7 @@
 // 인쇄 버튼은 브라우저 인쇄(PDF 저장 포함)로 종이 양식을 만든다. 결과는 비행 기록과 함께 저장된다.
 import { useEffect, useState } from "react";
 import checklist from "../../../rules/checklist-1jong.json";
+import { safeSet } from "../store";
 
 export type Mark = "ok" | "bad" | "na";
 
@@ -66,7 +67,7 @@ export function loadResult(inspector: string, airframe: string): ChecklistResult
 
 /** 점검표를 브라우저에 저장한다(점검표 창을 열지 않고 바꿀 때도) */
 export function saveResult(r: ChecklistResult) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+  safeSet(STORAGE_KEY, JSON.stringify(r));
 }
 
 export function phaseStatus(r: ChecklistResult, phase: "pre" | "post") {

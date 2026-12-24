@@ -108,7 +108,7 @@ export function loadCustomProfile(): GamepadProfile | null {
   }
 }
 export function saveCustomProfile(p: GamepadProfile) {
-  localStorage.setItem(CUSTOM_KEY, JSON.stringify(p));
+  put(CUSTOM_KEY, JSON.stringify(p));
 }
 export function loadProfile(): GamepadProfile {
   const id = localStorage.getItem(PROFILE_KEY);
@@ -117,7 +117,7 @@ export function loadProfile(): GamepadProfile {
   return BUILTIN_PROFILES.find((p) => p.id === id) ?? DEFAULT_PROFILE;
 }
 export function saveProfileChoice(id: string) {
-  localStorage.setItem(PROFILE_KEY, id);
+  put(PROFILE_KEY, id);
 }
 
 /** 축 값(-1..1, 보정·뒤집기 적용, 데드존 전) */
@@ -176,7 +176,7 @@ export function getTrim(profileId: string, padId: string): StickTrim {
 export function setTrim(profileId: string, padId: string, t: StickTrim) {
   const k = trimKey(profileId, padId);
   trims.set(k, t);
-  store()?.setItem(k, JSON.stringify(t));
+  put(k, JSON.stringify(t));
 }
 
 /**
@@ -219,6 +219,14 @@ interface AutoTrack {
 const autoTracks = new Map<string, AutoTrack>();
 const autoKey = (profileId: string, padId: string, fn: string) => `du-drone-sim.autoaxis.${profileId}.${padId}.${fn}`;
 const store = (): Storage | null => (typeof localStorage === "undefined" ? null : localStorage);
+/** 그리기 루프에서 부르므로 저장 공간이 가득 차도 예외를 내지 않는다(이번에 켜 둔 동안만 기억) */
+const put = (k: string, v: string) => {
+  try {
+    store()?.setItem(k, v);
+  } catch {
+    // 저장하지 못해도 비행은 계속한다
+  }
+};
 
 /** 자동으로 바꾼 축 번호(없으면 undefined): 조종기 창 표시용 */
 export function autoChosen(profileId: string, padId: string, fn: string): number | undefined {
@@ -255,7 +263,7 @@ export function autoAxis(profileId: string, padId: string, fn: string, m: AxisMa
     s.hi = Math.max(s.hi, v);
     if (s.vals.size >= STICK_VALUES && s.hi - s.lo > STICK_SPAN) {
       t.chosen = i;
-      store()?.setItem(k, String(i));
+      put(k, String(i));
       return { ...m, index: i };
     }
   }
@@ -358,8 +366,14 @@ export const loadKeySensitivity = (): KeySensitivity => {
   return v === "low" || v === "mid" || v === "high" ? v : "mid";
 };
 
+/** 글을 쓰지 않는 입력 칸: 마우스로 누른 뒤에도 포커스가 남지만 조종 키를 막으면 안 된다 */
+const NOT_TEXT = new Set(["checkbox", "radio", "range", "button", "submit", "color", "file"]);
+
 /** 글 입력 칸(입력·여러 줄·선택 상자·편집 가능 영역)에서 난 키 입력인지 */
-export function isTyping(target: EventTarget | null) {
+export function isTyping(target: EventTarget | null, code = "") {
+  if (target instanceof HTMLInputElement && NOT_TEXT.has(target.type))
+    // 라디오·슬라이더는 값을 고르는 키(방향키 등)만 그 칸의 것이다
+    return (target.type === "radio" || target.type === "range") && /^(Arrow|Home|End|Page)/.test(code);
   return (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
@@ -394,22 +408,31 @@ export class KeyboardSticks {
 
   private onDown = (e: KeyboardEvent) => {
     // 로그인 칸 등에 글을 쓰는 중이면 조종 키로 쓰지 않는다(글자가 막히고 기체가 움직이지 않게)
-    if (isTyping(e.target) || this.paused) return;
+    if (isTyping(e.target, e.code) || this.paused) return;
     if (KEYS.has(e.code)) {
       this.down.add(e.code);
       e.preventDefault();
+      // 방금 누른 단추에 포커스가 남아 있으면 날다가 Space를 쳤을 때 그 단추(리셋 등)가 또 눌린다: 조종을 시작하면 푼다
+      if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) e.target.blur();
     }
   };
   private onUp = (e: KeyboardEvent) => this.down.delete(e.code);
+  private onBlur = () => this.down.clear();
+  /** 눌린 키를 모두 놓고 스틱을 바로 가운데로 */
+  release() {
+    this.down.clear();
+    this.value = { lx: 0, ly: 0, rx: 0, ry: 0 };
+  }
 
   attach(target: Window = window) {
     target.addEventListener("keydown", this.onDown);
     target.addEventListener("keyup", this.onUp);
-    target.addEventListener("blur", () => this.down.clear());
+    target.addEventListener("blur", this.onBlur);
   }
   detach(target: Window = window) {
     target.removeEventListener("keydown", this.onDown);
     target.removeEventListener("keyup", this.onUp);
+    target.removeEventListener("blur", this.onBlur);
   }
 
   get active() {

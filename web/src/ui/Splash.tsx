@@ -40,7 +40,7 @@ export function Splash({
 }) {
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    btn.current?.focus();
+    btn.current?.focus({ preventScroll: true });
     // 타이틀 화면이 떠 있는 동안 조종 키(시동 E 등)가 기체에 가지 않게 먼저 받는다. Enter·Esc로 시작
     const key = (e: KeyboardEvent) => {
       if (e.code === "Tab") return;

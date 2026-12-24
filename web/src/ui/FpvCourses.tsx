@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import type { FpvCourse } from "../scene/fpvfield";
 import { BUILTIN_COURSES, checkCourse, loadCustomCourses, saveCustomCourses } from "../fpv/courses";
+import { SAVE_FAILED } from "../store";
 import { newCourse } from "./FpvEditor";
 import { ChoiceDialog, type Choice } from "./ChoiceDialog";
 
@@ -44,7 +45,7 @@ export function FpvCourses({
       if (why) return setErr(`불러올 수 없습니다: ${why}`);
       const mine: FpvCourse = { ...c, id: `my-${Date.now().toString(36)}`, level: "내 코스" };
       const list = [...custom, mine];
-      saveCustomCourses(list);
+      if (!saveCustomCourses(list)) return setErr(SAVE_FAILED);
       setCustom(list);
       setErr(null);
     } catch {

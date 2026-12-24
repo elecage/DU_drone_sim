@@ -3130,3 +3130,662 @@ button.mini {
   padding: 0;
   margin: 4px 0;
 }
+
+/* 화면을 덮는 창: 열릴 때 창 자체가 포커스를 받는다(테두리는 단추에서만 보인다) */
+[role="dialog"]:focus {
+  outline: none;
+}
+
+/* 리플레이 중 과정 채점표: 숨은 조작 버튼 줄 대신 왼쪽 위 상태 줄 아래에서 열고, 재생 막대 위에서 끝난다 */
+.app:has(.replay-bar) .result {
+  top: 156px;
+  max-height: calc(100% - var(--rp-bar-h, 240px) - 180px);
+}
+
+/* FPV는 그 자리에 랩·다음 게이트 글자가 있어 그 아래에서 연다 */
+.app:not(.phone):has(.replay-bar):has(.fpv-osd) .result {
+  top: 270px;
+  max-height: calc(100% - var(--rp-bar-h, 240px) - 294px);
+}
+
+/* 좁은 창(1100px 이하): 메뉴를 상태 줄 아래로 내려 왼쪽 창·미니맵이 단추를 가리지 않게 */
+@media (max-width: 1100px) {
+  .controls {
+    top: 68px;
+    max-width: max(280px, calc(100% - 500px));
+  }
+}
+/* 화면 절반 크기 창: 메뉴는 접은 채 시작하고, 펴면 서랍처럼 정보 창 위에 뜬다(넘치면 안에서 내린다).
+   경고·알림·데모 안내는 서랍보다 위 */
+@media (max-width: 800px) {
+  .app:not(.phone) .controls {
+    z-index: 6;
+    max-height: calc(100% - 80px);
+    overflow-y: auto;
+  }
+  .app:not(.phone) :is(.toasts, .crash, .arm-hint, .demo-banner, .inspect-panel) {
+    z-index: 7;
+  }
+  /* 비행 경고는 글만 있다: 서랍 위에 보이되 아래 단추를 막지 않는다 */
+  .app:not(.phone) .alerts {
+    z-index: 6;
+    pointer-events: none;
+  }
+  .app:not(.phone) .controls .menu-fold.tab {
+    position: static;
+    transform: none;
+    border-radius: 6px;
+  }
+}
+
+/* 드론 만들기 창이 떠 있어도 알림이 그 위에 보이게 */
+.app:has(.builder) .toasts {
+  z-index: 60;
+}
+.save-failed {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100% - 24px));
+  z-index: 60;
+}
+
+/* ── 스마트폰(가로보기) 화면 ──
+   PC 화면 규칙은 그대로 두고 .app.phone 안에서만 바꾼다. 가운데와 기체를 비우고, 글은 위쪽 한 줄에 모은다 */
+.app.phone {
+  --bar: 40px;
+  --sl: env(safe-area-inset-left, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+.phone .view {
+  touch-action: none;
+}
+.phone input,
+.phone select,
+.phone textarea {
+  /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대한다 */
+  font-size: 16px;
+}
+.phone .panel.top,
+.phone .hide-btn,
+.phone .controls .menu-fold,
+.phone .side-toggle,
+.phone .coach-sticks,
+.phone .demo-sticks {
+  display: none;
+}
+.phone .panel.side:not(.open) {
+  display: none;
+}
+.phone .panel.side.open .side-toggle {
+  display: block;
+}
+
+/* 위쪽 상태 줄 */
+.ph-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--bar);
+  padding: 2px calc(var(--sr) + 6px) 2px calc(var(--sl) + 6px);
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  background: rgba(20, 24, 28, 0.55);
+  color: #f2f4f5;
+  z-index: 7;
+}
+.ph-bar button {
+  flex: none;
+  min-width: 40px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(43, 50, 56, 0.8);
+  white-space: nowrap;
+}
+.ph-bar button.on {
+  background: #2f6fb3;
+}
+.ph-bar button.attn {
+  border-color: #fbb315;
+}
+.ph-bar button.rec {
+  color: #ff8a7a;
+}
+.ph-read {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 가상 스틱: 아래 양쪽 어디를 눌러도 그 자리가 가운데가 된다. 그림은 옅게 */
+.vstick {
+  position: absolute;
+  bottom: 0;
+  width: 36%;
+  height: 58%;
+  touch-action: none;
+  z-index: 2;
+}
+.vstick.left {
+  left: 0;
+}
+.vstick.right {
+  right: 0;
+}
+.vstick-base {
+  position: absolute;
+  bottom: calc(var(--sb) + 12px);
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(20, 24, 28, 0.18);
+  pointer-events: none;
+}
+.vstick.left .vstick-base {
+  left: calc(var(--sl) + 18px);
+}
+.vstick.right .vstick-base {
+  right: calc(var(--sr) + 18px);
+}
+.vstick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.vstick.on .vstick-knob {
+  background: rgba(108, 182, 255, 0.75);
+}
+.vstick-name {
+  position: absolute;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+  white-space: nowrap;
+}
+.vstick-name.n0 {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.vstick-name.n1 {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.vstick-name.n2 {
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.vstick-name.n3 {
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* 한 번 써 본 스틱은 이름을 지워 화면을 비운다 */
+.vstick.used .vstick-name {
+  opacity: 0;
+  transition: opacity 0.6s 3s;
+}
+
+/* 임무 단추: 아래 가운데 */
+.ph-actions {
+  position: absolute;
+  bottom: calc(var(--sb) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 28%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  z-index: 3;
+}
+.ph-actions button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: #f2f4f5;
+  background: rgba(20, 24, 28, 0.55);
+  white-space: nowrap;
+}
+.ph-actions button.main {
+  border-color: #fbb315;
+}
+.ph-actions button.on {
+  background: #2f6fb3;
+}
+.ph-hint {
+  position: absolute;
+  top: calc(var(--bar) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 60%;
+  border-radius: 8px;
+  border-color: #fbb315;
+  color: #f2f4f5;
+  background: rgba(20, 24, 28, 0.85);
+  z-index: 6;
+}
+
+/* ☰ 서랍: PC의 메뉴 단추를 그대로, 왼쪽에서 열어 스크롤 */
+.phone .controls {
+  top: var(--bar);
+  left: 0;
+  right: auto;
+  bottom: 0;
+  width: min(420px, 62%);
+  max-width: none;
+  padding: 8px 8px calc(var(--sb) + 8px) calc(var(--sl) + 8px);
+  border-radius: 0 8px 0 0;
+  align-content: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  overflow-y: auto;
+  background: rgba(20, 24, 28, 0.93);
+  z-index: 8;
+}
+.phone .controls[hidden] {
+  display: none;
+}
+.phone .controls button {
+  min-height: 40px;
+}
+
+/* 안내·상태 창: 가운데 위에 낮게. 넘치면 창 안에서 내린다 */
+.phone .coach,
+.phone .crash,
+.phone .recon-card,
+.phone .search-status {
+  top: calc(var(--bar) + 4px);
+  left: calc(var(--sl) + 8px);
+  right: auto;
+  bottom: auto;
+  transform: none;
+  width: auto;
+  max-width: min(330px, 40%);
+  max-height: calc(42% - var(--bar));
+  padding: 5px 8px;
+  gap: 4px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.phone .coach {
+  background: rgba(20, 24, 28, 0.62);
+}
+.phone .crash,
+.phone .recon-card,
+.phone .search-status,
+.phone .inspect-panel {
+  max-height: calc(100% - var(--bar) - 12px);
+  background: rgba(20, 24, 28, 0.94);
+  z-index: 9;
+}
+/* 보고 카드: 왼쪽 스틱 위에서 끝나게 낮추고, 답한 문항은 고른 답만 남긴다 */
+.phone .recon-card {
+  max-height: max(170px, calc(100% - var(--bar) - var(--sb) - 150px));
+  padding: 0 8px 5px;
+}
+.phone .recon-card > .row:first-child {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 2px 0;
+  background: #14181c;
+  z-index: 1;
+}
+.phone .recon-qs {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+.phone .recon-qs li {
+  scroll-margin-top: 40px;
+}
+.phone .recon-qs .choice {
+  display: inline-block;
+  padding: 5px 10px 5px 0;
+}
+.phone .recon-qs .choice:has(input:disabled:not(:checked)),
+.phone .recon-qs .choice kbd {
+  display: none;
+}
+/* 가이드는 글이 길다: 무엇이 남았는지(점검 표시·벗어난 정도)를 지시문보다 먼저, 긴 조작법은 음성으로만 */
+.phone .coach.guide-panel:not(.folded) {
+  max-height: calc(72% - var(--bar));
+}
+.phone .guide-stick,
+.phone .guide-status {
+  order: -3;
+}
+.phone .guide-how,
+.phone .guide-panel > .coach-head ~ .muted.small {
+  display: none;
+}
+/* 비행 중 안내(회차·가이드): 글 위를 눌러도 스틱이 잡히고 단추만 눌린다. 할 일 → 유지 시간 → 못 채운 조건 순서 */
+.phone .coach:not(.inspect-panel) {
+  max-height: calc(62% - var(--bar));
+  pointer-events: none;
+}
+.phone .coach:not(.inspect-panel) button {
+  pointer-events: auto;
+}
+.phone .coach:not(.inspect-panel) > .row:last-child {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  position: sticky;
+  bottom: -5px;
+  pointer-events: auto;
+  background: rgb(38, 44, 50);
+}
+.phone .coach:not(.inspect-panel) > .row:last-child button {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) > * {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) .coach-head {
+  flex-wrap: nowrap;
+}
+.phone .coach:not(.inspect-panel) .coach-head > * {
+  flex: none;
+}
+.phone .coach:not(.inspect-panel) .coach-head > strong {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .coach-checks li.ok {
+  display: none;
+}
+.app.phone:has(.search-bar) .coach {
+  top: calc(var(--bar) + 48px);
+}
+.app.phone:has(.search-bar) .coach:not(.inspect-panel) {
+  max-height: calc(62% - var(--bar) - 44px);
+}
+.app.phone:has(.search-bar) .inspect-panel {
+  max-height: calc(100% - var(--bar) - 56px);
+}
+.phone .checklist-dock {
+  top: calc(var(--bar) + 4px);
+  bottom: 4px;
+}
+.phone .exam-head {
+  position: sticky;
+  top: -8px;
+  padding: 4px 0;
+  justify-content: space-between;
+  background: #14181c;
+}
+/* 리플레이 막대: 두 줄(제목·단추, 재생·시점)과 시간 줄만. 자세한 수치는 채점표에서 */
+.phone .replay-bar {
+  bottom: calc(var(--sb) + 4px);
+  width: calc(100% - var(--sl) - var(--sr) - 12px);
+  padding: 4px 8px;
+  gap: 2px;
+}
+.phone .replay-bar.folded {
+  width: auto;
+}
+.phone .rp-info,
+.phone .rp-legend {
+  display: none;
+}
+.phone .rp-row {
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+}
+.phone .rp-row > * {
+  flex: none;
+}
+.phone .rp-row > .spacer {
+  flex: 1;
+}
+.phone:has(.replay-bar) :is(.result, .exam-panel, .display-replay) {
+  top: 6px;
+  max-height: calc(100% - 12px);
+}
+/* 가이드 비행: 높이가 낮으니 지금 고칠 것을 맨 위에 */
+.phone .coach .coach-head {
+  order: -4;
+}
+.phone .guide-hint {
+  order: -3;
+}
+.phone .coach:not(.inspect-panel) .coach-say {
+  order: -2;
+}
+.phone .coach-hold {
+  order: -1;
+}
+.phone .guide-panel .coach-say ~ .row button {
+  padding: 3px 7px;
+}
+.phone .coach .coach-say {
+  font-size: 13px;
+}
+.phone .search-bar {
+  top: calc(var(--bar) + 4px);
+  left: calc(var(--sl) + 8px);
+  max-width: 40%;
+  padding: 2px 8px;
+  font-size: 12px;
+  gap: 0 8px;
+}
+/* 알림은 두 스틱 사이, 임무 단추 위(위쪽 안내·짐벌 화면을 가리지 않게) */
+.phone .toasts {
+  top: auto;
+  bottom: calc(var(--sb) + 108px);
+  max-width: 44%;
+  width: max-content;
+}
+.phone .toast {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.phone .alerts {
+  top: calc(var(--bar) + 6px);
+  max-width: 46%;
+  padding: 3px 8px;
+}
+.phone .demo-banner {
+  bottom: calc(var(--sb) + 6px);
+  width: min(460px, 60%);
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.phone .demo-banner .db-action {
+  height: auto;
+  max-height: 2.8em;
+}
+.phone .map-panel,
+.phone .scn-map {
+  top: calc(var(--bar) + 4px);
+  left: calc(var(--sl) + 8px);
+  right: auto;
+  bottom: auto;
+  max-width: 32%;
+  max-height: calc(45% - var(--bar));
+  overflow: hidden;
+  z-index: 4;
+}
+
+.phone .scn-map {
+  /* 상태 막대(두 줄) 아래, 왼쪽 스틱 위. 210px 지도를 줄여 보인다 */
+  top: calc((var(--bar) + 44px) / 0.55);
+  left: calc((var(--sl) + 8px) / 0.55);
+  max-width: none;
+  max-height: none;
+  zoom: 0.55;
+}
+.phone .scn-map-legend,
+.phone .scn-map-head {
+  display: none;
+}
+.phone .exam-confirm > .row:last-child {
+  position: sticky;
+  bottom: -8px;
+  padding: 6px 0;
+  background: #14181c;
+}
+/* 드론 만들기·작업대: 세로로 쌓지 않고 세 칸을 옆으로(칸마다 스크롤) */
+.phone .builder {
+  inset: 0;
+  padding: 4px calc(var(--sr) + 8px) 4px calc(var(--sl) + 8px);
+  gap: 4px;
+}
+.phone .builder-body {
+  grid-template-columns: minmax(150px, 27%) minmax(0, 1fr) minmax(190px, 32%);
+  overflow: hidden;
+}
+.phone .builder-canvas {
+  min-height: 0;
+}
+/* 작업대: 공구는 옆으로 미는 한 줄, 기체가 보이는 자리를 넓게. 목록은 손가락으로 밀고, 가로질러 끌면 든다 */
+.phone .wb-tools {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.phone .wb-tools .wb-toolcard {
+  flex: none;
+  width: 72px;
+  touch-action: pan-x;
+}
+.phone .wb-toolcard svg {
+  width: 26px;
+  height: 26px;
+}
+.phone .wb-tray .wb-card {
+  touch-action: pan-y;
+}
+.phone .wb-stage {
+  min-height: 45%;
+}
+.phone .wb-stage + .row > span {
+  display: none;
+}
+.phone .splash-foot {
+  position: sticky;
+  bottom: -18px;
+  padding: 6px 0 14px;
+  background: #0b1624;
+}
+
+/* 고르기·결과·설정 창: 상태 줄 아래 전체 높이를 쓰고 안에서 스크롤 */
+.phone .wind-panel,
+.phone .display-replay,
+.phone .result,
+.phone .exam-panel,
+.phone .exam-confirm {
+  top: calc(var(--bar) + 4px);
+  bottom: auto;
+  max-height: calc(100% - var(--bar) - 10px - var(--sb));
+  max-width: calc(100% - var(--sl) - var(--sr) - 16px);
+  overflow-y: auto;
+  background: rgba(20, 24, 28, 0.95);
+  z-index: 9;
+}
+
+/* FPV 화면 글자(OSD): 상태 줄 아래 작게, 아래쪽 줄은 스틱 사이 */
+.phone .fpv-osd .osd-top {
+  top: calc(var(--bar) + 4px);
+  font-size: 13px;
+  gap: 12px;
+}
+.phone .fpv-osd .osd-time {
+  font-size: 18px;
+}
+.phone .fpv-osd .osd-next {
+  top: calc(var(--bar) + 30px);
+  font-size: 12px;
+}
+.phone .fpv-osd .osd-next.osd-volt {
+  top: calc(var(--bar) + 48px);
+}
+.phone .fpv-osd .osd-bottom {
+  bottom: calc(var(--sb) + 8px);
+  font-size: 12px;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.ph-rotate {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  font-size: 16px;
+  color: #f2f4f5;
+  background: #0e1620;
+  z-index: 200;
+}
+.ph-rotate-icon {
+  font-size: 56px;
+  animation: ph-turn 2.4s ease-in-out infinite;
+}
+.ph-rotate button {
+  padding: 12px 18px;
+  border-radius: 8px;
+}
+@keyframes ph-turn {
+  0%,
+  30% {
+    transform: rotate(0);
+  }
+  60%,
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ph-rotate-icon {
+    animation: none;
+    transform: rotate(-90deg);
+  }
+}
+/* 아주 낮은 화면(예: 667×375 이하)에서는 상태 줄 글자를 줄인다 */
+@media (max-width: 720px) {
+  .phone .ph-bar {
+    font-size: 12px;
+  }
+  .phone .ph-bar button {
+    padding: 0 6px;
+    min-width: 36px;
+  }
+  .ph-read {
+    gap: 6px;
+  }
+}

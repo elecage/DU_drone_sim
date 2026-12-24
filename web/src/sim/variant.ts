@@ -1,3 +1,4 @@
+import { safeSet } from "../store";
 // 시험관이 정하는 코스 방향(삼각비행 시작 쪽, 원주비행 방향, 비상착륙장). crates/sim-core/src/course.rs 의 ExamVariant.
 // 시험장·시험관마다 다르므로 연습·데모·모의 평가·채점이 모든 경우를 다룬다.
 
@@ -65,7 +66,7 @@ export function loadVariant(): ExamVariant {
   }
 }
 export function saveVariant(v: ExamVariant) {
-  localStorage.setItem(KEY, JSON.stringify(v));
+  safeSet(KEY, JSON.stringify(v));
 }
 
 export const TRIANGLE_TEXT = (v: ExamVariant) => (v.triangle_right_first ? "오른쪽(D)부터" : "왼쪽(B)부터");

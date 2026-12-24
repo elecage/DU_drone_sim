@@ -28,9 +28,10 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
       {exam.postflight && <PostflightLine p={exam.postflight} />}
       {exam.stick_checks && exam.stick_checks.length > 0 && <StickCheckLine checks={exam.stick_checks} />}
       <div className="muted small">
-        기준: 위치 {tol.position_radius_m}m 이내 · 고도 ±{tol.altitude_band_m}m · 기수 ±{tol.heading_tolerance_deg}° ·{" "}
-        {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중 {tol.stop_speed_mps}m/s 미만으로{" "}
-        {tol.hesitation_min_s}초 이상 느려지면 머뭇거림, {tol.stop_fault_s}초 이상이면 멈춤.
+        기준: 위치 {tol.position_radius_m}m 이내 · 고도는 코스 높이(이륙 후 정지 4m)에서 ±{tol.altitude_band_m}m · 기수
+        ±{tol.heading_tolerance_deg}° · {tol.hover_min_s}초(E지점 {tol.e_point_hover_s[0]}초) 이상 연속. 이동 중{" "}
+        {tol.stop_speed_mps}m/s 미만으로 {tol.hesitation_min_s}초 이상 느려지면 머뭇거림, {tol.stop_fault_s}초 이상이면
+        멈춤.
       </div>
       <table className="list exam-table">
         <thead>
@@ -71,6 +72,7 @@ export function ExamView({ exam, onSeek }: { exam: ExamScore; onSeek?: (t: numbe
               <td className={`nowrap ${h.pass ? "ok" : "bad"}`}>
                 {h.pass ? "✓ 통과" : h.attempted ? "✗ 미달" : "✗ 안 함"}
                 {h.pass && h.faults.length > 0 && <span className="warn"> · 이탈</span>}
+                {!h.pass && h.faults.length > 0 && <div className="muted small hover-why">{h.faults.join(", ")}</div>}
               </td>
             </tr>
           ))}

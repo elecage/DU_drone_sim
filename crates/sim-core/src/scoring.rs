@@ -327,6 +327,35 @@ pub fn score_exam(
                 })
                 .map(|i| i + 1)
                 .unwrap_or(s_first);
+            // 이륙(수직 상승) 뒤의 정지를 그 창에서 못 채웠으면 처음 다가온 때부터 본다. 4m보다 조금 낮게 정지했다 내려앉거나 다시 뜨면
+            // 표본이 끝까지 '상승' 구간에 짝지어져, 마지막에 다가온 때부터 보면 정지한 시간이 창에서 빠진다.
+            // 다른 이동(원주비행 등)은 출발점과 도착점이 같을 수 있어 그대로 마지막에 다가온 때부터
+            let vertical =
+                prev_move.is_some_and(|m| move_endpoints(&segs[m].path, segs[m].start).is_none());
+            // 마지막 시도로 이미 채웠으면 그 창 그대로(앞선 시도·착륙을 '고도 이탈'로 세지 않게)
+            let mut since = None;
+            let mut held = 0.0f64;
+            for r in &rows[start.min(end)..end] {
+                if dist([r.x, r.y], [center[0], center[1]]) <= tol.position_radius_m
+                    && (r.alt - center[2]).abs() <= tol.altitude_band_m
+                    && ang(r.heading, checks[0].target_heading_deg) <= tol.heading_tolerance_deg
+                {
+                    held = held.max(r.t - *since.get_or_insert(r.t));
+                } else {
+                    since = None;
+                }
+            }
+            // 조종면 점검은 어느 시도에서 했든 센다
+            let wide = if vertical {
+                (s_first..end).find(|&i| near(&rows[i])).unwrap_or(start)
+            } else {
+                start
+            };
+            let start = if held < checks[0].required_s {
+                wide
+            } else {
+                start
+            };
             // 기수로 단계를 나눈다(같은 지점에서 기수만 바꿔 가며 여러 번 정지하는 경우)
             let mut phase = vec![usize::MAX; n];
             let mut p = 0usize;
@@ -352,14 +381,14 @@ pub fn score_exam(
                     StickAxis::Roll => 2,
                 };
                 let (mut hi, mut lo) = (0.0f64, 0.0f64);
-                for r in rows[start..end].iter().filter(|r| near(r)) {
+                for r in rows[wide..end].iter().filter(|r| near(r)) {
                     hi = hi.max(r.sticks[col]);
                     lo = lo.min(r.sticks[col]);
                 }
                 let done = hi > STICK_CHECK_MIN && lo < -STICK_CHECK_MIN;
                 if !done {
                     out.stick_check_misses += 1;
-                    let (t0, t1) = (rows[start.min(n - 1)].t, rows[end.max(1) - 1].t);
+                    let (t0, t1) = (rows[wide.min(n - 1)].t, rows[end.max(1) - 1].t);
                     out.events.push(ExamEvent {
                         t: t0,
                         duration_s: (t1 - t0).max(1.0),
@@ -833,6 +862,173 @@ mod tests {
             );
             assert_eq!(s.stick_check_misses, 0);
             assert!(!s.events.iter().any(|e| e.kind == "stick_check"));
+        }
+
+        /// 기준(4m)보다 조금 낮은 3.8m에서 9초 정지하고 그대로 내려앉아도 이륙 후 정지비행으로 센다
+        #[test]
+        fn hover_slightly_low_then_landing_counts() {
+            let h = test_rules().point("H").unwrap();
+            for top in [3.6, 3.8, 3.95, 4.2] {
+                let mut log = Vec::new();
+                for i in 0..1200 {
+                    let t = i as f64 * 0.02;
+                    // 1 m/s로 상승 → 9초 정지 → 0.8 m/s로 하강 → 지상
+                    let alt = if t < top {
+                        t
+                    } else if t < top + 9.0 {
+                        top
+                    } else {
+                        (top - 0.8 * (t - top - 9.0)).max(0.0)
+                    };
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    log.extend(r);
+                }
+                let s = score(&log);
+                let c = &s.hovers[0];
+                assert!(c.attempted && c.pass, "{top}m: {c:?}");
+                assert!(c.longest_hold_s > 8.5, "{top}m: {c:?}");
+                assert_eq!(s.hovers.iter().filter(|c| c.pass).count(), 1);
+            }
+        }
+
+        /// 낮게 정지하고 착륙했다가 다시 떠서 끝내도, 착륙해서 끝내도 처음 정지를 똑같이 센다
+        #[test]
+        fn hover_before_a_second_takeoff_counts() {
+            let h = test_rules().point("H").unwrap();
+            // (시각, 고도) 꺾은선: 3.7m에서 9초 정지 → 착륙 → 재이륙
+            let mut k = vec![
+                (0.0, 0.0),
+                (3.7, 3.7),
+                (12.7, 3.7),
+                (17.7, 0.0),
+                (20.7, 0.0),
+                (24.4, 3.7),
+                (26.4, 3.7),
+            ];
+            for again in [false, true] {
+                if again {
+                    k.extend([(31.4, 0.0), (32.4, 0.0)]);
+                }
+                let mut log = Vec::new();
+                for i in 0..(k.last().unwrap().0 * 50.0) as usize {
+                    let t = i as f64 * 0.02;
+                    let j = k.windows(2).position(|w| t <= w[1].0).unwrap();
+                    let ((t0, a0), (t1, a1)) = (k[j], k[j + 1]);
+                    let alt = a0 + (a1 - a0) * (t - t0) / (t1 - t0);
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    log.extend(r);
+                }
+                let s = score(&log);
+                assert!(s.hovers[0].pass, "착륙해서 끝냄 {again}: {:?}", s.hovers[0]);
+            }
+        }
+
+        /// 잠깐 떴다 내려앉은 뒤 다시 떠서 제대로 정지했으면, 첫 시도를 고도 이탈로 세지 않는다
+        #[test]
+        fn clean_second_takeoff_has_no_altitude_fault() {
+            let (_, log) = demo_log(0.0);
+            // 데모 앞에 3.6m까지 떴다가 1초 만에 내려앉는 비행을 붙인다
+            let first: Vec<f32> = (0..500)
+                .flat_map(|i| {
+                    let t = i as f64 * 0.02;
+                    let alt = if t < 3.6 {
+                        t
+                    } else if t < 4.6 {
+                        3.6
+                    } else {
+                        (3.6 - (t - 4.6)).max(0.0)
+                    };
+                    let mut r = [0f32; STRIDE];
+                    r.copy_from_slice(&log[..STRIDE]);
+                    (r[0], r[8]) = (t as f32, alt as f32);
+                    r
+                })
+                .collect();
+            let mut all = first;
+            for r in log.chunks_exact(STRIDE) {
+                let mut r = r.to_vec();
+                r[0] += 10.0;
+                all.extend(&r);
+            }
+            let c = &score(&all).hovers[0];
+            assert!(c.pass && c.faults.is_empty(), "{c:?}");
+        }
+
+        /// 첫 정지에서 기수를 맞추고 조종면 점검을 했으면, 기수가 틀어진 재이륙이 그것을 지우지 않는다
+        #[test]
+        fn crooked_second_takeoff_keeps_first_hover_and_checks() {
+            let h = test_rules().point("H").unwrap();
+            for heading2 in [0.0f32, 40.0] {
+                let mut log = Vec::new();
+                for i in 0..1500 {
+                    let t = i as f64 * 0.02;
+                    // 3.7m에서 9초 정지 → 착륙 → 다시 3.7m에서 6초 정지
+                    let alt = match t {
+                        t if t < 3.7 => t,
+                        t if t < 12.7 => 3.7,
+                        t if t < 16.4 => 16.4 - t,
+                        t if t < 17.4 => 0.0,
+                        t if t < 21.1 => t - 17.4,
+                        _ => 3.7,
+                    };
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    r[9] = if t > 16.4 { heading2 } else { 0.0 };
+                    if (5.0..7.0).contains(&t) {
+                        let v = if t < 6.0 { 0.5 } else { -0.5 };
+                        (r[11], r[12], r[13]) = (v, v, v);
+                    }
+                    log.extend(r);
+                }
+                let s = score(&log);
+                assert!(s.hovers[0].pass, "{heading2}: {:?}", s.hovers[0]);
+                assert_eq!(s.stick_check_misses, 0, "{heading2}: 조종면 점검");
+            }
+        }
+
+        /// 원주비행 도중 끝낸 기록: 출발 전에 같은 자리에 서 있던 시간을 원주 뒤 정지비행으로 세지 않는다
+        #[test]
+        fn wait_before_circle_is_not_the_hover_after_it() {
+            let (_, log) = demo_log(0.0);
+            let full = score(&log);
+            let ci = full
+                .hovers
+                .iter()
+                .position(|c| c.maneuver == "circle")
+                .unwrap();
+            let circle = full
+                .moves
+                .iter()
+                .filter(|m| m.maneuver == "circle")
+                .max_by(|a, b| (a.t1 - a.t0).total_cmp(&(b.t1 - b.t0)))
+                .unwrap();
+            // 원을 돌기 직전 자리에서 6초 더 서 있다가 출발해 24초 만에 기록을 끝낸다
+            let te = circle.t0 + 0.6;
+            let mut cut = Vec::new();
+            for r in log.chunks_exact(STRIDE) {
+                let t = r[0] as f64;
+                if t > te + 24.0 {
+                    break;
+                }
+                let mut q = r.to_vec();
+                if t > te {
+                    q[0] += 6.0;
+                }
+                cut.extend(&q);
+                if t <= te && t + 0.021 > te {
+                    for k in 1..300 {
+                        let mut z = q.clone();
+                        z[0] += k as f32 * 0.02;
+                        cut.extend(&z);
+                    }
+                }
+            }
+            let s = score(&cut);
+            for c in &s.hovers[ci + 1..] {
+                assert!(!c.attempted, "{c:?}");
+            }
         }
 
         /// 스틱을 움직이지 않고 구호만 외친 축은 참고 경고로 남고, 정지비행 판정은 그대로다

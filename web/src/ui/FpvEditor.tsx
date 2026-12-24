@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FpvCourse, FpvGate } from "../scene/fpvfield";
 import { checkCourse, isBuiltin, loadCustomCourses, saveCustomCourses } from "../fpv/courses";
+import { SAVE_FAILED } from "../store";
 import { boundsOf, drawMark, drawPoly, drawText, fitCanvas, MapView, type XY } from "../map2d/map2d";
 import { MAP_BG } from "../map2d/layers";
 
@@ -76,14 +77,23 @@ export function FpvEditor({
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 640, h: 520 });
-  // 지도 범위: 처음 코스를 넉넉히 담는 고정 범위(끌어 옮겨도 지도가 흔들리지 않게)
-  const bounds = useMemo(() => {
-    const b = boundsOf(
-      [...course.gates.map((g) => [g.center[0], g.center[1]] as XY), course.start, course.pilot, [-30, -12], [30, 70]],
+  // 지도 범위: 코스를 넉넉히 담고, 끄는 동안에는 흔들리지 않게 고정한다. 창 크기가 바뀔 때만 지금 코스로 다시 맞춘다
+  // (여백에 놓은 게이트가 좁아진 창 밖으로 사라지지 않게)
+  const boundsFor = (now: FpvCourse) =>
+    boundsOf(
+      [
+        ...now.gates.map((g) => [g.center[0], g.center[1]] as XY),
+        ...(now.poles ?? []).map((p) => [p[0], p[1]] as XY),
+        now.start,
+        now.pilot,
+        [-30, -12],
+        [30, 70],
+      ],
       6,
     );
-    return b;
-  }, [course]);
+  const [fit, setFit] = useState(() => ({ size, bounds: boundsFor(c) }));
+  if (fit.size !== size) setFit({ size, bounds: boundsFor(c) });
+  const bounds = fit.bounds;
   const view = useMemo(() => new MapView(bounds, size.w, size.h, 12), [bounds, size]);
   const issues = useMemo(() => review(c), [c]);
   const errors = issues.filter((x) => x.level === "error");
@@ -245,7 +255,8 @@ export function FpvEditor({
       return n;
     });
   };
-  const onDown = (e: React.MouseEvent) => {
+  const onDown = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = pt(e);
     if (tool === "gate") {
       const g: FpvGate = { center: [snap(x), snap(y), 1.8], heading_deg: 0, width: 2.4, height: 2 };
@@ -268,7 +279,11 @@ export function FpvEditor({
   const onMove = (e: React.MouseEvent) => {
     if (!drag.current || !sel) return;
     const [x, y] = pt(e);
-    moveTo(sel, x + drag.current.dx, y + drag.current.dy);
+    // 보이는 지도 밖으로 끌면 다시 집을 수 없다: 가장자리에서 멈춘다
+    const [ax, ay] = view.world(0, 0);
+    const [bx, by] = view.world(size.w, size.h);
+    const to = (v: number, a: number, b: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));
+    moveTo(sel, to(x + drag.current.dx, ax, bx), to(y + drag.current.dy, ay, by));
   };
 
   // 고른 것 고치기
@@ -312,6 +327,7 @@ export function FpvEditor({
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
+  const [saveError, setSaveError] = useState(false);
   const save = (fly: boolean) => {
     if (errors.length) return;
     const out: FpvCourse = {
@@ -323,7 +339,7 @@ export function FpvEditor({
     const k = list.findIndex((x) => x.id === out.id);
     if (k >= 0) list[k] = out;
     else list.push(out);
-    saveCustomCourses(list);
+    if (!saveCustomCourses(list)) return setSaveError(true);
     onSaved(out, fly);
   };
   const exportJson = () => {
@@ -381,12 +397,17 @@ export function FpvEditor({
           <div className="analysis-map" ref={wrapRef}>
             <canvas
               ref={canvas}
-              style={{ width: size.w, height: size.h, cursor: tool === "select" ? "default" : "copy" }}
+              style={{
+                width: size.w,
+                height: size.h,
+                cursor: tool === "select" ? "default" : "copy",
+                touchAction: "none",
+              }}
               aria-label="코스 지도"
-              onMouseDown={onDown}
-              onMouseMove={onMove}
-              onMouseUp={() => (drag.current = null)}
-              onMouseLeave={() => (drag.current = null)}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={() => (drag.current = null)}
+              onPointerCancel={() => (drag.current = null)}
             />
           </div>
           <div className="muted small">
@@ -497,6 +518,11 @@ export function FpvEditor({
               게이트 {c.gates.length}개 · 깃발 기둥 {c.poles?.length ?? 0}개
             </div>
           </section>
+          {saveError && (
+            <div className="bad small" role="alert">
+              {SAVE_FAILED} — [⬇ 파일로 내보내기]로 받아 두세요
+            </div>
+          )}
           <div className="row">
             <button className="on" disabled={errors.length > 0} onClick={() => save(true)}>
               💾 저장하고 날기

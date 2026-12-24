@@ -932,8 +932,10 @@ export class SimScene {
   }
 
   /** 줌: 시야각을 바꾼다. factor > 1 이면 확대. 4분할에서는 네 화면 모두 */
-  zoom(factor: number) {
+  zoom(factor: number, pinch = false) {
+    if (pinch && this.spotCam) return; // 현장 보기 카메라도 두 손가락 확대를 스스로 한다
     if (this.inspecting) {
+      if (pinch) return; // 점검 카메라는 두 손가락 확대를 스스로 한다
       const c = this.inspectCam;
       c.radius = Math.min(c.upperRadiusLimit ?? 12, Math.max(c.lowerRadiusLimit ?? 0.35, c.radius / factor));
       if (this.inspectGoal) this.inspectGoal.radius = c.radius;

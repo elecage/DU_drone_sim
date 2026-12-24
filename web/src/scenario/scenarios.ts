@@ -1,3 +1,4 @@
+import { safeSet } from "../store";
 // 교육 시나리오(과정) 목록. 시뮬레이터는 비행 물리·조종기·기체를 함께 쓰고, 시나리오마다 연습장(지도)·장치·채점·과정이 다르다.
 // 새 시나리오를 더하는 방법은 docs/scenarios.md.
 
@@ -138,5 +139,5 @@ export function loadScenario(): ScenarioId | null {
   return SCENARIOS.some((s) => s.id === v && s.status === "ready") ? (v as ScenarioId) : null;
 }
 export function saveScenario(id: ScenarioId) {
-  localStorage.setItem(SCENARIO_KEY, id);
+  safeSet(SCENARIO_KEY, id);
 }

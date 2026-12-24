@@ -2,6 +2,7 @@
 // 항목은 rules/checklist-spray.json 에서 읽는다(교수가 고치면 화면이 함께 바뀜). 점검 결과는 오늘 날짜로 브라우저에 남는다.
 import { useState } from "react";
 import checklist from "../../../rules/checklist-spray.json";
+import { safeSet } from "../store";
 
 type PhaseId = "pre" | "during" | "post";
 interface Phase {
@@ -42,7 +43,7 @@ export function loadSprayCheck(): SprayCheckState {
   return empty();
 }
 
-const save = (s: SprayCheckState) => localStorage.setItem(KEY, JSON.stringify(s));
+const save = (s: SprayCheckState) => safeSet(KEY, JSON.stringify(s));
 
 /** 회차를 새로 시작할 때: 확인 표시·완료를 지운다(방제 기록부에 적은 것은 남긴다) */
 export function resetSprayCheckDone(): SprayCheckState {

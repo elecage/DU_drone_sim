@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { COLORS } from "../scene/paths";
 import { koVoice, koVoices, loadVoiceName, saveVoiceName, speakTest, voiceSupported } from "../curriculum/curriculum";
+import { safeSet } from "../store";
+import { isPhone } from "./phone/usePhone";
 
 export interface DisplaySettings {
   hud: boolean;
@@ -56,7 +58,7 @@ export function loadDisplay(): DisplaySettings {
 }
 
 export function saveDisplay(d: DisplaySettings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
+  safeSet(STORAGE_KEY, JSON.stringify(d));
 }
 
 type Key = keyof DisplaySettings;
@@ -127,7 +129,7 @@ export function DisplayPanel({
             </button>
           </div>
           <div className="muted small">보조 창</div>
-          {WINDOWS.map(row)}
+          {(isPhone() ? WINDOWS.filter((w) => w.key === "demoBanner") : WINDOWS).map(row)}
         </>
       )}
       <div className="muted small">경로</div>

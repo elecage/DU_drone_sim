@@ -15,6 +15,7 @@ import type { Replay, ReplaySticks } from "../replay/replay";
 import type { ViewMode } from "../scene/scene";
 import type { StickMode } from "../input/input";
 import { COLORS } from "../scene/paths";
+import { safeSet } from "../store";
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -137,7 +138,7 @@ export function ReplayBar({
 
   // 아래 화면(4분할의 아래 칸 등)을 보려고 접을 수 있다. 접으면 재생·시간·펼치기만 남는다(브라우저에 기억)
   const [folded, setFolded] = useState(() => localStorage.getItem("du-drone-sim.replayFolded") === "1");
-  useEffect(() => localStorage.setItem("du-drone-sim.replayFolded", folded ? "1" : "0"), [folded]);
+  useEffect(() => void safeSet("du-drone-sim.replayFolded", folded ? "1" : "0"), [folded]);
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = barRef.current;
@@ -220,7 +221,7 @@ export function ReplayBar({
           닫기 ✕
         </button>
       </div>
-      <Timeline replay={replay} t={t} spans={spans} events={events} damage={damage} onSeek={onSeek} />
+      <Timeline replay={replay} t={t} spans={spans} events={events} damage={damage} exam={examTools} onSeek={onSeek} />
       <div className="rp-row">
         <div className="group">
           <button onClick={() => onSeek(t - 5)} title="5초 뒤로 (←)">
@@ -261,7 +262,10 @@ export function ReplayBar({
         <Sticks sticks={replay.sticks(t)} mode={stickMode} />
         <div className="rp-now">
           <div>
-            <span className="muted">{seg ? MANEUVER_NAME[seg.maneuver] : "지상"}</span> {seg?.label ?? ""}
+            <span className="muted">
+              {seg ? MANEUVER_NAME[seg.maneuver] : s[STATE.onGround] > 0.5 ? "지상" : "비행 중"}
+            </span>{" "}
+            {seg?.label ?? ""}
           </div>
           <div className="num">
             고도 {Math.max(0, s[STATE.skidAlt]).toFixed(2)}m · 기수{" "}
@@ -301,6 +305,7 @@ function Timeline({
   spans,
   events,
   damage,
+  exam,
   onSeek,
 }: {
   replay: Replay;
@@ -308,6 +313,8 @@ function Timeline({
   spans: Span[];
   events: ExamEvent[];
   damage: DamageEvent[];
+  /** 실기시험 코스 비행인지(감점 표시 설명은 시험 비행에만) */
+  exam: boolean;
   onSeek: (t: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -424,12 +431,17 @@ function Timeline({
         </div>
       )}
       <div className="rp-legend muted small">
-        <span>
-          <span style={{ color: COLORS.warning }}>■</span> 머뭇거림·기수 이탈
-        </span>
-        <span>
-          <span style={{ color: COLORS.critical }}>■</span> 멈춤·정지비행 미달
-        </span>
+        {exam && (
+          <>
+            {" "}
+            <span>
+              <span style={{ color: COLORS.warning }}>■</span> 머뭇거림·기수 이탈
+            </span>
+            <span>
+              <span style={{ color: COLORS.critical }}>■</span> 멈춤·정지비행 미달
+            </span>
+          </>
+        )}{" "}
         {damage.length > 0 && (
           <span>
             <span style={{ color: COLORS.critical }}>▲</span> 충돌·파손·추락

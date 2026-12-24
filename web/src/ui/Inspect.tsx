@@ -1,7 +1,9 @@
 // 시설물 점검 화면 조각: 점검 상태 줄(찾음·오보·이격 거리·GPS 음영·배터리), 결함 보고 카드(종류·폭 등급·부재), 점검 결과.
-import { useEffect, useMemo } from "react";
+import { isPhone } from "./phone/usePhone";
+import { useEffect, useMemo, useRef } from "react";
 import { ChoiceDialog } from "./ChoiceDialog";
 import type { InspectStats } from "../sim/protocol";
+import { inspectPass } from "../replay/courseScore";
 
 export const DEFECT_NAME: Record<string, string> = {
   crack: "균열",
@@ -126,6 +128,11 @@ export function InspectCard({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [q, qs, onAnswer]);
+  const list = useRef<HTMLOListElement>(null);
+  // 스마트폰은 카드가 낮다: 답하면 다음 문항이 보이게 올린다
+  useEffect(() => {
+    if (isPhone() && q > 0) list.current?.lastElementChild?.scrollIntoView({ block: "start" });
+  }, [q]);
   if (!d) return null;
   return (
     <div className="panel recon-card" role="dialog" aria-label="결함 보고">
@@ -138,7 +145,7 @@ export function InspectCard({
         {d.oblique_deg !== null && d.oblique_deg <= 15 ? " ✓ 정면 촬영" : " (15° 안이 좋습니다)"}
         {d.kind === "crack" && ` · 균열 게이지 측정 폭 ${d.width_mm.toFixed(2)}mm`}
       </div>
-      <ol className="recon-qs">
+      <ol className="recon-qs" ref={list}>
         {qs.map((qq, i) =>
           i > (q < 0 ? qs.length : q) ? null : (
             <li key={qq.text}>
@@ -195,9 +202,7 @@ export function InspectResult({
     .sort((a, b) => (a.d.found_t ?? 1e9) - (b.d.found_t ?? 1e9));
   const allFound = s.found_n === s.total && s.total > 0;
   // 임무 판정이 없으면(데모 등) 임무 종료와 같은 기준으로: 모두 발견·문항 80%·이격 거리·배터리·출발점 착륙
-  const ok =
-    passed ??
-    (allFound && s.correct_n >= s.questions_n * 0.8 && s.too_close_s < 1 && !s.below_reserve && s.landed_home);
+  const ok = passed ?? inspectPass(s);
   return (
     <div className="panel result recon-result" role="dialog" aria-label="점검 결과">
       <div className="row">
@@ -212,7 +217,7 @@ export function InspectResult({
           <tr>
             <td>찾은 결함</td>
             <td className={allFound ? "num ok" : reveal ? "num bad" : "num"}>
-              {reveal ? `${s.found_n} / ${s.total}곳` : `${s.found_n}곳 (모두 몇 곳인지는 점검을 마치면 알려 줍니다)`}
+              {s.found_n} / {s.total}곳
             </td>
           </tr>
           <tr>
@@ -321,9 +326,17 @@ export function InspectResult({
         </div>
       )}
       <div className="muted small">
-        결함을 짐벌 화면 가운데 조준선에 두고 <kbd>F</kbd>로 보고합니다. 균열은 폭이 좁을수록 가까이(0.3mm면 약 4.6m, 줌
-        2×면 9m) 가야 보이고, 면을 정면에서 60° 넘게 비스듬히 보면 알아볼 수 없습니다. <kbd>I</kbd>/<kbd>K</kbd>로
-        짐벌을 위·아래로(교량 아래면은 위로).
+        결함을 짐벌 화면 가운데 조준선에 두고 {isPhone() ? "[보고] 단추" : <kbd>F</kbd>}로 보고합니다. 균열은 폭이
+        좁을수록 가까이(0.3mm면 약 4.6m, 줌 2×면 9m) 가야 보이고, 면을 정면에서 60° 넘게 비스듬히 보면 알아볼 수
+        없습니다.{" "}
+        {isPhone() ? (
+          "▲▼ 단추"
+        ) : (
+          <>
+            <kbd>I</kbd>/<kbd>K</kbd>
+          </>
+        )}
+        로 짐벌을 위·아래로(교량 아래면은 위로).
       </div>
     </div>
   );

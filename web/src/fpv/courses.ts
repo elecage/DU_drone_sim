@@ -4,6 +4,7 @@ import basic from "../../../maps/fpv-2-basic.json";
 import mid from "../../../maps/fpv-3-mid.json";
 import adv from "../../../maps/fpv-4-adv.json";
 import type { FpvCourse } from "../scene/fpvfield";
+import { safeSet } from "../store";
 
 export const BUILTIN_COURSES = [intro, basic, mid, adv] as unknown as FpvCourse[];
 export const DEFAULT_COURSE_ID = BUILTIN_COURSES[0].id;
@@ -19,13 +20,13 @@ export function loadCustomCourses(): FpvCourse[] {
     return [];
   }
 }
-export function saveCustomCourses(list: FpvCourse[]) {
-  localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+export function saveCustomCourses(list: FpvCourse[]): boolean {
+  return safeSet(CUSTOM_KEY, JSON.stringify(list));
 }
 export const allCourses = () => [...BUILTIN_COURSES, ...loadCustomCourses()];
 export const findCourse = (id: string) => allCourses().find((c) => c.id === id);
 export const loadSelectedCourse = () => localStorage.getItem(SELECTED_KEY) ?? DEFAULT_COURSE_ID;
-export const saveSelectedCourse = (id: string) => localStorage.setItem(SELECTED_KEY, id);
+export const saveSelectedCourse = (id: string) => safeSet(SELECTED_KEY, id);
 export const isBuiltin = (id: string) => BUILTIN_COURSES.some((c) => c.id === id);
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);

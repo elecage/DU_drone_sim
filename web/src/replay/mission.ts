@@ -30,6 +30,8 @@ export interface MissionContext {
   reconCity?: boolean;
   /** 정찰 지역: 실제 지형 바탕 송도 센트럴파크 순찰 시나리오(서쪽·동쪽, 예전 "songdo" = 서쪽). 없으면 격자 시가지 */
   reconArea?: "songdo-west" | "songdo-east" | "songdo";
+  /** 정찰: 시가지를 만든 조건(유형·섞기, 꼭 나올 상황, seed 0일 때 쓴 도시). 없는 예전 기록은 지금 설정으로 만든다 */
+  reconPlace?: { area: string; must: string[]; citySeed: number };
   /** 시설물 점검: 현장(교량·고층건물)과 결함을 고른 seed */
   inspectSite?: import("../scenario/inspectSites").InspectSiteId;
   inspectSeed?: number;
