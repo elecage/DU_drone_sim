@@ -3018,7 +3018,7 @@ export default function App() {
   }, [camKey]);
   // 점검하는 동안(점검표·기체 점검)과 가이드 비행 중, 비행 결과 창이 떠 있을 때는 왼쪽 아래 상태 정보 창을 접어 안내 창·기체를 가리지 않게 하고,
   // 끝나면 되돌린다
-  const inspectingUi = showChecklist || !!inspect || !!guideView || !!recorded;
+  const inspectingUi = showChecklist || !!inspect || !!guideView || (!!recorded && !rp);
   const foldBefore = useRef<boolean | null>(null);
   useEffect(() => {
     if (inspectingUi) {
