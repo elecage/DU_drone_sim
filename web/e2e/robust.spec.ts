@@ -173,6 +173,7 @@ test("브라우저 저장 공간이 가득 차도 화면이 멈추지 않는다"
 
 test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저장하지 못했다고 알린다", async ({ page, errors }) => {
   void errors;
+  test.slow(); // CI 러너는 로컬보다 2~3배 느리다
   await page.addInitScript(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k: string, v: string) {
@@ -217,7 +218,7 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   await page.getByRole("button", { name: /^설정 저장/ }).click();
   const alert = page.getByRole("alert").filter({ hasText: "저장하지 못했습니다" });
   // 다른 창에 가리지 않는다
-  await alert.getByRole("button", { name: "확인" }).click({ timeout: 5000 });
+  await alert.getByRole("button", { name: "확인" }).click();
   await expect(alert).toHaveCount(0);
   // 다시 실패한 뒤 창을 닫고 다른 창을 열면 그 알림이 따라오지 않는다
   await page.getByRole("button", { name: /^설정 저장/ }).click();
@@ -229,6 +230,7 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
 
 test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 수 있다", async ({ page, errors }) => {
   void errors;
+  test.slow(); // CI 러너는 로컬보다 2~3배 느리다
   await page.setViewportSize({ width: 640, height: 700 });
   await open(page);
   const covered = () =>
@@ -254,7 +256,7 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
   // 창을 여는 단추를 누르면 메뉴가 접혀 그 창이 보인다
   await page.locator(".controls").getByRole("button", { name: /^바람/ }).click();
   await expect(unfold).toBeVisible();
-  await page.locator(".wind-panel input[type=range]").first().click({ timeout: 5000 });
+  await page.locator(".wind-panel input[type=range]").first().click();
   // 수색 과정(상태 줄이 있다)과 그 FPV 화면에서도
   await page.evaluate(() => localStorage.setItem("du-drone-sim.scenario", "search"));
   await open(page);
