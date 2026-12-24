@@ -338,11 +338,12 @@ export function activeBuilds(): Partial<Record<PartClass, string>> {
     return {};
   }
 }
-export function setActiveBuild(c: PartClass, id: string | null) {
+/** 저장하지 못하면 false */
+export function setActiveBuild(c: PartClass, id: string | null): boolean {
   const act = activeBuilds();
   if (id) act[c] = id;
   else delete act[c];
-  safeSet(ACTIVE_KEY, JSON.stringify(act));
+  return safeSet(ACTIVE_KEY, JSON.stringify(act));
 }
 /** 그 급에 지금 쓰는 조립 기체(날 수 있는 것만) */
 export function activeBuildFor(c: PartClass): SavedBuild | null {

@@ -3152,8 +3152,36 @@ button.mini {
 @media (max-width: 1100px) {
   .controls {
     top: 68px;
-    max-width: calc(100% - 500px);
+    max-width: max(280px, calc(100% - 500px));
   }
+}
+/* 화면 절반 크기 창: 단추가 화면 아래로 넘치면 메뉴 안에서 내린다(바깥에 달린 숨기기 탭은 안으로) */
+@media (max-width: 800px) {
+  .app:not(.phone) .controls {
+    max-height: calc(100% - 80px);
+    overflow-y: auto;
+  }
+  /* 메뉴를 펴 둔 동안에는 그 자리를 덮는 미니맵·도움말을 숨긴다(메뉴를 접으면 다시 보인다) */
+  .app:not(.phone):has(.controls:not(.folded):not([hidden])) :is(.map-panel, .scn-map, .panel.help) {
+    display: none;
+  }
+  .app:not(.phone) .hud {
+    max-width: calc(100% - 316px);
+  }
+  .app:not(.phone) .controls .menu-fold.tab {
+    position: static;
+    transform: none;
+    border-radius: 6px;
+  }
+}
+
+.save-failed {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100% - 24px));
+  z-index: 60;
 }
 
 /* ── 스마트폰(가로보기) 화면 ──

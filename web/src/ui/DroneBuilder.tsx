@@ -326,7 +326,7 @@ export function DroneBuilder({
               </button>
             </div>
           )}
-          {saveError && (
+          {saveError && !bench && !maint && !setup && (
             <div className="bad small" role="alert">
               {SAVE_FAILED}
             </div>
@@ -428,6 +428,13 @@ export function DroneBuilder({
             if (store(b)) setMaint(null);
           }}
         />
+      )}
+      {/* 작업대·정비·설정 창은 이 창을 덮는다: 저장하지 못한 것을 그 위에 알린다 */}
+      {saveError && (bench || maint || setup) && (
+        <div className="panel save-failed bad" role="alert">
+          {SAVE_FAILED}. 창을 닫으면 이번 작업은 남지 않습니다.{" "}
+          <button onClick={() => setSaveError(false)}>확인</button>
+        </div>
       )}
       {setup && (
         <SetupPanel

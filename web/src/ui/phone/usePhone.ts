@@ -37,12 +37,25 @@ export function usePhone(): { phone: boolean; portrait: boolean } {
   useEffect(() => {
     const on = () => {
       // 글을 입력하느라 화면 키보드가 올라오면 높이가 줄 뿐이다: 그동안은 바꾸지 않는다
-      if (document.activeElement instanceof HTMLInputElement) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLTextAreaElement) return;
+      if (el instanceof HTMLInputElement && !/^(checkbox|radio|range|button)$/.test(el.type)) return;
       const n = read();
       set((o) => (o.phone === n.phone && o.portrait === n.portrait ? o : n));
     };
+    // 입력을 마치면 그사이 돌린 것을 다시 본다(화면 키보드가 내려간 뒤에)
+    let timer = 0;
+    const later = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(on, 400);
+    };
     window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
+    window.addEventListener("focusout", later);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", on);
+      window.removeEventListener("focusout", later);
+    };
   }, []);
   return s;
 }
@@ -63,6 +76,8 @@ export function phoneText(t: string): string {
     .replace(/E 키/g, "[시동] 단추")
     .replace(/([IKZOP]) 키/g, (_, k: string) => KEY_BUTTON[k])
     .replace(/I\/K: 위·아래/g, "▲▼ 단추")
+    .replace(/ ?\([FRTM] 키\)/g, "")
+    .replace(/\(K로 /g, "(▼ 단추로 ")
     .replace(/맞추고 F/g, "맞추고 [보고]")
     .replace(/I\/K로/g, "▲▼ 단추로")
     .replace(/ ?\((?:숫자키(?: 1~4)?|1~4)\)|\(P\)$| · F 조준점 보고/g, "")

@@ -88,6 +88,15 @@ test("세로로 들면 가로로 돌리라고 안내하고, 돌리면 이어서 
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.locator(".vstick")).toHaveCount(2);
+  // 체크박스를 누른 뒤(포커스가 남아 있음)에 돌려도 안내한다
+  await page.getByRole("button", { name: "메뉴 열기" }).tap();
+  await page
+    .locator(".controls")
+    .getByRole("button", { name: /화면 표시/ })
+    .tap();
+  await page.getByRole("checkbox", { name: /내 궤적/ }).tap();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("alertdialog", { name: "가로보기 안내" })).toBeVisible();
 });
 
 test("주소에 ?ui=pc 를 붙이면 스마트폰에서도 PC 화면이 나온다", async ({ page, errors }) => {

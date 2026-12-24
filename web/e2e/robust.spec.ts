@@ -171,6 +171,58 @@ test("브라우저 저장 공간이 가득 차도 화면이 멈추지 않는다"
   await expect(dlg.getByRole("alert")).toBeVisible();
 });
 
+test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저장하지 못했다고 알린다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (this === localStorage && (window as unknown as { __full?: boolean }).__full)
+        throw new DOMException("full", "QuotaExceededError");
+      set.call(this, k, v);
+    };
+  });
+  await open(page);
+  const openBuilder = () => page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  await openBuilder();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByRole("button", { name: "저장", exact: true }).click();
+  // 조립을 마친 기체로 만들어 설정 창을 연다
+  await page.evaluate(() => {
+    const k = "du-drone-sim.builds";
+    const a = JSON.parse(localStorage.getItem(k)!);
+    a[0].assembly = { faults: [], minutes: 10, at: "" };
+    localStorage.setItem(k, JSON.stringify(a));
+  });
+  await dlg.getByRole("button", { name: "닫기", exact: true }).click();
+  await openBuilder();
+  await page.evaluate(() => ((window as unknown as { __full: boolean }).__full = true));
+  await dlg.getByRole("button", { name: "이 기체로 날기" }).click();
+  await expect(page.locator(".toast", { hasText: "저장하지 못했습니다" })).toBeVisible();
+  await dlg.getByRole("button", { name: "⚙ 설정·시험" }).click();
+  await page.getByRole("button", { name: /^설정 저장/ }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "저장하지 못했습니다" });
+  // 다른 창에 가리지 않는다
+  await alert.getByRole("button", { name: "확인" }).click({ timeout: 5000 });
+  await expect(alert).toHaveCount(0);
+});
+
+test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 수 있다", async ({ page, errors }) => {
+  void errors;
+  await page.setViewportSize({ width: 640, height: 700 });
+  await open(page);
+  const bad = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".controls button")]
+      .filter((b) => {
+        b.scrollIntoView({ block: "nearest" });
+        const r = b.getBoundingClientRect();
+        return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+      .map((b) => b.textContent),
+  );
+  expect(bad).toEqual([]);
+});
+
 test("좁은 창(1024px)에서 메뉴 단추가 다른 창에 가려지지 않는다", async ({ page, errors }) => {
   void errors;
   await page.setViewportSize({ width: 1024, height: 700 });

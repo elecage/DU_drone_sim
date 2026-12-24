@@ -233,7 +233,7 @@ import {
   type SavedBuild,
 } from "./build/builds";
 import { recordFlight, flightAirframe } from "./build/maintenance";
-import { safeSet } from "./store";
+import { SAVE_FAILED, safeSet } from "./store";
 
 interface Hud {
   t: number;
@@ -8058,7 +8058,11 @@ export default function App() {
           pidStep={(a) => simRef.current!.pidStep(a)}
           onClose={() => setBuilderOpen(false)}
           onFly={(b: SavedBuild) => {
-            setActiveBuild(b.class, b.id);
+            // 과정은 저장된 것을 읽어 기체를 고른다: 저장하지 못했으면 바꿨다고 하지 않는다
+            if (!setActiveBuild(b.class, b.id)) {
+              toastRef.current(SAVE_FAILED, "warn");
+              return;
+            }
             // 지금 그 급의 과정이면 바로 기체를 바꾼다(아니면 그 과정에 들어갈 때)
             const now: PartClass | null = fpvMode
               ? "fpv5"
