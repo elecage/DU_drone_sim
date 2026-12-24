@@ -240,6 +240,12 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
   const unfold = page.getByRole("button", { name: "메뉴 펼치기" });
   await unfold.click();
   expect(await covered()).toEqual([]);
+  // 돌려 가며 고르는 단추는 메뉴를 접지 않는다
+  await page
+    .locator(".controls")
+    .getByRole("button", { name: /기체 소리/ })
+    .click();
+  await expect(unfold).toHaveCount(0);
   // 창을 여는 단추를 누르면 메뉴가 접혀 그 창이 보인다
   await page.locator(".controls").getByRole("button", { name: /^바람/ }).click();
   await expect(unfold).toBeVisible();

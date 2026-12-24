@@ -3163,8 +3163,13 @@ button.mini {
     max-height: calc(100% - 80px);
     overflow-y: auto;
   }
-  .app:not(.phone) :is(.toasts, .alerts, .crash, .arm-hint, .demo-banner, .inspect-panel) {
+  .app:not(.phone) :is(.toasts, .crash, .arm-hint, .demo-banner, .inspect-panel) {
     z-index: 7;
+  }
+  /* 비행 경고는 글만 있다: 서랍 위에 보이되 아래 단추를 막지 않는다 */
+  .app:not(.phone) .alerts {
+    z-index: 6;
+    pointer-events: none;
   }
   .app:not(.phone) .controls .menu-fold.tab {
     position: static;

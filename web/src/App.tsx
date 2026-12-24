@@ -5668,6 +5668,7 @@ export default function App() {
   );
   const voiceBtn = voiceSupported && (
     <button
+      data-stay
       className={voiceOn ? "on" : ""}
       onClick={() => {
         setVoice(!voiceOn);
@@ -5680,6 +5681,7 @@ export default function App() {
   );
   const soundBtn = (
     <button
+      data-stay
       className={sound !== "off" ? "on" : ""}
       onClick={() => setSound(SOUND_NEXT[sound])}
       title="모터·프로펠러 소리 크기(누를 때마다 작게 → 보통 → 크게 → 끔). 기체와 멀어지면 작아지고, 왼쪽·오른쪽에 따라 들리는 쪽이 바뀝니다"
@@ -6361,7 +6363,8 @@ export default function App() {
         onClick={(e) => {
           // 스마트폰·좁은 창의 서랍: 창을 여는 단추를 누르면 닫는다(고르기 묶음은 여러 번 누르므로 그대로)
           const b = (e.target as HTMLElement).closest("button");
-          if (!b || b.closest(".group, .menu-fold")) return;
+          // 켜고 끄거나 돌려 가며 고르는 단추(data-stay)도 그대로 둔다
+          if (!b || b.closest(".group, .menu-fold, [data-stay]")) return;
           if (phone) setPhoneMenu(false);
           else if (window.innerWidth <= 800) setMenuFolded(true);
         }}
@@ -6531,6 +6534,7 @@ export default function App() {
                   🔄 선회
                 </button>
                 <button
+                  data-stay
                   className={reconNight ? "on" : ""}
                   onClick={() => setReconNight(!reconNight)}
                   title="야간 정찰: 어두워 맨눈 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
@@ -6538,6 +6542,7 @@ export default function App() {
                   🌙 야간
                 </button>
                 <button
+                  data-stay
                   className={thermal ? "on" : ""}
                   onClick={() => setThermal(!thermal)}
                   title="열화상: 사람의 열이 하얗게 보입니다(보조 화면). 야간에는 식별 거리가 줄지 않습니다"
@@ -6637,6 +6642,7 @@ export default function App() {
                   📦 투하({searchStats?.kits_left ?? 2})
                 </button>
                 <button
+                  data-stay
                   className={searchPattern ? "on" : ""}
                   onClick={() => cyclePattern()}
                   title="탐색 패턴 안내: 끔 → 평행(ㄹ자) → 확대 정방형 → 섹터. 다음 꺾는 점을 미니맵·화면·상태 줄로 알려 줍니다"
@@ -6660,6 +6666,7 @@ export default function App() {
                   ))}
                 </div>
                 <button
+                  data-stay
                   className={thermal ? "on" : ""}
                   onClick={() => {
                     setThermal(!thermal);
@@ -6670,6 +6677,7 @@ export default function App() {
                   🌡 열화상
                 </button>
                 <button
+                  data-stay
                   className={searchCover ? "on" : ""}
                   onClick={() => setSearchCover((v) => !v)}
                   title="카메라로 알아볼 수 있게 본 곳을 미니맵(관제 화면)에 파랗게 표시합니다. 3D 화면에는 그리지 않습니다"
@@ -6728,6 +6736,7 @@ export default function App() {
                   {demo || briefing ? "■ 데모 멈추기" : "▶ 코스 데모"}
                 </button>
                 <button
+                  data-stay
                   className={ghostOn ? "on" : ""}
                   onClick={() => setGhostOn(!ghostOn)}
                   onContextMenu={(e) => {
@@ -6807,6 +6816,7 @@ export default function App() {
                   🔬 살포 분석
                 </button>
                 <button
+                  data-stay
                   className={sprayHeat ? "on" : ""}
                   onClick={() => setSprayHeat((v) => !v)}
                   title="논 위에 뿌려진 양을 색으로 보여 줍니다(파랑 미살포 · 초록 적정 · 빨강 과다)"
