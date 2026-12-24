@@ -99,3 +99,22 @@ test("화면 표시 창에서 음성을 고르고 '들어 보기'로 구호와 �
   const counts = (await said(page)).filter((t) => /^(하나|둘|셋|넷|다섯)\.$/.test(t));
   expect(counts).toEqual(["하나.", "둘.", "셋.", "넷.", "다섯."]);
 });
+
+test("느린 PC에서 화면이 잠깐 멈춰도 '들어 보기'의 초 세기가 빠지지 않는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "⚙ 화면 표시" }).click();
+  await page
+    .getByRole("dialog", { name: "화면 표시 설정" })
+    .getByRole("button", { name: /들어 보기/ })
+    .click();
+  await expect.poll(() => said(page)).toContain("하나.");
+  // 화면(메인 스레드)이 3.5초 멈춘다: 그동안의 타이머가 한꺼번에 몰린다
+  await page.evaluate(() => {
+    const end = performance.now() + 3500;
+    while (performance.now() < end);
+  });
+  await expect.poll(() => said(page), { timeout: 15_000 }).toContain("다섯.");
+  const counts = (await said(page)).filter((t) => /^(하나|둘|셋|넷|다섯)\.$/.test(t));
+  expect(counts).toEqual(["하나.", "둘.", "셋.", "넷.", "다섯."]);
+});

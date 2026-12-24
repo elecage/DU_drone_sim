@@ -998,9 +998,12 @@ export function koVoice(): SpeechSynthesisVoice | undefined {
 export function speakTest() {
   speak("이륙비행, 시동.", { mode: "interrupt", force: true });
   void whenQuiet(6000).then(() => {
-    KO_COUNT.slice(0, 5).forEach((w, k) =>
-      window.setTimeout(() => speak(w, { mode: "count", force: true }), 400 + k * 1000),
-    );
+    // 앞 숫자를 보낸 뒤에 다음 숫자를 건다: 한꺼번에 걸어 두면 느린 PC에서 몰려 밀린 숫자가 버려진다
+    const count = (k: number) => {
+      speak(KO_COUNT[k], { mode: "count", force: true });
+      if (k < 4) window.setTimeout(() => count(k + 1), 1000);
+    };
+    window.setTimeout(() => count(0), 400);
   });
 }
 
