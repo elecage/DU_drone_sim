@@ -2533,16 +2533,20 @@ button.mini {
 }
 /* FPV 조종기 화면이 가운데 있으면 상태 정보는 왼쪽 칸 안에서만 */
 .fpv-framed .hud {
-  max-width: var(--fpv-side, 420px);
+  /* 아주 좁은 창에서도 글 자리는 남긴다 */
+  max-width: max(100px, var(--fpv-side, 420px));
 }
 /* 좁은 창이라 옆 칸이 글을 읽기에 너무 좁을 때: 넘치면 안에서 내린다(창 밖으로 자라지 않게) */
 .fpv-tight:not(.phone) .hud:not(.folded) {
   max-height: calc(100% - 186px);
   overflow-y: auto;
 }
-/* 경고는 수색 상태 줄과 FPV 화면 사이에 */
+/* 경고는 FPV 화면 바로 위에 두고 위로 자라게 한다(영상 위쪽 글을 가리지 않게) */
 .fpv-tight:not(.phone) .alerts {
-  top: max(156px, calc(var(--fpv-top, 0px) - 44px));
+  top: auto;
+  bottom: calc(100% - var(--fpv-top, 0px) + 6px);
+  width: max-content;
+  max-width: calc(100% - 48px);
 }
 /* FPV 화면 아래에 자리가 있으면 그 왼쪽에 넓게. 데모 중에는 데모 안내가 그 자리를 쓴다 */
 .fpv-below:not(.phone, :has(.demo-banner)) .hud {

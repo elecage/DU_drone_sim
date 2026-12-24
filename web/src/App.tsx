@@ -6199,6 +6199,17 @@ export default function App() {
     );
   };
 
+  // 따로 띄우는 경고. FPV 과정의 기체는 GPS를 쓰지 않으므로 GPS 경고를 내지 않는다
+  const gpsAlert = !!hud && !fpvMode && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0);
+  const tightWarn: string[] = [];
+  if (fpvTight && hud) {
+    if (hud.vrs > 0.3) tightWarn.push("와류 고리 상태(VRS) — 앞이나 옆으로 빠져나가세요");
+    if (hud.brokenProps.length && !hud.crashed)
+      tightWarn.push(`${hud.brokenProps.map((i) => i + 1).join("·")}번 로터 멈춤`);
+    if (hud.currentA > 0 && hud.elecHeat > 0.35) tightWarn.push("변속기/모터 과열 — 스로틀을 줄이세요");
+    if (hud.currentA > 0 && hud.supply < 0.92) tightWarn.push("배터리 전압 떨어짐");
+  }
+
   return (
     <div
       className={`app${fpvScreen ? " fpv-framed" : ""}${fpvTight ? " fpv-tight" : ""}${fpvBelow ? " fpv-below" : ""}${phone ? " phone" : ""}`}
@@ -7915,19 +7926,19 @@ export default function App() {
         // 상태 정보를 껐거나, 좁은 창이라 그 안에서 경고가 잘릴 수 있을 때 따로 띄운다
         (!shown.hud || (fpvTight && !phone)) &&
         hud &&
-        (hud.gps.rthAborted ||
-          !hud.gps.signal ||
-          hud.gps.rthPhase > 0 ||
-          error ||
-          sprayWarn ||
-          (fpvTight && (hud.vrs > 0.3 || hud.elecHeat > 0.35))) && (
+        (gpsAlert || error || sprayWarn || tightWarn.length > 0) && (
           <div className="panel alerts">
-            {fpvTight && hud.vrs > 0.3 && <div className="bad">와류 고리 상태(VRS) — 앞이나 옆으로 빠져나가세요</div>}
-            {fpvTight && hud.elecHeat > 0.35 && <div className="bad">변속기/모터 과열 — 스로틀을 줄이세요</div>}
+            {tightWarn.map((w) => (
+              <div key={w} className="bad">
+                {w}
+              </div>
+            ))}
             {sprayWarn && <div className="bad">⚠ {sprayWarn.text}</div>}
-            {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
-            {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
-            {hud.gps.rthAborted && <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>}
+            {gpsAlert && !hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
+            {gpsAlert && hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
+            {gpsAlert && hud.gps.rthAborted && (
+              <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>
+            )}
             {error && <div className="error">오류: {error}</div>}
           </div>
         )}
