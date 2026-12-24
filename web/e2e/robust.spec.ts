@@ -228,6 +228,28 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   await expect(alert).toHaveCount(0);
 });
 
+test("화면이 오래 멈춰도(지형을 새로 만드는 등) 알림을 볼 수 있다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => localStorage.setItem("du-drone-sim.scenario", "search"));
+  await open(page);
+  // 단추를 누른 바로 뒤 화면이 4초 멈추고, 풀린 지 0.5초 뒤에 본다
+  const text = await page
+    .locator(".controls")
+    .getByRole("button", { name: "🧭 패턴" })
+    .evaluate(async (b: HTMLElement) => {
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      b.click();
+      await wait(0);
+      const end = performance.now() + 4000;
+      while (performance.now() < end);
+      await wait(500);
+      return document.querySelector(".toasts")?.textContent ?? "";
+    });
+  expect(text).toContain("탐색 패턴");
+  // 그래도 남아 있지는 않는다
+  await expect(page.locator(".toasts")).toHaveCount(0, { timeout: 30_000 });
+});
+
 test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 수 있다", async ({ page, errors }) => {
   void errors;
   test.slow(); // CI 러너는 로컬보다 2~3배 느리다
@@ -266,6 +288,11 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
   await page.locator(".controls").getByRole("button", { name: "FPV", exact: true }).click();
   await expect(page.locator(".app.fpv-framed")).toBeVisible();
   expect(await covered()).toEqual([]);
+  // 상태 창은 찌그러지지 않고 FPV 화면 아래, 창 안에 들어간다
+  const box = (await hud(page).boundingBox())!;
+  expect(box.width).toBeGreaterThan(200);
+  expect(box.y).toBeGreaterThan((await page.locator(".fpv-bezel").boundingBox())!.y + 200);
+  expect(box.y + box.height).toBeLessThanOrEqual(700);
 });
 
 test("좁은 창(1024px)에서 메뉴 단추가 다른 창에 가려지지 않는다", async ({ page, errors }) => {

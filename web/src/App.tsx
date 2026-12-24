@@ -903,6 +903,9 @@ export default function App() {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
+  // 좁은 창: FPV 화면 옆 칸이 상태 정보를 읽기에 너무 좁은지, 그때 화면 아래에 둘 자리가 있는지
+  const fpvTight = !!fpvScreen && fpvScreen.left - 2 * FPV_GAP < 180;
+  const fpvBelow = fpvTight && winSize.h - (fpvScreen.top + fpvScreen.height + 30) - 12 >= 100;
   // 3D 화면은 창 전체를 채운다
   const pip = useMemo((): PipRect => {
     const W = winSize.w;
@@ -3161,7 +3164,17 @@ export default function App() {
       ...t.slice(phoneRef.current ? 0 : -2, phoneRef.current ? 0 : undefined),
       { id, text: uiText(text), tone },
     ]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
+    // 화면에 보인 시간으로 3초를 센다: 지형을 새로 만드는 등으로 화면이 멈춘 동안은 한 장면(0.25초)까지만 센다.
+    // 시계로만 재면 느린 PC에서는 알림이 보이기도 전에 사라진다
+    let shownMs = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      shownMs += Math.min(250, Math.max(0, now - last));
+      last = now;
+      if (shownMs < 3000) requestAnimationFrame(tick);
+      else setToasts((t) => t.filter((x) => x.id !== id));
+    };
+    requestAnimationFrame(tick);
   };
 
   // 로그인하면 회차 진도를 DB와 맞춘다(다른 PC에서 한 것도 이어지게)
@@ -6186,9 +6199,20 @@ export default function App() {
     );
   };
 
+  // 따로 띄우는 경고. FPV 과정의 기체는 GPS를 쓰지 않으므로 GPS 경고를 내지 않는다
+  const gpsAlert = !!hud && !fpvMode && (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0);
+  const tightWarn: string[] = [];
+  if (fpvTight && hud) {
+    if (hud.vrs > 0.3) tightWarn.push("와류 고리 상태(VRS) — 앞이나 옆으로 빠져나가세요");
+    if (hud.brokenProps.length && !hud.crashed)
+      tightWarn.push(`${hud.brokenProps.map((i) => i + 1).join("·")}번 로터 멈춤`);
+    if (hud.currentA > 0 && hud.elecHeat > 0.35) tightWarn.push("변속기/모터 과열 — 스로틀을 줄이세요");
+    if (hud.currentA > 0 && hud.supply < 0.92) tightWarn.push("배터리 전압 떨어짐");
+  }
+
   return (
     <div
-      className={`app${fpvScreen ? " fpv-framed" : ""}${phone ? " phone" : ""}`}
+      className={`app${fpvScreen ? " fpv-framed" : ""}${fpvTight ? " fpv-tight" : ""}${fpvBelow ? " fpv-below" : ""}${phone ? " phone" : ""}`}
       style={
         fpvScreen
           ? ({
@@ -7899,14 +7923,22 @@ export default function App() {
         </div>
       )}
       {!rp &&
-        !shown.hud &&
+        // 상태 정보를 껐거나, 좁은 창이라 그 안에서 경고가 잘릴 수 있을 때 따로 띄운다
+        (!shown.hud || (fpvTight && !phone)) &&
         hud &&
-        (hud.gps.rthAborted || !hud.gps.signal || hud.gps.rthPhase > 0 || error || sprayWarn) && (
+        (gpsAlert || error || sprayWarn || tightWarn.length > 0) && (
           <div className="panel alerts">
+            {tightWarn.map((w) => (
+              <div key={w} className="bad">
+                {w}
+              </div>
+            ))}
             {sprayWarn && <div className="bad">⚠ {sprayWarn.text}</div>}
-            {!hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
-            {hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
-            {hud.gps.rthAborted && <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>}
+            {gpsAlert && !hud.gps.signal && <div className="bad">GPS 신호 없음 — 자세모드로 동작</div>}
+            {gpsAlert && hud.gps.rthPhase > 0 && <div className="warn">⌂ 자동 귀환 중</div>}
+            {gpsAlert && hud.gps.rthAborted && (
+              <div className="bad">자동 귀환 중단: GPS 위치 없음 — 직접 조종하세요</div>
+            )}
             {error && <div className="error">오류: {error}</div>}
           </div>
         )}
