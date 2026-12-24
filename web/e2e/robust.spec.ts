@@ -198,7 +198,16 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   await openBuilder();
   await page.evaluate(() => ((window as unknown as { __full: boolean }).__full = true));
   await dlg.getByRole("button", { name: "이 기체로 날기" }).click();
-  await expect(page.locator(".toast", { hasText: "저장하지 못했습니다" })).toBeVisible();
+  const toast = page.locator(".toast", { hasText: "저장하지 못했습니다" });
+  await expect(toast).toBeVisible();
+  // 드론 만들기 창에 가리지 않는다
+  expect(
+    await toast.evaluate((t) => {
+      const app = [...document.querySelectorAll(".toasts, .builder")];
+      const z = (e: Element) => Number(getComputedStyle(e).zIndex) || 0;
+      return z(t.closest(".toasts")!) > Math.max(...app.filter((e) => e.matches(".builder")).map(z));
+    }),
+  ).toBe(true);
   await dlg.getByRole("button", { name: "⚙ 설정·시험" }).click();
   await page.getByRole("button", { name: /^설정 저장/ }).click();
   const alert = page.getByRole("alert").filter({ hasText: "저장하지 못했습니다" });

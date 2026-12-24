@@ -80,7 +80,14 @@ export function FpvEditor({
   // 지도 범위: 처음 코스를 넉넉히 담는 고정 범위(끌어 옮겨도 지도가 흔들리지 않게)
   const bounds = useMemo(() => {
     const b = boundsOf(
-      [...course.gates.map((g) => [g.center[0], g.center[1]] as XY), course.start, course.pilot, [-30, -12], [30, 70]],
+      [
+        ...course.gates.map((g) => [g.center[0], g.center[1]] as XY),
+        ...(course.poles ?? []).map((p) => [p[0], p[1]] as XY),
+        course.start,
+        course.pilot,
+        [-30, -12],
+        [30, 70],
+      ],
       6,
     );
     return b;
@@ -270,9 +277,11 @@ export function FpvEditor({
   const onMove = (e: React.MouseEvent) => {
     if (!drag.current || !sel) return;
     const [x, y] = pt(e);
-    // 지도 밖으로 끌면 다시 집을 수 없다: 지도 안에서 멈춘다
-    const to = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-    moveTo(sel, to(x + drag.current.dx, bounds.x0, bounds.x1), to(y + drag.current.dy, bounds.y0, bounds.y1));
+    // 보이는 지도 밖으로 끌면 다시 집을 수 없다: 가장자리에서 멈춘다
+    const [ax, ay] = view.world(0, 0);
+    const [bx, by] = view.world(size.w, size.h);
+    const to = (v: number, a: number, b: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));
+    moveTo(sel, to(x + drag.current.dx, ax, bx), to(y + drag.current.dy, ay, by));
   };
 
   // 고른 것 고치기

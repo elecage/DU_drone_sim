@@ -338,14 +338,21 @@ pub fn score_exam(
             for r in &rows[start.min(end)..end] {
                 if dist([r.x, r.y], [center[0], center[1]]) <= tol.position_radius_m
                     && (r.alt - center[2]).abs() <= tol.altitude_band_m
+                    && ang(r.heading, checks[0].target_heading_deg) <= tol.heading_tolerance_deg
                 {
                     held = held.max(r.t - *since.get_or_insert(r.t));
                 } else {
                     since = None;
                 }
             }
-            let start = if vertical && held < checks[0].required_s {
+            // 조종면 점검은 어느 시도에서 했든 센다
+            let wide = if vertical {
                 (s_first..end).find(|&i| near(&rows[i])).unwrap_or(start)
+            } else {
+                start
+            };
+            let start = if held < checks[0].required_s {
+                wide
             } else {
                 start
             };
@@ -374,14 +381,14 @@ pub fn score_exam(
                     StickAxis::Roll => 2,
                 };
                 let (mut hi, mut lo) = (0.0f64, 0.0f64);
-                for r in rows[start..end].iter().filter(|r| near(r)) {
+                for r in rows[wide..end].iter().filter(|r| near(r)) {
                     hi = hi.max(r.sticks[col]);
                     lo = lo.min(r.sticks[col]);
                 }
                 let done = hi > STICK_CHECK_MIN && lo < -STICK_CHECK_MIN;
                 if !done {
                     out.stick_check_misses += 1;
-                    let (t0, t1) = (rows[start.min(n - 1)].t, rows[end.max(1) - 1].t);
+                    let (t0, t1) = (rows[wide.min(n - 1)].t, rows[end.max(1) - 1].t);
                     out.events.push(ExamEvent {
                         t: t0,
                         duration_s: (t1 - t0).max(1.0),
@@ -947,6 +954,38 @@ mod tests {
             }
             let c = &score(&all).hovers[0];
             assert!(c.pass && c.faults.is_empty(), "{c:?}");
+        }
+
+        /// 첫 정지에서 기수를 맞추고 조종면 점검을 했으면, 기수가 틀어진 재이륙이 그것을 지우지 않는다
+        #[test]
+        fn crooked_second_takeoff_keeps_first_hover_and_checks() {
+            let h = test_rules().point("H").unwrap();
+            for heading2 in [0.0f32, 40.0] {
+                let mut log = Vec::new();
+                for i in 0..1500 {
+                    let t = i as f64 * 0.02;
+                    // 3.7m에서 9초 정지 → 착륙 → 다시 3.7m에서 6초 정지
+                    let alt = match t {
+                        t if t < 3.7 => t,
+                        t if t < 12.7 => 3.7,
+                        t if t < 16.4 => 16.4 - t,
+                        t if t < 17.4 => 0.0,
+                        t if t < 21.1 => t - 17.4,
+                        _ => 3.7,
+                    };
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    r[9] = if t > 16.4 { heading2 } else { 0.0 };
+                    if (5.0..7.0).contains(&t) {
+                        let v = if t < 6.0 { 0.5 } else { -0.5 };
+                        (r[11], r[12], r[13]) = (v, v, v);
+                    }
+                    log.extend(r);
+                }
+                let s = score(&log);
+                assert!(s.hovers[0].pass, "{heading2}: {:?}", s.hovers[0]);
+                assert_eq!(s.stick_check_misses, 0, "{heading2}: 조종면 점검");
+            }
         }
 
         /// 원주비행 도중 끝낸 기록: 출발 전에 같은 자리에 서 있던 시간을 원주 뒤 정지비행으로 세지 않는다

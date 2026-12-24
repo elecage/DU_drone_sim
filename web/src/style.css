@@ -3175,6 +3175,10 @@ button.mini {
   }
 }
 
+/* 드론 만들기 창이 떠 있어도 알림이 그 위에 보이게 */
+.app:has(.builder) .toasts {
+  z-index: 60;
+}
 .save-failed {
   position: absolute;
   top: 12px;
