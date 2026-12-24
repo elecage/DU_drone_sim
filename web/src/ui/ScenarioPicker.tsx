@@ -1,5 +1,6 @@
 // 교육 과정(시나리오) 고르기: 처음 열 때와 왼쪽 위 과정 이름을 누를 때 보인다.
 import { SCENARIOS, type ScenarioId } from "../scenario/scenarios";
+import { useOverlay } from "./useOverlay";
 
 export function ScenarioPicker({
   current,
@@ -13,11 +14,14 @@ export function ScenarioPicker({
   onPick: (id: ScenarioId) => void;
   onClose: () => void;
 }) {
+  const root = useOverlay<HTMLDivElement>(first ? undefined : onClose);
   return (
     <div className="scenario-backdrop" onClick={first ? undefined : onClose}>
       <div
+        ref={root}
         className="panel scenario-picker"
         role="dialog"
+        aria-modal="true"
         aria-label="교육 과정 고르기"
         onClick={(e) => e.stopPropagation()}
       >

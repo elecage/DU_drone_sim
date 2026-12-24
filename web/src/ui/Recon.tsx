@@ -1,5 +1,6 @@
 // 정찰·감시 화면 조각: 순찰 상태 줄(경로점·발견·오보·배터리), 상황 보고 카드(조준해 발견한 상황의 문항, 숫자키로 답),
 // 임무 결과(임무가 끝나야 못 찾은 상황을 알려 줌).
+import { isPhone, uiText } from "./phone/usePhone";
 import { useState } from "react";
 import { RECON, type ReconStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
@@ -53,7 +54,9 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
       <span className={b < reserve ? "bad" : b < reserve + 10 ? "warn" : ""}>
         🔋 {b.toFixed(0)}% <span className="muted">(귀환 {reserve}%)</span>
       </span>
-      <span className="muted">식별 {Math.round(rs[RECON.detectRange])}m · F 조준점 보고</span>
+      <span className="muted">
+        식별 {Math.round(rs[RECON.detectRange])}m{uiText(" · F 조준점 보고")}
+      </span>
       <HideBtn label="상태 줄" onClick={() => setHidden(true)} />
     </div>
   );
@@ -132,8 +135,13 @@ export function ReconCard({
         </button>
       </div>
       <div className="muted small">
-        짐벌 화면을 보며 답하세요. <kbd>1</kbd>~<kbd>4</kbd> 숫자키로 지금 문항에 답합니다. 한 번 고른 답은 바꿀 수
-        없습니다.
+        짐벌 화면을 보며 답하세요.{" "}
+        {!isPhone() && (
+          <>
+            <kbd>1</kbd>~<kbd>4</kbd> 숫자키로 지금 문항에 답합니다.{" "}
+          </>
+        )}
+        한 번 고른 답은 바꿀 수 없습니다.
       </div>
       <ol className="recon-qs">
         {/* 지금 문항까지만 보인다: 뒷 문항(예: '쓰러진 사람의 옷 색은?')이 앞 문항의 답을 알려 주지 않게 */}

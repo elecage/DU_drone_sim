@@ -1,0 +1,166 @@
+// 실제로 써 보며 찾은 문제들이 다시 생기지 않는지: 조종 키·기록 보존·창 닫기·조종기 끊김·저장 공간
+import { test, expect, open, takeOff, said, type Page } from "./fixtures";
+
+const hud = (page: Page) => page.locator(".panel.hud");
+const alt = async (page: Page) => Number(/고도\(스키드\) ([\d.]+)/.exec((await hud(page).textContent()) ?? "")?.[1]);
+
+test("체크박스·슬라이더·단추를 누른 뒤에도 조종 키가 듣고, Space로 리셋이 다시 눌리지 않는다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "이착륙장으로 리셋" }).click();
+  await takeOff(page);
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(500);
+  await expect(hud(page)).toContainText("비행 중");
+  await page.getByRole("button", { name: /화면 표시/ }).click();
+  await page.getByRole("checkbox", { name: /내 궤적/ }).click();
+  const a = await alt(page);
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("KeyW");
+  expect(await alt(page)).toBeGreaterThan(a + 0.5);
+});
+
+test("리플레이를 Esc로 닫아도 비행 결과 창이 남아 다시 볼 수 있다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await page.getByRole("button", { name: "● 기록 시작" }).click();
+  await takeOff(page);
+  await page.getByRole("button", { name: "■ 기록 종료" }).click();
+  const rec = page.getByRole("dialog", { name: "비행 기록 결과" });
+  // 상태 정보 창은 접혀 결과를 가리지 않는다
+  await expect(hud(page)).toHaveClass(/folded/);
+  await rec.getByRole("button", { name: "▶ 리플레이" }).click();
+  const bar = page.getByRole("region", { name: "리플레이" });
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await expect(rec).toBeVisible();
+});
+
+test("다른 탭으로 가면 누르고 있던 스틱을 놓는다", async ({ page, errors }) => {
+  void errors;
+  await open(page);
+  await takeOff(page);
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(600);
+  // 탭을 가린다: 그리기가 멈춘 것처럼 rAF도 막는다
+  await page.evaluate(() => {
+    const w = window as unknown as { __raf: typeof requestAnimationFrame };
+    w.__raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(3000);
+  await page.evaluate(() => {
+    const w = window as unknown as { __raf: typeof requestAnimationFrame };
+    window.requestAnimationFrame = w.__raf;
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.keyboard.up("KeyW");
+  // 놓지 않았다면 3초 동안 6m 넘게 올랐을 것이다
+  expect(await alt(page)).toBeLessThan(6);
+});
+
+test("날다가 조종기가 빠지면 화면과 음성으로 알린다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => {
+    const w = window as unknown as { __pad: unknown };
+    w.__pad = {
+      id: "SBUS adapter (test)",
+      index: 0,
+      connected: true,
+      mapping: "",
+      timestamp: 0,
+      axes: [0, 0, 0, 0],
+      buttons: [],
+    };
+    navigator.getGamepads = () => [w.__pad as Gamepad];
+  });
+  await open(page);
+  await takeOff(page);
+  await expect(hud(page)).toContainText("입력: 조종기");
+  await page.evaluate(() => ((window as unknown as { __pad: unknown }).__pad = null));
+  await expect(page.locator(".toasts")).toContainText("조종기 연결이 끊겼습니다");
+  expect((await said(page)).join(" ")).toContain("조종기 연결이 끊겼습니다");
+});
+
+test("드론 만들기: 이름만 바꾸면 조립 기록이 남고, 부품을 바꾸면 지우기 전에 묻는다", async ({ page, errors }) => {
+  void errors;
+  test.slow();
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("첫 이름");
+  await dlg.getByRole("button", { name: "저장", exact: true }).click();
+  await dlg.getByRole("button", { name: "닫기" }).click();
+  const builds = () => page.evaluate(() => JSON.parse(localStorage.getItem("du-drone-sim.builds") ?? "[]"));
+  await page.evaluate(() => {
+    const k = "du-drone-sim.builds";
+    const all = JSON.parse(localStorage.getItem(k)!);
+    all[0].assembly = { faults: [], minutes: 10, at: "" };
+    localStorage.setItem(k, JSON.stringify(all));
+  });
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  await dlg
+    .locator(".builder-saved li")
+    .getByRole("button", { name: /불러오기|고치기/ })
+    .click();
+  await dlg.getByLabel("기체 이름").fill("새 이름");
+  await dlg.getByRole("button", { name: "다시 저장" }).click();
+  await expect.poll(async () => (await builds())[0].name).toBe("새 이름");
+  expect((await builds())[0].assembly).toBeTruthy();
+  // 부품을 바꾸고 저장하면 먼저 묻는다
+  await dlg.locator(".builder-slot select").nth(1).selectOption({ index: 1 });
+  await dlg.getByRole("button", { name: "다시 저장" }).click();
+  await expect(dlg.getByRole("alert")).toContainText("기록이 지워집니다");
+  expect((await builds())[0].assembly).toBeTruthy();
+  // 지우기도 한 번 더
+  await dlg.getByRole("button", { name: "지우기", exact: true }).click();
+  expect(await builds()).toHaveLength(1);
+  await dlg.getByRole("button", { name: "정말 지우기" }).click();
+  await expect.poll(async () => (await builds()).length).toBe(0);
+});
+
+test("브라우저 저장 공간이 가득 차도 화면이 멈추지 않는다", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (this === localStorage && (window as unknown as { __full?: boolean }).__full)
+        throw new DOMException("full", "QuotaExceededError");
+      set.call(this, k, v);
+    };
+  });
+  await open(page);
+  await page.evaluate(() => ((window as unknown as { __full: boolean }).__full = true));
+  await page.keyboard.press("KeyM");
+  await expect(page.getByRole("button", { name: "메뉴 펼치기" })).toBeVisible();
+  await page.keyboard.press("KeyM");
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(dlg.getByRole("alert")).toBeVisible();
+});
+
+test("좁은 창(1024px)에서 메뉴 단추가 다른 창에 가려지지 않는다", async ({ page, errors }) => {
+  void errors;
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await open(page);
+  const hidden = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".controls button")]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+      .map((b) => b.textContent),
+  );
+  expect(hidden).toEqual([]);
+});

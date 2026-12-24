@@ -327,6 +327,13 @@ pub fn score_exam(
                 })
                 .map(|i| i + 1)
                 .unwrap_or(s_first);
+            // 기준보다 조금 낮게 정지했다가 그대로 내려앉으면 끝까지 '앞 이동 구간(상승)'으로 짝지어져, 창이 착륙 뒤에서야
+            // 시작한다. 창 안에 지점 가까이 있던 때가 없으면 처음 다가온 때부터 본다
+            let start = if rows[start.min(end)..end].iter().any(&near) {
+                start
+            } else {
+                (s_first..end).find(|&i| near(&rows[i])).unwrap_or(start)
+            };
             // 기수로 단계를 나눈다(같은 지점에서 기수만 바꿔 가며 여러 번 정지하는 경우)
             let mut phase = vec![usize::MAX; n];
             let mut p = 0usize;
@@ -833,6 +840,34 @@ mod tests {
             );
             assert_eq!(s.stick_check_misses, 0);
             assert!(!s.events.iter().any(|e| e.kind == "stick_check"));
+        }
+
+        /// 기준(4m)보다 조금 낮은 3.8m에서 9초 정지하고 그대로 내려앉아도 이륙 후 정지비행으로 센다
+        #[test]
+        fn hover_slightly_low_then_landing_counts() {
+            let h = test_rules().point("H").unwrap();
+            for top in [3.6, 3.8, 3.95, 4.2] {
+                let mut log = Vec::new();
+                for i in 0..1200 {
+                    let t = i as f64 * 0.02;
+                    // 1 m/s로 상승 → 9초 정지 → 0.8 m/s로 하강 → 지상
+                    let alt = if t < top {
+                        t
+                    } else if t < top + 9.0 {
+                        top
+                    } else {
+                        (top - 0.8 * (t - top - 9.0)).max(0.0)
+                    };
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    log.extend(r);
+                }
+                let s = score(&log);
+                let c = &s.hovers[0];
+                assert!(c.attempted && c.pass, "{top}m: {c:?}");
+                assert!(c.longest_hold_s > 8.5, "{top}m: {c:?}");
+                assert_eq!(s.hovers.iter().filter(|c| c.pass).count(), 1);
+            }
         }
 
         /// 스틱을 움직이지 않고 구호만 외친 축은 참고 경고로 남고, 정지비행 판정은 그대로다

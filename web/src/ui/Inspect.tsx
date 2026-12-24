@@ -2,6 +2,7 @@
 import { useEffect, useMemo } from "react";
 import { ChoiceDialog } from "./ChoiceDialog";
 import type { InspectStats } from "../sim/protocol";
+import { inspectPass } from "../replay/courseScore";
 
 export const DEFECT_NAME: Record<string, string> = {
   crack: "균열",
@@ -195,9 +196,7 @@ export function InspectResult({
     .sort((a, b) => (a.d.found_t ?? 1e9) - (b.d.found_t ?? 1e9));
   const allFound = s.found_n === s.total && s.total > 0;
   // 임무 판정이 없으면(데모 등) 임무 종료와 같은 기준으로: 모두 발견·문항 80%·이격 거리·배터리·출발점 착륙
-  const ok =
-    passed ??
-    (allFound && s.correct_n >= s.questions_n * 0.8 && s.too_close_s < 1 && !s.below_reserve && s.landed_home);
+  const ok = passed ?? inspectPass(s);
   return (
     <div className="panel result recon-result" role="dialog" aria-label="점검 결과">
       <div className="row">
@@ -212,7 +211,7 @@ export function InspectResult({
           <tr>
             <td>찾은 결함</td>
             <td className={allFound ? "num ok" : reveal ? "num bad" : "num"}>
-              {reveal ? `${s.found_n} / ${s.total}곳` : `${s.found_n}곳 (모두 몇 곳인지는 점검을 마치면 알려 줍니다)`}
+              {s.found_n} / {s.total}곳
             </td>
           </tr>
           <tr>

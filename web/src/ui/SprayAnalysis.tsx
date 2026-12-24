@@ -259,7 +259,6 @@ export function SprayAnalysis({
   const flight = useMemo(() => {
     let onDist = 0;
     let offDist = 0;
-    let onT = 0;
     const warn: Record<string, number> = {};
     for (let i = 1; i < trail.length; i++) {
       const a = trail[i - 1];
@@ -267,13 +266,12 @@ export function SprayAnalysis({
       const d = Math.hypot(b.x - a.x, b.y - a.y);
       if (d > 8) continue;
       const dt = Math.max(0, b.t - a.t);
-      if (b.on) {
-        onDist += d;
-        onT += dt;
-      } else offDist += d;
+      // 멈춰 있는 동안은 점이 없고 켜고 끌 때만 바로 찍히므로, 다음 점까지는 앞 점의 상태로 센다
+      if (a.on) onDist += d;
+      else offDist += d;
       if (b.warn) warn[b.warn] = (warn[b.warn] ?? 0) + dt;
     }
-    return { onDist, offDist, onT, warn };
+    return { onDist, offDist, warn };
   }, [trail]);
 
   const hoverRate = hover && data ? cellAt(data, hover.x, hover.y) : null;
@@ -437,7 +435,7 @@ export function SprayAnalysis({
                     <tr>
                       <td>살포하며 난 거리 · 시간</td>
                       <td className="num">
-                        {Math.round(flight.onDist)} m · {flight.onT.toFixed(0)}초
+                        {Math.round(flight.onDist)} m · {st.log.spraying_s.toFixed(0)}초
                       </td>
                     </tr>
                     <tr>

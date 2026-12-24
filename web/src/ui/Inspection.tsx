@@ -1,6 +1,7 @@
 // 비행 전 기체 점검(구호): 기체 주위를 돌며 부위를 가까이 보고 "○○ 이상 무!" 구호를 외친다.
 // 순서·구호는 rules/checklist-1jong.json 의 walkaround 에서 읽는다(교수가 고치면 화면이 함께 바뀜).
 // 결과는 점검표(비행 전 점검)의 해당 항목에 양호/불량으로 표시된다.
+import { uiText } from "./phone/usePhone";
 import { useEffect, useRef } from "react";
 import checklist from "../../../rules/checklist-1jong.json";
 import type { ChecklistResult, Mark } from "./Checklist";
@@ -329,7 +330,7 @@ export function InspectionPanel({
           <div className="muted small">
             {auto
               ? "데모: 비행 전에 기체를 이렇게 점검합니다. 끝나면 이륙합니다."
-              : "가리키며 구호를 외치세요. 화면을 끌면 돌려 보고, 휠·+/−로 가까이 봅니다."}
+              : uiText("가리키며 구호를 외치세요. 화면을 끌면 돌려 보고, 휠·+/−로 가까이 봅니다.")}
           </div>
           {auto ? (
             <div className="row">

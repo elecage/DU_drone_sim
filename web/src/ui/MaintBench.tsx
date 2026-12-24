@@ -142,11 +142,17 @@ export function MaintBench({
   build,
   userId,
   onSave,
+  onDirty,
+  dropHeld,
 }: {
   build: SavedBuild;
   userId?: string;
   /** 연습(이 기체의 실제 마모)으로 정비를 마치면 기체에 남긴다 */
   onSave: (b: SavedBuild) => void;
+  /** 닫으면 사라질 작업이 있는지 */
+  onDirty: (d: boolean) => void;
+  /** Esc: 든 것이 있으면 내려놓고 true */
+  dropHeld: React.RefObject<() => boolean>;
 }) {
   const steps = useMemo(() => assemblySteps(build), [build]);
   const byId = useMemo(() => new Map(steps.map((s) => [s.id, s])), [steps]);
@@ -226,6 +232,16 @@ export function MaintBench({
   const tagKey = useRef("");
   const say = (text: string, bad = false) => setMsg({ text, bad });
   const mistake = (kind: Mistake["kind"], text: string) => setMistakes((m) => [...m, { kind, text }]);
+
+  dropHeld.current = () => {
+    if (!held) return false;
+    setHeld(null);
+    setDrag(null);
+    return true;
+  };
+  // 자리에 공구·부품을 한 번이라도 대서 안내가 나왔으면 하던 정비가 있는 것이다
+  const dirty = !!mode && !report && msg !== null;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const natural = (i: number): "cw" | "ccw" => (motorSpinsCw(i, firstCwOf(build)) ? "cw" : "ccw");
   const start = (m: "practice" | "eval") => {

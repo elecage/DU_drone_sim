@@ -103,7 +103,11 @@ export function loadAux(profileId: string): AuxMap {
   return profileId === "gamepad" ? { ...GAMEPAD_AUX } : {};
 }
 export function saveAux(profileId: string, m: AuxMap) {
-  localStorage.setItem(key(profileId), JSON.stringify(m));
+  try {
+    localStorage.setItem(key(profileId), JSON.stringify(m));
+  } catch {
+    /* 저장 공간이 없으면 이번에 켜 둔 동안만 쓴다 */
+  }
 }
 
 /** 조종기에서 읽은 값(-1..1 축, 버튼 눌림) */

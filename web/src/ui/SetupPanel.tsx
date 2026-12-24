@@ -3,6 +3,7 @@
 // - 수신기: 채널 막대가 스틱을 따라 움직이는지(TX·RX를 잘못 이으면 신호 없음 — 다시 배선해야 한다)
 // - 모터 시험: 프롭을 뗀 채 모터를 하나씩 돌려 자리·회전 방향을 확인하고, 거꾸로 도는 모터는 변속기 설정에서 역회전
 // - PID: 이득을 바꾸고 시뮬레이터로 롤 스텝 응답(목표·실제 각)을 재서 넘침·흔들림·느림을 본다
+import { useOverlay } from "./useOverlay";
 import { useEffect, useMemo, useState } from "react";
 import type { SavedBuild } from "../build/builds";
 import { FAULT_TEXT, type Fault } from "../build/assembly";
@@ -58,6 +59,7 @@ export function SetupPanel({
   onSave: (b: SavedBuild) => void;
   onClose: () => void;
 }) {
+  const root = useOverlay<HTMLDivElement>(onClose);
   const rotors = ((build.airframe as { rotors?: { count?: number } }).rotors?.count ?? 4) as number;
   const plan = useMemo(() => planFor(build), [build]);
   const [faults, setFaults] = useState<Fault[]>(((build.airframe as { faults?: Fault[] }).faults ?? []) as Fault[]);
@@ -122,7 +124,7 @@ export function SetupPanel({
             ? "⚠️ 느립니다 — 각 이득(P)을 올리세요"
             : "✓ 빠르고 넘침이 적습니다";
   return (
-    <div className="panel builder wb" role="dialog" aria-label="비행제어기 설정" onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={root} className="panel builder wb" role="dialog" aria-modal="true" aria-label="비행제어기 설정">
       <div className="row builder-head">
         <strong>⚙ 비행제어기 설정 — {build.name}</strong>
         <div className="row" role="tablist">

@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FpvCourse, FpvGate } from "../scene/fpvfield";
 import { checkCourse, isBuiltin, loadCustomCourses, saveCustomCourses } from "../fpv/courses";
+import { SAVE_FAILED } from "../store";
 import { boundsOf, drawMark, drawPoly, drawText, fitCanvas, MapView, type XY } from "../map2d/map2d";
 import { MAP_BG } from "../map2d/layers";
 
@@ -312,6 +313,7 @@ export function FpvEditor({
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
+  const [saveError, setSaveError] = useState(false);
   const save = (fly: boolean) => {
     if (errors.length) return;
     const out: FpvCourse = {
@@ -323,7 +325,7 @@ export function FpvEditor({
     const k = list.findIndex((x) => x.id === out.id);
     if (k >= 0) list[k] = out;
     else list.push(out);
-    saveCustomCourses(list);
+    if (!saveCustomCourses(list)) return setSaveError(true);
     onSaved(out, fly);
   };
   const exportJson = () => {
@@ -497,6 +499,11 @@ export function FpvEditor({
               게이트 {c.gates.length}개 · 깃발 기둥 {c.poles?.length ?? 0}개
             </div>
           </section>
+          {saveError && (
+            <div className="bad small" role="alert">
+              {SAVE_FAILED} — [⬇ 파일로 내보내기]로 받아 두세요
+            </div>
+          )}
           <div className="row">
             <button className="on" disabled={errors.length > 0} onClick={() => save(true)}>
               💾 저장하고 날기

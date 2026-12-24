@@ -1,4 +1,5 @@
 // 회차별 과정: 회차 목록·조종 가이드·조종기 조작도, 연습 중 단계 안내(코치), 실시간 스틱 표시.
+import { uiText } from "./phone/usePhone";
 import { useState } from "react";
 import type { StickMode } from "../input/input";
 import { HideBtn, ShowBtn } from "./Fold";
@@ -15,6 +16,7 @@ import {
   type StickGuideItem,
   type Week,
 } from "../curriculum/curriculum";
+import { safeSet } from "../store";
 
 const DONE_KEY = "du-drone-sim.curriculum.done";
 export function loadDone(): Record<string, string> {
@@ -25,7 +27,7 @@ export function loadDone(): Record<string, string> {
   }
 }
 export function saveDone(d: Record<string, string>) {
-  localStorage.setItem(DONE_KEY, JSON.stringify(d));
+  safeSet(DONE_KEY, JSON.stringify(d));
 }
 /** 회차를 마친 것으로 적는다(이미 마쳤으면 처음 날짜를 둔다). 적은 날짜를 돌려준다 */
 export function markDone(id: string): string {
@@ -483,11 +485,11 @@ export function LessonCoach({
       ) : (
         s && (
           <>
-            <div className="coach-say">{s.say}</div>
+            <div className="coach-say">{uiText(s.say)}</div>
             <ul className="coach-checks">
               {items.map((i) => (
                 <li key={i.label} className={i.ok ? "ok" : "bad"}>
-                  {i.ok ? "✓" : "✗"} {i.label}
+                  {i.ok ? "✓" : "✗"} {uiText(i.label)}
                 </li>
               ))}
             </ul>

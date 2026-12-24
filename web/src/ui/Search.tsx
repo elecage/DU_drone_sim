@@ -1,4 +1,5 @@
 // 수색·구조 화면 조각: 짐벌 카메라 보조 화면 틀(조준선·줌·각도), 수색 상태 줄, 수색 결과.
+import { isPhone, uiText } from "./phone/usePhone";
 import { useEffect, useRef, useState } from "react";
 import { SEARCH, type SearchStats } from "../sim/protocol";
 import { HideBtn, ShowBtn } from "./Fold";
@@ -106,7 +107,11 @@ export function SearchBar({
           {pattern.dist >= 0 ? ` · 다음 점 ${Math.round(pattern.dist)}m` : " · 끝"}
         </span>
       )}
-      {kits !== undefined && <span className="muted">📦 {kits}개(P)</span>}
+      {kits !== undefined && (
+        <span className="muted">
+          📦 {kits}개{uiText("(P)")}
+        </span>
+      )}
       {ss.length > SEARCH.battery && (
         <span
           className={
@@ -264,8 +269,16 @@ export function SearchResult({
         </div>
       )}
       <div className="muted small">
-        실종자가 짐벌 화면 안에 보이면 <kbd>F</kbd>(📍 발견 보고)를 누르세요. 화면 안에 알아볼 수 있게 보이면
-        발견입니다. 조준선 가운데에 맞출수록 보고한 위치가 정확합니다(결과의 위치 오차).
+        실종자가 짐벌 화면 안에 보이면{" "}
+        {isPhone() ? (
+          "[📍 보고]"
+        ) : (
+          <>
+            <kbd>F</kbd>(📍 발견 보고)
+          </>
+        )}
+        를 누르세요. 화면 안에 알아볼 수 있게 보이면 발견입니다. 조준선 가운데에 맞출수록 보고한 위치가
+        정확합니다(결과의 위치 오차).
       </div>
     </div>
   );

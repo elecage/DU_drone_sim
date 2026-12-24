@@ -11,6 +11,7 @@ import type { ScenarioId } from "../scenario/scenarios";
 import { coursePoint } from "../scene/scene";
 import type { WindSetting } from "../sim/protocol";
 import type { ExamVariant } from "../sim/variant";
+import { safeSet } from "../store";
 
 export type StickFn = "throttle" | "yaw" | "pitch" | "roll" | "csc" | "all";
 
@@ -781,7 +782,7 @@ export function loadVoiceOn(): boolean {
   return voiceSupported && localStorage.getItem(VOICE_KEY) !== "off";
 }
 export function saveVoiceOn(on: boolean) {
-  localStorage.setItem(VOICE_KEY, on ? "on" : "off");
+  safeSet(VOICE_KEY, on ? "on" : "off");
   if (!on) stopSpeaking();
 }
 
@@ -924,8 +925,14 @@ export function politeKo(t: string): string {
 }
 
 const NATIVE_COUNT = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+/** 말하기 전에 문구를 바꾸는 함수(스마트폰 화면: 키 이름 → 화면 단추 이름) */
+let rewrite = (t: string) => t;
+export function setSpeechRewrite(f: (t: string) => string) {
+  rewrite = f;
+}
+
 export function speechText(t: string): string {
-  const s = speechSymbols(t)
+  const s = speechSymbols(rewrite(t))
     // 횟수("오보 3번까지", "2번 이상")는 고유어 수로: "세 번까지"
     .replace(
       /(?<!\d)(10|[1-9])\s?번(?=\s?(까지|이상|이하|넘게|넘으면|안에|이내|만에|더|씩))/g,
@@ -964,7 +971,7 @@ export function loadVoiceName(): string | null {
   return localStorage.getItem(VOICE_NAME_KEY);
 }
 export function saveVoiceName(name: string | null) {
-  if (name) localStorage.setItem(VOICE_NAME_KEY, name);
+  if (name) safeSet(VOICE_NAME_KEY, name);
   else localStorage.removeItem(VOICE_NAME_KEY);
 }
 

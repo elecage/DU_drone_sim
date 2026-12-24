@@ -1,5 +1,6 @@
 // 정비 화면: 정비 작업대(공구로 점검·분해·교체·조립, 연습·평가), 증상으로 원인 찾기(고장 진단), 정비 기록부.
-import { useState } from "react";
+import { useOverlay, useWarnUnload } from "./useOverlay";
+import { useRef, useState } from "react";
 import type { SavedBuild } from "../build/builds";
 import { wearOf } from "../build/maintenance";
 import { MaintBench } from "./MaintBench";
@@ -51,13 +52,26 @@ export function MaintPanel({
   onClose: () => void;
 }) {
   const wear = wearOf(build);
+  // 정비 도중에 닫으면 한 일이 모두 사라진다: 한 번 더 묻는다(조립 작업대와 같게)
+  const [dirty, setDirty] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const askClose = () => {
+    if (!dirty || confirmClose) return onClose();
+    setConfirmClose(true);
+  };
+  // 공구·부품을 들고 있으면 Esc는 내려놓기부터
+  const dropHeld = useRef<() => boolean>(() => false);
+  const root = useOverlay<HTMLDivElement>(() => {
+    if (!dropHeld.current()) askClose();
+  });
+  useWarnUnload(dirty);
   const [tab, setTab] = useState<"check" | "diag" | "log">("check");
   const [qi, setQi] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
   const [score, setScore] = useState(0);
   const q = SYMPTOMS[qi % SYMPTOMS.length];
   return (
-    <div className="panel builder wb" role="dialog" aria-label="정비" onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={root} className="panel builder wb" role="dialog" aria-modal="true" aria-label="정비">
       <div className="row builder-head">
         <strong>🧰 정비 — {build.name}</strong>
         <span className="muted small" style={{ marginLeft: 8 }}>
@@ -82,11 +96,22 @@ export function MaintPanel({
             </button>
           ))}
         </div>
-        <button onClick={onClose}>닫기</button>
+        {confirmClose ? (
+          <span className="row warn small" role="alert">
+            정비한 것이 모두 사라집니다 —<button onClick={onClose}>그래도 닫기</button>
+            <button className="on" onClick={() => setConfirmClose(false)}>
+              계속 정비
+            </button>
+          </span>
+        ) : (
+          <button onClick={askClose}>닫기</button>
+        )}
       </div>
-      {tab === "check" ? (
-        <MaintBench build={build} userId={userId} onSave={onSave} />
-      ) : (
+      {/* 다른 탭을 보고 와도 하던 정비가 남게 작업대는 숨기기만 한다 */}
+      <div style={{ display: tab === "check" ? "contents" : "none" }}>
+        <MaintBench build={build} userId={userId} onSave={onSave} onDirty={setDirty} dropHeld={dropHeld} />
+      </div>
+      {tab !== "check" && (
         <div className="builder-body">
           <div className="builder-report" style={{ gridColumn: "1 / -1" }}>
             {tab === "diag" && (

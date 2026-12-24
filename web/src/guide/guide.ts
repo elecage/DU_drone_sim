@@ -527,11 +527,12 @@ export function correction(
   if (s.needGps && !L.gpsActive)
     return { key: "gps", text: "이 구간은 GPS 모드로 납니다. 내려앉으면 G 키로 GPS 모드로 되돌리세요.", how: "" };
   const B = TOL.altitude_band_m;
-  if (Math.abs(d.ev) > B)
+  const lim = s.kind === "hold" || s.kind === "stick" ? TOL.position_radius_m : TOL.path_lateral_m;
+  // 높이와 자리가 함께 벗어났으면 허용 범위에 견주어 더 많이 벗어난 쪽부터
+  if (Math.abs(d.ev) > B && Math.abs(d.ev) / B >= d.eh / lim)
     return d.ev < 0
       ? { key: "up", text: "조금 더 올라가세요.", how: stickWord("throttle", 1, mode, keyboard) }
       : { key: "down", text: "조금 내려가세요.", how: stickWord("throttle", -1, mode, keyboard) };
-  const lim = s.kind === "hold" || s.kind === "stick" ? TOL.position_radius_m : TOL.path_lateral_m;
   if (d.eh > lim) {
     const off = dirWords(-d.back[0], -d.back[1]);
     const back = dirWords(d.back[0], d.back[1]);

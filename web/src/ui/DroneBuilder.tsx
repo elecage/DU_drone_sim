@@ -1,5 +1,7 @@
 // 드론 만들기(에디터): 시중 부품을 칸마다 골라 조합하면 조립·비행 가능 여부와 성능을 바로 따지고(sim-core build.rs),
 // 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·정찰·점검)에서 그 기체로 날 수 있다.
+import { useOverlay } from "./useOverlay";
+import { SAVE_FAILED } from "../store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Preview } from "./BuildPreview";
 import { Workbench } from "./Workbench";
@@ -17,6 +19,8 @@ import {
   loadParts,
   partBrief,
   saveBuild,
+  carryRecords,
+  sameParts,
   activeBuilds,
   templateJson,
   toVisual,
@@ -62,22 +66,7 @@ export function DroneBuilder({
   useEffect(() => {
     void loadParts().then(setParts);
   }, []);
-  // 에디터가 떠 있는 동안 조종 키(시동 E 등)가 기체에 가지 않게(입력칸·목록 조작은 그대로). Esc로 닫기
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      // 작업대가 열려 있으면 작업대가 키를 다룬다(스페이스 = 꾹 눌러 조이기·데우기)
-      if (document.querySelector('[aria-label="조립 작업대"]')) return;
-      const typing = !!el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
-      if (e.code === "Escape" && !typing) {
-        onClose();
-        return;
-      }
-      if (!typing && e.code !== "Tab") e.stopImmediatePropagation();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [onClose]);
+  const root = useOverlay<HTMLDivElement>(onClose);
   const assessRef = useRef(assess);
   assessRef.current = assess;
   // 부품을 바꿀 때마다 판정(sim-core)
@@ -112,9 +101,25 @@ export function DroneBuilder({
           ? { cls: "warn", text: "⚠️ 날 수 있지만 문제가 있습니다" }
           : { cls: "ok", text: "✓ 날 수 있습니다" };
   const p = result?.perf;
+  // 부품을 바꾼 채 다시 저장하면 조립·정비 기록이 지워진다: 한 번 더 묻는다
+  const old = editingId ? saved.find((x) => x.id === editingId) : undefined;
+  const losesRecords = !!old && !!(old.assembly || old.wear || old.maintLog) && !sameParts(old.spec, spec);
+  const [askSave, setAskSave] = useState(false);
+  const [askDelete, setAskDelete] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  useEffect(() => setAskSave(false), [spec, editingId]);
+  /** 저장(실패하면 알리고 false) */
+  const store = (b: SavedBuild) => {
+    const ok = saveBuild(b);
+    setSaveError(!ok);
+    setSaved(listBuilds());
+    return ok;
+  };
   const save = () => {
     if (!result?.airframe || !visual) return;
-    const b: SavedBuild = {
+    if (losesRecords && !askSave) return setAskSave(true);
+    setAskSave(false);
+    const fresh: SavedBuild = {
       id: editingId ?? `b${Date.now().toString(36)}`,
       name: name.trim() || `${visual.frameName} 조립 기체`,
       class: cls,
@@ -132,14 +137,14 @@ export function DroneBuilder({
       },
       savedAt: new Date().toISOString(),
     };
-    saveBuild(b);
-    setSaved(listBuilds());
+    const b = carryRecords(fresh, old);
+    if (!store(b)) return;
     setEditingId(b.id);
     return b;
   };
   const totalMass = p?.mass_parts.reduce((s, [, m]) => s + m, 0) ?? 0;
   return (
-    <div className="panel builder" role="dialog" aria-label="드론 만들기">
+    <div ref={root} className="panel builder" role="dialog" aria-modal="true" aria-label="드론 만들기">
       <div className="row builder-head">
         <strong>🛠 드론 만들기</strong>
         <div className="row" role="tablist">
@@ -303,6 +308,29 @@ export function DroneBuilder({
               🔧 바로 조립하기
             </button>
           </div>
+          {askSave && (
+            <div className="row warn small" role="alert">
+              부품이 바뀌어 다시 조립해야 합니다. 저장하면 이 기체의 조립·비행·정비 기록이 지워집니다 —
+              <button onClick={save}>지우고 저장</button>
+              <button
+                onClick={() => {
+                  setEditingId(null);
+                  setAskSave(false);
+                }}
+                title="예전 기체는 그대로 두고, 지금 조합을 새 기체로 저장할 수 있게 합니다"
+              >
+                새 기체로
+              </button>
+              <button className="on" onClick={() => setAskSave(false)}>
+                취소
+              </button>
+            </div>
+          )}
+          {saveError && (
+            <div className="bad small" role="alert">
+              {SAVE_FAILED}
+            </div>
+          )}
           {saved.length === 0 && result?.can_assemble && (
             <div className="muted small">저장하면 아래에 기체가 생기고, 조립하기·설정·시험·정비를 할 수 있습니다.</div>
           )}
@@ -366,14 +394,19 @@ export function DroneBuilder({
                       🧰 정비
                     </button>
                     <button
+                      className={askDelete === b.id ? "bad" : ""}
+                      onBlur={() => setAskDelete((x) => (x === b.id ? null : x))}
+                      title="기체와 조립·정비 기록을 함께 지웁니다(한 번 더 눌러야 지워짐)"
                       onClick={() => {
+                        if (askDelete !== b.id) return setAskDelete(b.id);
+                        setAskDelete(null);
                         deleteBuild(b.id);
                         setSaved(listBuilds());
                         setActive(activeBuilds());
                         if (editingId === b.id) setEditingId(null);
                       }}
                     >
-                      지우기
+                      {askDelete === b.id ? "정말 지우기" : "지우기"}
                     </button>
                   </div>
                 </li>
@@ -392,9 +425,7 @@ export function DroneBuilder({
           userId={userId}
           onClose={() => setMaint(null)}
           onSave={(b) => {
-            saveBuild(b);
-            setSaved(listBuilds());
-            setMaint(null);
+            if (store(b)) setMaint(null);
           }}
         />
       )}
@@ -404,9 +435,7 @@ export function DroneBuilder({
           pidStep={pidStep}
           onClose={() => setSetup(null)}
           onSave={(b) => {
-            saveBuild(b);
-            setSaved(listBuilds());
-            setSetup(null);
+            if (store(b)) setSetup(null);
           }}
         />
       )}
@@ -435,9 +464,7 @@ export function DroneBuilder({
                 ],
               },
             };
-            saveBuild(b);
-            setSaved(listBuilds());
-            setBench(null);
+            if (store(b)) setBench(null);
           }}
         />
       )}

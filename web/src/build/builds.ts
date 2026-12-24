@@ -3,6 +3,7 @@
 import type { BuildVisual } from "../scene/builtdrone";
 import { flightAirframe } from "./maintenance";
 import type { GpsPlug, RxMode, WiringInfo } from "./wiring";
+import { safeSet } from "../store";
 
 export type PartClass = "fpv5" | "mid" | "agri";
 
@@ -82,6 +83,27 @@ export interface SavedBuild {
   /** 정비: 마모 상태와 정비 기록 */
   wear?: import("./maintenance").Wear;
   maintLog?: import("./maintenance").MaintLog[];
+}
+
+/** 부품이 모두 같은지(짐 무게는 부품이 아니다) */
+export function sameParts(a: BuildSpec, b: BuildSpec): boolean {
+  return SLOTS.every(({ key }) => (a[key] || undefined) === (b[key] || undefined));
+}
+
+/**
+ * 고친 기체에 예전 조립·설정·마모·정비 기록을 잇는다: 부품이 그대로일 때만(이름·짐만 바꾼 경우).
+ * 부품을 바꿨으면 다시 조립해야 하므로 기록 없이 새로 시작한다
+ */
+export function carryRecords(next: SavedBuild, old: SavedBuild | undefined): SavedBuild {
+  if (!old || old.class !== next.class || !sameParts(old.spec, next.spec)) return next;
+  const { faults, gains } = old.airframe;
+  return {
+    ...next,
+    ...(old.assembly ? { assembly: old.assembly } : {}),
+    ...(old.wear ? { wear: old.wear } : {}),
+    ...(old.maintLog ? { maintLog: old.maintLog } : {}),
+    airframe: { ...next.airframe, ...(faults ? { faults } : {}), ...(gains ? { gains } : {}) },
+  };
 }
 
 /** 부품 칸(에디터 왼쪽 목록 순서) */
@@ -291,25 +313,27 @@ const ACTIVE_KEY = "du-drone-sim.build.active";
 
 export function listBuilds(): SavedBuild[] {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]") as SavedBuild[];
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
+    return Array.isArray(v) ? (v as SavedBuild[]) : [];
   } catch {
     return [];
   }
 }
-export function saveBuild(b: SavedBuild) {
+/** 저장했으면 true(저장 공간이 없으면 false) */
+export function saveBuild(b: SavedBuild): boolean {
   const all = listBuilds().filter((x) => x.id !== b.id);
   all.unshift(b);
-  localStorage.setItem(KEY, JSON.stringify(all.slice(0, 40)));
+  return safeSet(KEY, JSON.stringify(all.slice(0, 40)));
 }
 export function deleteBuild(id: string) {
-  localStorage.setItem(KEY, JSON.stringify(listBuilds().filter((x) => x.id !== id)));
+  safeSet(KEY, JSON.stringify(listBuilds().filter((x) => x.id !== id)));
   const act = activeBuilds();
   for (const c of Object.keys(act) as PartClass[]) if (act[c] === id) setActiveBuild(c, null);
 }
 /** 급마다 지금 쓰는 조립 기체(id). 없으면 기본 기체 */
 export function activeBuilds(): Partial<Record<PartClass, string>> {
   try {
-    return JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}") as Partial<Record<PartClass, string>>;
+    return (JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}") ?? {}) as Partial<Record<PartClass, string>>;
   } catch {
     return {};
   }
@@ -318,7 +342,7 @@ export function setActiveBuild(c: PartClass, id: string | null) {
   const act = activeBuilds();
   if (id) act[c] = id;
   else delete act[c];
-  localStorage.setItem(ACTIVE_KEY, JSON.stringify(act));
+  safeSet(ACTIVE_KEY, JSON.stringify(act));
 }
 /** 그 급에 지금 쓰는 조립 기체(날 수 있는 것만) */
 export function activeBuildFor(c: PartClass): SavedBuild | null {

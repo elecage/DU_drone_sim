@@ -2,6 +2,7 @@
 // 공구를 골라 볼트를 정해진 토크로 조이고(꾹 눌러 조이다 놓기), 인두 온도·가열 시간·납 양을 맞춰 납땜하고,
 // 비행제어기 방향·UART 배선(TX↔RX)·배터리 극성을 맞추고, 멀티미터로 단락을 검사한 뒤 프롭을 회전 방향에 맞게 단다.
 // 실수는 결함으로 남아(Fault) 시험 비행에서 드러난다.
+import { useOverlay, useWarnUnload } from "./useOverlay";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
@@ -1534,21 +1535,11 @@ export function Workbench({
     if (confirmClose) return onClose();
     setConfirmClose(true);
   };
-  // 에디터처럼: 떠 있는 동안 조종 키가 기체에 가지 않게(스페이스는 조이기·데우기)
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.code === "Escape") {
-        if (held) return setHeld(null);
-        return askClose();
-      }
-      // 작업대 안의 버튼(스페이스로 꾹 누르기)에는 키가 가게 두고, 밖(조종 키)으로는 막는다
-      const el = e.target as HTMLElement | null;
-      if (el?.closest('[aria-label="조립 작업대"]')) return;
-      if (e.code !== "Tab") e.stopImmediatePropagation();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+  const root = useOverlay<HTMLDivElement>(() => {
+    if (held) return setHeld(null);
+    askClose();
   });
+  useWarnUnload(!!mode && !finished && done.size > 0);
   const minutes = (performance.now() - t0.current) / 60000;
   const report = finished ? scoreAssembly(faults, mistakes, notes) : null;
   // 조립을 끝내면 한 번 서버에 남긴다(로그인했을 때만)
@@ -1581,14 +1572,7 @@ export function Workbench({
     .filter((x, i, arr) => arr.indexOf(x) === i);
 
   return (
-    <div
-      className="panel builder wb"
-      role="dialog"
-      aria-label="조립 작업대"
-      // 작업대 안에서 누른 키는 여기서 멈춰 조종 키(창 전체 단축키)로 가지 않게
-      onKeyDown={(e) => e.stopPropagation()}
-      onKeyUp={(e) => e.stopPropagation()}
-    >
+    <div className="panel builder wb" ref={root} role="dialog" aria-modal="true" aria-label="조립 작업대">
       <div className="row builder-head">
         <strong>🔧 조립 작업대 — {build.name}</strong>
         {mode && (
