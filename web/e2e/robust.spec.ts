@@ -226,16 +226,25 @@ test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 �
   void errors;
   await page.setViewportSize({ width: 640, height: 700 });
   await open(page);
-  const bad = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".controls button")]
-      .filter((b) => {
-        b.scrollIntoView({ block: "nearest" });
-        const r = b.getBoundingClientRect();
-        return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      })
-      .map((b) => b.textContent),
-  );
-  expect(bad).toEqual([]);
+  const covered = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".controls button")]
+        .filter((b) => {
+          b.scrollIntoView({ block: "nearest" });
+          const r = b.getBoundingClientRect();
+          return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })
+        .map((b) => b.textContent),
+    );
+  expect(await covered()).toEqual([]);
+  // 수색 과정(상태 줄이 있다)과 그 FPV 화면에서도
+  await page.evaluate(() => localStorage.setItem("du-drone-sim.scenario", "search"));
+  await open(page);
+  await expect(page.locator(".search-bar").first()).toBeVisible();
+  expect(await covered()).toEqual([]);
+  await page.locator(".controls").getByRole("button", { name: "FPV", exact: true }).click();
+  await expect(page.locator(".app.fpv-framed")).toBeVisible();
+  expect(await covered()).toEqual([]);
 });
 
 test("좁은 창(1024px)에서 메뉴 단추가 다른 창에 가려지지 않는다", async ({ page, errors }) => {

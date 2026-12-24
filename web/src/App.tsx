@@ -906,8 +906,10 @@ export default function App() {
     if (fpvScreen && W > 0 && H > 0) {
       const side = W - (fpvScreen.left + fpvScreen.width) - 2 * FPV_GAP;
       const pw = Math.max(160, Math.min(0.3 * W, side));
-      const top = miniRect ? miniRect.bottom + 8 : 0.1 * H;
       const bottom = H * 0.9;
+      // 좁은 창에서 메뉴를 펴면 미니맵이 숨는다: 위쪽은 메뉴 자리이니 맨 아래로. 어느 때나 창 밖으로는 나가지 않게
+      const want = miniRect ? miniRect.bottom + 8 : W <= 800 ? bottom - pw * 0.62 : 0.1 * H;
+      const top = Math.min(want, bottom - 100);
       const ph = Math.max(100, Math.min(pw * 0.62, bottom - top));
       return [(W - FPV_GAP - pw) / W, 1 - (top + ph) / H, pw / W, ph / H];
     }
