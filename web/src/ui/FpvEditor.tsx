@@ -270,7 +270,9 @@ export function FpvEditor({
   const onMove = (e: React.MouseEvent) => {
     if (!drag.current || !sel) return;
     const [x, y] = pt(e);
-    moveTo(sel, x + drag.current.dx, y + drag.current.dy);
+    // 지도 밖으로 끌면 다시 집을 수 없다: 지도 안에서 멈춘다
+    const to = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    moveTo(sel, to(x + drag.current.dx, bounds.x0, bounds.x1), to(y + drag.current.dy, bounds.y0, bounds.y1));
   };
 
   // 고른 것 고치기

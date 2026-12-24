@@ -32,6 +32,17 @@ test("체크박스·슬라이더·단추를 누른 뒤에도 조종 키가 듣�
   await page.waitForTimeout(1500);
   await page.keyboard.up("KeyW");
   expect(await alt(page)).toBeGreaterThan(b + 0.5);
+  // 라디오의 글자를 눌러 골라도 방향키는 기체로 간다(고른 것이 바뀌지 않는다)
+  await page.keyboard.press("Escape");
+  await page
+    .locator(".controls")
+    .getByRole("button", { name: /코스 방향/ })
+    .click();
+  const row = page.getByRole("dialog", { name: "코스 방향" }).locator("fieldset").first();
+  await row.locator("label").last().click();
+  await expect(row.getByRole("radio").last()).toBeChecked();
+  await page.keyboard.press("ArrowUp");
+  await expect(row.getByRole("radio").last()).toBeChecked();
 });
 
 test("리플레이를 Esc로 닫아도 비행 결과 창이 남아 다시 볼 수 있다", async ({ page, errors }) => {

@@ -179,6 +179,7 @@ export class GuideRun {
     this.arcTurned = 0;
     this.lastPhi = null;
     this.hint = "";
+    this.pendingKey = "";
     this.stepCorrections = 0;
     this.stepOff = false;
     this.stepFailedHold = false;

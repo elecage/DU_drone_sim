@@ -327,12 +327,24 @@ pub fn score_exam(
                 })
                 .map(|i| i + 1)
                 .unwrap_or(s_first);
-            // 이륙(수직 상승) 뒤의 정지는 처음 다가온 때부터 본다. 4m보다 조금 낮게 정지했다 내려앉거나 다시 뜨면
+            // 이륙(수직 상승) 뒤의 정지를 그 창에서 못 채웠으면 처음 다가온 때부터 본다. 4m보다 조금 낮게 정지했다 내려앉거나 다시 뜨면
             // 표본이 끝까지 '상승' 구간에 짝지어져, 마지막에 다가온 때부터 보면 정지한 시간이 창에서 빠진다.
             // 다른 이동(원주비행 등)은 출발점과 도착점이 같을 수 있어 그대로 마지막에 다가온 때부터
             let vertical =
                 prev_move.is_some_and(|m| move_endpoints(&segs[m].path, segs[m].start).is_none());
-            let start = if vertical {
+            // 마지막 시도로 이미 채웠으면 그 창 그대로(앞선 시도·착륙을 '고도 이탈'로 세지 않게)
+            let mut since = None;
+            let mut held = 0.0f64;
+            for r in &rows[start.min(end)..end] {
+                if dist([r.x, r.y], [center[0], center[1]]) <= tol.position_radius_m
+                    && (r.alt - center[2]).abs() <= tol.altitude_band_m
+                {
+                    held = held.max(r.t - *since.get_or_insert(r.t));
+                } else {
+                    since = None;
+                }
+            }
+            let start = if vertical && held < checks[0].required_s {
                 (s_first..end).find(|&i| near(&rows[i])).unwrap_or(start)
             } else {
                 start
@@ -904,6 +916,37 @@ mod tests {
                 let s = score(&log);
                 assert!(s.hovers[0].pass, "착륙해서 끝냄 {again}: {:?}", s.hovers[0]);
             }
+        }
+
+        /// 잠깐 떴다 내려앉은 뒤 다시 떠서 제대로 정지했으면, 첫 시도를 고도 이탈로 세지 않는다
+        #[test]
+        fn clean_second_takeoff_has_no_altitude_fault() {
+            let (_, log) = demo_log(0.0);
+            // 데모 앞에 3.6m까지 떴다가 1초 만에 내려앉는 비행을 붙인다
+            let first: Vec<f32> = (0..500)
+                .flat_map(|i| {
+                    let t = i as f64 * 0.02;
+                    let alt = if t < 3.6 {
+                        t
+                    } else if t < 4.6 {
+                        3.6
+                    } else {
+                        (3.6 - (t - 4.6)).max(0.0)
+                    };
+                    let mut r = [0f32; STRIDE];
+                    r.copy_from_slice(&log[..STRIDE]);
+                    (r[0], r[8]) = (t as f32, alt as f32);
+                    r
+                })
+                .collect();
+            let mut all = first;
+            for r in log.chunks_exact(STRIDE) {
+                let mut r = r.to_vec();
+                r[0] += 10.0;
+                all.extend(&r);
+            }
+            let c = &score(&all).hovers[0];
+            assert!(c.pass && c.faults.is_empty(), "{c:?}");
         }
 
         /// 원주비행 도중 끝낸 기록: 출발 전에 같은 자리에 서 있던 시간을 원주 뒤 정지비행으로 세지 않는다

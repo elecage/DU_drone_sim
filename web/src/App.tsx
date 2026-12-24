@@ -1940,13 +1940,18 @@ export default function App() {
     document.addEventListener("visibilitychange", onHide);
     // 마우스로 슬라이더를 옮기거나 날면서 목록에서 고른 뒤에는 포커스를 풀어, 조종 키가 다시 기체로 가게 한다
     const unfocus = (e: Event) => {
-      const t = e.target;
+      // 라디오·슬라이더는 글자(label)를 눌러도 그 칸으로 포커스가 간다
+      const el = e.target instanceof Element ? e.target : null;
+      const t = el?.closest("label")?.control ?? el;
       const flying = !!sim.latest && sim.latest[STATE.onGround] < 0.5;
-      if (t instanceof HTMLInputElement && e.type === "pointerup" && (t.type === "range" || t.type === "radio"))
+      // 키보드로 고른 것(detail 0)은 그대로 둔다
+      const byPointer = e.type === "pointerup" || (e.type === "click" && (e as MouseEvent).detail > 0);
+      if (t instanceof HTMLInputElement && byPointer && (t.type === "range" || t.type === "radio"))
         setTimeout(() => t.blur());
       else if (t instanceof HTMLSelectElement && e.type === "change" && flying) t.blur();
     };
     window.addEventListener("pointerup", unfocus);
+    window.addEventListener("click", unfocus);
     window.addEventListener("change", unfocus);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     for (const t of ["touchstart", "touchmove", "touchend"] as const)
@@ -1963,6 +1968,7 @@ export default function App() {
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pointerup", unfocus);
+      window.removeEventListener("click", unfocus);
       window.removeEventListener("change", unfocus);
       keyboard.detach();
       sim.dispose();
