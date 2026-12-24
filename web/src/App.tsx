@@ -1892,7 +1892,7 @@ export default function App() {
         else if (e.code === "Comma") seekBy(-1 / 50);
         else if (e.code === "Period") seekBy(1 / 50);
       }
-      const typing = isTyping(e.target);
+      const typing = isTyping(e.target, e.code);
       if (spotRef.current && !typing && e.code !== "KeyM" && e.code !== "Escape") return;
       if (
         !live.session &&
@@ -1934,6 +1934,16 @@ export default function App() {
       sim.setSticks({ throttle: ground ? Math.min(sticks.throttle, 0) : 0, yaw: 0, pitch: 0, roll: 0 });
     };
     document.addEventListener("visibilitychange", onHide);
+    // 마우스로 슬라이더를 옮기거나 날면서 목록에서 고른 뒤에는 포커스를 풀어, 조종 키가 다시 기체로 가게 한다
+    const unfocus = (e: Event) => {
+      const t = e.target;
+      const flying = !!sim.latest && sim.latest[STATE.onGround] < 0.5;
+      if (t instanceof HTMLInputElement && e.type === "pointerup" && (t.type === "range" || t.type === "radio"))
+        setTimeout(() => t.blur());
+      else if (t instanceof HTMLSelectElement && e.type === "change" && flying) t.blur();
+    };
+    window.addEventListener("pointerup", unfocus);
+    window.addEventListener("change", unfocus);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     for (const t of ["touchstart", "touchmove", "touchend"] as const)
       canvas.addEventListener(t, onTouch, { passive: true });
@@ -1948,6 +1958,8 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pointerup", unfocus);
+      window.removeEventListener("change", unfocus);
       keyboard.detach();
       sim.dispose();
       scene.dispose();
@@ -6257,7 +6269,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {hud?.crashed && !rp && !demo && !crashHidden && (
+      {hud?.crashed && !rp && !demo && !crashHidden && !recorded && (
         <CrashPanel events={damage} onReset={() => resetToPad({ ask: false })} onClose={() => setCrashHidden(true)} />
       )}
       {padPanel && (

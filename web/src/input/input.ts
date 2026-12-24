@@ -370,10 +370,10 @@ export const loadKeySensitivity = (): KeySensitivity => {
 const NOT_TEXT = new Set(["checkbox", "radio", "range", "button", "submit", "color", "file"]);
 
 /** 글 입력 칸(입력·여러 줄·선택 상자·편집 가능 영역)에서 난 키 입력인지 */
-export function isTyping(target: EventTarget | null) {
+export function isTyping(target: EventTarget | null, code = "") {
   if (target instanceof HTMLInputElement && NOT_TEXT.has(target.type))
-    // 방향키로 값을 고르는 칸(라디오·슬라이더)은 키보드(Tab)로 온 때에만 그 칸의 키로 둔다
-    return (target.type === "radio" || target.type === "range") && target.matches(":focus-visible");
+    // 라디오·슬라이더는 값을 고르는 키(방향키 등)만 그 칸의 것이다
+    return (target.type === "radio" || target.type === "range") && /^(Arrow|Home|End|Page)/.test(code);
   return (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
@@ -408,7 +408,7 @@ export class KeyboardSticks {
 
   private onDown = (e: KeyboardEvent) => {
     // 로그인 칸 등에 글을 쓰는 중이면 조종 키로 쓰지 않는다(글자가 막히고 기체가 움직이지 않게)
-    if (isTyping(e.target) || this.paused) return;
+    if (isTyping(e.target, e.code) || this.paused) return;
     if (KEYS.has(e.code)) {
       this.down.add(e.code);
       e.preventDefault();

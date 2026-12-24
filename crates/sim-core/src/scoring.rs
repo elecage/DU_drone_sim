@@ -327,12 +327,15 @@ pub fn score_exam(
                 })
                 .map(|i| i + 1)
                 .unwrap_or(s_first);
-            // 기준보다 조금 낮게 정지했다가 그대로 내려앉으면 끝까지 '앞 이동 구간(상승)'으로 짝지어져, 창이 착륙 뒤에서야
-            // 시작한다. 창 안에 지점 가까이 있던 때가 없으면 처음 다가온 때부터 본다
-            let start = if rows[start.min(end)..end].iter().any(&near) {
-                start
-            } else {
+            // 이륙(수직 상승) 뒤의 정지는 처음 다가온 때부터 본다. 4m보다 조금 낮게 정지했다 내려앉거나 다시 뜨면
+            // 표본이 끝까지 '상승' 구간에 짝지어져, 마지막에 다가온 때부터 보면 정지한 시간이 창에서 빠진다.
+            // 다른 이동(원주비행 등)은 출발점과 도착점이 같을 수 있어 그대로 마지막에 다가온 때부터
+            let vertical =
+                prev_move.is_some_and(|m| move_endpoints(&segs[m].path, segs[m].start).is_none());
+            let start = if vertical {
                 (s_first..end).find(|&i| near(&rows[i])).unwrap_or(start)
+            } else {
+                start
             };
             // 기수로 단계를 나눈다(같은 지점에서 기수만 바꿔 가며 여러 번 정지하는 경우)
             let mut phase = vec![usize::MAX; n];
@@ -867,6 +870,82 @@ mod tests {
                 assert!(c.attempted && c.pass, "{top}m: {c:?}");
                 assert!(c.longest_hold_s > 8.5, "{top}m: {c:?}");
                 assert_eq!(s.hovers.iter().filter(|c| c.pass).count(), 1);
+            }
+        }
+
+        /// 낮게 정지하고 착륙했다가 다시 떠서 끝내도, 착륙해서 끝내도 처음 정지를 똑같이 센다
+        #[test]
+        fn hover_before_a_second_takeoff_counts() {
+            let h = test_rules().point("H").unwrap();
+            // (시각, 고도) 꺾은선: 3.7m에서 9초 정지 → 착륙 → 재이륙
+            let mut k = vec![
+                (0.0, 0.0),
+                (3.7, 3.7),
+                (12.7, 3.7),
+                (17.7, 0.0),
+                (20.7, 0.0),
+                (24.4, 3.7),
+                (26.4, 3.7),
+            ];
+            for again in [false, true] {
+                if again {
+                    k.extend([(31.4, 0.0), (32.4, 0.0)]);
+                }
+                let mut log = Vec::new();
+                for i in 0..(k.last().unwrap().0 * 50.0) as usize {
+                    let t = i as f64 * 0.02;
+                    let j = k.windows(2).position(|w| t <= w[1].0).unwrap();
+                    let ((t0, a0), (t1, a1)) = (k[j], k[j + 1]);
+                    let alt = a0 + (a1 - a0) * (t - t0) / (t1 - t0);
+                    let mut r = [0f32; STRIDE];
+                    (r[0], r[1], r[2], r[8]) = (t as f32, h[0] as f32, h[1] as f32, alt as f32);
+                    log.extend(r);
+                }
+                let s = score(&log);
+                assert!(s.hovers[0].pass, "착륙해서 끝냄 {again}: {:?}", s.hovers[0]);
+            }
+        }
+
+        /// 원주비행 도중 끝낸 기록: 출발 전에 같은 자리에 서 있던 시간을 원주 뒤 정지비행으로 세지 않는다
+        #[test]
+        fn wait_before_circle_is_not_the_hover_after_it() {
+            let (_, log) = demo_log(0.0);
+            let full = score(&log);
+            let ci = full
+                .hovers
+                .iter()
+                .position(|c| c.maneuver == "circle")
+                .unwrap();
+            let circle = full
+                .moves
+                .iter()
+                .filter(|m| m.maneuver == "circle")
+                .max_by(|a, b| (a.t1 - a.t0).total_cmp(&(b.t1 - b.t0)))
+                .unwrap();
+            // 원을 돌기 직전 자리에서 6초 더 서 있다가 출발해 24초 만에 기록을 끝낸다
+            let te = circle.t0 + 0.6;
+            let mut cut = Vec::new();
+            for r in log.chunks_exact(STRIDE) {
+                let t = r[0] as f64;
+                if t > te + 24.0 {
+                    break;
+                }
+                let mut q = r.to_vec();
+                if t > te {
+                    q[0] += 6.0;
+                }
+                cut.extend(&q);
+                if t <= te && t + 0.021 > te {
+                    for k in 1..300 {
+                        let mut z = q.clone();
+                        z[0] += k as f32 * 0.02;
+                        cut.extend(&z);
+                    }
+                }
+            }
+            let s = score(&cut);
+            for c in &s.hovers[ci + 1..] {
+                assert!(!c.attempted, "{c:?}");
             }
         }
 

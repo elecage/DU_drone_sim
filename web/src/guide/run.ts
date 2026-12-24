@@ -95,6 +95,8 @@ export class GuideRun {
   private cleanStreak = 0;
   private stepCorrections = 0;
   private stepFailedHold = false;
+  /** 이 단계에서 잠깐이 아니라 이어서 벗어난 적이 있는지(말로 고쳐 주지 못했어도) */
+  private stepOff = false;
   /** 잘하고 있어 조작법 설명을 줄였는지 */
   reduced = false;
   private callHeard = false;
@@ -178,6 +180,7 @@ export class GuideRun {
     this.lastPhi = null;
     this.hint = "";
     this.stepCorrections = 0;
+    this.stepOff = false;
     this.stepFailedHold = false;
     this.callHeard = false;
     this.stick = STICK_CHECK_START;
@@ -248,7 +251,7 @@ export class GuideRun {
   /** 단계를 마칠 때: 교정 없이 잘했는지 세어 안내를 줄이거나 되돌린다 */
   private judgeStep(prev: GuideStep): Say[] {
     if (!this.adaptive || this.detail !== "full" || prev.kind === "arm" || prev.kind === "ground") return [];
-    const clean = this.stepCorrections === 0 && !this.stepFailedHold;
+    const clean = this.stepCorrections === 0 && !this.stepFailedHold && !this.stepOff;
     if (clean) {
       this.cleanStreak++;
       if (!this.reduced && this.cleanStreak >= CLEAN_TO_REDUCE) {
@@ -399,12 +402,13 @@ export class GuideRun {
         this.hint = "";
       } else {
         if (c.key !== this.pendingKey) {
+          // 높이와 자리가 비슷하게 벗어나면 고칠 것이 번갈아 바뀐다: 이미 벗어나 있던 시간은 이어서 센다
+          if (!this.pendingKey) this.pendingSince = now;
           this.pendingKey = c.key;
-          this.pendingSince = now;
-          this.hint = "";
         }
         const persisted = now - this.pendingSince >= PERSIST_S;
         // 화면에는 바로 보여 주고, 말은 안내를 다 읽은 뒤 조용할 때 한다(말하지 못했으면 간격을 세지 않는다)
+        if (persisted) this.stepOff = true;
         if (persisted) this.hint = c.how ? `${c.text} — ${c.how}` : c.text;
         const ready =
           persisted &&

@@ -22,6 +22,16 @@ test("체크박스·슬라이더·단추를 누른 뒤에도 조종 키가 듣�
   await page.waitForTimeout(1500);
   await page.keyboard.up("KeyW");
   expect(await alt(page)).toBeGreaterThan(a + 0.5);
+  // 슬라이더를 옮기고 비행 모드(G)를 바꾼 뒤에도
+  await page.keyboard.press("Escape");
+  await page.locator(".controls").getByRole("button", { name: /^바람/ }).click();
+  await page.locator(".wind-panel input[type=range]").first().click();
+  await page.keyboard.press("KeyG");
+  const b = await alt(page);
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("KeyW");
+  expect(await alt(page)).toBeGreaterThan(b + 0.5);
 });
 
 test("리플레이를 Esc로 닫아도 비행 결과 창이 남아 다시 볼 수 있다", async ({ page, errors }) => {
