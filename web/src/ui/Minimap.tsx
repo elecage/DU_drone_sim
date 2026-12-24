@@ -43,7 +43,8 @@ export function Minimap({
     const measure = () => {
       const el = box.current;
       const r = el?.getBoundingClientRect();
-      const v = r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      // 숨겨져 있으면(크기 없음) 자리를 차지하지 않는다
+      const v = r?.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
       const key = v ? `${Math.round(v.left)},${Math.round(v.top)},${Math.round(v.right)},${Math.round(v.bottom)}` : "";
       if (key !== last) {
         last = key;

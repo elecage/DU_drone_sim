@@ -3161,11 +3161,12 @@ button.mini {
     max-height: calc(100% - 80px);
     overflow-y: auto;
   }
-  /* 메뉴를 펴 둔 동안에는 그 자리를 덮는 미니맵·도움말을 숨긴다(메뉴를 접으면 다시 보인다) */
-  .app:not(.phone):has(.controls:not(.folded):not([hidden])) :is(.map-panel, .scn-map, .panel.help) {
+  /* 메뉴를 펴 둔 동안에는 그 자리를 덮는 미니맵·도움말을 숨긴다(메뉴를 접으면 다시 보인다).
+     FPV 화면은 양옆 칸에 맞춘 자리가 따로 있어 그대로 둔다 */
+  .app:not(.phone, .fpv-framed):has(.controls:not(.folded):not([hidden])) :is(.map-panel, .scn-map, .panel.help) {
     display: none;
   }
-  .app:not(.phone) .hud {
+  .app:not(.phone, .fpv-framed) .hud {
     max-width: calc(100% - 316px);
   }
   .app:not(.phone) .controls .menu-fold.tab {

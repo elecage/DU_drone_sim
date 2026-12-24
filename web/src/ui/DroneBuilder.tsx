@@ -107,6 +107,9 @@ export function DroneBuilder({
   const [askSave, setAskSave] = useState(false);
   const [askDelete, setAskDelete] = useState<string | null>(null);
   const [saveError, setSaveError] = useState(false);
+  // 앞 창에서 실패한 알림이 새로 연 작업대·정비·설정 창에 남지 않게
+  const child = bench?.id ?? maint?.id ?? setup?.id;
+  useEffect(() => setSaveError(false), [child]);
   useEffect(() => setAskSave(false), [spec, editingId]);
   /** 저장(실패하면 알리고 false) */
   const store = (b: SavedBuild) => {

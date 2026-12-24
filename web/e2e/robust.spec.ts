@@ -214,6 +214,12 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   // 다른 창에 가리지 않는다
   await alert.getByRole("button", { name: "확인" }).click({ timeout: 5000 });
   await expect(alert).toHaveCount(0);
+  // 다시 실패한 뒤 창을 닫고 다른 창을 열면 그 알림이 따라오지 않는다
+  await page.getByRole("button", { name: /^설정 저장/ }).click();
+  await expect(alert).toBeVisible();
+  await page.getByRole("dialog", { name: /설정/ }).getByRole("button", { name: /닫기/ }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  await expect(alert).toHaveCount(0);
 });
 
 test("화면 절반 크기 창(640px)에서도 메뉴 단추를 모두 누를 수 있다", async ({ page, errors }) => {
