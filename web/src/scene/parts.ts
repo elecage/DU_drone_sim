@@ -338,6 +338,7 @@ const LOOK: Record<string, [string, number, number]> = {
   darkSteel: ["#3b3e42", 0.45, 0.25],
   magnet: ["#5d6167", 0.5, 0.35],
   lam: ["#4a4d51", 0.25, 0.1],
+  hose: ["#a59d80", 0.25, 0.03],
   copper: ["#9a4e1c", 0.5, 0.18],
   gold: ["#b98a2c", 0.6, 0.3],
   tin: ["#9da2a7", 0.5, 0.3],
@@ -1111,4 +1112,25 @@ export function standoff(k: Kit, r: number, h: number, color: string) {
     ],
     20,
   );
+}
+
+/** 호스 끝(끝이 원점, +y로 뻗음): 꼭지를 감싸는 고무 호스 토막 */
+export function hoseEnd(k: Kit) {
+  k.pipe("hose", 0.0082, 0.0058, 0.03, { y: 0.015 }, 20);
+}
+
+/** 호스 클램프(가운데 기준, 축 y): 스테인리스 띠와 조임 나사 */
+export function hoseClamp(k: Kit) {
+  k.pipe("steel", 0.0096, 0.0083, 0.0075, {}, 24);
+  k.slab("steel", 0.009, 0.0075, 0.005, { x: 0.0005, z: 0.0112 }, 0.0008, 0.0004);
+  k.rod("darkSteel", 0.0022, 0.013, { x: 0.001, z: 0.0118, rz: Math.PI / 2 }, 6);
+}
+
+/** 구리 연결 막대(바닥이 원점): 양 끝에 절연 너트 */
+export function linkBar(k: Kit) {
+  k.slab("copper", 0.034, 0.003, 0.012, { y: 0.0015 }, 0.003, 0.0004);
+  for (const x of [-0.012, 0.012]) {
+    k.rod("plastic", 0.0052, 0.005, { x, y: 0.0055 }, 6);
+    k.rod("gold", 0.0022, 0.003, { x, y: 0.0092 }, 12);
+  }
 }

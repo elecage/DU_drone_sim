@@ -14,7 +14,7 @@ import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
-import { roundRect, type Parts } from "./parts";
+import { hoseClamp, hoseEnd, linkBar, roundRect, xt60, type Parts } from "./parts";
 import { PX6C, type Shape } from "../build/sockets";
 
 /** 손에 들 수 있는 선 끝 하나 */
@@ -32,6 +32,22 @@ export interface HandEnd {
   flip?: boolean;
   /** 꽂힌 모습은 다른 그림이 맡는다(배터리 선) */
   ghost?: boolean;
+  /** 호스: 클램프를 조였나 */
+  tight?: boolean;
+}
+
+/** 손에 드는 끝들이 놓일 자리(기체 기준): 기체 모델이 알려 준다 */
+export interface HandSpots {
+  /** 선이 나오는 곳 */
+  origin(from: string): Vector3 | null;
+  /** 선이 나오는 방향(없으면 위로) */
+  dir(from: string): Vector3 | null;
+  /** 내려놓은 자리 */
+  rest(step: string, k: number, n: number, end: HandEnd): Vector3;
+  /** 내려놓거나 손에 든 동안의 기울기(rad, x축) */
+  tilt(step: string, end: HandEnd, held: boolean): number;
+  /** 선이 돌아갈 자리(비행제어기 소켓을 덮지 않게 가장자리로) */
+  via(plug: Vector3, from: Vector3, end: HandEnd): Vector3 | null;
 }
 
 /** 작업대가 3D에 알리는 손작업: 선 끝들과 지금 든 것(화면 좌표, 캔버스 왼쪽 위 기준 px) */
@@ -611,7 +627,17 @@ interface Plug {
   seat: string | null;
   /** 소켓 위에 떠 있는 높이(놓으면 0으로 밀려 들어간다) */
   gap: number;
+  /** 화면에서 잡을 높이(플러그 기준) */
+  grip: number;
+  /** 가닥 사이 간격·휘는 정도(굵은 선은 크게 돈다) */
+  spread: number;
+  bend: number;
+  /** 호스 클램프 */
+  clamp: Mesh | null;
 }
+
+/** 호스 끝의 클램프 자리(끝에서부터) */
+const CLAMP_Y = 0.01;
 
 /** 손에 드는 플러그·선 끝: 끌면 따라오고, 소켓에 놓으면 밀려 들어가며, 끝낸 단계의 것은 꽂힌 채 남는다 */
 export class HandsRig {
@@ -622,28 +648,19 @@ export class HandsRig {
   private plugs = new Map<string, Plug>();
   private last = new Map<string, HandEnd[]>();
   private mats = new Map<string, StandardMaterial>();
-  /** 선이 나오는 곳·내려놓은 자리(기체 기준) */
-  private origin: (from: string) => Vector3 | null;
-  private rest: (step: string, k: number, n: number, end: HandEnd) => Vector3;
-  /** 선이 돌아갈 자리(비행제어기 소켓을 덮지 않게 가장자리로) */
-  private via: (plug: Vector3, from: Vector3) => Vector3 | null;
+  private at: HandSpots;
 
-  constructor(
-    scene: Scene,
-    parts: Parts,
-    root: TransformNode,
-    sockets: Map<string, Socket>,
-    origin: (from: string) => Vector3 | null,
-    rest: (step: string, k: number, n: number, end: HandEnd) => Vector3,
-    via: (plug: Vector3, from: Vector3) => Vector3 | null,
-  ) {
-    this.via = via;
+  constructor(scene: Scene, parts: Parts, root: TransformNode, sockets: Map<string, Socket>, at: HandSpots) {
     this.parts = parts;
     this.scene = scene;
     this.root = root;
     this.sockets = sockets;
-    this.origin = origin;
-    this.rest = rest;
+    this.at = at;
+  }
+
+  /** 이 단계의 선 끝을 들고 있나(없으면 기체에 그려 둔 완성 모습을 보인다) */
+  has(step: string) {
+    return this.last.has(step);
   }
 
   private mat(c: string, spec = 0.25) {
@@ -674,6 +691,22 @@ export class HandsRig {
     const cols = e.colors ?? Array.from({ length: e.pins }, (_, k) => (k === 0 ? "#c8201e" : "#26282b"));
     const tails: Vector3[] = [];
     let r = 0.0005;
+    let grip: number | null = null;
+    let spread = 0.0011;
+    let bend = 0.02;
+    let clamp: Mesh | null = null;
+    /** 노란 2극 전원 커넥터(XT 모양): 배율 s, 끝이 sink만큼 짝 안으로 들어간다 */
+    const xtPlug = (s: number, sink: number) => {
+      const m = this.parts.make(`hand-${id}-b`, "hands", xt60);
+      const y = 0.0095 * s - sink;
+      m.scaling.setAll(s);
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = y;
+      m.parent = node;
+      m.isPickable = false;
+      for (const q of [-1, 1]) tails.push(new Vector3(q * 0.0042 * s, y + 0.0095 * s, 0));
+      spread = 0.0084 * s;
+    };
     if (e.shape === "gh" || e.shape === "sh") {
       const gh = e.shape === "gh";
       const pitch = gh ? 0.00125 : 0.001;
@@ -719,6 +752,40 @@ export class HandsRig {
       part(box(0.0028, 0.015, 0.0006), 0.0002, 0.013, -0.0043, "#d9dde2");
       part(box(0.0006, 0.006, 0.0006), 0, 0.003, 0, "#c3c7cb", 0.8);
       part(box(0.0006, 0.006, 0.0006), 0.004, 0.003, 0, "#c3c7cb", 0.8);
+    } else if (e.shape === "main") {
+      xtPlug(2.3, 0.008);
+      r = 0.0045;
+      bend = 0.04;
+    } else if (e.shape === "mpow") {
+      xtPlug(0.95, 0.003);
+      r = 0.0018;
+      bend = 0.03;
+      spread = 0.004;
+    } else if (e.shape === "tap") {
+      // 잠금 턱이 있는 작은 2핀 전원 플러그
+      part(soft(0.0092, 0.013, 0.0062), 0, 0.0045, 0, "#f1ead6");
+      part(soft(0.004, 0.009, 0.0014), 0, 0.006, -0.0037, "#d8cfae");
+      for (const q of [-1, 1]) tails.push(new Vector3(q * 0.0021, 0.011, 0));
+      r = 0.0011;
+      spread = 0.0042;
+    } else if (e.shape === "bar") {
+      // 구리 연결 막대: 양 끝 구멍을 두 기둥에 끼우고 너트로 누른다
+      const m = this.parts.make(`hand-${id}-b`, "hands", linkBar);
+      m.parent = node;
+      m.isPickable = false;
+      grip = 0.003;
+    } else if (e.shape === "hose") {
+      const m = this.parts.make(`hand-${id}-b`, "hands", hoseEnd);
+      m.parent = node;
+      m.isPickable = false;
+      clamp = this.parts.make(`hand-${id}-k`, "hands", hoseClamp);
+      clamp.parent = node;
+      clamp.isPickable = false;
+      // 짧은 호스의 다른 쪽 끝은 짝이 관을 그린다
+      if (e.from !== "none") tails.push(new Vector3(0, 0.026, 0));
+      r = 0.0078;
+      bend = 0.09;
+      grip = 0.042;
     } else if (e.shape === "probe") {
       const tip = CreateCylinder(
         `hand-${id}-t`,
@@ -754,7 +821,7 @@ export class HandsRig {
         {
           path: Array.from({ length: 15 }, (_x, i) => new Vector3(0, i * 0.001, 0)),
           radius: r,
-          tessellation: 6,
+          tessellation: r > 0.003 ? 12 : 6,
           updatable: true,
         },
         this.scene,
@@ -764,7 +831,19 @@ export class HandsRig {
       w.isPickable = false;
       return w;
     });
-    return { key: `${e.shape}${e.pins}${cols.join()}`, node, tails, wires, drawn: "", seat: null, gap: 0 };
+    return {
+      key: `${e.shape}${e.pins}${cols.join()}`,
+      node,
+      tails,
+      wires,
+      drawn: "",
+      seat: null,
+      gap: 0,
+      grip: grip ?? (tails.length ? tails[0].y * 0.6 : 0),
+      spread,
+      bend,
+      clamp,
+    };
   }
 
   private drop(id: string) {
@@ -780,14 +859,26 @@ export class HandsRig {
     const p = this.plugs.get(`${step}/${id}`);
     if (!p || !p.node.isEnabled()) return null;
     p.node.computeWorldMatrix(true);
-    return Vector3.TransformCoordinates(
-      p.tails.length ? new Vector3(0, p.tails[0].y * 0.6, 0) : Vector3.Zero(),
-      p.node.getWorldMatrix(),
-    );
+    return Vector3.TransformCoordinates(new Vector3(0, p.grip, 0), p.node.getWorldMatrix());
   }
 
-  /** at: 손에 든 끝을 둘 자리(기체 기준) */
-  update(live: HandsLive | null, done: Set<string>, current: string | null, at: Vector3 | null, dt: number) {
+  /** 호스 끝의 클램프 자리(세계 좌표) */
+  clampWorld(step: string, id: string): Vector3 | null {
+    const p = this.plugs.get(`${step}/${id}`);
+    if (!p?.clamp || !p.node.isEnabled()) return null;
+    p.node.computeWorldMatrix(true);
+    return Vector3.TransformCoordinates(new Vector3(0, CLAMP_Y, 0), p.node.getWorldMatrix());
+  }
+
+  /** at: 손에 든 끝을 둘 자리(기체 기준), away: 지금은 치워 둔 끝 */
+  update(
+    live: HandsLive | null,
+    done: Set<string>,
+    current: string | null,
+    at: Vector3 | null,
+    dt: number,
+    away?: (step: string, e: HandEnd) => boolean,
+  ) {
     if (live && live.step === current) this.last.set(live.step, live.ends);
     for (const step of [...this.last.keys()])
       if (step !== current && !done.has(step)) {
@@ -809,7 +900,7 @@ export class HandsRig {
         if (!p) this.plugs.set(id, (p = this.make(id, e)));
         const held = live?.step === step && live.held?.id === e.id ? live.held : null;
         // 다 끝낸 단계에서 꽂지 않은 끝(쓰지 않은 BEC 선 등)·다른 그림이 맡는 끝은 숨긴다
-        const on = !((step !== current && !e.seat) || (e.ghost && e.seat && !held));
+        const on = !((step !== current && !e.seat) || (e.ghost && e.seat && !held) || away?.(step, e));
         p.node.setEnabled(on);
         p.wires.forEach((w) => w.setEnabled(on));
         if (!on) return;
@@ -828,40 +919,59 @@ export class HandsRig {
         } else {
           p.node.parent = this.root;
           p.seat = null;
-          const to = held && at ? at : this.rest(step, k, ends.length, e);
+          const to = held && at ? at : this.at.rest(step, k, ends.length, e);
           p.node.position.copyFrom(to);
-          p.node.rotation.set(held ? 0 : -0.9, spin, 0);
+          p.node.rotation.set(this.at.tilt(step, e, !!held), spin, 0);
         }
+        if (p.clamp) {
+          // 풀린 클램프는 헐겁게 호스 뒤로 밀려 있고, 조이면 이음 위에서 오므라든다
+          const q = 1 - Math.exp(-dt * 10);
+          const to = e.tight ? 1 : 1.3;
+          const s = p.clamp.scaling.x + (to - p.clamp.scaling.x) * q;
+          p.clamp.scaling.set(s, 1, s);
+          p.clamp.position.y = CLAMP_Y + ((s - 1) / 0.3) * 0.008;
+        }
+      });
+      // 선은 끝이 모두 자리를 잡은 뒤에(짧은 호스는 다른 쪽 끝까지 이어진다)
+      ends.forEach((e) => {
+        const p = this.plugs.get(`${step}/${e.id}`);
+        if (!p || !p.node.isEnabled() || !p.wires.length) return;
+        const held = live?.step === step && live.held?.id === e.id;
+        const sock = p.node.parent !== this.root;
         const w = p.node.computeWorldMatrix(true).multiply(rootInv);
         const up = Vector3.TransformNormal(Vector3.Up(), w);
-        const from = this.origin(e.from) ?? Vector3.Zero();
+        const mate = e.from.startsWith("end:") ? this.plugs.get(`${step}/${e.from.slice(4)}`) : null;
+        let from = this.at.origin(e.from) ?? Vector3.Zero();
+        let out = this.at.dir(e.from) ?? new Vector3(0, 0.7, 0);
+        if (mate) {
+          const mw = mate.node.computeWorldMatrix(true).multiply(rootInv);
+          from = Vector3.TransformCoordinates(new Vector3(0, 0.026, 0), mw);
+          out = Vector3.TransformNormal(Vector3.Up(), mw);
+        }
         const key = `${w
           .asArray()
           .map((x) => x.toFixed(5))
           .join()}|${from
           .asArray()
           .map((x) => x.toFixed(4))
-          .join()}`;
+          .join()}|${out.x.toFixed(2)},${out.y.toFixed(2)},${out.z.toFixed(2)}`;
         if (p.drawn === key) return;
         p.drawn = key;
         p.wires.forEach((mesh, j) => {
-          const a = Vector3.TransformCoordinates(p!.tails[j], w);
-          const b = from.add(new Vector3((j - (p!.wires.length - 1) / 2) * 0.0011, 0, 0));
-          const v = sock && !held ? this.via(a, from) : null;
+          const a = Vector3.TransformCoordinates(p.tails[j], w);
+          const b = from.add(new Vector3((j - (p.wires.length - 1) / 2) * p.spread, 0, 0));
+          const v = sock && !held ? this.at.via(a, from, e) : null;
           let path: Vector3[];
           if (v) {
-            const c = v.add(new Vector3((j - (p!.wires.length - 1) / 2) * 0.0008, (j % 2) * 0.0008, 0));
+            const c = v.add(new Vector3((j - (p.wires.length - 1) / 2) * p.spread * 0.7, (j % 2) * 0.0008, 0));
             const dir = b.subtract(a);
             dir.y = 0;
-            const r1 = Math.min(0.02, Vector3.Distance(a, c) * 0.45);
+            const r1 = Math.min(p.bend, Vector3.Distance(a, c) * 0.45);
             const r2 = Math.min(0.03, Vector3.Distance(c, b) * 0.4);
-            path = [
-              ...curve(a, up, c, dir.scale(-1), r1, 7),
-              ...curve(c, dir, b, new Vector3(0, 0.7, 0), r2, 7).slice(1),
-            ];
+            path = [...curve(a, up, c, dir.scale(-1), r1, 7), ...curve(c, dir, b, out, r2, 7).slice(1)];
           } else {
             const len = Vector3.Distance(a, b);
-            path = curve(a, up, b, new Vector3(0, 0.7, 0), Math.min(0.02, len * 0.35));
+            path = curve(a, up, b, out, Math.min(p.bend, len * 0.35));
           }
           CreateTube(mesh.name, { path, instance: mesh }, this.scene);
         });

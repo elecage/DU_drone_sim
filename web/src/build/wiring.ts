@@ -579,6 +579,76 @@ export function judgeAgriPower(
   return { faults, notes };
 }
 
+/**
+ * 전원 판에 꽂은 대로 읽은 회로. seat: 선 끝 id → 꽂은 자리(없으면 null)
+ * - main0·main1(배터리 A·B 커넥터) → in:A·in:B, mot{i}(모터 전원선) → mot:A0…·mot:B0…, pmu0·pmu1 → tap:A·tap:B
+ * - bar0·bar1(구리 막대) → link:pp(A＋와 B＋)·link:nn(A－와 B－)·link:pn(B＋와 A－)
+ * missing: 아직 이어지지 않아 끝낼 수 없는 까닭
+ */
+export function agriCircuit(
+  n: number,
+  seat: Record<string, string | null | undefined>,
+): { topo: AgriTopo; groups: Record<number, "A" | "B">; feed: FcFeed; missing: string | null } {
+  const at = (id: string) => seat[id] ?? null;
+  const bars = [at("bar0"), at("bar1")];
+  const topo: AgriTopo = bars.includes("link:pn") ? "series" : bars.includes("link:pp") ? "parallel" : "split";
+  // 계통(판의 왼쪽·오른쪽)에 어느 배터리를 꽂았나
+  const batt = (rail: string): "A" | "B" => (at("main0") === `in:${rail}` ? "A" : "B");
+  const motors = Array.from({ length: n }, (_, i) => i);
+  const groups = Object.fromEntries(motors.map((i) => [i, batt(at(`mot${i}`)?.[4] ?? "A")])) as Record<
+    number,
+    "A" | "B"
+  >;
+  const taps = [at("pmu0"), at("pmu1")].filter((x): x is string => !!x).map((x) => batt(x[4]));
+  // 병렬이면 두 계통이 한 덩어리라 어느 쪽에서 받아도 두 배터리에서 받는 셈
+  const feed: FcFeed = topo === "parallel" || taps.length !== 1 ? "both" : taps[0];
+  const missing =
+    !at("main0") || !at("main1")
+      ? "두 배터리 커넥터를 모두 배터리 입력에 꽂으세요"
+      : motors.some((i) => !at(`mot${i}`))
+        ? "빠져 있는 모터 전원선이 있습니다"
+        : topo === "parallel" && !bars.includes("link:nn")
+          ? "＋ 끼리만 이어졌습니다 — 구리 막대 하나를 － 끼리에도 끼우세요"
+          : topo !== "series" && !taps.length
+            ? "비행제어기 전원선(PMU)이 아직 꽂히지 않았습니다"
+            : null;
+  return { topo, groups, feed, missing };
+}
+
+// ── 방제기 살포 호스 ──
+
+/** 호스가 닿는 자리: 약통 출구 T, 펌프 왼쪽·오른쪽 P1·P2, 유량계 왼쪽·오른쪽 F1·F2, 노즐 분배관 B */
+export type HosePort = "T" | "P1" | "P2" | "F1" | "F2" | "B";
+
+/**
+ * 살포 호스 판정. flip: 몸체 화살표가 오른쪽 → 왼쪽이면 true(그때는 오른쪽 구멍이 입구)
+ * links: 호스마다 이은 두 자리, clamps: 이음마다 클램프를 조였나
+ */
+export function judgePlumb(
+  flip: { pump: boolean; flow: boolean },
+  links: [HosePort, HosePort][],
+  clamps: boolean[],
+): { faults: Fault[]; notes: string[] } {
+  const faults: Fault[] = [];
+  const notes: string[] = [];
+  const linked = (a: HosePort, b: HosePort) => links.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const [pumpIn, pumpOut]: HosePort[] = flip.pump ? ["P2", "P1"] : ["P1", "P2"];
+  const [flowIn, flowOut]: HosePort[] = flip.flow ? ["F2", "F1"] : ["F1", "F2"];
+  if (!linked("T", pumpIn)) {
+    faults.push({ kind: "pump_reversed" });
+    if (!linked("T", pumpOut)) notes.push("약통 출구는 펌프 입구로 — 펌프를 거치지 않으면 약이 나오지 않습니다");
+  }
+  // 유량계: 펌프 쪽(어느 구멍이든)에서 들어와 노즐 분배관으로 나가면 바르다(펌프 방향과 따로 본다)
+  const fromPump = (p: HosePort) => linked("P1", p) || linked("P2", p);
+  if (!(fromPump(flowIn) && linked(flowOut, "B"))) {
+    if (fromPump(flowOut) && linked(flowIn, "B"))
+      notes.push("유량계를 거꾸로 이으면 유량을 잘못 잽니다(살포량 표시가 틀림)");
+    else notes.push("유량계를 거치지 않으면 살포량을 잴 수 없습니다");
+  }
+  if (clamps.some((c) => !c)) faults.push({ kind: "hose_leak" });
+  return { faults, notes };
+}
+
 /** 표준 배터리 두 개의 전압(V): 기체마다 정해진 대로(약 절반은 한쪽이 덜 충전) */
 export function agriVolts(id: string, cells: number): [number, number] {
   let h = 2166136261;

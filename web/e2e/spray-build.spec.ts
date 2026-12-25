@@ -1,5 +1,5 @@
 // 드론 만들기 › 방제기 조립과 만든 방제기로 비행. 무거운 조립 시험이 한 조각(shard)에 몰리지 않게 파일을 나눴다
-import { test, expect, open, still } from "./fixtures";
+import { test, expect, open, plug, still } from "./fixtures";
 
 test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) → 접이식 암 잠금, 실수는 살포 계통 결함으로", async ({
   page,
@@ -62,24 +62,20 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   // 호스: 약통 출구를 펌프 "출구"에(화살표 머리 쪽) 이으면 펌프 거꾸로 — 일부러 틀려 본다
   await place(/^호스·유량계/, "pump");
   await expect(wb.locator(".builder-status")).toContainText("호스 잇기");
-  const svg = wb.getByRole("img", { name: "호스 잇기" }).or(wb.locator('svg[aria-label="호스 잇기"]'));
-  const drag = async (a: string, b: string) => {
-    const pa = (await svg.locator(`[aria-label="${a}"]`).boundingBox())!;
-    const pb = (await svg.locator(`[aria-label="${b}"]`).boundingBox())!;
-    await page.mouse.move(pa.x + pa.width / 2, pa.y + pa.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2, { steps: 6 });
-    await page.mouse.up();
-  };
-  await drag("약통 출구", "펌프 왼쪽 구멍");
-  await drag("펌프 오른쪽 구멍", "유량계 왼쪽 구멍");
-  await drag("유량계 오른쪽 구멍", "노즐 분배관");
-  await expect(wb.getByText("이은 호스 3/3")).toBeVisible();
-  // 클램프 하나는 빠뜨린다
-  const clamps = svg.locator('[aria-label$="클램프"]');
-  await clamps.nth(0).click();
-  await clamps.nth(1).click();
-  await wb.getByRole("button", { name: "호스 잇기 끝내기" }).click();
+  const finish = wb.getByRole("button", { name: "호스 잇기 끝내기" });
+  await plug(page, wb, "tank", "hose:P1");
+  // 이미 호스가 끼워진 구멍에는 들어가지 않는다
+  await plug(page, wb, "mid1", "hose:P1");
+  await expect(wb.getByText(/이미 약통에서 온 호스 끝이 끼워져/)).toBeVisible();
+  await plug(page, wb, "mid1", "hose:P2");
+  await plug(page, wb, "mid2", "hose:F1");
+  await expect(finish).toBeDisabled();
+  await plug(page, wb, "mani", "hose:F2");
+  await expect(wb.getByText(/끼운 호스 끝 4\/4/)).toBeVisible();
+  // 이음 네 곳 가운데 클램프 하나는 빠뜨린다
+  for (const e of ["tank", "mid1", "mid2"]) await wb.locator(`[data-clamp="${e}"]`).click();
+  await expect(wb.getByText(/조인 클램프 3\/4/)).toBeVisible();
+  await finish.click();
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
   // 모터 1(앞 오른쪽, ↺)을 달고 암 1을 손으로 펴서 덜 잠근다
   await place(/^모터 ↺/, "motor0");

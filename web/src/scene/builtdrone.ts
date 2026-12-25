@@ -13,6 +13,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
@@ -20,7 +21,8 @@ import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import type { AirframeInfo } from "../sim/protocol";
 import * as P from "./parts";
-import { Boards, HandsRig, onViewPlane, type HandEnd, type HandsLive } from "./connectors";
+import { INPUT, inputAt, powerPanel, sprayParts } from "./agri";
+import { Boards, HandsRig, curve, onViewPlane, type HandEnd, type HandsLive } from "./connectors";
 
 /** 모양을 짓는 데 쓰는 부품 치수(에디터가 고른 부품에서 뽑는다) */
 export interface BuildVisual {
@@ -222,6 +224,10 @@ export type StepLive =
   | { kind: "orient"; deg: number }
   | { kind: "props"; picks: Record<number, "cw" | "ccw">; last: number | null }
   | { kind: "short"; probing: boolean; beep: boolean }
+  /** 방제기 배터리 배선: 멀티미터에 뜬 전압, 배터리마다 바꾼 횟수 */
+  | { kind: "agri"; volt: string | null; swaps: [number, number] }
+  /** 호스 잇기: 몸체 화살표가 거꾸로(오른쪽 → 왼쪽)인가 */
+  | { kind: "plumb"; pump: boolean; flow: boolean }
   | { kind: "polarity"; red: "+" | "-" | null; blk?: "+" | "-" | null; cap: "+" | "-" | null };
 
 interface Screw {
@@ -300,6 +306,13 @@ export class BuiltDroneModel {
   private boards!: Boards;
   private hands: HandsRig | null = null;
   private gpsFrom: Vector3 | null = null;
+  /** 방제기 배터리 두 개·전원 판·살포 계통 */
+  private batts: Mesh[] = [];
+  private battFace: Vector3[] = [];
+  private panelAt: Vector3 | null = null;
+  private spray: ReturnType<typeof sprayParts> | null = null;
+  private swapped: number[] = [];
+  private meterPos: Vector3 | null = null;
   private fpv = false;
   private standTop = 0;
   /** 멀티미터·탐침 */
@@ -473,74 +486,142 @@ export class BuiltDroneModel {
     const [bl, bw, bh] = (v.battMm ?? (fpv ? [75, 35, 38] : agri ? [250, 200, 120] : [140, 45, 35])).map(
       (x) => x / 1000,
     );
-    // 방제기는 윗판 뒤쪽에 가로로 얹는다(아래는 약통 자리)
-    const battY = fpv || agri ? standH + plateT + bh / 2 + 0.002 : -bh / 2 - 0.008;
+    // 방제기: 똑같은 배터리 두 개를 윗판 뒤쪽 받침에 나란히 세워 싣는다(아래는 약통 자리). 뒤쪽 끝에 전원 판
+    const battY = agri
+      ? standH + plateT / 2 + 0.0045 + bw / 2
+      : fpv
+        ? standH + plateT + bh / 2 + 0.002
+        : -bh / 2 - 0.008;
     // 중형(X500 V2급)은 아래판 밑 레일에, 앞쪽 짐벌을 피해 조금 뒤로
-    const battZ = fpv ? -0.005 : agri ? -0.062 - bw / 2 : v.gimbal ? -0.04 : 0;
-    const battAt = new Vector3(0, battY, battZ);
-    const bat = part("builtBattery", battAt, (k) => P.battery(k, bw, bh, bl, v.battCells));
-    if (agri) bat.rotation.y = -Math.PI / 2;
+    const battZ = fpv ? -0.005 : agri ? -0.062 - bl / 2 : v.gimbal ? -0.04 : 0;
+    const battX = agri ? bh / 2 + 0.004 : 0;
     const paint = (g: CanvasRenderingContext2D, W: number, H: number) => battLabel(g, W, H, v.battCells, v.battMah);
     const lh = Math.min(bh * 0.86, bl * 0.42);
-    for (const sd of [-1, 1]) {
-      const l = parts.label(`builtBattLabel${sd}`, bat, bl * 0.9, lh, 1024, { x: sd * (bw / 2 + 0.0004) }, paint, 0.35);
-      l.rotation.set(-Math.PI / 2, (-sd * Math.PI) / 2, 0);
-    }
-    for (const ud of [-1, 1]) {
-      const l = parts.label(
-        `builtBattTop${ud}`,
-        bat,
-        bl * 0.9,
-        Math.min(bw * 0.86, bl * 0.42),
-        1024,
-        { y: ud * (bh / 2 + 0.0002) },
-        paint,
-        0.35,
+    (agri ? [-1, 1] : [0]).forEach((side, i) => {
+      const bat = part(
+        i ? "builtBatteryB" : "builtBattery",
+        new Vector3(side * battX, battY, battZ),
+        (k) => P.battery(k, bw, bh, bl, v.battCells),
+        "battery",
       );
-      l.rotation.set(ud > 0 ? 0 : Math.PI, Math.PI / 2, 0);
-    }
+      if (agri) bat.rotation.z = Math.PI / 2;
+      this.batts[i] = bat;
+      for (const sd of [-1, 1]) {
+        const at = { x: sd * (bw / 2 + 0.0004) };
+        const l = parts.label(`builtBattLabel${sd}`, bat, bl * 0.9, lh, 1024, at, paint, 0.35);
+        l.rotation.set(-Math.PI / 2, (-sd * Math.PI) / 2, 0);
+      }
+      for (const ud of [-1, 1]) {
+        const at = { y: ud * (bh / 2 + 0.0002) };
+        const l = parts.label(
+          `builtBattTop${ud}`,
+          bat,
+          bl * 0.9,
+          Math.min(bw * 0.86, bl * 0.42),
+          1024,
+          at,
+          paint,
+          0.35,
+        );
+        l.rotation.set(ud > 0 ? 0 : Math.PI, Math.PI / 2, 0);
+      }
+      if (agri) {
+        // 뒤에서 보이는 이름표
+        const holder = new TransformNode("builtBattTag", scene);
+        holder.parent = this.root;
+        holder.position.set(side * battX, battY + bw * 0.27, battZ - bl / 2 - 0.0022);
+        holder.rotation.x = -Math.PI / 2;
+        holder.setParent(bat);
+        parts.label("builtBattTagFace", holder, bh * 0.7, bh * 0.5, 256, {}, (g, W, H) => {
+          g.fillStyle = i ? "#6e431f" : "#234a7c";
+          g.fillRect(0, 0, W, H);
+          g.fillStyle = "#ffffff";
+          g.font = `800 ${H * 0.42}px sans-serif`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText(i ? "배터리 B" : "배터리 A", W / 2, H / 2, W * 0.9);
+        });
+      }
+    });
+    const [strapW, strapH] = agri ? [2 * bh + 0.008, bw] : [bw, bh];
     for (const dz of fpv ? [0] : [-bl * 0.28, bl * 0.28])
       part(
         "builtStrap",
-        battAt.add(agri ? new Vector3(dz, 0, 0) : new Vector3(0, 0, dz)),
-        (k) => P.strap(k, bw + 0.0012, bh + 0.0012, fpv ? 0.015 : 0.02),
+        new Vector3(0, battY, battZ + dz),
+        (k) => P.strap(k, strapW + 0.0012, strapH + 0.0012, fpv ? 0.015 : 0.02),
         "strap",
-      ).rotation.y = agri ? Math.PI / 2 : 0;
-    // XT60 자리: 배터리 선은 뒤쪽 금속 단자로 들어간다
+      );
+    // XT60 자리: 배터리 선은 뒤쪽 금속 단자로 들어간다. 방제기는 배터리 받침 뒤 끝에 세운 전원 판의 입력 커넥터
     const xtZ = -plateL * 0.5 - 0.03;
     const leadMat = mat("builtLeadRed", rgb("#c8201e"), 0.4);
     const leadBlk = mat("builtLeadBlk", rgb("#1b1c1f"), 0.3);
-    for (const [dx, m] of [
-      [-0.004, leadMat],
-      [0.004, leadBlk],
-    ] as const) {
-      const p0 = agri ? new Vector3(bl / 2, battY, battZ + dx) : new Vector3(dx, battY, battZ - bl / 2);
-      const lead = CreateTube(
-        "builtLead",
-        {
-          path: agri
-            ? smooth([
-                p0,
-                p0.add(new Vector3(0.03, 0, 0)),
-                new Vector3(bl / 2 + 0.03, battY - bh / 2, battZ - bw / 2),
-                new Vector3(dx, standH * 0.5, xtZ - 0.026),
-                new Vector3(dx, standH * 0.5, xtZ - 0.009),
-              ])
-            : smooth([
-                p0,
-                p0.add(new Vector3(0, 0, -0.02)),
-                new Vector3(dx, (battY + standH * 0.5) / 2, Math.min(battZ - bl / 2 - 0.03, xtZ - 0.034)),
-                new Vector3(dx, standH * 0.5, xtZ - 0.022),
-                new Vector3(dx, standH * 0.5, xtZ - 0.009),
-              ]),
-          radius: fpv ? 0.0022 : 0.003,
-          tessellation: 12,
-        },
-        scene,
-      );
-      this.add(lead, m);
+    const lead = (path: Vector3[], radius: number, m: StandardMaterial) =>
+      this.add(CreateTube("builtLead", { path, radius, tessellation: 12 }, scene), m);
+    const panelAt = new Vector3(0, standH / 2, battZ - bl / 2);
+    if (agri) {
+      this.panelAt = panelAt;
+      this.battFace = [-1, 1].map((q) => new Vector3(q * battX, battY - bw * 0.05, battZ - bl / 2));
+      powerPanel(scene, this.root, panelAt, part, parts, this.boards);
+      part("builtXtTray", new Vector3(0, standH + plateT / 2 + 0.0015, 0), (k) => {
+        const z0 = -0.055;
+        const z1 = panelAt.z - 0.004;
+        k.slab("aluBlack", 2 * bh + 0.03, 0.003, z0 - z1, { z: (z0 + z1) / 2 }, 0.006, 0.0006);
+      });
+      // 전원 판을 받치는 두 팔: 아래판에서 뒤로 뻗는다
+      part("builtXtRail", new Vector3(0, plateT / 2 + 0.005, 0), (k) => {
+        const [z0, z1] = [-0.11, panelAt.z + 0.002];
+        for (const q of [-1, 1]) k.slab("alu", 0.012, 0.01, z0 - z1, { x: q * 0.15, z: (z0 + z1) / 2 }, 0.001, 0.0006);
+      });
+      // 다 꽂은 모습(비행·전체 보기): 작업대에서는 손에 든 것들이 대신한다
+      const main = (i: number) => {
+        const s0 = 2.3;
+        const p = inputAt(panelAt, i).add(new Vector3(0, 0, INPUT.center - INPUT.mouth - 0.0095 * s0 + 0.008));
+        const plug = part("builtLeadPlug", p, P.xt60, "leadplug");
+        plug.scaling.setAll(s0);
+        plug.rotation.y = Math.PI;
+        ([-1, 1] as const).forEach((q) =>
+          lead(
+            curve(
+              p.add(new Vector3(q * 0.0042 * s0, 0, -0.0095 * s0)),
+              new Vector3(0, 0, -1),
+              this.battFace[i].add(new Vector3(q * 0.0097, 0, 0)),
+              new Vector3(0, 0, -1),
+              0.036,
+            ),
+            0.0045,
+            q < 0 ? leadMat : leadBlk,
+          ),
+        );
+      };
+      main(0);
+      main(1);
+      for (const q of ["link:pp", "link:nn"]) {
+        const site = this.boards.sockets.get(q)!.node;
+        part("builtLeadBar", Vector3.Zero(), P.linkBar, "leadbar", site);
+      }
+    } else
+      for (const [dx, m] of [
+        [-0.004, leadMat],
+        [0.004, leadBlk],
+      ] as const) {
+        const p0 = new Vector3(dx, battY, battZ - bl / 2);
+        lead(
+          smooth([
+            p0,
+            p0.add(new Vector3(0, 0, -0.02)),
+            new Vector3(dx, (battY + standH * 0.5) / 2, Math.min(battZ - bl / 2 - 0.03, xtZ - 0.034)),
+            new Vector3(dx, standH * 0.5, xtZ - 0.022),
+            new Vector3(dx, standH * 0.5, xtZ - 0.009),
+          ]),
+          fpv ? 0.0022 : 0.003,
+          m,
+        );
+      }
+    const xt = part("builtXt", agri ? inputAt(panelAt, 0) : new Vector3(0, standH * 0.5, xtZ), P.xt60, "xt");
+    if (agri) {
+      xt.scaling.setAll(INPUT.scale);
+      part("builtXtB", inputAt(panelAt, 1), P.xt60, "xt").scaling.setAll(INPUT.scale);
     }
-    const xt = part("builtXt", new Vector3(0, standH * 0.5, xtZ), (k) => P.xt60(k));
     this.xtPos = xt.position.clone();
     // 기체 쪽 배터리 선(피그테일): 변속기·분배 보드 뒤 + · − 패드 → XT 커넥터
     if (!agri) {
@@ -1104,48 +1185,24 @@ export class BuiltDroneModel {
       const tr = v.tankL ? Math.cbrt(v.tankL / 1000 / (Math.PI * 1.4)) : 0.12;
       const tankY = -tr * 1.4 - 0.05;
       this.tankPos = new Vector3(0, tankY, 0);
-      const pumpP = new Vector3(tr + 0.07, tankY - tr * 0.8, 0);
-      const flowP = new Vector3(tr + 0.07, tankY - tr * 0.8, 0.13);
-      this.pumpPos = pumpP;
-      part("builtPump", pumpP, (k) => {
-        // 브러시리스 다이어프램 펌프: 머리(볼트 네 개) + 모터 통 + 받침, 들고나는 꼭지
-        k.slab("plastic", 0.07, 0.056, 0.036, { z: 0.034 }, 0.008, 0.004);
-        for (const x of [-1, 1])
-          for (const y of [-1, 1])
-            k.rod("steel", 0.0035, 0.004, { x: x * 0.026, y: y * 0.02, z: 0.053, rx: Math.PI / 2 }, 6);
-        k.rod("aluBlack", 0.025, 0.066, { z: -0.018, rx: Math.PI / 2 }, 32);
-        for (let i = 0; i < 6; i++)
-          k.pipe("aluBlack", 0.0265, 0.024, 0.003, { z: -0.044 + i * 0.009, rx: Math.PI / 2 }, 32);
-        k.slab("plastic", 0.062, 0.004, 0.1, { y: -0.03 }, 0.006, 0.001);
-        for (const q of [-1, 1]) k.pipe("white", 0.0085, 0.005, 0.02, { x: q * 0.042, z: 0.03, rz: Math.PI / 2 }, 18);
-      });
-      const flow = part("builtFlow", flowP, (k) => {
-        k.lathe(
-          "#2a5fa0",
-          [
-            [0.006, -0.032],
-            [0.0085, -0.032],
-            [0.0085, -0.018],
-            [0.0175, -0.014],
-            [0.0175, 0.014],
-            [0.0085, 0.018],
-            [0.0085, 0.032],
-            [0.006, 0.032],
-          ],
-          28,
-        );
-        k.slab("plastic", 0.016, 0.018, 0.012, { x: 0.019 }, 0.002, 0.001);
-        for (const y of [-0.024, 0.024]) k.pipe("steel", 0.0098, 0.0085, 0.005, { y }, 20);
-      });
-      flow.rotation.x = Math.PI / 2;
-      const hoseM = mat("builtHoseMat", rgb("#e8e2c8"), 0.2);
-      hoseM.alpha = 0.85;
-      const tube = (name: string, a: Vector3, b: Vector3, via?: Vector3[]) => {
-        const path = smooth(via ? [a, ...via, b] : [a, Vector3.Lerp(a, b, 0.5).add(new Vector3(0, -0.03, 0)), b]);
-        this.add(CreateTube(name, { path, radius: 0.006, tessellation: 8 }, scene), hoseM);
+      const spray = sprayParts(scene, this.root, part, parts, this.boards, tr, tankY, n);
+      this.pumpPos = spray.at.pump;
+      this.spray = spray;
+      const hoseM = mat("builtHoseMat", rgb("#e8e2c8").scale(0.72), 0.25);
+      const tube = (name: string, path: Vector3[], radius = 0.0045) =>
+        this.add(CreateTube(name, { path, radius, tessellation: 10 }, scene), hoseM);
+      // 다 이은 모습(비행·전체 보기): 작업대에서는 손에 든 호스가 대신한다
+      const end = (port: string) => {
+        const site = this.boards.sockets.get(`hose:${port}`)!.node;
+        part("builtHoseEnd", Vector3.Zero(), P.hoseEnd, "hoseend", site);
+        part("builtHoseClip", new Vector3(0, 0.01, 0), P.hoseClamp, "hoseclip", site);
+        const dir = Vector3.TransformNormal(Vector3.Up(), site.computeWorldMatrix(true));
+        return { p: site.position.add(dir.scale(0.026)), dir };
       };
-      tube("builtHose0", new Vector3(0, tankY - tr * 1.4, 0), pumpP.add(new Vector3(-0.04, 0, -0.04)));
-      tube("builtHose1", pumpP.add(new Vector3(0, 0, 0.06)), flowP.add(new Vector3(0, 0, -0.03)));
+      const [p1, p2, f1, f2] = ["P1", "P2", "F1", "F2"].map(end);
+      tube("builtHose0", curve(p1.p, p1.dir, spray.at.tank, new Vector3(1, 0, 0), 0.09), 0.0078);
+      tube("builtHose1", curve(p2.p, p2.dir, f1.p, f1.dir, 0.04), 0.0078);
+      tube("builtHose2", curve(f2.p, f2.dir, spray.inlet, new Vector3(0, 0, 1), 0.07), 0.0078);
       const armD = (v.armMm ?? 30) / 1000;
       const openM = mat("builtSleeveOpen", rgb("#d64541"), 0.3);
       const lockM = mat("builtSleeveLock", rgb("#3fbf6f"), 0.3);
@@ -1184,14 +1241,19 @@ export class BuiltDroneModel {
           "nozzle",
         );
         this.nozzlePos[i] = p;
-        // 노즐 호스: 유량계에서 위로 올라 판 아래로, 암 아래를 따라 노즐까지(공중을 가로지르지 않게)
+        // 노즐 호스: 분배관에서 위로 올라 판 아래로, 암 아래를 따라 노즐까지(공중을 가로지르지 않게)
         const yu = standH / 2 - armD / 2 - 0.012;
-        const top = flowP.add(new Vector3(0, 0.03, 0));
-        tube(`builtHoseN${i}`, top, p.add(new Vector3(0, 0.022, 0)), [
-          new Vector3(flowP.x * 0.6, yu, flowP.z * 0.6),
-          new Vector3(mx * 0.3, yu, mz * 0.3),
-          new Vector3(mx * 0.88, yu, mz * 0.88),
-        ]);
+        const top = spray.outlet(i);
+        tube(
+          `builtHoseN${i}`,
+          smooth([
+            top,
+            new Vector3(top.x, yu - 0.03, top.z),
+            new Vector3(mx * 0.3, yu, mz * 0.3),
+            new Vector3(mx * 0.88, yu, mz * 0.88),
+            p.add(new Vector3(0, 0.022, 0)),
+          ]),
+        );
         // 잠금 슬리브: 관절(암 기준 z = 판 길이의 0.55) 바로 바깥
         const az = Math.atan2(mx, mz);
         const zj = plateL * 0.55 + armD * 1.6;
@@ -1219,22 +1281,33 @@ export class BuiltDroneModel {
         node.rotation.set(Math.PI / 2, az, 0);
       }),
     );
-    (this.battPads.length ? this.battPads : [-0.01, 0.01].map((x) => this.xtPos!.add(new Vector3(x, 0.01, 0)))).forEach(
-      (p, k) => this.boards.site(k ? "batt-" : "batt+", this.root, p.add(new Vector3(0, 0.0004, 0)), 0.006, 0.007),
+    (this.battPads.length
+      ? this.battPads
+      : [-0.01, 0.01].map((x) => this.xtPos!.add(new Vector3(agri ? x * 0.9 : x, 0.01, agri ? 0.004 : 0)))
+    ).forEach((p, k) =>
+      this.boards.site(k ? "batt-" : "batt+", this.root, p.add(new Vector3(0, 0.0004, 0)), 0.006, 0.007),
     );
     // 배터리 커넥터의 두 핀(뒤에서 꽂는다): 단락 검사 때 탐침을 댄다
-    [-0.0042, 0.0042].forEach((x, k) =>
-      this.boards.site(k ? "xt-" : "xt+", this.root, this.xtPos!.add(new Vector3(x, 0, -0.008)), 0.006, 0.007, "back"),
-    );
-    this.hands = new HandsRig(
-      scene,
-      parts,
-      this.root,
-      this.boards.sockets,
-      (from) => this.handOrigin(from),
-      (step, k, m, e) => this.handRest(step, k, m, e),
-      (plug, from) => this.handVia(plug, from),
-    );
+    const xs = agri ? INPUT.scale : 1;
+    [-0.0042, 0.0042].forEach((x, k) => {
+      const at = this.xtPos!.add(new Vector3(x * xs, 0, -0.008 * xs));
+      this.boards.site(k ? "xt-" : "xt+", this.root, at, 0.006 * xs, 0.007 * xs, "back");
+    });
+    // 방제기: 내려놓은 배터리 커넥터의 두 구멍(탐침을 대 전압을 잰다)
+    if (agri)
+      ["A", "B"].forEach((b, i) =>
+        [-1, 1].forEach((q) => {
+          const at = this.mainRest(i).add(new Vector3(q * 0.0097, 0, -0.006));
+          this.boards.site(`cell:${b}${q < 0 ? "+" : "-"}`, this.root, at, 0.013, 0.015, "back");
+        }),
+      );
+    this.hands = new HandsRig(scene, parts, this.root, this.boards.sockets, {
+      origin: (from) => this.handOrigin(from),
+      dir: (from) => this.handDir(from),
+      rest: (step, k, m, e) => this.handRest(step, k, m, e),
+      tilt: (step, e, held) => this.handTilt(step, e, held),
+      via: (plug, from, e) => this.handVia(plug, from, e),
+    });
     this.buildScrews(agri, mat);
     this.buildSolder(mat);
     this.buildBench(mat, skid, fpv, plateW, plateL, standH, propR);
@@ -1335,6 +1408,12 @@ export class BuiltDroneModel {
     // 뒤쪽 두 모터 사이, 프롭이 닿지 않는 자리
     meter.position.set(0, floor + 0.012, -(plateL * 0.5 + propR * 1.6 + 0.04));
     meter.rotation.set(-0.5, Math.PI, 0);
+    if (this.panelAt) {
+      // 방제기: 전원 판 옆에 걸어 둔다(화면이 뒤를 봄)
+      this.meterPos = this.panelPoint(0.215, 0.03, 0.02);
+      meter.position.copyFrom(this.meterPos);
+      meter.rotation.set(-Math.PI / 2, 0, 0);
+    }
     const body = CreateBox("builtMeterBody", { width: 0.075, height: 0.024, depth: 0.15 }, scene);
     body.parent = meter;
     body.material = mat("builtMeterBodyMat", rgb("#f2c230"), 0.3);
@@ -1344,7 +1423,7 @@ export class BuiltDroneModel {
     face.material = mat("builtMeterFaceMat", rgb("#2a2c30"), 0.3);
     const tex = new DynamicTexture("builtMeterTex", { width: 256, height: 128 }, scene, true);
     this.meterTex = tex;
-    const scr = CreateBox("builtMeterScreen", { width: 0.052, height: 0.001, depth: 0.03 }, scene);
+    const scr = CreateGround("builtMeterScreen", { width: 0.052, height: 0.03 }, scene);
     scr.position.set(0, 0.0138, 0.04);
     scr.parent = meter;
     const sm = new StandardMaterial("builtMeterScreenMat", scene);
@@ -1415,14 +1494,16 @@ export class BuiltDroneModel {
     void standH;
   }
 
-  private drawMeter(text: string, alarm: boolean) {
-    if (!this.meterTex || text === this.meterText) return;
-    this.meterText = text;
+  private drawMeter(text: string, alarm: boolean, mode = "Ω  ·)))") {
+    if (!this.meterTex || text + mode === this.meterText) return;
+    this.meterText = text + mode;
     const g = this.meterTex.getContext() as unknown as CanvasRenderingContext2D;
     g.save();
     // 멀티미터를 기체 쪽으로 돌려 놓았으니 글씨를 뒤집어 그린다(바깥에서 바로 읽히게)
-    g.translate(256, 128);
-    g.rotate(Math.PI);
+    if (!this.panelAt) {
+      g.translate(256, 128);
+      g.rotate(Math.PI);
+    }
     g.fillStyle = alarm ? "#d9c27a" : "#9fb39a";
     g.fillRect(0, 0, 256, 128);
     g.fillStyle = "#151515";
@@ -1432,13 +1513,67 @@ export class BuiltDroneModel {
     g.fillText(text, 128, 70);
     g.font = "bold 22px monospace";
     g.textAlign = "left";
-    g.fillText(alarm ? "))) BEEP" : "Ω  ·)))", 10, 20);
+    g.fillText(alarm ? "))) BEEP" : mode, 10, 20);
     g.restore();
     this.meterTex.update();
   }
 
+  /** 배터리를 떼어 놓고 하는 작업(방제기의 배터리 배선은 실은 채로) */
+  private battAway(current: string | null) {
+    if (current === "fcpower") return !this.panelAt;
+    return !!current && /^(short|orient|escsig|rx|gps|battlead)$/.test(current);
+  }
+
+  /** 방제기: 아직 꽂지 않은 배터리 커넥터가 매달린 자리(두 구멍이 뒤를 본다) */
+  private mainRest(i: number) {
+    const f = this.battFace[i];
+    return new Vector3(f.x * 1.12, this.standTop + 0.058, f.z - 0.058);
+  }
+
+  /** 전원 판 앞의 자리(x 오른쪽, up 판 가운데에서 위, out 판에서 뒤로) */
+  private panelPoint(x: number, up: number, out: number) {
+    return this.panelAt!.add(new Vector3(x, up, -out));
+  }
+
+  /** 선이 나오는 방향(기체 기준): 굵은 배터리 선·호스는 단자 방향대로 뻗는다 */
+  private handDir(from: string): Vector3 | null {
+    if (/^main|^motlead/.test(from)) return new Vector3(0, 0, -1);
+    if (/^pmu/.test(from)) return new Vector3(0, -1, -0.4);
+    if (from === "tankout") return new Vector3(1, 0, 0);
+    if (from === "mani") return new Vector3(0, 0, 1);
+    return null;
+  }
+
+  /** 내려놓거나 손에 든 끝의 기울기: 방제기 커넥터·호스는 꽂을 쪽을 보게 */
+  private handTilt(step: string, e: HandEnd, held: boolean): number {
+    const back = Math.PI / 2;
+    if (this.panelAt && step === "fcpower") {
+      if (e.shape === "main") return held ? -back : back;
+      if (e.shape === "bar" || held) return -back;
+      return e.shape === "tap" || e.shape === "probe" ? 0 : -back;
+    }
+    if (this.panelAt && step === "short") return held ? -back : 0;
+    if (step === "plumb") return e.id === "tank" || e.id === "mid2" ? -back : back;
+    return held ? 0 : -0.9;
+  }
+
   /** 선이 나오는 곳(기체 기준) */
   private handOrigin(from: string): Vector3 | null {
+    if (this.panelAt) {
+      const g = /^(main|motlead|pmu)(\d+)$/.exec(from);
+      const i = Number(g?.[2] ?? 0);
+      if (g?.[1] === "main") return this.battFace[i];
+      if (g?.[1] === "pmu") return this.panelPoint(i ? 0.009 : -0.009, -0.018, 0.009);
+      if (g?.[1] === "motlead") {
+        // 두 판 사이로 들어와 암으로 간다
+        const r = this.rotors[i].spin.position;
+        return new Vector3(Math.sign(r.x || 1) * Math.min(0.13, Math.abs(r.x) * 0.3), this.standTop * 0.45, -0.16);
+      }
+      if (from === "tankout") return this.spray?.at.tank ?? null;
+      if (from === "mani") return this.spray?.inlet ?? null;
+      if (from === "batt0" || from === "batt1")
+        return this.xtPos!.add(new Vector3(from === "batt0" ? -0.008 : 0.008, -0.05, 0.02));
+    }
     const m = /^(esc|motor|batt)(\d+)?$/.exec(from);
     if (from === "rx") return this.rxPos ? this.rxPos.add(new Vector3(0, 0.002, this.fpv ? 0.009 : 0.01)) : null;
     if (from === "gps") return this.gpsFrom;
@@ -1465,7 +1600,10 @@ export class BuiltDroneModel {
   }
 
   /** 꽂은 선을 비행제어기 옆·뒤로 돌려 소켓과 글자를 덮지 않게 한다 */
-  private handVia(plug: Vector3, from: Vector3): Vector3 | null {
+  private handVia(plug: Vector3, from: Vector3, e: HandEnd): Vector3 | null {
+    // 방제기 모터 전원선: 전원 판 아래를 돌아 들어간다
+    if (e.shape === "mpow") return new Vector3(plug.x, this.panelAt!.y - 0.046, this.panelAt!.z - 0.012);
+    if (this.panelAt && /^(main|tap|hose|probe|bar)$/.test(e.shape)) return null;
     // FPV: 양옆 패드의 선은 보드 가장자리를 따라 뒤로(다른 패드·글자를 덮지 않게)
     if (this.fpv)
       return Math.abs(plug.x) > 0.014 && Math.abs(plug.x) < 0.02
@@ -1483,6 +1621,27 @@ export class BuiltDroneModel {
 
   /** 아직 꽂지 않은 끝을 내려놓은 자리(기체 기준): 비행제어기 둘레의 빈 곳 */
   private handRest(step: string, k: number, n: number, e: HandEnd): Vector3 {
+    const no = Number(/\d+$/.exec(e.id)?.[0] ?? 0);
+    if (this.panelAt && step === "fcpower") {
+      if (e.shape === "main") return this.mainRest(no);
+      // 막대는 판 위쪽 보관 자리에, 비행제어기 전원선은 PMU 아래로 늘어진다
+      if (e.shape === "bar") return this.panelPoint(no ? 0.02 : -0.02, 0.03, 0.008);
+      if (e.shape === "tap") return this.panelPoint(no ? 0.015 : -0.015, -0.058, 0.022);
+      if (e.shape === "probe") return this.meterPos!.add(new Vector3(k % 2 ? 0.022 : -0.022, -0.16, -0.03));
+      const r = this.rotors[no].spin.position;
+      const side = r.x < 0 ? -1 : 1;
+      const same = this.rotors.slice(0, no).filter((q) => q.spin.position.x < 0 === side < 0).length;
+      return this.panelPoint(side * (0.055 + same * 0.028), -0.066, 0.03);
+    }
+    if (step === "plumb" && this.spray) {
+      const P0 = this.spray.at.pump;
+      const [y, z] = { tank: [-0.03, -0.14], mid1: [-0.05, 0.04], mid2: [-0.05, 0.17], mani: [0.045, 0.35] }[e.id] ?? [
+        0, 0,
+      ];
+      return P0.add(new Vector3(0.05, y, z));
+    }
+    if (this.panelAt && step === "battlead")
+      return this.xtPos!.add(new Vector3((k - (n - 1) / 2) * 0.026, 0.02, -0.055));
     const plug = /^plug(\d+)$/.exec(step);
     if (plug) {
       const i = Number(plug[1]);
@@ -1495,6 +1654,7 @@ export class BuiltDroneModel {
       const g = Math.abs(this.battPads[1].x - this.battPads[0].x) * 1.3;
       return c.add(new Vector3((k - (n - 1) / 2) * g, 0.004, -g * 1.1));
     }
+    if (step === "short" && this.panelAt) return this.meterPos!.add(new Vector3(k ? 0.022 : -0.022, -0.16, -0.03));
     if (step === "short") {
       return this.xtPos!.add(new Vector3(k ? 0.018 : -0.018, 0, -0.03));
     }
@@ -1529,7 +1689,9 @@ export class BuiltDroneModel {
       const w = onViewPlane(live.held.x, live.held.y, view.w, view.h, view.viewProj, p);
       at = Vector3.TransformCoordinates(w, this.root.computeWorldMatrix(true).clone().invert());
     }
-    this.hands?.update(live, done, current, at, dt);
+    // 배터리를 떼어 놓은 동안은 그 커넥터도 없다
+    const noBatt = this.battAway(current);
+    this.hands?.update(live, done, current, at, dt, (s, e) => noBatt && s !== current && e.shape === "main");
   }
 
   /**
@@ -1570,7 +1732,21 @@ export class BuiltDroneModel {
     }
     // 멀티미터·탐침
     const shortNow = current === "short";
-    this.meter?.setEnabled(shortNow);
+    const volt = live?.kind === "agri" ? live : null;
+    this.meter?.setEnabled(shortNow || !!volt);
+    if (volt) {
+      this.drawMeter(volt.volt ?? "- - -", false, "V ⎓");
+      // 새 배터리: 위에서 내려앉는다
+      volt.swaps.forEach((c, i) => {
+        if (c > (this.swapped[i] ?? 0) && this.batts[i]) this.appearAt.set(this.batts[i], t);
+        this.swapped[i] = c;
+      });
+    }
+    // 펌프·유량계를 단 방향(몸체의 흐름 화살표)
+    if (live?.kind === "plumb" && this.spray) {
+      this.spray.arrows.pump.rotation.y = live.pump ? Math.PI : 0;
+      this.spray.arrows.flow.rotation.y = live.flow ? Math.PI : 0;
+    }
     const probing = live?.kind === "short" && live.probing;
     if (shortNow) {
       const beep = live?.kind === "short" && live.probing && live.beep;
@@ -1633,8 +1809,21 @@ export class BuiltDroneModel {
         beta: current === "nozzles" ? 1.1 : 1.25,
         scale: current === "nozzles" ? 0.75 : 0.5,
       };
-    if ((current === "pump" || current === "plumb") && this.pumpPos)
-      return { pos: w(this.pumpPos), beta: 1.2, scale: 0.35 };
+    if (current === "pump" && this.pumpPos) return { pos: w(this.pumpPos), beta: 1.2, scale: 0.35 };
+    // 호스 잇기: 옆에서 본다(왼쪽 펌프 → 오른쪽 유량계, 그 위 노즐 분배관)
+    if (current === "plumb" && this.pumpPos)
+      return { pos: w(this.pumpPos.add(new Vector3(0.03, 0.025, 0.115))), beta: 1.3, scale: 1, alpha: 0, radius: 0.64 };
+    // 방제기 전원 판: 뒤에서
+    if (this.panelAt && /^(fcpower|short|battlead)$/.test(current)) {
+      const near = current === "battlead";
+      return {
+        pos: w(near ? this.xtPos! : this.panelPoint(0.035, current === "short" ? 0.01 : 0.035, 0)),
+        beta: near ? 1.0 : 1.32,
+        scale: 1,
+        alpha: -Math.PI / 2,
+        radius: near ? 0.24 : 0.5,
+      };
+    }
     const lock = /^armlock(\d+)$/.exec(current);
     if (lock && this.sleeves[Number(lock[1])])
       return { pos: w(this.sleeves[Number(lock[1])].pos), beta: 0.9, scale: 0.25 };
@@ -1700,6 +1889,9 @@ export class BuiltDroneModel {
     }
     // 손에 들 선 끝·지금 조일 나사·지금 납땜할 이음·프롭 너트
     if ((m = /^end:([^/]+)\/(.+)$/.exec(id))) return this.hands?.endWorld(m[1], m[2]) ?? null;
+    if ((m = /^clamp:([^/]+)\/(.+)$/.exec(id))) return this.hands?.clampWorld(m[1], m[2]) ?? null;
+    if ((m = /^battbox(\d)$/.exec(id)) && this.battFace[Number(m[1])])
+      return w(this.battFace[Number(m[1])].add(new Vector3(0, 0.1, 0)));
     if ((m = /^screw:(\w+):(\d+)$/.exec(id))) return this.boltFocus(m[1], Number(m[2]))?.pos ?? null;
     if ((m = /^joint:(\w+):(\d+)$/.exec(id)))
       return this.solderFocus(m[1], Number(m[2])) ?? this.slotWorld(m[2] === "0" ? "batt+" : "batt-");
@@ -2211,7 +2403,8 @@ export class BuiltDroneModel {
     if (/^builtDamper/.test(name)) return "damper";
     if (/^builtPlateTop/.test(name)) return "top";
     if (/^builtStandoff/.test(name)) return "standoff";
-    if (/^builtXt$/.test(name)) return "battlead";
+    if (/^builtXtTray/.test(name)) return "top";
+    if (/^builtXt/.test(name)) return "battlead";
     if (/^builtRx/.test(name)) return "rx";
     if (/^builtGps/.test(name)) return "gps";
     if (/^(builtVtx|builtFpv)/.test(name)) return "vtx";
@@ -2238,6 +2431,7 @@ export class BuiltDroneModel {
     this.fcLifted = false;
     // 배선만 연습(FPV): 다 조립한 기체에서 배선하는 동안 윗판·배터리를 떼어 둔다
     const boardWork = !!current && /^(orient|fcpower|escsig|rx|gps|battlead)$/.test(current);
+    const noBatt = this.battAway(current ?? null);
     for (const m of this.meshes) {
       const g = partGroupOf(m.name);
       if (!g) continue;
@@ -2245,11 +2439,18 @@ export class BuiltDroneModel {
       // 부품은 그것을 다는 단계부터 보인다(모터는 하나씩, 전선은 그 납땜 단계부터, 수신기·GPS·영상 송신기는 그 단계부터)
       const owner = BuiltDroneModel.ownerStep(m.name);
       if (owner && done && (!steps || steps.has(owner))) on = done.has(owner) || current === owner;
+      // 방제기 배터리는 전원 배선 때 싣는다
+      if (this.panelAt && /^(builtBattery|builtStrap|builtLead)/.test(m.name) && done && steps?.has("fcpower"))
+        on = done.has("fcpower") || current === "fcpower";
+      // 손으로 꽂은 선·호스가 있으면 완성 모습 대신 그것을 보인다
+      if (this.panelAt && /^builtLead/.test(m.name) && (current === "fcpower" || this.hands?.has("fcpower")))
+        on = false;
+      if (/^builtHose(\d|End|Clip)/.test(m.name) && (current === "plumb" || this.hands?.has("plumb"))) on = false;
       // FPV 4-in-1 납땜 중에는 비행제어기를 들어 둔다(아래 패드가 보이게)
       if (this.fcLifted && /^builtFc/.test(m.name)) on = false;
       if (boardWork && this.fpv && /^(builtPlateTop|builtVtx|builtGpsMast)/.test(m.name)) on = false;
       // 단락 검사·배선은 배터리를 꽂기 전에(배선만 연습도 배터리를 떼어 놓고 한다)
-      if ((current === "short" || boardWork) && /^(builtBattery|builtStrap|builtLead)/.test(m.name)) on = false;
+      if (noBatt && /^(builtBattery|builtStrap|builtLead)/.test(m.name)) on = false;
       // 프롭을 달면 너트는 프롭 위로 옮겨 간다
       if (m.name.startsWith("motorNut") && this.rotors[Number(m.name.slice(8))]?.hub.isEnabled()) on = false;
       // 새로 단 부품은 위에서 제자리로 내려앉는다(프롭은 setStepLive가 따로)
@@ -2268,7 +2469,14 @@ export class BuiltDroneModel {
       const mat = m.material as StandardMaterial | null;
       if (!mat || !(mat instanceof StandardMaterial)) continue;
       // 모터·전선 재질은 함께 쓰므로 하나만 깜빡일 수 없다 — 나사 자리 고리·인두·시점으로 보여 준다
-      if (g === highlight && !((g === "motors" || g === "wiring" || boardWork) && done)) {
+      if (
+        g === highlight &&
+        !(
+          current === "plumb" ||
+          (current === "short" && this.panelAt) ||
+          ((g === "motors" || g === "wiring" || boardWork) && done)
+        )
+      ) {
         if (!(mat.metadata as { base?: Color3 } | null)?.base) mat.metadata = { base: mat.emissiveColor.clone() };
         mat.emissiveColor = new Color3(pulse, pulse * 0.8, 0.1);
       } else if ((mat.metadata as { base?: Color3 } | null)?.base) {

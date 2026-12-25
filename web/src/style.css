@@ -3291,6 +3291,25 @@ button.mini {
 .wb-grip.on {
   opacity: 0;
 }
+/* 호스 클램프·배터리 바꾸기: 3D 물건 위에 얹은 단추 */
+.wb-clamp {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -40px 0 0 -14px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+}
+.wb-clamp.on {
+  background: #2f7d4f;
+}
+.wb-swap {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
 .wb-flip {
   position: absolute;
   width: 24px;

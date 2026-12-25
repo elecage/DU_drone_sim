@@ -15,6 +15,9 @@ import {
   posName,
   spinsCw,
   type Plan,
+  agriCircuit,
+  judgePlumb,
+  type HosePort,
 } from "../src/build/wiring.ts";
 
 const build = (cls: "fpv5" | "mid" | "agri", over: Record<string, unknown> = {}, rotors = 4) =>
@@ -175,4 +178,55 @@ test("Pixhawk 6C 소켓: 핀 수·모양이 같은 곳에만 들어가고, 안�
   }
   // 이미 케이블이 꽂힌 소켓은 고를 수 없다
   assert.ok(!PX6C_SOCKETS.includes("port:IOPWM"));
+});
+
+test("방제기 전원 판: 꽂은 자리가 곧 회로 — 막대 자리로 병렬·두 계통·직렬, 계통에 꽂은 배터리로 모터 묶음", () => {
+  const mots = (rail: string) => Object.fromEntries([...rail].map((r, i) => [`mot${i}`, `mot:${r}${i}`]));
+  const mains = { main0: "in:A", main1: "in:B" };
+  const plus = { bar0: "link:pp", bar1: "link:nn" };
+  const par = agriCircuit(4, { ...mains, ...plus, ...mots("AAAA"), pmu0: "tap:A" });
+  assert.deepEqual([par.topo, par.feed, par.missing], ["parallel", "both", null]);
+  // 한쪽 막대만: ＋ 끼리만이면 덜 이은 것, － 끼리만이면 접지를 함께 쓰는 두 계통
+  assert.match(agriCircuit(4, { ...mains, bar0: "link:pp", ...mots("AAAA"), pmu0: "tap:A" }).missing!, /－ 끼리/);
+  const two = agriCircuit(4, { ...mains, bar0: "link:nn", ...mots("AABB"), pmu0: "tap:B" });
+  assert.deepEqual([two.topo, two.feed, two.missing], ["split", "B", null]);
+  assert.deepEqual(two.groups, { 0: "A", 1: "A", 2: "B", 3: "B" });
+  // 배터리를 반대쪽 입력에 꽂으면 계통 A의 모터는 배터리 B가 돌린다
+  const cross = agriCircuit(4, { main0: "in:B", main1: "in:A", ...mots("AABB"), pmu0: "tap:B" });
+  assert.deepEqual([cross.groups, cross.feed], [{ 0: "B", 1: "B", 2: "A", 3: "A" }, "A"]);
+  // 직렬은 비행제어기 전원선이 없어도 이미 탄다
+  const ser = agriCircuit(4, { ...mains, bar1: "link:pn", ...mots("AAAA") });
+  assert.deepEqual([ser.topo, ser.missing], ["series", null]);
+  // 빠뜨린 것
+  assert.match(agriCircuit(4, { main0: "in:A", ...mots("AAAA") }).missing!, /두 배터리/);
+  assert.match(agriCircuit(4, { ...mains, ...mots("AAA"), pmu0: "tap:A" }).missing!, /모터 전원선/);
+  assert.match(agriCircuit(4, { ...mains, ...mots("AAAA") }).missing!, /PMU/);
+});
+
+test("살포 호스: 화살표 꼬리가 입구 — 펌프 거꾸로·유량계 거꾸로·빠뜨린 유량계·덜 조인 클램프", () => {
+  const ok = [true, true, true, true];
+  const right: [HosePort, HosePort][] = [
+    ["T", "P1"],
+    ["P2", "F1"],
+    ["F2", "B"],
+  ];
+  const fwd = { pump: false, flow: false };
+  assert.deepEqual(judgePlumb(fwd, right, ok), { faults: [], notes: [] });
+  assert.deepEqual(judgePlumb(fwd, right, [true, false, true, true]).faults, [{ kind: "hose_leak" }]);
+  // 화살표가 반대인 펌프에 그대로 이으면 거꾸로
+  const rev = judgePlumb({ pump: true, flow: false }, right, ok);
+  assert.deepEqual([rev.faults, rev.notes], [[{ kind: "pump_reversed" }], []]);
+  assert.match(judgePlumb({ pump: false, flow: true }, right, ok).notes[0], /유량계를 거꾸로/);
+  // 약통 → 유량계 → 펌프: 펌프 입구로 바로 들어가지 않는다
+  const odd = judgePlumb(
+    fwd,
+    [
+      ["T", "F1"],
+      ["F2", "P1"],
+      ["P2", "B"],
+    ],
+    ok,
+  );
+  assert.equal(odd.faults[0].kind, "pump_reversed");
+  assert.equal(odd.notes.length, 2);
 });

@@ -1,15 +1,17 @@
 // 조립 작업대의 배선 작업(실제 커넥터대로): 모터 번호대로 변속기 신호선을 출력에(3핀 서보 헤더·패드·4-in-1 8핀 케이블),
 // 수신기 방식(CRSF·SBUS·PWM)과 포트·패드, GPS 포트, 비행제어기 전원 경로(전원 모듈·분배 보드·방제기 배터리 두 개).
 // 판정은 build/wiring.ts(근거·핀 배치는 그 파일 머리말).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
+import type { StepLive } from "../scene/builtdrone";
 import type { HandEnd } from "../scene/connectors";
 import { PX6C_SOCKETS, socketInfo } from "../build/sockets";
-import { type Done } from "./DragTasks";
-import { Hands } from "./Stage";
+import { useStepLive, type Done } from "./DragTasks";
+import { AtSpot, Hands } from "./Stage";
 import {
   AGRI_PORTS,
   PIXHAWK_PORTS,
   PAD_V,
+  agriCircuit,
   agriVolts,
   judgeAgriPower,
   judgeGpsPads,
@@ -24,8 +26,6 @@ import {
   posAz,
   posName,
   spinsCw,
-  type AgriTopo,
-  type FcFeed,
   type FcPad,
   type Lead,
   type Plan,
@@ -104,14 +104,12 @@ export function MotorDiagram({
   plan,
   hint,
   pick,
-  onPick,
   tag,
   color,
 }: {
   plan: Plan;
   hint: boolean;
   pick?: number | null;
-  onPick?: (i: number) => void;
   /** 자리마다 덧붙일 글(꽂은 출력 등) */
   tag?: (i: number) => string;
   color?: (i: number) => string | undefined;
@@ -135,8 +133,6 @@ export function MotorDiagram({
             key={i}
             role="button"
             aria-label={`${posName(n, i)} 모터${hint ? ` ${motorNo(plan, i)}번` : ""} ${cw ? "시계" : "반시계"}`}
-            style={{ cursor: onPick ? "pointer" : "default" }}
-            onClick={() => onPick?.(i)}
           >
             <line x1="0" y1="0" x2={x} y2={y} stroke="#2b2d31" strokeWidth="7" />
             <circle
@@ -830,16 +826,30 @@ export function PowerTask({
   done,
   buildId,
   cells,
+  metering,
+  step,
 }: {
   plan: Plan;
   hint: boolean;
   done: Done;
   buildId: string;
   cells: number;
+  metering: boolean;
+  step: MutableRefObject<StepLive | null>;
 }) {
   if (plan.power === "pm") return <PmTask hint={hint} done={done} plan={plan} />;
   if (plan.power === "pdb") return <PdbTask hint={hint} done={done} plan={plan} />;
-  return <AgriPowerTask plan={plan} hint={hint} done={done} buildId={buildId} cells={cells} />;
+  return (
+    <AgriPowerTask
+      plan={plan}
+      hint={hint}
+      done={done}
+      buildId={buildId}
+      cells={cells}
+      metering={metering}
+      step={step}
+    />
+  );
 }
 
 function PmTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }) {
@@ -961,120 +971,202 @@ function PdbTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }
   );
 }
 
+const AGRI_TARGETS = [
+  ...["in:A", "in:B", "link:pp", "link:pn", "link:nn", "tap:A", "tap:B"],
+  ...["A", "B"].flatMap((r) => Array.from({ length: 8 }, (_, k) => `mot:${r}${k}`)),
+];
+const LINK_NAME: Record<string, string> = {
+  "link:pp": "A＋와 B＋ 기둥",
+  "link:pn": "B＋와 A－ 기둥",
+  "link:nn": "A－와 B－ 기둥",
+};
+
+/** 전원 판의 자리 이름 */
+function agriSpot(t: string): string {
+  if (LINK_NAME[t]) return LINK_NAME[t];
+  const [kind, at] = t.split(":");
+  if (kind === "in") return `배터리 ${at} 입력(계통 ${at})`;
+  if (kind === "tap") return `계통 ${at}의 비행제어기 전원(PMU ${at})`;
+  if (kind === "cell") return `배터리 ${at[0]} 커넥터 ${at[1] === "+" ? "＋" : "－"} 구멍`;
+  return `계통 ${at[0]} 모터 출력 ${Number(at.slice(1)) + 1}번 칸`;
+}
+
+/**
+ * 방제기 배터리 두 개: 3D 전원 판에 직접 꽂는다. 병렬·두 계통·직렬은 고르는 것이 아니라 구리 막대를 끼운 자리로 정해진다.
+ * 꽂기 전에 멀티미터 탐침을 배터리 커넥터 두 구멍에 대어 전압을 재고, 덜 찬 배터리는 바꾼다.
+ */
 function AgriPowerTask({
   plan,
   hint,
   done,
   buildId,
   cells,
+  metering,
+  step,
 }: {
   plan: Plan;
   hint: boolean;
   done: Done;
   buildId: string;
   cells: number;
+  /** 멀티미터를 손에 들었나 */
+  metering: boolean;
+  step: MutableRefObject<StepLive | null>;
 }) {
   const n = plan.rotors;
-  const initial = useMemo(() => agriVolts(buildId, cells), [buildId, cells]);
-  const [volts, setVolts] = useState<[number, number]>(initial);
-  const [measured, setMeasured] = useState(false);
-  const [topo, setTopo] = useState<AgriTopo | null>(null);
-  const [feed, setFeed] = useState<FcFeed | null>(null);
-  const [groups, setGroups] = useState<Record<number, "A" | "B">>(() =>
-    Object.fromEntries(Array.from({ length: n }, (_, i) => [i, "A"])),
+  const [volts, setVolts] = useState<[number, number]>(() => agriVolts(buildId, cells));
+  const [read, setRead] = useState<[number | null, number | null]>([null, null]);
+  const [swaps, setSwaps] = useState<[number, number]>([0, 0]);
+  // 처음에는 모터 전원선이 모두 계통 A에 꽂혀 있다
+  const [seat, setSeat] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`mot${i}`, `mot:A${i}`])),
   );
-  useEffect(() => setVolts(initial), [initial]);
-  const diff = Math.abs(volts[0] - volts[1]);
+  const ends: HandEnd[] = [
+    ...["main0", "main1"].map((id): HandEnd => ({ id, shape: "main", pins: 2, from: id, seat: seat[id] ?? null })),
+    ...["bar0", "bar1"].map((id): HandEnd => ({ id, shape: "bar", pins: 0, from: "", seat: seat[id] ?? null })),
+    ...["pmu0", "pmu1"].map((id): HandEnd => ({ id, shape: "tap", pins: 2, from: id, seat: seat[id] ?? null })),
+    ...Array.from({ length: n }, (_, i): HandEnd => ({
+      id: `mot${i}`,
+      shape: "mpow",
+      pins: 2,
+      from: `motlead${i}`,
+      seat: seat[`mot${i}`] ?? null,
+    })),
+    ...(metering
+      ? ["red", "blk"].map((id, k): HandEnd => ({
+          id,
+          shape: "probe",
+          pins: 1,
+          colors: [k ? "#26282b" : "#c8201e"],
+          from: `meter${k}`,
+          seat: seat[id] ?? null,
+        }))
+      : []),
+  ];
+  const name = (e: string) => {
+    const k = Number(/\d+$/.exec(e)?.[0] ?? 0);
+    if (e.startsWith("main")) return `배터리 ${k ? "B" : "A"} 커넥터`;
+    if (e.startsWith("bar")) return `구리 막대 ${k + 1}`;
+    if (e.startsWith("pmu")) return `비행제어기 전원선 ${k + 1}`;
+    if (e.startsWith("mot")) return `${posName(n, k)} 모터 전원선(${spinsCw(k, plan.firstCw) ? "↻" : "↺"})`;
+    return e === "red" ? "빨강 탐침" : "검정 탐침";
+  };
+  // 전원 판에 꽂은 배터리의 커넥터에는 탐침을 댈 수 없다
+  const cellsFree = metering
+    ? ["A", "B"].flatMap((b, i) => (seat[`main${i}`] ? [] : [`cell:${b}+`, `cell:${b}-`]))
+    : [];
+  /** 두 탐침이 닿은 곳의 전압: 다른 배터리끼리는 이어져 있지 않아 0 */
+  const volt = (() => {
+    const [r, b] = metering ? [seat.red, seat.blk] : [null, null];
+    if (!r || !b) return null;
+    if (r[5] !== b[5]) return 0;
+    const v = volts[r[5] === "A" ? 0 : 1];
+    return r.endsWith("+") ? v : -v;
+  })();
+  useEffect(() => {
+    if (!volt || !seat.red) return;
+    const i = seat.red[5] === "A" ? 0 : 1;
+    setRead((q) => (q[i] === Math.abs(volt) ? q : (q.map((x, k) => (k === i ? Math.abs(volt) : x)) as typeof q)));
+  }, [volt, seat.red]);
+  // 한 번 잰 것은 배터리를 바꿔도 잰 것으로 친다
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    if (read[0] !== null && read[1] !== null) setChecked(true);
+  }, [read]);
+  useStepLive(step, { kind: "agri", volt: volt === null ? null : volt.toFixed(1), swaps });
+  const circuit = agriCircuit(n, seat);
+  const swap = (i: number) => {
+    // 충전기에서 막 꺼낸 배터리로
+    setVolts((v) => v.map((x, k) => (k === i ? Math.round((Math.max(...v) - 0.1) * 10) / 10 : x)) as [number, number]);
+    setRead((q) => q.map((x, k) => (k === i ? null : x)) as typeof q);
+    setSwaps((s) => s.map((x, k) => (k === i ? x + 1 : x)) as [number, number]);
+    const b = i ? "B" : "A";
+    setSeat((s) => Object.fromEntries(Object.entries(s).filter(([, t]) => !t?.startsWith(`cell:${b}`))));
+  };
+  const diff = read[0] !== null && read[1] !== null ? Math.abs(read[0] - read[1]) : 0;
+  const show = (v: number | null) => (v === null ? "아직 안 잼" : `${v.toFixed(1)}V`);
   return (
     <div className="wb-task">
-      <div className="small muted">
-        같은 배터리 두 개({plan.info.battName ?? `${cells}S`})를 어떻게 이을지 고르고, 비행제어기(PMU) 전원을 정하세요
-      </div>
-      <div className="row wrap">
-        <button onClick={() => setMeasured(true)}>📟 두 배터리 전압 재기</button>
-        {measured && (
-          <span className="small">
-            배터리 A {volts[0].toFixed(1)}V · 배터리 B {volts[1].toFixed(1)}V
-            {hint && diff > 0.3 ? ` — 차이 ${diff.toFixed(1)}V: 한쪽이 덜 충전되었습니다` : ""}
-          </span>
-        )}
-        {measured && diff > 0.3 && (
-          <button
-            onClick={() => {
-              const hi = Math.max(...volts);
-              setVolts([hi, Math.round((hi - 0.1) * 10) / 10]);
-            }}
-          >
-            🔋 덜 찬 배터리를 충전된 것으로 바꾸기
-          </button>
-        )}
-      </div>
-      <div className="row wrap" role="radiogroup" aria-label="배터리 연결">
-        {(
-          [
-            ["parallel", "병렬 — 전원 보드에서 + 끼리 · − 끼리"],
-            ["split", "두 계통 — 배터리마다 모터 묶음"],
-            ["series", "직렬 — + 를 다른 배터리 − 에"],
-          ] as [AgriTopo, string][]
-        ).map(([k, t]) => (
-          <button key={k} className={topo === k ? "on" : ""} onClick={() => setTopo(k)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      {topo === "split" && (
-        <div className="row wrap">
-          <MotorDiagram
-            plan={plan}
-            hint={hint}
-            onPick={(i) => setGroups((g) => ({ ...g, [i]: g[i] === "A" ? "B" : "A" }))}
-            color={(i) => (groups[i] === "A" ? "#2f5f9e" : "#9e5f2f")}
-            tag={(i) => `배터리 ${groups[i]}`}
-          />
-          <div className="small muted col" style={{ maxWidth: 240 }}>
-            <div>모터를 눌러 배터리 A(파랑)·B(갈색)를 바꿉니다.</div>
-            {hint && (
-              <div>
-                묶음마다 ↻ 시계와 ↺ 반시계 모터가 같은 수여야 한쪽 배터리가 처져도 기수가 돌지 않습니다(이웃한 모터끼리
-                묶음).
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {topo && topo !== "series" && (
-        <div className="row wrap" role="radiogroup" aria-label="비행제어기 전원">
-          <span className="small">비행제어기(PMU) 전원</span>
-          {(
-            [
-              ["both", topo === "parallel" ? "합친 전원 버스에서" : "두 배터리에서 함께(다이오드로)"],
-              ["A", "배터리 A에서만"],
-              ["B", "배터리 B에서만"],
-            ] as [FcFeed, string][]
-          ).map(([k, t]) => (
-            <button key={k} className={feed === k ? "on" : ""} onClick={() => setFeed(k)}>
-              {t}
+      <Hands
+        step="fcpower"
+        hint={hint}
+        ends={ends}
+        name={name}
+        targets={[...AGRI_TARGETS, ...cellsFree]}
+        targetName={agriSpot}
+        fits={(e, t) => {
+          const shape = ends.find((x) => x.id === e)?.shape;
+          if (shape !== socketInfo(t).shape) return `${name(e)} — ${agriSpot(t)}에는 맞지 않습니다`;
+          const by = ends.find((x) => x.id !== e && x.seat === t);
+          if (by) return `${agriSpot(t)}에는 이미 ${name(by.id)}이(가) 꽂혀 있습니다`;
+          // 가운데 두 기둥(B＋·A－)은 막대 하나만 물 수 있다
+          const other = seat[e === "bar0" ? "bar1" : "bar0"];
+          if (shape === "bar" && other && (t === "link:pn" || other === "link:pn"))
+            return "그 기둥에는 이미 다른 막대가 물려 있습니다(함께 끼우면 배터리가 합선됩니다)";
+          return null;
+        }}
+        put={(e, t) =>
+          setSeat((s) => {
+            const x = { ...s, [e]: t };
+            // 배터리를 꽂으면 그 커넥터에 댄 탐침은 빠진다
+            if (t && e.startsWith("main"))
+              for (const p of ["red", "blk"]) if (x[p]?.[5] === (e === "main0" ? "A" : "B")) x[p] = null;
+            return x;
+          })
+        }
+      />
+      {[0, 1].map((i) =>
+        checked && !seat[`main${i}`] ? (
+          <AtSpot key={i} id={`battbox${i}`}>
+            <button className="wb-swap small" onClick={() => swap(i)}>
+              🔋 배터리 {i ? "B" : "A"} 바꾸기
             </button>
-          ))}
+          </AtSpot>
+        ) : null,
+      )}
+      <div className="small muted">
+        같은 배터리 두 개({plan.info.battName ?? `${cells}S`})를 3D 전원 판에 꽂으세요. 구리 막대를 어느 기둥에
+        끼우느냐로 두 배터리가 이어지는 방식이 정해집니다
+      </div>
+      <div className="small">
+        📟 배터리 A {show(read[0])} · 배터리 B {show(read[1])}
+        {hint && diff > 0.3 ? ` — 차이 ${diff.toFixed(1)}V: 한쪽이 덜 충전되었습니다. 바꾸고 다시 재세요` : ""}
+      </div>
+      {!metering && (
+        <div className="small muted">
+          전압은 공구함의 멀티미터를 들고 두 탐침을 배터리 커넥터의 ＋·－ 구멍에 대어 잽니다
         </div>
       )}
       {hint && (
-        <div className="small muted">
-          병렬은 두 배터리 전압이 거의 같아야 합니다(다르면 꽂는 순간 큰 전류). 두 계통은 한쪽이 먼저 다 되면 그 묶음
-          모터가 멈추므로 똑같이 충전한 배터리를 쓰고, 두 배터리 전압을 모두 감시합니다. 직렬은 전압이 두 배가 됩니다.
-        </div>
+        <ul className="small muted">
+          <li>병렬: 막대 두 개를 A＋–B＋, A－–B－에. 두 배터리 전압이 거의 같아야 합니다(다르면 꽂는 순간 큰 전류)</li>
+          <li>
+            두 계통: ＋ 기둥은 잇지 않고 모터 전원선을 계통 A·B에 나눠 꽂습니다. 묶음마다 ↻·↺ 모터가 같은 수여야 하고,
+            비행제어기 전원선은 두 계통에 하나씩
+          </li>
+          <li>직렬: B＋–A－를 이으면 전압이 두 배가 되어 변속기가 탑니다</li>
+        </ul>
       )}
+      {hint && circuit.missing && <div className="small">⏳ {circuit.missing}</div>}
       <button
         className="on"
-        disabled={!topo || (topo !== "series" && !feed)}
+        disabled={!!circuit.missing}
         onClick={() => {
-          const r = judgeAgriPower(plan, { topo: topo!, groups, feed: feed ?? "both", volts });
-          if (!measured) r.notes.push("배터리를 잇기 전에 두 배터리 전압을 재서 맞는지 확인합니다");
+          const r = judgeAgriPower(plan, { ...circuit, volts });
+          if (!checked) r.notes.push("배터리를 잇기 전에 두 배터리 전압을 재서 맞는지 확인합니다");
           done(r);
         }}
       >
-        이어서 끝내기
+        꽂은 대로 끝내기
       </button>
+      {circuit.topo === "split" && seat.main0 && seat.main1 && (
+        <MotorDiagram
+          plan={plan}
+          hint={hint}
+          color={(i) => (circuit.groups[i] === "A" ? "#2f5f9e" : "#9e5f2f")}
+          tag={(i) => `배터리 ${circuit.groups[i]}`}
+        />
+      )}
     </div>
   );
 }
