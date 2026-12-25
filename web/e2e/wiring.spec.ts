@@ -205,7 +205,13 @@ test("작업 그만두기: 시작한 작업을 끝내지 않고 작업대로 —
   await place(/^전원 모듈/, "xt");
   await expect(status).toContainText("전원 모듈(PM) 6핀");
   await expect(tray.getByRole("listitem", { name: /^전원 모듈.* 0개$/ })).toBeVisible();
-  await wb.getByRole("button", { name: "✕ 이 작업 그만두기" }).click();
+  // 다른 변경(공구 바꾸기)이 아직 화면에 반영되기 전에 그만두어도 부품이 돌아와야 한다(느린 기기에서 생기던 일)
+  await wb.evaluate((el) => {
+    const press = (label: string) =>
+      [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(label))!.click();
+    press("멀티미터");
+    press("이 작업 그만두기");
+  });
   await expect(status).toContainText("부품이나 공구를 끌어다");
   await expect(tray.getByRole("listitem", { name: /^전원 모듈.* 1개$/ })).toBeVisible();
   // 수신기 작업 중에 PPM 인코더를 꺼냈다가 그만두면 인코더·수신기 모두 돌아간다

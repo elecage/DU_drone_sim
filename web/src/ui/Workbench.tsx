@@ -1333,10 +1333,11 @@ export function Workbench({
   const cancelStep = () => {
     const id = active;
     if (!id) return;
+    // 아래에서 비우기 전에 담아 둔다: 화면이 바쁘면 setLeft 안의 계산이 나중에 돌아 빈 목록을 읽는다
+    const back = [...(activeItem.current ? [activeItem.current] : []), ...takenKit.current];
     setLeft((l) => {
       const x = { ...l };
-      if (activeItem.current) x[activeItem.current] = (x[activeItem.current] ?? 0) + 1;
-      for (const k of takenKit.current) x[k] = (x[k] ?? 0) + 1;
+      for (const k of back) x[k] = (x[k] ?? 0) + 1;
       if (id === "props")
         for (const v of Object.values(picks))
           x[v === "cw" ? "prop_cw" : "prop_ccw"] = (x[v === "cw" ? "prop_cw" : "prop_ccw"] ?? 0) + 1;
