@@ -458,14 +458,39 @@ export class Boards {
           g.arc(x * s, -z * s, 2 * s, 0, 7);
           g.fill();
         }
+      // 납땜 패드: 녹색 도막이 벗겨진 테 → 금도금 → 선을 꿰는 구멍
+      const gold = (x: number, z: number, w: number, d: number, hole: number) => {
+        g.fillStyle = "#050607";
+        g.beginPath();
+        g.roundRect((x - w / 2 - 0.18) * s, -(z + d / 2 + 0.18) * s, (w + 0.36) * s, (d + 0.36) * s, 0.7 * s);
+        g.fill();
+        const shade = g.createLinearGradient(0, -(z + d / 2) * s, 0, -(z - d / 2) * s);
+        shade.addColorStop(0, "#e3bd5b");
+        shade.addColorStop(1, "#b98c2f");
+        g.fillStyle = shade;
+        g.beginPath();
+        g.roundRect((x - w / 2) * s, -(z + d / 2) * s, w * s, d * s, 0.6 * s);
+        g.fill();
+        g.fillStyle = "#1a1408";
+        g.beginPath();
+        g.arc((x + hole) * s, -z * s, 0.42 * s, 0, 7);
+        g.fill();
+      };
+      // 비아
+      for (let k = 0; k < 46; k++) {
+        const [x, z] = [((k * 7.3) % 25) - 12.5, ((k * 11.9) % 25) - 12.5];
+        if (Math.abs(x) < 6 && Math.abs(z + 1.6) < 6.4) continue;
+        g.fillStyle = "#6f5a2a";
+        g.beginPath();
+        g.arc(x * s, -z * s, 0.17 * s, 0, 7);
+        g.fill();
+      }
       for (const [n, x, z, col] of pads) {
-        g.fillStyle = "#d9ae45";
-        g.fillRect((x - 1.25) * s, -(z + 1.05) * s, 2.5 * s, 2.1 * s);
+        gold(x, z, 2.5, 2.1, x < 0 ? -0.55 : 0.55);
         text(g, s, n, x < 0 ? x + 1.7 : x - 1.7, z, 1.75, col ?? "#f4f6f7", x < 0 ? "left" : "right", "700");
       }
       mPads.forEach((x, k) => {
-        g.fillStyle = "#d9ae45";
-        g.fillRect((x - 1.1) * s, -11.6 * s, 2.2 * s, 2.4 * s);
+        gold(x, 10.4, 2.2, 2.4, 0);
         text(g, s, `M${k + 1}`, x, 7.9, 1.7, "#f4f6f7", "center", "700");
       });
       // 앞 방향 화살표

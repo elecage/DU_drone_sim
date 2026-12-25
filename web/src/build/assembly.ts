@@ -367,7 +367,7 @@ export function assemblySteps(b: SavedBuild): Step[] {
         motor: i,
         tip: single
           ? `개별 변속기는 암 위에 케이블 타이로 고정하고, 모터선 3가닥을 변속기 바깥 끝 패드에 납땜합니다. ${SOLDER_TIP}`
-          : `4-in-1 변속기 모서리마다 모터 패드 3개가 있고, 모서리 옆에 M1~M4가 인쇄되어 있습니다. 변속기 화살표를 앞으로 두면 ${pos(i)} 모서리가 ${outLabel(plan, mNo(i) - 1)} — Betaflight가 모터 ${mNo(i)}이라고 보는 자리입니다(비행제어기는 납땜 뒤에 올립니다). ${SOLDER_TIP}`,
+          : `4-in-1 변속기의 양옆 가장자리에 모터마다 패드가 3개씩 있고, 가까운 모서리에 M1~M4가 인쇄되어 있습니다. 변속기 화살표를 앞으로 두면 ${pos(i)} 모서리가 ${outLabel(plan, mNo(i) - 1)} — Betaflight가 모터 ${mNo(i)}이라고 보는 자리입니다(비행제어기는 납땜 뒤에 올립니다). ${SOLDER_TIP}`,
       });
       if (single)
         steps.push({

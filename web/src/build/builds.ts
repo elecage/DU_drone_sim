@@ -227,6 +227,7 @@ export function toVisual(parts: Part[], spec: BuildSpec): BuildVisual | null {
     wheelbaseMm: num(frame, "wheelbase_mm") ?? 450,
     armMm: num(frame, "arm_thickness_mm"),
     stator: typeof motor?.stator === "string" ? motor.stator : undefined,
+    motorKv: num(motor, "kv"),
     propD: num(prop, "diameter_in") ?? 5,
     propPitch: num(prop, "pitch_in") ?? 4,
     propBlades: num(prop, "blades") ?? 2,
