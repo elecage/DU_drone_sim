@@ -195,8 +195,15 @@ export function Preview({
     c.addEventListener("pointerdown", stopGoal);
     c.addEventListener("wheel", stopGoal);
     let t = 0;
+    // 느린 기기: 초당 14장도 못 그리는 프레임이 이어지면 해상도를 한 단계씩(최대 절반) 낮춰 손을 따라오게 한다
+    let slow = 0;
     engine.runRenderLoop(() => {
       if (off.current) return;
+      slow = engine.getDeltaTime() > 70 && !document.hidden ? slow + 1 : 0;
+      if (slow >= 8 && engine.getHardwareScalingLevel() < 2) {
+        engine.setHardwareScalingLevel(engine.getHardwareScalingLevel() + 0.5);
+        slow = 0;
+      }
       const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
       t += dt;
       const a = asm.current;
