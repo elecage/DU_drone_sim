@@ -506,6 +506,8 @@ export class BuiltDroneModel {
         (k) => P.strap(k, bw + 0.0012, bh + 0.0012, fpv ? 0.015 : 0.02),
         "strap",
       ).rotation.y = agri ? Math.PI / 2 : 0;
+    // XT60 자리: 배터리 선은 뒤쪽 금속 단자로 들어간다
+    const xtZ = -plateL * 0.5 - 0.03;
     const leadMat = mat("builtLeadRed", rgb("#c8201e"), 0.4);
     const leadBlk = mat("builtLeadBlk", rgb("#1b1c1f"), 0.3);
     for (const [dx, m] of [
@@ -521,13 +523,15 @@ export class BuiltDroneModel {
                 p0,
                 p0.add(new Vector3(0.03, 0, 0)),
                 new Vector3(bl / 2 + 0.03, battY - bh / 2, battZ - bw / 2),
-                new Vector3(dx, standH * 0.5, -plateL * 0.5 - 0.02),
+                new Vector3(dx, standH * 0.5, xtZ - 0.026),
+                new Vector3(dx, standH * 0.5, xtZ - 0.009),
               ])
             : smooth([
                 p0,
                 p0.add(new Vector3(0, 0, -0.02)),
-                new Vector3(dx, (battY + standH * 0.5) / 2, Math.min(battZ - bl / 2, -plateL * 0.5) - 0.034),
-                new Vector3(dx, standH * 0.5, -plateL * 0.5 - 0.02 - 0.014),
+                new Vector3(dx, (battY + standH * 0.5) / 2, Math.min(battZ - bl / 2 - 0.03, xtZ - 0.034)),
+                new Vector3(dx, standH * 0.5, xtZ - 0.022),
+                new Vector3(dx, standH * 0.5, xtZ - 0.009),
               ]),
           radius: fpv ? 0.0022 : 0.003,
           tessellation: 12,
@@ -536,7 +540,7 @@ export class BuiltDroneModel {
       );
       this.add(lead, m);
     }
-    const xt = part("builtXt", new Vector3(0, standH * 0.5, -plateL * 0.5 - 0.03), (k) => P.xt60(k));
+    const xt = part("builtXt", new Vector3(0, standH * 0.5, xtZ), (k) => P.xt60(k));
     this.xtPos = xt.position.clone();
     // 기체 쪽 배터리 선(피그테일): 변속기·분배 보드 뒤 + · − 패드 → XT 커넥터
     if (!agri) {
