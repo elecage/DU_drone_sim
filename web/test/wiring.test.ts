@@ -163,3 +163,16 @@ test("방제기 배터리 두 개: 직렬은 탐, 전압 차 병렬은 불꽃, �
   const g = low.find((f) => f.kind === "batt_group");
   assert.ok(g && g.kind === "batt_group" && g.fc && g.motors.join() === "2,3");
 });
+
+test("Pixhawk 6C 소켓: 핀 수·모양이 같은 곳에만 들어가고, 안내하는 포트는 모두 3D 보드에 있다", async () => {
+  const { PX6C_SOCKETS, socketInfo } = await import("../src/build/sockets.ts");
+  const { PIXHAWK_PORTS } = await import("../src/build/wiring.ts");
+  for (const p of PIXHAWK_PORTS) {
+    const s = socketInfo(`port:${p.id}`);
+    assert.equal(s.shape, p.conn === "servo3" ? "servo" : p.conn, p.id);
+    assert.equal(s.pins, p.pins, p.id);
+    if (p.conn === "gh") assert.ok(PX6C_SOCKETS.includes(`port:${p.id}`), p.id);
+  }
+  // 이미 케이블이 꽂힌 소켓은 고를 수 없다
+  assert.ok(!PX6C_SOCKETS.includes("port:IOPWM"));
+});

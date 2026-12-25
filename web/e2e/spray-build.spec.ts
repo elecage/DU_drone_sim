@@ -1,5 +1,5 @@
 // 드론 만들기 › 방제기 조립과 만든 방제기로 비행. 무거운 조립 시험이 한 조각(shard)에 몰리지 않게 파일을 나눴다
-import { test, expect, open } from "./fixtures";
+import { test, expect, open, still } from "./fixtures";
 
 test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) → 접이식 암 잠금, 실수는 살포 계통 결함으로", async ({
   page,
@@ -38,13 +38,13 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
         break;
       }
       // 마지막 나사를 끝내면 버튼이 사라진다: 잠깐만 기다리고 없으면 끝
-      const box = await hold.boundingBox({ timeout: 3_000 }).catch(() => null);
+      const box = await still(hold).catch(() => null);
       if (!box) continue; // 잠깐 다시 그리는 중이면 다시 확인(끝났으면 위 조건에서 빠진다)
-      await page.mouse.move(box.x + 20, box.y + 10);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await page.waitForTimeout(ms);
       await page.mouse.up();
-      await wb.getByRole("button", { name: "다음 나사로" }).click();
+      await wb.getByRole("button", { name: /다음 나사로|공구 떼기/ }).click();
     }
     await expect(hold).toBeHidden({ timeout: 20_000 });
   };
@@ -90,8 +90,8 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   await wb.locator('[data-slot*="arm0"]').first().click();
   await expect(wb.locator(".builder-status")).toContainText("암 1 펴고 잠그기");
   const turn = wb.getByRole("button", { name: "꾹 눌러 슬리브 돌리기" });
-  const tb = (await turn.boundingBox())!;
-  await page.mouse.move(tb.x + 20, tb.y + 10);
+  const tb = (await still(turn))!;
+  await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(700);
   await page.mouse.up();

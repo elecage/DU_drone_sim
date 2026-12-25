@@ -1,15 +1,16 @@
 // 조립 작업대의 배선 작업(실제 커넥터대로): 모터 번호대로 변속기 신호선을 출력에(3핀 서보 헤더·패드·4-in-1 8핀 케이블),
 // 수신기 방식(CRSF·SBUS·PWM)과 포트·패드, GPS 포트, 비행제어기 전원 경로(전원 모듈·분배 보드·방제기 배터리 두 개).
 // 판정은 build/wiring.ts(근거·핀 배치는 그 파일 머리말).
-import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import type { StepLive } from "../scene/builtdrone";
-import { useStepLive, type Done } from "./DragTasks";
+import { useEffect, useMemo, useState } from "react";
+import type { HandEnd } from "../scene/connectors";
+import { PX6C_SOCKETS, socketInfo } from "../build/sockets";
+import { type Done } from "./DragTasks";
+import { Hands } from "./Stage";
 import {
   AGRI_PORTS,
   PIXHAWK_PORTS,
   PAD_V,
   agriVolts,
-  fits,
   judgeAgriPower,
   judgeGpsPads,
   judgeGpsPort,
@@ -28,10 +29,10 @@ import {
   type FcPad,
   type Lead,
   type Plan,
-  type Port,
   type RxMode,
 } from "../build/wiring";
 
+const FPV_PADS: FcPad[] = ["5V", "9V", "VBAT", "G", "T1", "R1", "T2", "R2"];
 const WIRE: Record<string, string> = {
   GND: "#5a5e66",
   "5V": "#c8201e",
@@ -41,6 +42,62 @@ const WIRE: Record<string, string> = {
   SDA: "#3fa3e0",
   SCL: "#9b6bd6",
 };
+
+const AGRI_SOCKETS = ["port:PMU", "port:GPS", "port:LED", "port:RCIN"];
+const portOf = (slot: string) => (slot.startsWith("out:") ? "OUT" : slot.replace("port:", ""));
+const LABEL: Record<string, string> = { RCIN: "RC IN", SBUSOUT: "SBUS OUT" };
+
+/** 소켓 이름(읽어 주기·이름표) */
+function sockName(plan: Plan, slot: string): string {
+  const out = /^out:(main|aux):(\d+)$/.exec(slot);
+  if (out) {
+    const k = Number(out[2]);
+    if (out[1] === "aux") return `FMU PWM OUT(AUX) ${k + 1}`;
+    if (plan.esc === "pads" || plan.fc === "fpv") return `패드 ${outLabel(plan, k)}`;
+    return plan.fc === "pixhawk" ? `I/O PWM OUT(MAIN) ${k + 1}` : `출력 M${k + 1}`;
+  }
+  if (slot.startsWith("pad:")) return `패드 ${slot.slice(4)}`;
+  if (slot.startsWith("sock:")) return socketInfo(slot).name;
+  const p = portOf(slot);
+  return `포트 ${LABEL[p] ?? socketInfo(slot).name}`;
+}
+
+/** 이 플러그가 그 소켓에 들어가지 않으면 까닭(모양·핀 수) */
+function wontFit(plan: Plan, end: HandEnd, slot: string): string | null {
+  const s = socketInfo(slot);
+  if (s.shape === "own" ? end.shape === "gh" && plan.fc === "agri" : s.shape === end.shape && s.pins === end.pins)
+    return null;
+  const what =
+    s.shape === "servo"
+      ? "3핀 헤더"
+      : s.shape === "own"
+        ? "전용 커넥터"
+        : s.shape === "wire"
+          ? "납땜 패드"
+          : `${s.shape.toUpperCase()} ${s.pins}핀`;
+  const plug = end.shape === "servo" ? "3핀 서보 플러그" : `${end.pins}핀 ${end.shape.toUpperCase()} 플러그`;
+  return `${plug}는 ${sockName(plan, slot)}에 들어가지 않습니다(${what})`;
+}
+
+/** 비행제어기 윗면 소켓과 출력 헤더 전부: 틀린 곳에도 꽂아 볼 수 있어야 배운다 */
+function allSockets(plan: Plan, outs = Math.max(8, plan.rotors)): string[] {
+  const main = Array.from({ length: outs }, (_, k) => `out:main:${k}`);
+  return plan.fc === "agri"
+    ? [...AGRI_SOCKETS, ...main]
+    : [...PX6C_SOCKETS, "port:RCIN", ...main, ...Array.from({ length: 8 }, (_, k) => `out:aux:${k}`)];
+}
+
+/** 꽂은 포트의 핀 배치(연습 모드 안내) */
+function PortNote({ port }: { port: string | null }) {
+  const p = [...PIXHAWK_PORTS, ...AGRI_PORTS].find((x) => x.id === port);
+  if (!p) return null;
+  return (
+    <div className="small muted">
+      {p.label}: {p.what}
+      {p.pinout ? ` — 핀 ${p.pinout.map((x, k) => `${k + 1} ${x}`).join(" · ")}` : ""}
+    </div>
+  );
+}
 
 /** 위에서 본 기체(기수 위): 자리마다 회전 방향·(연습 모드) 모터 번호 */
 export function MotorDiagram({
@@ -64,7 +121,7 @@ export function MotorDiagram({
   return (
     <svg viewBox="-90 -92 180 184" className="wb-drag wb-motormap" aria-label={`${plan.frameName} 모터 배치`}>
       <path d="M0,-84 l8,12 h-16 z" fill="#e8762b" />
-      <text x="0" y="-62" fontSize="8" fill="#9fc" textAnchor="middle">
+      <text x="0" y="-30" fontSize="8" fill="#9fc" textAnchor="middle">
         앞(기수)
       </text>
       <rect x="-14" y="-18" width="28" height="36" rx="4" fill="#202226" stroke="#666" />
@@ -108,7 +165,7 @@ export function MotorDiagram({
               {cw ? "↻ 시계" : "↺ 반시계"}
             </text>
             {tag && (
-              <text x={x} y={y + (y > 0 ? 27 : -21)} fontSize="7.5" fill="#cde" textAnchor="middle">
+              <text x={x} y={y + (y > 0 ? 27 : -20)} fontSize="7.5" fill="#cde" textAnchor="middle">
                 {tag(i)}
               </text>
             )}
@@ -119,88 +176,14 @@ export function MotorDiagram({
   );
 }
 
-/** 3핀 서보 헤더(세 줄: S 신호·+·−). 꽂힌 리드는 흰(신호)·빨강·검정 선으로 그린다 */
-function ServoHeader({
-  title,
-  cols,
-  label,
-  leads,
-  onCol,
-  rail,
-}: {
-  title: string;
-  cols: number;
-  label: (k: number) => string;
-  /** 칸 k 에 꽂힌 리드: 자리·뒤집힘·빨강 선 */
-  leads: Map<number, { pos: number; flip: boolean; red: boolean; name: string }>;
-  onCol: (k: number) => void;
-  rail: string;
-}) {
-  const W = 22;
-  return (
-    <svg viewBox={`0 0 ${40 + cols * W} 78`} className="wb-drag wb-header" aria-label={title}>
-      <text x="4" y="10" fontSize="8" fill="#ddd">
-        {title}
-      </text>
-      {["S", "+", "−"].map((r, k) => (
-        <text key={r} x="10" y={30 + k * 14} fontSize="8" fill="#aaa" textAnchor="middle">
-          {r}
-        </text>
-      ))}
-      {Array.from({ length: cols }, (_, k) => {
-        const x = 30 + k * W;
-        const l = leads.get(k);
-        const rows = l
-          ? l.flip
-            ? ["#151515", l.red ? "#c8201e" : "none", "#f2f2f2"]
-            : ["#f2f2f2", l.red ? "#c8201e" : "none", "#151515"]
-          : null;
-        return (
-          <g
-            key={k}
-            data-out={`${rail}:${k}`}
-            role="button"
-            aria-label={`${title} ${label(k)}${l ? ` — ${l.name} 꽂힘` : ""}`}
-            style={{ cursor: "pointer" }}
-            onClick={() => onCol(k)}
-          >
-            <rect x={x - 8} y="18" width="16" height="44" rx="2" fill="#1a1a1a" stroke="#555" />
-            {[0, 1, 2].map((r) =>
-              rows && rows[r] !== "none" ? (
-                <rect key={r} x={x - 5} y={23 + r * 14} width="10" height="8" fill={rows[r]} stroke="#777" />
-              ) : (
-                <circle key={r} cx={x} cy={27 + r * 14} r="2" fill="#d9b44a" />
-              ),
-            )}
-            <text x={x} y="74" fontSize="7.5" fill="#eee" textAnchor="middle">
-              {label(k)}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
 /**
- * 변속기 신호선 → 비행제어기 출력: 자리마다 변속기 리드를 집어(기체 그림의 모터) 출력 칸(헤더·패드)에 꽂는다.
+ * 변속기 신호선 → 비행제어기 출력: 암마다 온 변속기 신호선을 3D 화면에서 집어 출력 칸(3핀 헤더·패드)에 꽂는다.
  * 3핀 서보 리드는 방향(신호선 흰색이 S 줄)과, BEC 있는 변속기는 빨강 선을 남길지까지 정한다.
  */
-export function MotorOrderTask({
-  plan,
-  hint,
-  done,
-  step,
-}: {
-  plan: Plan;
-  hint: boolean;
-  done: Done;
-  step: MutableRefObject<StepLive | null>;
-}) {
+export function MotorOrderTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }) {
   const n = plan.rotors;
   const servo = plan.esc === "servo";
-  const [links, setLinks] = useState<Record<number, Lead>>({});
-  const [sel, setSel] = useState<number | null>(null);
+  const [links, setLinks] = useState<Record<number, { out: number; rail: "main" | "aux" }>>({});
   // 리드를 집으면 손에 든 방향(처음에는 아무렇게나 — 신호선 색을 보고 맞춘다)
   const [flips, setFlips] = useState<Record<number, boolean>>(() =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [i, servo && Math.random() < 0.5])),
@@ -208,140 +191,102 @@ export function MotorOrderTask({
   const [reds, setReds] = useState<Record<number, boolean>>(() =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [i, true])),
   );
-  useStepLive(step, {
-    kind: "signal",
-    links: Object.fromEntries(
-      Object.entries(links)
-        .filter(([, l]) => l.rail !== "aux" && l.out < n)
-        .map(([i, l]) => [i, l.out]),
-    ),
-  });
-  const cols = Math.max(8, n);
-  const plug = (rail: "main" | "aux", k: number) => {
-    if (sel === null) return;
-    setLinks((l) => {
-      const x = Object.fromEntries(
-        Object.entries(l).filter(([, v]) => !(v.out === k && (v.rail ?? "main") === rail)),
-      ) as Record<number, Lead>;
-      return { ...x, [sel]: { out: k, rail, flip: !!flips[sel], red: !!reds[sel] } };
-    });
-    setSel(null);
-  };
-  const leadsOn = (rail: "main" | "aux") =>
-    new Map(
-      Object.entries(links)
-        .filter(([, l]) => (l.rail ?? "main") === rail)
-        .map(([i, l]) => [
-          l.out,
-          {
-            pos: Number(i),
-            flip: !!l.flip,
-            red: !!l.red && !!plan.info.escBec,
-            name: `${posName(n, Number(i))} 변속기`,
-          },
-        ]),
-    );
-  const complete = Array.from({ length: n }, (_, i) => links[i] !== undefined).every(Boolean);
+  const all = Array.from({ length: n }, (_, i) => i);
+  const complete = all.every((i) => links[i] !== undefined);
   const where = (i: number) => {
     const l = links[i];
     if (!l) return "";
     return l.rail === "aux" ? `FMU ${l.out + 1}` : outLabel(plan, l.out);
   };
-  const toggleFlip = (i: number) => {
-    setFlips((f) => ({ ...f, [i]: !f[i] }));
-    setLinks((l) => (l[i] ? { ...l, [i]: { ...l[i], flip: !l[i].flip } } : l));
-  };
-  const toggleRed = (i: number) => {
-    setReds((f) => ({ ...f, [i]: !f[i] }));
-    setLinks((l) => (l[i] ? { ...l, [i]: { ...l[i], red: !l[i].red } } : l));
-  };
+  const toggleFlip = (i: number) => setFlips((f) => ({ ...f, [i]: !f[i] }));
+  // 빨강 선: BEC 있는 변속기만 살아 있다. 없는 변속기는 핀이 비어 있다(회색)
+  const ends: HandEnd[] = all.map((i) => ({
+    id: `esc${i}`,
+    from: `esc${i}`,
+    seat: links[i] ? `out:${links[i].rail}:${links[i].out}` : null,
+    ...(servo
+      ? {
+          shape: "servo" as const,
+          pins: 3,
+          colors: ["#f2f2f2", plan.info.escBec && reds[i] ? "#c8201e" : "#6b6f75", "#26282b"],
+          flip: !!flips[i],
+        }
+      : { shape: "wire" as const, pins: 1, colors: ["#f2f2f2"] }),
+  }));
+  const at = (end: string) => Number(end.slice(3));
+  const finish = () =>
+    done(
+      judgeSignal(
+        plan,
+        Object.fromEntries(
+          Object.entries(links).map(([i, l]): [string, Lead] => [
+            i,
+            { ...l, flip: servo && !!flips[Number(i)], red: !!reds[Number(i)] },
+          ]),
+        ),
+      ),
+    );
   return (
     <div className="wb-task">
+      <Hands
+        step="escsig"
+        hint={hint}
+        ends={ends}
+        name={(e) => `${posName(n, at(e))} 변속기 신호선`}
+        targets={servo ? allSockets(plan) : [...all.map((k) => `out:main:${k}`), ...FPV_PADS.map((p) => `pad:${p}`)]}
+        targetName={(t) => sockName(plan, t)}
+        fits={(e, t) => {
+          if (!servo) return t.startsWith("pad:") ? `${sockName(plan, t)}는 모터 신호 패드가 아닙니다` : null;
+          if (t === "port:RCIN") return "RC IN은 수신기 자리입니다 — 변속기 신호선은 PWM OUT 헤더에";
+          return wontFit(plan, ends[at(e)], t);
+        }}
+        put={(e, t) =>
+          setLinks((l) => {
+            const m = t ? /^out:(main|aux):(\d+)$/.exec(t) : null;
+            const x = Object.fromEntries(
+              Object.entries(l).filter(
+                ([i, v]) => Number(i) !== at(e) && !(m && v.rail === m[1] && v.out === Number(m[2])),
+              ),
+            ) as typeof l;
+            return m ? { ...x, [at(e)]: { rail: m[1] as "main" | "aux", out: Number(m[2]) } } : x;
+          })
+        }
+        flip={
+          servo
+            ? {
+                label: (e) => `${posName(n, at(e))} 리드 뒤집기`,
+                can: (e) => !links[at(e)],
+                turn: (e) => toggleFlip(at(e)),
+              }
+            : undefined
+        }
+      />
       <div className="small muted">
-        {plan.fwName} · {plan.frameName} — 기체 그림에서 모터(그 자리 변속기의 신호선)를 누르고, 오른쪽 출력 칸을 눌러
-        꽂으세요
-        {hint ? ` — 모터 안의 번호 = ${outLabel(plan, 0).replace(/\d+$/, "")}번호` : ""}
+        {plan.fwName} · {plan.frameName} — 암마다 온 변속기 신호선을 3D 화면에서 잡아 출력{servo ? " 헤더" : " 패드"}에
+        꽂으세요{hint ? ` — 아래 그림의 모터 번호 = ${outLabel(plan, 0).replace(/\d+$/, "")}번호` : ""}
       </div>
-      <div className="row wrap">
-        <MotorDiagram
-          plan={plan}
-          hint={hint}
-          pick={sel}
-          onPick={(i) => setSel(sel === i ? null : i)}
-          tag={(i) => (links[i] ? `→ ${where(i)}` : "")}
-        />
-        <div className="col">
-          {servo ? (
-            <>
-              <ServoHeader
-                title={plan.fc === "pixhawk" ? "I/O PWM OUT(MAIN)" : "비행제어기 출력(M)"}
-                rail="main"
-                cols={cols}
-                label={(k) => String(k + 1)}
-                leads={leadsOn("main")}
-                onCol={(k) => plug("main", k)}
-              />
-              {plan.fc === "pixhawk" && (
-                <ServoHeader
-                  title="FMU PWM OUT(AUX)"
-                  rail="aux"
-                  cols={8}
-                  label={(k) => String(k + 1)}
-                  leads={leadsOn("aux")}
-                  onCol={(k) => plug("aux", k)}
-                />
-              )}
-            </>
-          ) : (
-            <div className="row wrap" role="group" aria-label="비행제어기 모터 패드">
-              {Array.from({ length: n }, (_, k) => {
-                const who = Object.entries(links).find(([, l]) => l.out === k)?.[0];
-                return (
-                  <button
-                    key={k}
-                    data-out={`main:${k}`}
-                    className={who !== undefined ? "on" : ""}
-                    aria-label={`패드 ${outLabel(plan, k)}`}
-                    onClick={() => plug("main", k)}
-                  >
-                    {outLabel(plan, k)}
-                    {who !== undefined ? ` ← ${posName(n, Number(who))}` : ""}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {sel !== null && (
-            <div className="small ok">
-              {posName(n, sel)} 변속기 신호선을 집었습니다 — 꽂을 출력 칸을 누르세요
-              {servo && (
-                <>
-                  {" "}
-                  · 지금 방향: {flips[sel] ? "신호선(흰)이 아래(− 줄)" : "신호선(흰)이 위(S 줄)"}{" "}
-                  <button onClick={() => toggleFlip(sel)}>⇅ 커넥터 뒤집기</button>
-                </>
-              )}
-            </div>
-          )}
-          {hint && servo && (
-            <div className="small muted">
-              헤더 줄: 위 S(신호) · 가운데 +(서보 레일) · 아래 −(GND). 흰 선이 S 줄로 가게 꽂습니다.
-            </div>
-          )}
+      <MotorDiagram plan={plan} hint={hint} tag={(i) => (links[i] ? `→ ${where(i)}` : "")} />
+      {hint && servo && (
+        <div className="small muted">
+          헤더 줄: S(신호) · +(서보 레일) · −(GND). 흰 선이 S 줄로 가게 — 거꾸로면 플러그 옆 ⇅를 눌러 돌립니다.
         </div>
-      </div>
+      )}
       <ul className="small">
-        {Array.from({ length: n }, (_, i) => (
+        {all.map((i) => (
           <li key={i}>
             {posName(n, i)}({spinsCw(i, plan.firstCw) ? "↻" : "↺"}) 변속기 → {links[i] ? where(i) : "아직 안 꽂음"}
-            {servo && links[i] && (links[i].flip ? " · ⚠ 뒤집힘" : " · 흰 선 S 줄")}
+            {servo && links[i] && hint && (flips[i] ? " · ⚠ 뒤집힘" : " · 흰 선 S 줄")}
             {servo && links[i] && (
               <button className="small" onClick={() => toggleFlip(i)} aria-label={`${posName(n, i)} 리드 뒤집기`}>
                 ⇅
               </button>
             )}
             {servo && plan.info.escBec && (
-              <button className="small" onClick={() => toggleRed(i)} aria-label={`${posName(n, i)} 빨강 선`}>
+              <button
+                className="small"
+                onClick={() => setReds((f) => ({ ...f, [i]: !f[i] }))}
+                aria-label={`${posName(n, i)} 빨강 선`}
+              >
                 {reds[i] ? "빨강(+) 선 꽂힘 — 빼기" : "빨강 선 뺌 — 다시 꽂기"}
               </button>
             )}
@@ -352,10 +297,10 @@ export function MotorOrderTask({
         <div className="small muted">
           {plan.info.escBec
             ? "이 변속기는 빨강(+) 선에 BEC 5V가 나옵니다. 서보 레일에는 전원을 하나만 — 여러 BEC를 함께 물리면 서로 다투며 잡음이 생겨 GPS·수신을 방해합니다. 하나만 남기고(또는 모두) 빨강 선을 뺍니다."
-            : "이 변속기에는 BEC가 없어 빨강 선이 비어 있습니다(신호·GND만 씀). 비행제어기도 서보 레일에 전원을 주지 않으니, 서보를 쓸 때만 따로 BEC를 레일에 물립니다."}
+            : "이 변속기에는 BEC가 없어 가운데 핀이 비어 있습니다(신호·GND만 씀). 비행제어기도 서보 레일에 전원을 주지 않으니, 서보를 쓸 때만 따로 BEC를 레일에 물립니다."}
         </div>
       )}
-      <button className="on" disabled={!complete} onClick={() => done(judgeSignal(plan, links))}>
+      <button className="on" disabled={!complete} onClick={finish}>
         꽂은 대로 끝내기
       </button>
     </div>
@@ -365,52 +310,108 @@ export function MotorOrderTask({
 /** 4-in-1: 8핀 JST-SH 케이블을 비행제어기의 맞는 소켓에(핀 수가 다르면 들어가지 않는다), 모터 번호는 변속기 모서리 패드 */
 export function HarnessTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }) {
   const [sock, setSock] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-  const SOCKETS = [
-    { id: "esc", label: "ESC 소켓(8핀 SH)", pins: 8 },
-    { id: "vtx", label: "HD 영상 송신기 소켓(6핀 SH)", pins: 6 },
-  ];
+  const end: HandEnd = {
+    id: "harness",
+    shape: "sh",
+    pins: 8,
+    from: "stack",
+    seat: sock,
+    colors: ["#c8201e", "#26282b", "#e0b64a", "#3fa3e0", "#f2f2f2", "#f2f2f2", "#f2f2f2", "#f2f2f2"],
+  };
   return (
     <div className="wb-task">
+      <Hands
+        step="escsig"
+        hint={hint}
+        ends={[end]}
+        name={() => "변속기 8핀 케이블"}
+        targets={["sock:esc", "sock:vtx"]}
+        targetName={(t) => sockName(plan, t)}
+        fits={(_, t) => wontFit(plan, end, t)}
+        put={(_, t) => setSock(t)}
+      />
       <div className="small">
         4-in-1 변속기 케이블: 8핀 JST-SH(1.0mm) — VBAT · GND · 전류 · 텔레메트리 · M1 · M2 · M3 · M4. 비행제어기는 이
         VBAT로 자기 5V·9V를 만듭니다(비행제어기 전원도 이 케이블로).
       </div>
-      <div className="row wrap" role="group" aria-label="비행제어기 소켓">
-        {SOCKETS.map((s) => (
-          <button
-            key={s.id}
-            className={sock === s.id ? "on" : ""}
-            onClick={() => {
-              if (s.pins !== 8) return setMsg(`✗ ${s.label}은 ${s.pins}핀 — 8핀 플러그가 들어가지 않습니다`);
-              setSock(s.id);
-              setMsg("✓ 딸깍 — 끝까지 들어갔습니다(SH 커넥터는 한 방향으로만 들어갑니다)");
-            }}
-          >
-            🔌 {s.label}
-          </button>
-        ))}
-      </div>
-      {msg && <div className={`small ${msg.startsWith("✓") ? "ok" : "warn"}`}>{msg}</div>}
-      <div className="row wrap">
-        <MotorDiagram
-          plan={plan}
-          hint={hint}
-          tag={(i) => (hint ? `변속기 ${outLabel(plan, motorNo(plan, i) - 1)} 모서리` : "")}
-        />
-        <div className="small muted col" style={{ maxWidth: 260 }}>
-          <div>
-            모터 번호는 모터선을 납땜한 변속기 모서리 패드(M1~M4)로 정해졌습니다. Betaflight 기본: M1 뒤 오른쪽 ↻ · M2
-            앞 오른쪽 ↺ · M3 뒤 왼쪽 ↺ · M4 앞 왼쪽 ↻.
-          </div>
-          <div>설정 프로그램의 모터 탭에서 M1부터 하나씩 돌려 그 모서리·방향이 맞는지 봅니다.</div>
-          {hint && <div>변속기를 돌려 달아 번호가 어긋났다면 Betaflight에서 모터 순서를 다시 정할 수 있습니다.</div>}
+      <MotorDiagram
+        plan={plan}
+        hint={hint}
+        tag={(i) => (hint ? `${outLabel(plan, motorNo(plan, i) - 1)} 모서리` : "")}
+      />
+      <div className="small muted">
+        <div>
+          모터 번호는 모터선을 납땜한 변속기 모서리 패드(M1~M4)로 정해졌습니다. Betaflight 기본: M1 뒤 오른쪽 ↻ · M2 앞
+          오른쪽 ↺ · M3 뒤 왼쪽 ↺ · M4 앞 왼쪽 ↻.
         </div>
+        <div>설정 프로그램의 모터 탭에서 M1부터 하나씩 돌려 그 모서리·방향이 맞는지 봅니다.</div>
+        {hint && <div>변속기를 돌려 달아 번호가 어긋났다면 Betaflight에서 모터 순서를 다시 정할 수 있습니다.</div>}
       </div>
       <button className="on" disabled={!sock} onClick={() => done({ faults: [], notes: [] })}>
         케이블을 당겨 보고 끝내기
       </button>
     </div>
+  );
+}
+
+/** FPV: 장치 선 끝마다 3D 화면의 비행제어기 패드에 댄다 */
+function PadHands({
+  step,
+  plan,
+  device,
+  from,
+  devPins,
+  pads,
+  links,
+  setLinks,
+  busy,
+  hint,
+}: {
+  step: string;
+  plan: Plan;
+  device: string;
+  from: string;
+  devPins: string[];
+  pads: string[];
+  links: Record<string, string>;
+  setLinks: (f: (l: Record<string, string>) => Record<string, string>) => void;
+  /** 이미 다른 장치가 쓰는 패드 */
+  busy?: Set<string>;
+  hint: boolean;
+}) {
+  return (
+    <>
+      <Hands
+        step={step}
+        hint={hint}
+        ends={devPins.map((p) => ({
+          id: p,
+          shape: "wire",
+          pins: 1,
+          colors: [WIRE[p] ?? "#cccccc"],
+          from,
+          seat: links[p] ? `pad:${links[p]}` : null,
+        }))}
+        name={(p) => `${device} ${p} 선 끝`}
+        targets={pads.map((p) => `pad:${p}`)}
+        targetName={(t) => sockName(plan, t)}
+        fits={(_, t) => (busy?.has(t.slice(4)) ? `${sockName(plan, t)}는 수신기가 쓰는 UART입니다` : null)}
+        put={(p, t) =>
+          setLinks((l) => {
+            const x = Object.fromEntries(Object.entries(l).filter(([k, v]) => k !== p && v !== t?.slice(4)));
+            return t ? { ...x, [p]: t.slice(4) } : x;
+          })
+        }
+      />
+      <ul className="small">
+        {devPins.map((p) => (
+          <li key={p}>
+            {device} {p} → {links[p] ? `${links[p]} 패드` : "아직 안 댐"}
+            {hint && links[p] && PAD_V[links[p] as FcPad] ? `(${PAD_V[links[p] as FcPad]}V)` : ""}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -520,78 +521,17 @@ function PinWire({
   );
 }
 
-const FPV_PADS: FcPad[] = ["5V", "9V", "VBAT", "G", "T1", "R1", "T2", "R2"];
 const MODE_NAME: Record<RxMode, string> = {
   crsf: "CRSF(ELRS) — UART 양방향",
   sbus: "SBUS — 반전된 직렬 한 선",
   pwm: "PWM — 채널마다 3핀 선",
 };
 
-/** 3D 미리보기용: 패드 이름을 미리보기가 아는 이름으로 */
-function liveLinks(l: Record<string, string>) {
-  const m = (v: string) => (/^R|^RX/.test(v) ? "RX" : /^T|^TX/.test(v) ? "TX" : v === "G" || v === "GND" ? "GND" : v);
-  return Object.fromEntries(Object.entries(l).map(([k, v]) => [k === "SBUS" ? "TX" : k, m(v)]));
-}
-
-/** 포트 고르기(커넥터 모양·핀 수가 맞아야 들어간다) */
-function PortPick({
-  ports,
-  plug,
-  port,
-  setPort,
-  hint,
-}: {
-  ports: Port[];
-  plug: { conn: Port["conn"]; pins: number; name: string };
-  port: string | null;
-  setPort: (p: string) => void;
-  hint: boolean;
-}) {
-  const [msg, setMsg] = useState<string | null>(null);
-  return (
-    <div>
-      <div className="row wrap" role="group" aria-label="비행제어기 포트">
-        {ports.map((p) => (
-          <button
-            key={p.id}
-            className={port === p.id ? "on" : ""}
-            aria-label={`포트 ${p.label}`}
-            title={p.pinout ? p.pinout.map((x, k) => `${k + 1} ${x}`).join(" · ") : p.what}
-            onClick={() => {
-              if (!fits(plug, p)) {
-                setMsg(
-                  `✗ ${plug.name}는 ${p.label}에 들어가지 않습니다(${p.conn === "servo3" ? "3핀 헤더" : p.conn === "own" ? "전용 커넥터" : `${p.pins}핀`})`,
-                );
-                return;
-              }
-              setMsg(null);
-              setPort(p.id);
-            }}
-          >
-            {p.label}
-            {p.conn === "gh" ? ` · GH ${p.pins}핀` : p.conn === "servo3" ? " · 3핀" : ""}
-          </button>
-        ))}
-      </div>
-      {msg && <div className="small warn">{msg}</div>}
-      {hint && port && (
-        <div className="small muted">
-          {(() => {
-            const p = ports.find((x) => x.id === port)!;
-            return `${p.label}: ${p.what}${p.pinout ? ` — 핀 ${p.pinout.map((x, k) => `${k + 1} ${x}`).join(" · ")}` : ""}`;
-          })()}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** 수신기 배선: 방식 고르기 → (FPV) 패드에 선 / (Pixhawk·방제기) 포트에 커넥터, 필요하면 반전기·PPM 인코더 */
 export function RxTask({
   plan,
   hint,
   done,
-  step,
   kitLeft,
   takeKit,
   onPads,
@@ -599,7 +539,6 @@ export function RxTask({
   plan: Plan;
   hint: boolean;
   done: Done;
-  step: MutableRefObject<StepLive | null>;
   kitLeft: (id: string) => number;
   takeKit: (id: string) => void;
   /** 수신기가 차지한 패드(GPS가 같은 UART를 못 쓰게) */
@@ -609,21 +548,22 @@ export function RxTask({
   const [links, setLinks] = useState<Record<string, string>>({});
   const [inverter, setInverter] = useState(false);
   const [encoder, setEncoder] = useState(false);
-  const [port, setPort] = useState<string | null>(null);
   const [chans, setChans] = useState<Record<number, number>>({});
   const [selCh, setSelCh] = useState<number | null>(null);
-  useStepLive(step, { kind: "wire", device: "수신기", links: liveLinks(links) });
   const fpv = plan.fc === "fpv";
   const devPins = mode === "crsf" ? ["GND", "5V", "TX", "RX"] : mode === "sbus" ? ["GND", "5V", "SBUS"] : [];
   const ghPins = ["5V(출력)", "TX", "RX", "CTS", "RTS", "GND"];
-  const ports =
-    plan.fc === "agri"
-      ? [...AGRI_PORTS, outPort("M8", "출력 M8(모터·서보 출력)")]
-      : [...PIXHAWK_PORTS, outPort("MAIN8", "I/O PWM OUT 8(출력)")];
-  const plug =
-    mode === "crsf"
-      ? { conn: "gh" as const, pins: 6, name: "6핀 GH 케이블" }
-      : { conn: "servo3" as const, pins: 3, name: encoder ? "PPM 인코더 출력(3핀)" : "3핀 서보 케이블" };
+  const plugName = mode === "crsf" ? "6핀 GH 케이블" : encoder ? "PPM 인코더 출력(3핀)" : "3핀 서보 케이블";
+  const [slot, setSlot] = useState<string | null>(null);
+  const port = slot && portOf(slot);
+  const plug: HandEnd = {
+    id: "plug",
+    from: "rx",
+    seat: slot,
+    ...(mode === "crsf"
+      ? { shape: "gh" as const, pins: 6 }
+      : { shape: "servo" as const, pins: 3, colors: ["#f2f2f2", "#c8201e", "#26282b"] }),
+  };
   const nCh = 6;
   const complete = fpv
     ? !!mode && devPins.every((p) => links[p])
@@ -661,7 +601,7 @@ export function RxTask({
             onClick={() => {
               setMode(m);
               setLinks({});
-              setPort(null);
+              setSlot(null);
             }}
           >
             {MODE_NAME[m]}
@@ -670,14 +610,16 @@ export function RxTask({
       </div>
       {mode && fpv && (
         <>
-          <PinWire
-            title="수신기 배선"
+          <PadHands
+            step="rx"
+            plan={plan}
             device="수신기"
+            from="rx"
             devPins={devPins}
-            pads={FPV_PADS}
+            pads={[...FPV_PADS, "SDA", "SCL"]}
             links={links}
             setLinks={setLinks}
-            padNote={(p) => (PAD_V[p as FcPad] ? `(${PAD_V[p as FcPad]}V)` : undefined)}
+            hint={hint}
           />
           {mode === "sbus" && kitLeft("inverter") + (inverter ? 1 : 0) > 0 && (
             <button
@@ -769,9 +711,20 @@ export function RxTask({
             </>
           )}
           <div className="small">
-            {plug.name}를 꽂을 포트{mode === "pwm" && !encoder ? " (인코더 없이 CH1 선만 꽂게 됩니다)" : ""}
+            {plugName}를 3D 화면의 비행제어기 포트에 꽂으세요
+            {mode === "pwm" && !encoder ? " (인코더 없이 CH1 선만 꽂게 됩니다)" : ""}
           </div>
-          <PortPick ports={ports} plug={plug} port={port} setPort={setPort} hint={hint} />
+          <Hands
+            step="rx"
+            hint={hint}
+            ends={[plug]}
+            name={() => `수신기 ${plugName}`}
+            targets={allSockets(plan)}
+            targetName={(t) => sockName(plan, t)}
+            fits={(_, t) => wontFit(plan, plug, t)}
+            put={(_, t) => setSlot(t)}
+          />
+          {hint && <PortNote port={port} />}
           {hint && (
             <div className="small muted">
               {mode === "crsf"
@@ -790,51 +743,31 @@ export function RxTask({
   );
 }
 
-function outPort(id: string, label: string): Port {
-  return {
-    id,
-    label,
-    conn: "servo3",
-    pins: 3,
-    pinout: ["신호", "+(서보 레일)", "GND"],
-    what: "출력 헤더 — 입력이 아님",
-  };
-}
-
 /** GPS: FPV는 패드(UART + I²C), Pixhawk·방제기는 커넥터를 포트에 */
-export function GpsTask({
-  plan,
-  hint,
-  done,
-  step,
-  taken,
-}: {
-  plan: Plan;
-  hint: boolean;
-  done: Done;
-  step: MutableRefObject<StepLive | null>;
-  taken: string[];
-}) {
+export function GpsTask({ plan, hint, done, taken }: { plan: Plan; hint: boolean; done: Done; taken: string[] }) {
   const [links, setLinks] = useState<Record<string, string>>({});
-  const [port, setPort] = useState<string | null>(null);
-  useStepLive(step, { kind: "wire", device: "GPS", links: liveLinks(links) });
+  const [slot, setSlot] = useState<string | null>(null);
+  const port = slot && portOf(slot);
   const compass = plan.info.gpsCompass !== false;
   if (plan.gpsPlug === "pads") {
     const devPins = ["GND", "5V", "TX", "RX", ...(compass ? ["SDA", "SCL"] : [])];
-    const pads = [...FPV_PADS, ...(compass ? ["SDA", "SCL"] : [])];
+    const pads = [...FPV_PADS, "SDA", "SCL"];
     // 수신기가 쓰는 UART(같은 번호의 T·R)는 쓸 수 없다
     const busy = new Set(taken.flatMap((p) => (/^[TR]\d$/.test(p) ? [`T${p.slice(1)}`, `R${p.slice(1)}`] : [])));
     return (
       <div className="wb-task">
         <div className="small muted">{plan.info.gpsName ?? "GPS"}의 선 끝을 비행제어기 패드에 대세요</div>
-        <PinWire
-          title="GPS 배선"
+        <PadHands
+          step="gps"
+          plan={plan}
           device="GPS"
+          from="gps"
           devPins={devPins}
           pads={pads}
           links={links}
           setLinks={setLinks}
-          padNote={(p) => (busy.has(p) ? "사용 중(수신기)" : PAD_V[p as FcPad] ? `(${PAD_V[p as FcPad]}V)` : undefined)}
+          busy={busy}
+          hint={hint}
         />
         {hint && (
           <div className="small muted">
@@ -852,19 +785,25 @@ export function GpsTask({
     );
   }
   const agri = plan.fc === "agri";
-  const plug = agri
-    ? { conn: "own" as const, pins: 0, name: "GPS 전용 커넥터" }
-    : plan.gpsPlug === "gh10"
-      ? { conn: "gh" as const, pins: 10, name: "10핀 GH 플러그" }
-      : plan.gpsPlug === "can"
-        ? { conn: "gh" as const, pins: 4, name: "4핀 GH(CAN) 플러그" }
-        : { conn: "gh" as const, pins: 6, name: "6핀 GH 플러그" };
+  const pins = agri ? 5 : plan.gpsPlug === "gh10" ? 10 : plan.gpsPlug === "can" ? 4 : 6;
+  const plugName = agri ? "GPS 전용 커넥터" : `${pins}핀 GH${plan.gpsPlug === "can" ? "(CAN)" : ""} 플러그`;
+  const plug: HandEnd = { id: "plug", shape: "gh", pins, from: "gps", seat: slot };
   return (
     <div className="wb-task">
       <div className="small muted">
-        {plan.info.gpsName ?? "GPS"} — {plug.name}를 맞는 포트에 꽂으세요
+        {plan.info.gpsName ?? "GPS"} — {plugName}를 3D 화면에서 잡아 맞는 포트에 꽂으세요
       </div>
-      <PortPick ports={agri ? AGRI_PORTS : PIXHAWK_PORTS} plug={plug} port={port} setPort={setPort} hint={hint} />
+      <Hands
+        step="gps"
+        hint={hint}
+        ends={[plug]}
+        name={() => `GPS ${plugName}`}
+        targets={allSockets(plan)}
+        targetName={(t) => sockName(plan, t)}
+        fits={(_, t) => wontFit(plan, plug, t)}
+        put={(_, t) => setSlot(t)}
+      />
+      {hint && <PortNote port={port} />}
       <button
         className="on"
         disabled={!port}
@@ -904,80 +843,106 @@ export function PowerTask({
 }
 
 function PmTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }) {
-  const [port, setPort] = useState<string | null>(null);
+  const [seat, setSeat] = useState<Record<string, string | null>>({});
+  const ends: HandEnd[] = [
+    { id: "pm", shape: "gh", pins: 6, from: "pm", seat: seat.pm ?? null },
+    {
+      id: "bec",
+      shape: "servo",
+      pins: 3,
+      colors: ["#6b6f75", "#c8201e", "#26282b"],
+      from: "bec",
+      seat: seat.bec ?? null,
+    },
+  ];
+  const port = seat.pm ? portOf(seat.pm) : null;
   return (
     <div className="wb-task">
-      <div className="small muted">
-        {plan.info.pmName ?? "전원 모듈"}: 배터리 → 전원 모듈 → 분배 보드. 전원 모듈의 6핀 GH 케이블을 비행제어기 포트에
-        꽂으세요
-      </div>
-      <PortPick
-        ports={PIXHAWK_PORTS}
-        plug={{ conn: "gh", pins: 6, name: "전원 모듈 6핀 GH" }}
-        port={port}
-        setPort={setPort}
+      <Hands
+        step="fcpower"
         hint={hint}
+        ends={ends}
+        name={(e) => (e === "pm" ? "전원 모듈 6핀 케이블" : "BEC 5V 선(3핀)")}
+        targets={allSockets(plan)}
+        targetName={(t) => sockName(plan, t)}
+        fits={(e, t) =>
+          wontFit(
+            plan,
+            ends.find((x) => x.id === e)!,
+            t,
+          )
+        }
+        put={(e, t) =>
+          setSeat((s) => ({ ...Object.fromEntries(Object.entries(s).filter(([, v]) => !t || v !== t)), [e]: t }))
+        }
       />
+      <div className="small muted">
+        {plan.info.pmName ?? "전원 모듈"}: 배터리 → 전원 모듈 → 분배 보드. 비행제어기에 전원을 줄 케이블을 3D 화면에서
+        잡아 맞는 포트에 꽂으세요
+      </div>
+      {hint && <PortNote port={port} />}
       {hint && (
         <div className="small muted">
           POWER 포트 핀: 5V · 5V · 전류 · 전압 · GND · GND. TELEM 포트 핀: 5V(출력) · TX · RX · CTS · RTS · GND — 모양은
-          같아도 다른 포트입니다.
+          같아도 다른 포트입니다. BEC 선은 서보에 전원을 줄 때만 씁니다(비행제어기는 이것으로 켜지지 않습니다).
         </div>
       )}
-      <div className="row wrap">
-        <button className="on" disabled={!port} onClick={() => done(judgePmPort(port, null))}>
-          꽂은 대로 끝내기
-        </button>
-        <button onClick={() => done(judgePmPort(null, "bec"))}>전원 모듈 대신 BEC를 서보 레일(+·−)에 물리기</button>
-      </div>
+      <button
+        className="on"
+        disabled={!seat.pm && !seat.bec}
+        onClick={() => done(seat.pm ? judgePmPort(port, null) : judgePmPort(null, "bec"))}
+      >
+        꽂은 대로 끝내기
+      </button>
     </div>
   );
 }
 
 function PdbTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }) {
   const [src, setSrc] = useState<"VBAT" | "5V" | null>(null);
-  const [dst, setDst] = useState<"VBAT" | "5V" | null>(null);
-  const [gnd, setGnd] = useState<"G" | "5V" | null>(null);
-  const opt = <T extends string>(cur: T | null, set: (v: T) => void, vals: [T, string][], label: string) => (
-    <div className="row wrap" role="radiogroup" aria-label={label}>
-      <span className="small">{label}</span>
-      {vals.map(([v, n]) => (
-        <button key={v} className={cur === v ? "on" : ""} onClick={() => set(v)}>
-          {n}
-        </button>
-      ))}
-    </div>
-  );
+  const [links, setLinks] = useState<Record<string, string>>({});
   return (
     <div className="wb-task">
-      <div className="small muted">분배 보드에서 비행제어기로 전원선 두 가닥(빨강 +, 검정 −)을 납땜합니다</div>
-      {opt(
-        src,
-        setSrc,
-        [
-          ["VBAT", "분배 보드 VBAT(배터리 전압)"],
-          ...(plan.info.pdbBec !== false ? ([["5V", "분배 보드 5V(BEC)"]] as ["5V", string][]) : []),
-        ],
-        "빨강 선 시작",
-      )}
-      {opt(
-        dst,
-        setDst,
-        [
-          ["VBAT", "비행제어기 VBAT 입력 패드"],
-          ["5V", "비행제어기 5V 패드"],
-        ],
-        "빨강 선 끝",
-      )}
-      {opt(
-        gnd,
-        setGnd,
-        [
-          ["G", "비행제어기 G 패드"],
-          ["5V", "비행제어기 5V 패드"],
-        ],
-        "검정 선 끝",
-      )}
+      <div className="small muted">
+        분배 보드에서 비행제어기로 전원선 두 가닥(빨강 +, 검정 −)을 잇습니다. 빨강 선을 분배 보드의 어디에서 뽑을지
+        고르고, 선 끝을 3D 화면의 비행제어기 패드에 대세요
+      </div>
+      <div className="row wrap" role="radiogroup" aria-label="빨강 선 시작">
+        <span className="small">빨강 선 시작</span>
+        <button className={src === "VBAT" ? "on" : ""} onClick={() => setSrc("VBAT")}>
+          분배 보드 VBAT(배터리 전압)
+        </button>
+        {plan.info.pdbBec !== false && (
+          <button className={src === "5V" ? "on" : ""} onClick={() => setSrc("5V")}>
+            분배 보드 5V(BEC)
+          </button>
+        )}
+      </div>
+      <Hands
+        step="fcpower"
+        hint={hint}
+        ends={(["red", "blk"] as const).map((k) => ({
+          id: k,
+          shape: "wire",
+          pins: 1.5,
+          colors: [k === "red" ? "#c8201e" : "#26282b"],
+          from: "stack",
+          seat: links[k] ? `pad:${links[k]}` : null,
+        }))}
+        name={(e) => (e === "red" ? "빨강(+) 선 끝" : "검정(−) 선 끝")}
+        targets={[...FPV_PADS, "SDA", "SCL"].map((p) => `pad:${p}`)}
+        targetName={(t) => sockName(plan, t)}
+        fits={(e, t) => {
+          const ok = e === "red" ? ["VBAT", "5V"] : ["G", "5V"];
+          return ok.includes(t.slice(4)) ? null : `${sockName(plan, t)}는 이 전원선을 받는 패드가 아닙니다`;
+        }}
+        put={(e, t) =>
+          setLinks((l) => {
+            const x = Object.fromEntries(Object.entries(l).filter(([k, v]) => k !== e && v !== t?.slice(4)));
+            return t ? { ...x, [e]: t.slice(4) } : x;
+          })
+        }
+      />
       {hint && (
         <div className="small muted">
           VBAT → VBAT 입력(비행제어기 BEC가 5V를 만듦) 또는 5V(BEC) → 5V 패드. 배터리 전압을 5V 패드에 넣으면 탑니다.
@@ -985,8 +950,10 @@ function PdbTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }
       )}
       <button
         className="on"
-        disabled={!src || !dst || !gnd}
-        onClick={() => done(judgePdbPower({ src: src!, dst: dst!, gnd: gnd! }))}
+        disabled={!src || !links.red || !links.blk}
+        onClick={() =>
+          done(judgePdbPower({ src: src!, dst: links.red as "VBAT" | "5V", gnd: links.blk as "G" | "5V" }))
+        }
       >
         납땜하고 끝내기
       </button>

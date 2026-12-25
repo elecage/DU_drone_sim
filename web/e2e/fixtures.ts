@@ -1,5 +1,5 @@
 // 공통 준비: 음성 합성을 가짜로 바꿔 말한 문장을 모으고, 페이지 오류를 모은다.
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 declare global {
   interface Window {
@@ -53,6 +53,20 @@ export type { Page };
 export async function open(page: Page) {
   await page.goto("/");
   await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 30_000 });
+}
+
+/** 3D 화면에 얹힌 단추는 시점이 움직이는 동안 함께 움직인다: 멎은 뒤의 자리를 돌려준다 */
+export async function still(l: Locator) {
+  let last = await l.boundingBox({ timeout: 3_000 });
+  await expect
+    .poll(async () => {
+      const b = await l.boundingBox({ timeout: 3_000 });
+      const d = last && b ? Math.hypot(b.x - last.x, b.y - last.y) : 99;
+      last = b;
+      return d;
+    })
+    .toBeLessThan(0.5);
+  return last;
 }
 
 export const said = (page: Page) => page.evaluate(() => window.__said);
