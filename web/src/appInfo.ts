@@ -4,7 +4,7 @@ export const APP_NAME = "DU 에어로캠퍼스";
 export const APP_NAME_EN = "DU AeroCampus";
 export const APP_TAGLINE = "드론 비행 교육 시뮬레이터";
 export const APP_MAKER = "동서울대학교 심현민";
-export const APP_BUILT_WITH = "이 프로그램은 클로드 코드(Claude Code)를 활용해 개발했습니다.";
+export const APP_BUILT_WITH = "이 프로그램은 클로드 코드(Claude Code)를 활용하여 개발되었습니다.";
 
 /** 타이틀 화면을 이 탭에서 이미 봤는지(새로 고침마다 다시 띄우지 않게) */
 export const SPLASH_KEY = "du-drone-sim.splash";
@@ -13,7 +13,7 @@ export const SPLASH_KEY = "du-drone-sim.splash";
 export const NOTICES: { title: string; text: string }[] = [
   {
     title: "교육용 프로그램",
-    text: "이 프로그램은 교육용으로만 쓰며, 실제 비행 환경과 같다고 보장하지 않습니다. 기체 움직임·바람·GPS·배터리·센서는 학습을 위해 단순화한 모델입니다.",
+    text: "이 프로그램은 교육용으로만 활용되며, 실제 비행 환경과 동일함을 보장하지 않습니다. 기체 움직임·바람·GPS·배터리·센서는 학습을 위해 단순화한 모델입니다.",
   },
   {
     title: "시험·자격과 무관",
