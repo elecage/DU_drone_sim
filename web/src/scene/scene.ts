@@ -1169,8 +1169,14 @@ export class SimScene {
     if (g.t > 1.2) this.inspectGoal = null;
   }
 
+  /** 다른 창이 화면을 덮는 동안 켠다: 1초에 한 번만 그려(모터 소리·위치는 이어 간다) 그 창이 매끄럽게 돌게 한다 */
+  covered = false;
+
   run() {
-    this.engine.runRenderLoop(() => this.scene.render());
+    this.engine.runRenderLoop(() => {
+      if (this.covered && performance.now() - this.lastRender < 1000) return;
+      this.scene.render();
+    });
   }
 
   resize() {

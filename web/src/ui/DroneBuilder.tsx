@@ -214,7 +214,7 @@ export function DroneBuilder({
           <button onClick={() => setSpec(EXAMPLE[cls])}>예시 조합으로</button>
         </div>
         <div className="builder-view">
-          <Preview visual={visual} airframe={result?.airframe ?? null} />
+          <Preview visual={visual} airframe={result?.airframe ?? null} covered={!!(bench || maint)} />
           <div className="muted small">
             끌어서 돌리기 · 휠로 확대 · 부품 치수(휠베이스·프롭·모터·배터리)대로 지은 모양
           </div>

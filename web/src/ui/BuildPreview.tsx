@@ -72,6 +72,7 @@ export function Preview({
   airframe,
   assembly,
   api,
+  covered = false,
 }: {
   visual: BuildVisual | null;
   airframe: Record<string, unknown> | null;
@@ -79,7 +80,11 @@ export function Preview({
   assembly?: AssemblyView;
   /** 놓을 자리 화면 좌표(조립 작업대) */
   api?: MutableRefObject<PreviewApi | null>;
+  /** 작업대가 위를 덮는 동안은 그리지 않는다 */
+  covered?: boolean;
 }) {
+  const off = useRef(covered);
+  off.current = covered;
   const asm = useRef(assembly);
   asm.current = assembly;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -191,6 +196,7 @@ export function Preview({
     c.addEventListener("wheel", stopGoal);
     let t = 0;
     engine.runRenderLoop(() => {
+      if (off.current) return;
       const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
       t += dt;
       const a = asm.current;
