@@ -101,7 +101,7 @@ const WHY = {
   far: "멀어서 알아보기 어려움",
   path: "가는 길이 부재에 막힘",
   close: "부재에 너무 가까움",
-  refused: "보고가 받아들여지지 않음",
+  refused: "보고가 인정되지 않음",
   unseen: "다시 훑었지만 보이지 않음",
   time: "다시 확인 시간을 다 씀",
 } as const;
@@ -734,7 +734,7 @@ export class InspectPilot {
     if (this.enough(inp.stats))
       return this.startReturn(
         inp,
-        `정한 결함 ${this.o.count}곳을 모두 찾아 보고했습니다 — 실제 점검이라면 남은 부재도 끝까지 훑습니다. 빠져나와 귀환`,
+        `목표로 한 결함 ${this.o.count}곳을 모두 찾아 보고했습니다 — 실제 점검이라면 남은 부재도 끝까지 훑습니다. 빠져나와 귀환`,
       );
     if (this.recheck) return this.continueRecheck(inp);
     if (this.legIdx < this.legs.length) return this.startLeg(inp, this.legIdx, "here");

@@ -13,6 +13,7 @@ import {
   type Invite,
   type Role,
 } from "../data/api";
+import { josa } from "../build/maintbench";
 import { useAsync } from "./useAsync";
 
 export const ROLE_LABEL: Record<Role, string> = { student: "학생", professor: "교수", admin: "관리자" };
@@ -154,7 +155,7 @@ export function MembersTab({ selfId, onSelfChanged }: { selfId: string; onSelfCh
                               setDeleting(null);
                               setTarget(null); // 카드가 사라지므로 결과는 목록 위에
                               await load();
-                              return `${m.display_name}을(를) 지웠습니다`;
+                              return `${josa(m.display_name, "을를")} 지웠습니다`;
                             })
                           }
                         >

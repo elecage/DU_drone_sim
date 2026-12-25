@@ -5,6 +5,7 @@ import { useEffect, useState, type MutableRefObject } from "react";
 import type { StepLive } from "../scene/builtdrone";
 import type { HandEnd } from "../scene/connectors";
 import { PX6C_SOCKETS, socketInfo } from "../build/sockets";
+import { josa } from "../build/maintbench";
 import { useStepLive, type Done } from "./DragTasks";
 import { AtSpot, Hands } from "./Stage";
 import {
@@ -232,7 +233,8 @@ export function MotorOrderTask({ plan, hint, done }: { plan: Plan; hint: boolean
         targets={servo ? allSockets(plan) : [...all.map((k) => `out:main:${k}`), ...FPV_PADS.map((p) => `pad:${p}`)]}
         targetName={(t) => sockName(plan, t)}
         fits={(e, t) => {
-          if (!servo) return t.startsWith("pad:") ? `${sockName(plan, t)}는 모터 신호 패드가 아닙니다` : null;
+          if (!servo)
+            return t.startsWith("pad:") ? `${josa(sockName(plan, t), "은는")} 모터 신호 패드가 아닙니다` : null;
           if (t === "port:RCIN") return "RC IN은 수신기 자리입니다 — 변속기 신호선은 PWM OUT 헤더에";
           return wontFit(plan, ends[at(e)], t);
         }}
@@ -391,7 +393,7 @@ function PadHands({
         name={(p) => `${device} ${p} 선 끝`}
         targets={pads.map((p) => `pad:${p}`)}
         targetName={(t) => sockName(plan, t)}
-        fits={(_, t) => (busy?.has(t.slice(4)) ? `${sockName(plan, t)}는 수신기가 쓰는 UART입니다` : null)}
+        fits={(_, t) => (busy?.has(t.slice(4)) ? `${josa(sockName(plan, t), "은는")} 수신기가 쓰는 UART입니다` : null)}
         put={(p, t) =>
           setLinks((l) => {
             const x = Object.fromEntries(Object.entries(l).filter(([k, v]) => k !== p && v !== t?.slice(4)));
@@ -707,7 +709,7 @@ export function RxTask({
             </>
           )}
           <div className="small">
-            {plugName}를 3D 화면의 비행제어기 포트에 꽂으세요
+            {josa(plugName, "을를")} 3D 화면의 비행제어기 포트에 꽂으세요
             {mode === "pwm" && !encoder ? " (인코더 없이 CH1 선만 꽂게 됩니다)" : ""}
           </div>
           <Hands
@@ -944,7 +946,7 @@ function PdbTask({ plan, hint, done }: { plan: Plan; hint: boolean; done: Done }
         targetName={(t) => sockName(plan, t)}
         fits={(e, t) => {
           const ok = e === "red" ? ["VBAT", "5V"] : ["G", "5V"];
-          return ok.includes(t.slice(4)) ? null : `${sockName(plan, t)}는 이 전원선을 받는 패드가 아닙니다`;
+          return ok.includes(t.slice(4)) ? null : `${josa(sockName(plan, t), "은는")} 이 전원선을 받는 패드가 아닙니다`;
         }}
         put={(e, t) =>
           setLinks((l) => {
@@ -1098,7 +1100,7 @@ function AgriPowerTask({
           const shape = ends.find((x) => x.id === e)?.shape;
           if (shape !== socketInfo(t).shape) return `${name(e)} — ${agriSpot(t)}에는 맞지 않습니다`;
           const by = ends.find((x) => x.id !== e && x.seat === t);
-          if (by) return `${agriSpot(t)}에는 이미 ${name(by.id)}이(가) 꽂혀 있습니다`;
+          if (by) return `${agriSpot(t)}에는 이미 ${josa(name(by.id), "이가")} 꽂혀 있습니다`;
           // 가운데 두 기둥(B＋·A－)은 막대 하나만 물 수 있다
           const other = seat[e === "bar0" ? "bar1" : "bar0"];
           if (shape === "bar" && other && (t === "link:pn" || other === "link:pn"))

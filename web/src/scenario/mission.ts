@@ -120,7 +120,7 @@ export function missionEnd(s: MissionState): MissionEnd | null {
       if (!r) return null;
       const detail = `순찰 경로점 ${r.wps} / ${r.wpTotal} · 발견 ${r.observed} / ${r.pois}건 · 배터리 ${Math.round(r.battery)}%`;
       if (s.flew && !s.justShutDown && r.battery <= 0)
-        return { outcome: "fail", reason: "배터리 소진 — 실제라면 강제 착륙·추락합니다", detail };
+        return { outcome: "fail", reason: "배터리 소진 — 실제라면 강제로 착륙하거나 추락합니다", detail };
       if (!s.justShutDown || !s.flew) return null;
       if (!r.landedHome) return { outcome: "partial", reason: "출발 지점이 아닌 곳에 내렸습니다", detail };
       return r.pass

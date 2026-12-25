@@ -202,7 +202,11 @@ export function judgeSignal(p: Plan, links: Record<number, Lead>): { faults: Fau
     }
     const want = p.order[l.out];
     if (want === undefined) {
-      faults.push({ kind: "esc_no_sig", motor: i, why: `${outLabel(p, l.out)}은 이 기체에서 모터 출력이 아님` });
+      faults.push({
+        kind: "esc_no_sig",
+        motor: i,
+        why: `${outLabel(p, l.out)} 칸은 이 기체에서 모터 출력이 아님`,
+      });
       continue;
     }
     map[want] = i;

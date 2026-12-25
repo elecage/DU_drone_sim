@@ -391,7 +391,7 @@ const RECON_AREA_ICON: Record<ReconArea, string> = {
 const RECON_AREA_ABOUT: Record<District | "mix", string> = {
   downtown: "고층 업무·상가 건물과 넓은 차로, 사람·차가 많은 번화가",
   residential: "아파트 단지와 놀이터·주차장, 단지 사이 길",
-  industrial: "넓은 공장 부지와 화물차가 다니는 공단 길, 사람이 적다",
+  industrial: "넓은 공장 부지와 화물차가 다니는 공단 길, 사람이 적음",
   oldtown: "낮은 건물과 좁은 골목, 전통시장 둘레의 붐비는 길",
   mix: "새 임무마다 네 유형 중 하나를 골라 띄웁니다",
 };
@@ -1363,7 +1363,7 @@ export default function App() {
             speak("구조 물품 전달 성공.", { mode: "interrupt" });
           } else
             toastRef.current(
-              `구조 물품이 가장 가까운 실종자에게서 ${m} 떨어진 곳에 떨어졌습니다(5m 안이어야 전달). 바람을 생각해 바람 부는 쪽에서 떨어뜨리세요`,
+              `구조 물품이 가장 가까운 실종자에게서 ${m} 떨어진 곳에 떨어졌습니다(5m 안이어야 전달). 바람에 밀리니 바람이 불어오는 쪽에서 떨어뜨리세요`,
               "warn",
             );
         },
@@ -3117,7 +3117,7 @@ export default function App() {
     if (hud?.armed && exam && pre && pre.doneAt === undefined) pre.doneAt = performance.now();
     if (hud?.armed && exam && pre && !pre.armedEarly && pre.steps.some((s) => !pre.results[s.key])) {
       pre.armedEarly = true;
-      toastRef.current("비행 전 점검을 마치지 않고 시동했습니다 — 평가에 반영됩니다", "warn");
+      toastRef.current("비행 전 점검을 마치지 않고 시동을 걸었습니다 — 평가에 반영됩니다", "warn");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud?.armed, demo, exam, rp, hud?.crashed]);
@@ -3201,7 +3201,7 @@ export default function App() {
     const s = simRef.current?.latest;
     if (!s || demoRef.current || rpLive.current.session) return;
     if (s[STATE.crashed] > 0.5) {
-      toastRef.current("기체가 파손되어 시동할 수 없습니다 — 이착륙장으로 리셋하세요", "bad");
+      toastRef.current("기체가 파손되어 시동을 걸 수 없습니다 — 이착륙장으로 리셋하세요", "bad");
       return;
     }
     if (s[STATE.onGround] < 0.5) {
@@ -6478,10 +6478,13 @@ export default function App() {
             {inspectMode ? (
               <>
                 {keySensGroup}
-                <button onClick={() => resetToPad()} title="출발점으로 옮긴다(찾은 결함은 그대로, 배터리 새로)">
+                <button
+                  onClick={() => resetToPad()}
+                  title="출발점으로 옮깁니다(찾은 결함은 그대로 두고 배터리는 새것으로)"
+                >
                   출발점으로 리셋
                 </button>
-                <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭을 새로">
+                <button onClick={() => newInspection()} title="같은 현장에서 결함 자리·종류·균열 폭만 새로 정합니다">
                   🔄 새 점검
                 </button>
                 <button
@@ -6543,7 +6546,10 @@ export default function App() {
             ) : reconMode ? (
               <>
                 {keySensGroup}
-                <button onClick={() => resetToPad()} title="출발점으로 옮기고 임무를 처음부터(배터리 새로)">
+                <button
+                  onClick={() => resetToPad()}
+                  title="출발점으로 옮기고 임무를 처음부터 시작합니다(배터리는 새것으로)"
+                >
                   출발점으로 리셋
                 </button>
                 <button
@@ -6564,7 +6570,7 @@ export default function App() {
                   data-stay
                   className={reconNight ? "on" : ""}
                   onClick={() => setReconNight(!reconNight)}
-                  title="야간 정찰: 어두워 맨눈 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
+                  title="야간 정찰: 어두워 일반 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
                 >
                   🌙 야간
                 </button>
@@ -6640,7 +6646,7 @@ export default function App() {
                   value={reconAreaName(reconDistrict)}
                   open={reconAreasOpen}
                   onClick={() => setReconAreasOpen((v) => !v)}
-                  title="정찰 지역 고르기: 격자 시가지(도심·주거·공업·구도심, 섞기)와 송도 센트럴파크(실제 지형 바탕) 서쪽·동쪽. 무작위 임무도 여기서"
+                  title="정찰 지역 고르기: 격자 시가지(도심·주거·공업·구도심, 섞기)와 송도 센트럴파크(실제 지형 바탕) 서쪽·동쪽. 무작위 임무도 여기서 고릅니다"
                 />
                 <button
                   className={showCurriculum ? "on" : "attn"}
@@ -6721,7 +6727,7 @@ export default function App() {
                   value={searchMap.terrain_name ?? "기본"}
                   open={searchMapsOpen}
                   onClick={() => setSearchMapsOpen((v) => !v)}
-                  title="수색 지형 고르기: 강·해안가·갯벌·산림 중에서 고릅니다. 무작위 지형도 여기서"
+                  title="수색 지형 고르기: 강·해안가·갯벌·산림 중에서 고릅니다. 무작위 지형도 여기서 고릅니다"
                 />
                 <PickerButton
                   icon={searchEnv.night ? "🌙" : "☀"}
@@ -6746,7 +6752,7 @@ export default function App() {
             ) : fpvMode ? (
               <>
                 {keySensGroup}
-                <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터">
+                <button onClick={() => resetToPad()} title="출발 패드로 옮기고 기록을 처음부터 시작합니다">
                   출발점으로 리셋
                 </button>
                 <button className={courseAnalysis ? "on" : ""} onClick={openCourseAnalysis}>
@@ -6860,7 +6866,7 @@ export default function App() {
                       }
                       setSpraySitesOpen((v) => !v);
                     }}
-                    title="방제 연습장 고르기: 평지 논(벼)·다랑이 논(벼)·콩밭. 작물마다 목표 살포량이 다르다"
+                    title="방제 연습장 고르기: 평지 논(벼)·다랑이 논(벼)·콩밭. 작물마다 목표 살포량이 다릅니다"
                   />
                 )}
                 <button
@@ -6900,7 +6906,7 @@ export default function App() {
                 <button
                   className={demo || briefing ? "on" : ""}
                   onClick={toggleDemo}
-                  title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여줍니다"
+                  title="이착륙장에서 시험 코스 전체를 자동으로 비행해 보여 줍니다"
                 >
                   {demo || briefing ? "■ 데모 중지" : "▶ 데모 비행"}
                 </button>
@@ -8026,7 +8032,7 @@ export default function App() {
               />
             )}
             {hud.armed && scenario === "exam1" && !demo && !phaseStatus(check, "pre").done && (
-              <div className="warn">비행 전 점검을 마치지 않고 시동했습니다</div>
+              <div className="warn">비행 전 점검을 마치지 않고 시동을 걸었습니다</div>
             )}
           </>
         ) : (

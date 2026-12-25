@@ -358,7 +358,7 @@ export class SearchPilot {
           : `카메라 폭이 약 25m라 줄 간격 ${this.spacing}m로 겹치게 훑습니다`;
     const pattern =
       pats > 0 && this.o.lastSeen
-        ? `신고자가 마지막으로 본 자리(반경 약 ${Math.round(this.o.lastSeenR ?? 30)}m) 둘레를 ${this.o.pattern === "sector" ? "섹터" : "확대 정방형"}으로 먼저 돌고, 못 찾으면 `
+        ? `신고자가 마지막으로 본 자리(반경 약 ${Math.round(this.o.lastSeenR ?? 30)}m) 둘레를 ${this.o.pattern === "sector" ? "섹터로" : "확대 정방형으로"} 먼저 돌고, 못 찾으면 `
         : "";
     const sec = this.planSeconds();
     const pct = Math.round(sec * this.bingo.ratePerS());
