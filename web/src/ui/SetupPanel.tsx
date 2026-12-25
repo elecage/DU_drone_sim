@@ -117,7 +117,7 @@ export function SetupPanel({
     r.crashed && setupLeft
       ? "⛔ 뒤집혀 추락 — 이득보다 먼저 보드 방향·모터 방향(모터 시험)을 바로잡으세요"
       : r.crashed
-        ? "⛔ 발산해 추락 — 이득이 너무 큽니다"
+        ? "⛔ 흔들림이 점점 커져 추락 — 이득이 너무 큽니다"
         : r.overshoot_pct > 25 || r.oscillations > 4
           ? "⚠️ 넘치고 흔들립니다 — 각 이득(P)을 줄이거나 각속도 P를 올리세요"
           : r.rise_s > 0.6
@@ -258,7 +258,7 @@ export function SetupPanel({
                         ? "안 돌아감(변속기 채널 고장)"
                         : noSig(i)
                           ? "안 돌아감 — 변속기에 신호가 없음(리드 방향·출력 칸 확인)"
-                          : `${actual ? "↻ 시계" : "↺ 반시계"}로 돎 (맞아야 할 방향 ${want ? "↻" : "↺"})`}
+                          : `${actual ? "↻ 시계" : "↺ 반시계"} 방향으로 돎 (맞는 방향 ${want ? "↻" : "↺"})`}
                     </span>
                   )}
                   <button

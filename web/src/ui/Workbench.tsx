@@ -1227,7 +1227,7 @@ export function Workbench({
   const rework = (f: Fault) => {
     const id = faultStep.current.get(f) ?? (f.kind === "bridge" ? `solder${f.motor}` : "battlead");
     // 단락 검사로 찾아 다시 했다는 것은 기록에 남긴다(평가에서 지워지지 않게)
-    const note = `단락 검사에서 ${"where" in f && f.where ? f.where : f.kind === "bridge" ? `${motorLabel(plan, f.motor)} 쪽 브릿지` : "극성"}를 찾아 다시 작업함`;
+    const note = `단락 검사에서 ${josa("where" in f && f.where ? f.where : f.kind === "bridge" ? `${motorLabel(plan, f.motor)} 쪽 브릿지` : "극성", "을를")} 찾아 다시 작업함`;
     // 단락 검사 작업은 지금 열려 있다(아직 안 끝남): 닫고 그 납땜 작업을 되돌린다
     setActive(null);
     requestUndo(id, note, new Set([...done].filter((x) => x !== "short")));
@@ -1642,7 +1642,7 @@ export function Workbench({
           )}
           {confirmClose ? (
             <span className="row warn small" role="alert">
-              조립한 것이 모두 사라집니다 —<button onClick={onClose}>그래도 닫기</button>
+              조립한 것이 모두 사라집니다 — <button onClick={onClose}>그래도 닫기</button>
               <button className="on" onClick={() => setConfirmClose(false)}>
                 계속 조립
               </button>

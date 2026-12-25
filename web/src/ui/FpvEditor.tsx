@@ -3,6 +3,7 @@
 // - 고른 것: 위치·높이·방향·크기를 숫자·버튼으로, 게이트 순서 바꾸기, 지우기
 // - 코스: 이름·랩 수·설명, 점검(문이 겹침·땅에 묻힘 등), 저장·저장하고 날기·JSON 내보내기
 import { useEffect, useMemo, useRef, useState } from "react";
+import { josa } from "../build/maintbench";
 import type { FpvCourse, FpvGate } from "../scene/fpvfield";
 import { checkCourse, isBuiltin, loadCustomCourses, saveCustomCourses } from "../fpv/courses";
 import { SAVE_FAILED } from "../store";
@@ -51,7 +52,7 @@ function review(c: FpvCourse): { level: "error" | "warn"; text: string }[] {
     });
     (c.poles ?? []).forEach((p, k) => {
       if (Math.hypot(g.center[0] - p[0], g.center[1] - p[1]) < g.width / 2 + 0.6)
-        out.push({ level: "warn", text: `깃발 ${k + 1}이 ${name(i)} 게이트에 너무 가깝습니다` });
+        out.push({ level: "warn", text: `${josa(`깃발 ${k + 1}`, "이가")} ${name(i)} 게이트에 너무 가깝습니다` });
     });
   });
   const g0 = c.gates[0];

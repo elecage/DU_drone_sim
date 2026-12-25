@@ -376,7 +376,7 @@ export class GuideRun {
         if (this.counted >= 1) {
           r.failedHold = true;
           this.stepFailedHold = true;
-          if (this.detail !== "calls") say.push({ text: "범위를 벗어났습니다. 다시 하나부터.", mode: "next" });
+          if (this.detail !== "calls") say.push({ text: "범위를 벗어났습니다. 다시 하나부터 셉니다.", mode: "next" });
         }
         this.holdStart = -1;
         this.counted = 0;

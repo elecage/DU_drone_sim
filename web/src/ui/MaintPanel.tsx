@@ -23,7 +23,7 @@ const SYMPTOMS: { symptom: string; answer: string; options: string[]; why: strin
     symptom: "한 모터만 유난히 뜨겁고, 내릴 때 그쪽으로 조금 기웁니다",
     answer: "그 모터의 베어링·권선 이상",
     options: ["그 모터의 베어링·권선 이상", "수신기 TX·RX", "배터리 극성", "프레임 크기"],
-    why: "베어링이 닳으면 마찰로 더 많은 전류를 먹고 뜨거워지며, 힘이 조금 모자라 그쪽으로 기웁니다.",
+    why: "베어링이 닳으면 마찰 때문에 전류를 더 많이 쓰고 뜨거워지며, 힘이 조금 모자라 그쪽으로 기웁니다.",
   },
   {
     symptom: "비행할수록 덜컹거리는 소리가 나고 암이 흔들립니다",
@@ -98,7 +98,7 @@ export function MaintPanel({
         </div>
         {confirmClose ? (
           <span className="row warn small" role="alert">
-            정비한 것이 모두 사라집니다 —<button onClick={onClose}>그래도 닫기</button>
+            정비한 것이 모두 사라집니다 — <button onClick={onClose}>그래도 닫기</button>
             <button className="on" onClick={() => setConfirmClose(false)}>
               계속 정비
             </button>

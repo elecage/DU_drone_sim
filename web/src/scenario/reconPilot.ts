@@ -1341,7 +1341,7 @@ export class ReconPilot {
     this.send(inp, [
       { op: "yaw", deg: Math.round(hd), label: "기수를 상황 쪽으로" },
       { op: "camera", pitch, zoom, thermal: this.o.thermal },
-      { op: "hover", s: look, label: "확인: 무엇인지·몇인지 살핌" },
+      { op: "hover", s: look, label: "확인: 무엇인지, 몇 명·몇 대인지 살핌" },
       { op: "report", label: "🎯 발견 보고(F)" },
       this.wait(),
     ]);
@@ -1379,7 +1379,7 @@ export class ReconPilot {
       this.st = { k: "aim", poi, tries, at: inp.now, fr: inp.stats?.false_reports ?? 0, moving: true };
       const again = tries > 0 ? `다시 보기 ${tries}/${MAX_RETRY} — ` : "";
       this.io.caption(
-        `${again}빠르게 움직이는 차 — 바로 쏘지 않고, 보이는 진행 방향 ${Math.round(v * lead)}m 앞 길(다음 교차로 전)에 조준점을 두고 차가 들어오는 순간 보고합니다(짐벌 ${pitch}°·줌 ${zoom}×, 넓은 화면)`,
+        `${again}빠르게 움직이는 차 — 지금 자리를 바로 겨누지 않고, 보이는 진행 방향 ${Math.round(v * lead)}m 앞 길(다음 교차로 전)에 조준점을 두고 차가 들어오는 순간 보고합니다(짐벌 ${pitch}°·줌 ${zoom}×, 넓은 화면)`,
         true,
       );
       this.send(inp, [

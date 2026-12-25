@@ -26,7 +26,7 @@ export function CrashPanel({
           ))}
         </ol>
       )}
-      <div className="muted small">모터가 멈췄습니다. 파손된 기체는 시동할 수 없습니다.</div>
+      <div className="muted small">모터가 멈췄습니다. 파손된 기체는 시동을 걸 수 없습니다.</div>
       <div className="row">
         <button className="on" onClick={onReset}>
           이착륙장으로 리셋

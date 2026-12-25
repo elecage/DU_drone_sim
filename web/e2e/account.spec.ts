@@ -340,7 +340,7 @@ test("관리자: 회원 삭제(확인 후), 실패하면 이유를 보여 준다
   expect(fake.calls.filter((c) => c.fn === "admin_delete_member" && c.args.p_user === STU)).toEqual([]);
   await stu.getByRole("button", { name: "삭제 확인" }).click();
   await expect(list.locator("li.member")).toHaveCount(2);
-  await expect(list.getByRole("status")).toHaveText("김학생을(를) 지웠습니다");
+  await expect(list.getByRole("status")).toHaveText("김학생을 지웠습니다");
 });
 
 test("관리자: 이메일로 회원 미리 등록과 등록 취소", async ({ page, errors }) => {
