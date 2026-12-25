@@ -3138,6 +3138,192 @@ button.mini {
   justify-content: space-between;
 }
 
+/* ── 3D 화면에서 바로 하는 손작업: 물건 자리에 겹친 투명 단추 ── */
+.wb-at {
+  position: absolute;
+  width: 0;
+  height: 0;
+  z-index: 3;
+}
+.wb-ring {
+  --fill: none;
+  --band: none;
+  position: absolute;
+  left: -32px;
+  top: -32px;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.wb-ring:active {
+  cursor: grabbing;
+}
+.wb-ring:disabled {
+  opacity: 0.55;
+}
+/* 고리만 보이고 가운데는 비어 나사·패드가 보인다 */
+.wb-ring::before,
+.wb-ring::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.wb-ring::before {
+  inset: 0;
+  background: var(--fill), rgba(16, 20, 26, 0.55);
+  mask: radial-gradient(closest-side, transparent 78%, #000 80%);
+}
+.wb-ring::after {
+  inset: -5px;
+  background: var(--band);
+  mask: radial-gradient(closest-side, transparent 88%, #000 90%);
+}
+.wb-ring.on::before {
+  background: #3fbf6f;
+}
+.wb-ringtext {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgba(16, 20, 26, 0.85);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.wb-lift,
+.wb-feed {
+  position: absolute;
+  white-space: nowrap;
+}
+.wb-lift {
+  top: 62px;
+  left: 0;
+  transform: translateX(-50%);
+}
+.wb-feed {
+  left: 44px;
+  top: -44px;
+  touch-action: none;
+}
+.wb-turn {
+  position: absolute;
+  left: -90px;
+  top: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  border: 2px dashed rgba(224, 122, 20, 0.8);
+  background: transparent;
+  color: #b85c00;
+  font-size: 22px;
+  cursor: grab;
+  touch-action: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 14px 20px;
+}
+.wb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.wb-hands {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wb-hands button {
+  pointer-events: auto;
+}
+.wb-sock {
+  position: absolute;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: default;
+}
+.wb-sock.live {
+  cursor: pointer;
+}
+.wb-sock.live.hint {
+  border-color: rgba(255, 211, 107, 0.45);
+}
+.wb-sock.over,
+.wb-sock:focus-visible {
+  border: 2px solid #ffd36b;
+}
+.wb-grip {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px dashed rgba(224, 122, 20, 0.85);
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.wb-grip.in {
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-color: transparent;
+}
+.wb-grip.in:hover,
+.wb-grip:focus-visible {
+  border-color: #ffd36b;
+}
+.wb-grip.on {
+  opacity: 0;
+}
+.wb-flip {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 13px;
+}
+.wb-endname,
+.wb-socklabel {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(16, 20, 26, 0.82);
+  color: #fff;
+  transform: translateX(-50%);
+}
+.wb-socklabel {
+  transform: translate(-50%, -100%);
+  color: #ffd36b;
+}
+.wb-handsay {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  width: fit-content;
+  background: rgba(16, 20, 26, 0.88);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
 /* 조종기 스위치·다이얼·버튼 배정 표 */
 .aux-table {
   width: 100%;

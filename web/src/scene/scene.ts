@@ -350,14 +350,7 @@ export class SimScene {
           dt,
           s.subarray(STATE.propHealth0, STATE.propHealth0 + MAX_MOTORS),
         );
-        if (this.airframe)
-          this.sound.update(
-            s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
-            this.airframe.rotors,
-            s[STATE.armed] > 0.5,
-            this.anchor.position,
-            this.scene.activeCamera,
-          );
+        this.updateSound(s);
         if (!this.replayMode)
           this.paths?.update(s[STATE.x], s[STATE.y], s[STATE.z], s[STATE.skidAlt] > 0.3, s[STATE.demoT]);
       }
@@ -1169,12 +1162,36 @@ export class SimScene {
     if (g.t > 1.2) this.inspectGoal = null;
   }
 
+  private updateSound(s: NonNullable<typeof this.latest>) {
+    if (!this.airframe) return;
+    this.sound.update(
+      s.subarray(STATE.motorRpm0, STATE.motorRpm0 + MAX_MOTORS),
+      this.airframe.rotors,
+      s[STATE.armed] > 0.5,
+      this.anchor.position,
+      this.scene.activeCamera,
+    );
+  }
+
+  /** 다른 창이 화면을 덮는 동안 켠다: 그리지 않고 모터 소리만 이어 가 그 창이 매끄럽게 돌게 한다 */
+  covered = false;
+  /** 창 크기가 바뀌면 캔버스가 비므로 덮여 있어도 한 번 그린다 */
+  private resized = false;
+
   run() {
-    this.engine.runRenderLoop(() => this.scene.render());
+    this.engine.runRenderLoop(() => {
+      if (this.covered && !this.resized) {
+        if (this.latest) this.updateSound(this.latest);
+        return;
+      }
+      this.resized = false;
+      this.scene.render();
+    });
   }
 
   resize() {
     this.engine.resize();
+    this.resized = true;
   }
 
   dispose() {

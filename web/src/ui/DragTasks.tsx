@@ -1,7 +1,8 @@
-// 조립 작업대의 손으로 하는 작업(끌어서): 비행제어기 돌려 달기, 접이식 암 잠그기, 호스 잇기.
+// 조립 작업대의 손으로 하는 작업(끌어서): 비행제어기 돌려 달기(3D에서), 접이식 암 잠그기, 호스 잇기.
 // 배선(커넥터·포트·전원)은 WiringTasks.tsx. 버튼으로 고르는 대신 실제처럼 끌어서 맞춘다.
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { StepLive } from "../scene/builtdrone";
+import { AtSpot } from "./Stage";
 import type { Fault } from "../build/assembly";
 
 export type Done = (r: { faults: Fault[]; notes: string[] }) => void;
@@ -61,62 +62,50 @@ function useDrag<T>(
   };
 }
 
-/** 비행제어기 방향: 보드를 잡고 돌려(90° 단위로 맞물림) 화살표를 기체 앞으로 */
+/** 비행제어기 방향: 3D 화면에서 보드를 잡고 돌려(90° 단위로 맞물림) 화살표를 기체 앞으로 */
 export function OrientTask({ done, step }: { done: Done; step: MutableRefObject<StepLive | null> }) {
   // 처음에는 엉뚱한 방향으로 놓여 있다(배선 때문에 돌려 둔 보드)
   const [deg, setDeg] = useState(() => [90, 180, 270][Math.floor(Math.random() * 3)]);
   const [free, setFree] = useState<number | null>(null);
-  const svg = useRef<SVGSVGElement | null>(null);
-  const shown = free ?? deg;
-  useStepLive(step, { kind: "orient", deg: (((Math.round(shown / 90) * 90) % 360) + 360) % 360 });
-  const angleOf = (p: { x: number; y: number }) => ((Math.atan2(p.x, -p.y) * 180) / Math.PI + 360) % 360;
-  const grabAt = useRef(0);
-  const { start } = useDrag<"fc">(
-    svg,
-    (_, p) => setFree((deg + angleOf(p) - grabAt.current + 720) % 360),
-    (_, p) => {
-      const a = (deg + angleOf(p) - grabAt.current + 720) % 360;
-      setDeg((Math.round(a / 90) * 90) % 360);
-      setFree(null);
-    },
-  );
+  const grabAt = useRef<number | null>(null);
+  useStepLive(step, { kind: "orient", deg: Math.round(free ?? deg) });
+  const angleOf = (e: React.PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2);
+    const y = e.clientY - (r.top + r.height / 2);
+    return ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
+  };
+  const turn = (e: React.PointerEvent) => (deg + angleOf(e) - grabAt.current! + 720) % 360;
+  const drop = (e: React.PointerEvent) => {
+    if (grabAt.current === null) return;
+    setDeg((Math.round(turn(e) / 90) * 90) % 360);
+    setFree(null);
+    grabAt.current = null;
+  };
   return (
     <div className="wb-task">
-      <div className="small muted">보드를 잡고 돌려 화살표를 맞추세요(90°씩 맞물림)</div>
-      <svg
-        ref={svg}
-        viewBox="-70 -70 140 140"
-        className="wb-drag wb-orient"
-        tabIndex={0}
-        aria-label={`비행제어기 방향 ${deg}도 — 화살표 키로도 돌립니다`}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") setDeg((d) => (d + 270) % 360);
-          if (e.key === "ArrowRight") setDeg((d) => (d + 90) % 360);
-        }}
-      >
-        {/* 위에서 본 프레임: 앞쪽에 카메라 */}
-        <g stroke="#2b2d31" strokeWidth="9" strokeLinecap="round">
-          <line x1="-58" y1="-58" x2="58" y2="58" />
-          <line x1="58" y1="-58" x2="-58" y2="58" />
-        </g>
-        <rect x="-10" y="-68" width="20" height="12" rx="2" fill="#1a1a1a" stroke="#666" />
-        <circle cx="0" cy="-62" r="4" fill="#0a1330" />
-        <text x="0" y="-48" fontSize="8" fill="#9fc" textAnchor="middle">
-          카메라(앞)
-        </text>
-        <g
-          transform={`rotate(${shown})`}
-          style={{ cursor: "grab" }}
+      <AtSpot id="stack">
+        <button
+          className="wb-turn"
+          aria-label={`비행제어기 돌리기 — 지금 ${deg}도(왼쪽·오른쪽 화살표 키로도 돌립니다)`}
           onPointerDown={(e) => {
-            grabAt.current = angleOf(svgPoint(svg.current, e.clientX, e.clientY));
-            start("fc")(e);
+            e.currentTarget.setPointerCapture(e.pointerId);
+            grabAt.current = angleOf(e);
+          }}
+          onPointerMove={(e) => grabAt.current !== null && setFree(turn(e))}
+          onPointerUp={drop}
+          onPointerCancel={drop}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") setDeg((d) => (d + 270) % 360);
+            if (e.key === "ArrowRight") setDeg((d) => (d + 90) % 360);
           }}
         >
-          <rect x="-30" y="-30" width="60" height="60" rx="4" fill="#151515" stroke="#777" />
-          {[-24, 24].map((x) => [-24, 24].map((y) => <circle key={`${x}${y}`} cx={x} cy={y} r="3" fill="#d9b44a" />))}
-          <path d="M0,-22 L10,0 L3,0 L3,20 L-3,20 L-3,0 L-10,0 Z" fill="#e8762b" />
-        </g>
-      </svg>
+          <span aria-hidden>↻</span>
+        </button>
+      </AtSpot>
+      <div className="small">
+        3D 화면에서 비행제어기를 잡고 돌려 화살표가 기체 앞(화면 위쪽)을 보게 맞추세요. 90°마다 나사 구멍에 맞물립니다
+      </div>
       <button
         className="on"
         disabled={free !== null}
@@ -176,18 +165,33 @@ export function LockTask({ motor, done, hint = true }: { motor: number; done: Do
           </text>
         </svg>
         <div className="col">
-          <button
-            className="wb-hold"
-            aria-label="꾹 눌러 슬리브 돌리기"
-            onPointerDown={(e) => {
-              (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-              setHeld(true);
-            }}
-            onPointerUp={() => setHeld(false)}
-            onPointerLeave={() => setHeld(false)}
-          >
-            🔒 꾹 눌러 슬리브 돌리기
-          </button>
+          <AtSpot id={`arm${motor}`}>
+            <button
+              className="wb-ring wb-hold"
+              aria-label="꾹 눌러 슬리브 돌리기"
+              style={
+                {
+                  "--fill": `conic-gradient(#ffb347 0 ${Math.min(360, (deg / LOCK) * 360)}deg, transparent 0)`,
+                } as React.CSSProperties
+              }
+              onPointerDown={(e) => {
+                (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+                setHeld(true);
+              }}
+              onPointerUp={() => setHeld(false)}
+              onPointerLeave={() => setHeld(false)}
+              onKeyDown={(e) => {
+                if (e.code !== "Space" || e.repeat) return;
+                e.preventDefault();
+                setHeld(true);
+              }}
+              onKeyUp={(e) => e.code === "Space" && setHeld(false)}
+            />
+            <span className="wb-ringtext small" aria-hidden>
+              {locked ? "🔒 잠김" : "슬리브를 꾹 눌러 돌리기"}
+            </span>
+          </AtSpot>
+          <div className="small muted">3D 화면의 암 관절에 있는 슬리브를 꾹 누르면 돌아갑니다</div>
           {locked && <b className="ok small">딸깍! 잠겼습니다</b>}
           <button
             disabled={deg <= 0 || held}

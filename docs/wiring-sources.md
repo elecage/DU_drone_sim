@@ -1,16 +1,16 @@
 # 조립 작업대 배선 — 설계 메모와 근거
 
 조립 작업대의 배선 단계(변속기 신호선·수신기·GPS·비행제어기 전원·방제기 배터리)를 실제 커넥터·포트·전원 경로대로 만든 근거.
-코드: `web/src/build/wiring.ts`(판정), `web/src/ui/WiringTasks.tsx`(작업 화면), `crates/sim-core/src/buildfaults.rs`(비행 결과).
+코드: `web/src/build/wiring.ts`(판정), `web/src/build/sockets.ts`·`web/src/scene/connectors.ts`(소켓 자리·커넥터 3D), `web/src/ui/WiringTasks.tsx`(작업 화면), `crates/sim-core/src/buildfaults.rs`(비행 결과).
 
 ## 기체 종류별 배선
 
-| 기체                                    | 변속기 신호                                       | 비행제어기 전원                                         | 수신기                                                   | GPS                                                    |
-| --------------------------------------- | ------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
-| FPV 4-in-1 스택(Betaflight)             | 8핀 JST-SH 케이블(VBAT·GND·전류·TLM·M1~M4)        | 같은 케이블의 VBAT → FC 자체 BEC(5V·9V)                 | 패드: CRSF는 UART TX↔RX 엇갈림, SBUS는 R 패드(F4는 반전기) | 패드: UART 엇갈림 + I²C SDA·SCL 같은 이름끼리          |
-| FPV 개별 변속기 + PDB(Betaflight)       | 신호선을 FC 패드 M1~M4에 납땜(모터 번호대로)      | PDB VBAT → FC VBAT 입력, 또는 PDB 5V(BEC) → FC 5V 패드  | 위와 같음                                                | 위와 같음                                              |
-| 중형 Pixhawk + 개별 변속기 + PDB + PM   | 3핀 서보 리드 → I/O PWM OUT(MAIN) 1~, 흰 선 S 줄 | 전원 모듈 6핀 JST-GH → POWER1(또는 POWER2)              | SBUS·PPM → RC IN, CRSF → TELEM(온전한 UART), PWM → PPM 인코더 → RC IN | 10핀 GH → GPS1, 6핀 GH → GPS2, DroneCAN → CAN1 |
-| 방제기(농업용 FC 상자 + 일체형 추진계)  | 신호선 → FC 출력 M1~(모터 번호대로)               | 배터리 두 개: 병렬 / 두 계통, PMU는 두 배터리에서 함께  | SBUS → RC                                                | 키트 GPS 전용 커넥터 → GPS 포트                        |
+| 기체                                   | 변속기 신호                                      | 비행제어기 전원                                        | 수신기                                                                | GPS                                            |
+| -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------------------------------- |
+| FPV 4-in-1 스택(Betaflight)            | 8핀 JST-SH 케이블(VBAT·GND·전류·TLM·M1~M4)       | 같은 케이블의 VBAT → FC 자체 BEC(5V·9V)                | 패드: CRSF는 UART TX↔RX 엇갈림, SBUS는 R 패드(F4는 반전기)            | 패드: UART 엇갈림 + I²C SDA·SCL 같은 이름끼리  |
+| FPV 개별 변속기 + PDB(Betaflight)      | 신호선을 FC 패드 M1~M4에 납땜(모터 번호대로)     | PDB VBAT → FC VBAT 입력, 또는 PDB 5V(BEC) → FC 5V 패드 | 위와 같음                                                             | 위와 같음                                      |
+| 중형 Pixhawk + 개별 변속기 + PDB + PM  | 3핀 서보 리드 → I/O PWM OUT(MAIN) 1~, 흰 선 S 줄 | 전원 모듈 6핀 JST-GH → POWER1(또는 POWER2)             | SBUS·PPM → RC IN, CRSF → TELEM(온전한 UART), PWM → PPM 인코더 → RC IN | 10핀 GH → GPS1, 6핀 GH → GPS2, DroneCAN → CAN1 |
+| 방제기(농업용 FC 상자 + 일체형 추진계) | 신호선 → FC 출력 M1~(모터 번호대로)              | 배터리 두 개: 병렬 / 두 계통, PMU는 두 배터리에서 함께 | SBUS → RC                                                             | 키트 GPS 전용 커넥터 → GPS 포트                |
 
 ## 모터 번호·회전 방향(펌웨어 기본)
 
@@ -29,6 +29,14 @@
 - TELEM(6핀: 5V·TX·RX·CTS·RTS·GND)·GPS2(6핀: 5V·TX·RX·SCL·SDA·GND)·GPS1(10핀, 안전 스위치·부저 포함). 같은 6핀이라 꽂히지만 기능이 다르다.
 - X500 V2 + 6C 조립: PM02 → POWER1, 텔레메트리 → TELEM1, GPS → GPS1, ESC 커넥터는 흰 선이 위로(PX4 `frames_multicopter/holybro_x500v2_pixhawk6c.md`).
 - 서보 레일 전원: Pixhawk는 레일에 전원을 주지 않는다, 레일에는 전원을 하나만 — 두 ESC BEC를 병렬로 물리면 서로 다투고 스위칭 잡음이 GPS·RC 수신을 방해할 수 있어 하나만 남기고 빨강 선을 뺀다(ArduPilot `common-powering-the-pixhawk.rst`).
+
+## 비행제어기·커넥터 모양(3D)
+
+- Pixhawk 6C: 겉 크기 84.8 × 44 × 12.4mm, 소켓 자리·이름은 PX4 문서(`flight_controller/pixhawk6c.md`)의 사진·장착 방향 도면에서 잰 값(±0.5mm쯤).
+- 변속기 신호선은 본체가 아니라 I/O PWM OUT·FMU PWM OUT(10핀 GH)에서 나온 분배판의 3핀 헤더에, SBUS·PPM 수신기는 PPM/SBUS RC 소켓의 변환 케이블 끝 3핀(RC IN)에 꽂는다. 분배판·변환 케이블을 놓은 자리는 연습용으로 정했다.
+- FPV 비행제어기는 특정 제품이 아니라 흔한 배치(36mm, 구멍 30.5mm, 뒤 8핀 SH, 옆 USB-C, 양옆 패드)로 그렸다. 패드 순서는 제품마다 다르니 화면에서도 글자를 읽고 잇게 한다.
+- 농업용 상자의 커넥터 배치는 실물 도면을 찾지 못해 단순하게 그렸다.
+- 플러그는 모양(GH 1.25mm·SH 1.0mm·3핀)과 핀 수가 같은 소켓에만 들어간다.
 
 ## 수신기(검증한 것)
 
@@ -52,16 +60,16 @@
 
 ## 결함과 비행 결과(sim-core)
 
-| 결함                    | 비행·설정에서                                                         |
-| ----------------------- | --------------------------------------------------------------------- |
+| 결함                    | 비행·설정에서                                                          |
+| ----------------------- | ---------------------------------------------------------------------- |
 | motor_map(엇갈린 출력)  | 비행제어기 명령이 다른 모터로 → 이륙 순간 뒤집힘, 모터 시험에서 드러남 |
-| esc_no_sig              | 그 모터가 돌지 않음(뒤집은 서보 리드·보조 출력)                       |
-| rx_port·rx_burn·rx_swap | 수신 신호 없음 → 시동 불가                                            |
-| fc_unpowered·fc_burn    | 비행제어기가 켜지지 않음/탐 → 시동 불가                               |
-| gps_none·compass_none   | GPS 위치 없음 → GPS 모드·귀환 불가(자세모드)                          |
-| bec_parallel            | 15초마다 약 2초 GPS 끊김(잡음)                                        |
-| rx_chmap                | 스틱이 다른 축을 움직임                                               |
-| batt_series             | 시동 불가(변속기 탐)                                                  |
-| batt_mismatch           | 작업대 기록만(불꽃·커넥터 손상)                                       |
-| batt_group              | 정한 시간 뒤 그 묶음 모터 정지(FC를 그쪽에서만 받았으면 전원 꺼짐)    |
-| batt_split              | 30초 뒤 같은 방향 모터 묶음만 힘이 줄어 기수가 돎                     |
+| esc_no_sig              | 그 모터가 돌지 않음(뒤집은 서보 리드·보조 출력)                        |
+| rx_port·rx_burn·rx_swap | 수신 신호 없음 → 시동 불가                                             |
+| fc_unpowered·fc_burn    | 비행제어기가 켜지지 않음/탐 → 시동 불가                                |
+| gps_none·compass_none   | GPS 위치 없음 → GPS 모드·귀환 불가(자세모드)                           |
+| bec_parallel            | 15초마다 약 2초 GPS 끊김(잡음)                                         |
+| rx_chmap                | 스틱이 다른 축을 움직임                                                |
+| batt_series             | 시동 불가(변속기 탐)                                                   |
+| batt_mismatch           | 작업대 기록만(불꽃·커넥터 손상)                                        |
+| batt_group              | 정한 시간 뒤 그 묶음 모터 정지(FC를 그쪽에서만 받았으면 전원 꺼짐)     |
+| batt_split              | 30초 뒤 같은 방향 모터 묶음만 힘이 줄어 기수가 돎                      |

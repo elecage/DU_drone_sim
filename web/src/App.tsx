@@ -1991,6 +1991,9 @@ export default function App() {
     if (sound !== "off") sceneRef.current?.sound.setVolume(SOUND_LEVELS[sound]);
   }, [sound]);
   useEffect(() => sceneRef.current?.setView(view), [view]);
+  useEffect(() => {
+    if (sceneRef.current) sceneRef.current.covered = builderOpen;
+  }, [builderOpen]);
   useEffect(() => simRef.current?.setGps(gps), [gps]);
   useEffect(() => simRef.current?.setWind(wind), [wind]);
   useEffect(() => simRef.current?.rtk(rtk), [rtk]);

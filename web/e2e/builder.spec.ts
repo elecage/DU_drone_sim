@@ -1,4 +1,4 @@
-import { test, expect, open } from "./fixtures";
+import { test, expect, open, still } from "./fixtures";
 
 test("드론 만들기: 예시 조합은 날 수 있고, 맞지 않는 배터리는 잡아내며, 저장해 수색 과정 기체로 쓴다", async ({
   page,
@@ -64,13 +64,13 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   await wb.getByRole("button", { name: "육각렌치 2.5mm" }).click();
   // 고정제를 빠뜨리고 8개를 조인다(꾹 눌렀다 놓기)
   for (let i = 0; i < 8; i++) {
-    const box = (await hold.boundingBox())!;
-    await page.mouse.move(box.x + 20, box.y + 10);
+    const box = (await still(hold))!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     // 0.64 N·m/s로 올라 1.4초면 약 0.9 N·m(알맞은 범위 0.8~1.2)
     await page.waitForTimeout(1400);
     await page.mouse.up();
-    await wb.getByRole("button", { name: "다음 나사로" }).click();
+    await wb.getByRole("button", { name: /다음 나사로|공구 떼기/ }).click();
   }
   // 프레임을 끝내면 다시 부품을 고를 차례, 실수 = 순서 1 + 고정제 빠뜨림 1
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");

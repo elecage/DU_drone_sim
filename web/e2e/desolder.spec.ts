@@ -1,5 +1,5 @@
 // 드론 만들기 › 작업 돌아가기와 납 제거. 무거운 조립 시험이 한 조각(shard)에 몰리지 않게 파일을 나눴다
-import { test, expect, open } from "./fixtures";
+import { test, expect, open, still } from "./fixtures";
 
 test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹힌 작업을 먼저 떼고, 솔더 윅으로 납을 걷어 낸 뒤 다시 납땜", async ({
   page,
@@ -38,9 +38,9 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
    */
   const holdUntil = async (name: RegExp, min: number) => {
     const btn = wb.getByRole("button", { name });
-    const b = (await btn.boundingBox())!;
+    const b = (await still(btn))!;
     const el = await btn.elementHandle();
-    await page.mouse.move(b.x + 20, b.y + 10);
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down();
     await page.waitForFunction(
       ([e, m]) => Number(/([\d.]+)\s*(초|%)/.exec((e as HTMLElement).textContent ?? "")?.[1] ?? 0) >= (m as number),

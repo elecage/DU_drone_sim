@@ -389,6 +389,15 @@ export const PIXHAWK_PORTS: Port[] = [
   },
   { id: "I2C", label: "I2C", conn: "gh", pins: 4, pinout: ["5V", "SCL", "SDA", "GND"], what: "I²C 센서" },
   { id: "CAN1", label: "CAN1", conn: "gh", pins: 4, pinout: ["5V", "CAN_H", "CAN_L", "GND"], what: "DroneCAN 장치" },
+  {
+    id: "TELEM3",
+    label: "TELEM3",
+    conn: "gh",
+    pins: 6,
+    pinout: ["5V(출력)", "TX", "RX", "CTS", "RTS", "GND"],
+    what: "직렬 통신(TELEM3)",
+  },
+  { id: "CAN2", label: "CAN2", conn: "gh", pins: 4, pinout: ["5V", "CAN_H", "CAN_L", "GND"], what: "두 번째 DroneCAN" },
   { id: "RCIN", label: "RC IN", conn: "servo3", pins: 3, pinout: ["신호", "+5V", "GND"], what: "PPM·SBUS 수신기 입력" },
 ];
 
@@ -399,11 +408,6 @@ export const AGRI_PORTS: Port[] = [
   { id: "LED", label: "LED", conn: "own", pins: 0, what: "상태 LED" },
   { id: "RCIN", label: "RC", conn: "servo3", pins: 3, pinout: ["신호", "+5V", "GND"], what: "수신기(SBUS·PPM)" },
 ];
-
-/** 이 플러그가 그 포트에 들어가는가(핀 수·모양이 같아야) */
-export function fits(plug: { conn: Port["conn"]; pins: number }, port: Port) {
-  return plug.conn === port.conn && plug.pins === port.pins;
-}
 
 /** 전원 모듈(JST-GH 6핀)을 꽂은 포트 판정 */
 export function judgePmPort(port: string | null, alt: "bec" | null): { faults: Fault[]; notes: string[] } {
@@ -432,7 +436,14 @@ export function judgePmPort(port: string | null, alt: "bec" | null): { faults: F
 /** GPS 플러그 판정(Pixhawk) */
 export function judgeGpsPort(p: Plan, port: string): { faults: Fault[]; notes: string[] } {
   if (p.gpsPlug === "gh10") return port === "GPS1" ? ok() : bad("GPS1(10핀)이 아닌 곳");
-  if (p.gpsPlug === "can") return port === "CAN1" ? ok() : bad("CAN이 아닌 포트");
+  if (p.gpsPlug === "can") {
+    if (port === "CAN2")
+      return {
+        faults: [],
+        notes: ["CAN2는 설정에서 따로 켜야 합니다(ArduPilot CAN_P2_DRIVER) — 보통 CAN1에 꽂습니다"],
+      };
+    return port === "CAN1" ? ok() : bad("CAN이 아닌 포트");
+  }
   if (port === "GPS2" || port === "GPS1") return ok();
   if (port.startsWith("TELEM"))
     return {

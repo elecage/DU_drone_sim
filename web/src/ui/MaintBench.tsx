@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
 import { BoltTask, SolderTask } from "./Workbench";
+import { StageCtx, type StageCtxValue } from "./Stage";
+import type { HandsLive } from "../scene/connectors";
 import type { Done } from "./DragTasks";
 import type { BoltLive, BuildVisual, PartGroup, SolderLive, SolderQuality, StepLive } from "../scene/builtdrone";
 import type { SavedBuild } from "../build/builds";
@@ -228,6 +230,9 @@ export function MaintBench({
   const solderLive = useRef<SolderLive | null>(null);
   const solderResults = useRef(new Map<string, SolderQuality[]>());
   const stepLive = useRef<StepLive | null>(null);
+  const hands = useRef<HandsLive | null>(null);
+  const dropHand = useRef<(() => boolean) | null>(null);
+  const [stageCtx] = useState<StageCtxValue>(() => ({ box: stage, api, hands, drop: dropHand }));
   const seedRef = useRef("0");
   const tagKey = useRef("");
   const say = (text: string, bad = false) => setMsg({ text, bad });
@@ -836,260 +841,273 @@ export function MaintBench({
       : (tray.find((x) => x.id === held.id)?.name ?? "")
     : "";
   return (
-    <div className="builder-body wb-body">
-      <div className="wb-tray" role="list" aria-label="부품함">
-        <b className="small">부품함</b>
-        {tray.map((it) => (
-          <button
-            key={it.id}
-            role="listitem"
-            className={`wb-card ${held?.kind === "item" && held.id === it.id ? "on" : ""}`}
-            disabled={it.count <= 0 || !!report}
-            aria-label={`${it.name} ${it.count}개`}
-            onPointerDown={(e) => it.count > 0 && grab({ kind: "item", id: it.id }, e)}
-            onClick={() => it.count > 0 && setHeld({ kind: "item", id: it.id })}
-          >
-            <KitIcon icon={it.icon} />
-            <span className="small">{it.name}</span>
-            <span className="wb-count">×{it.count}</span>
-          </button>
-        ))}
-      </div>
-      <div className="builder-view">
-        <div className="wb-stage" ref={stage}>
-          <Preview
-            visual={visual}
-            airframe={build.airframe}
-            api={api}
-            assembly={{
-              visible,
-              highlight: null,
-              done,
-              steps: allIds,
-              current,
-              live,
-              solder: solderLive,
-              solderResults: solderResults.current,
-              step: stepLive,
-              follow,
-            }}
-          />
-          {!held &&
-            !report &&
-            !task &&
-            tags.map((p) => {
-              const s = seen[p.id];
-              if (!s) return null;
-              return (
-                <span
-                  key={p.id}
-                  className={`mb-tag small ${hint ? (s.ok ? "ok" : "bad") : ""}`}
-                  // 모터 표시는 프롭 표시 아래에(같은 자리라 겹치지 않게)
-                  style={{ left: p.x, top: p.y + (/^motor/.test(p.id) ? 18 : 0) }}
-                  aria-hidden
-                >
-                  {hint ? (s.ok ? "✓" : "✗") : "🔍"}
-                </span>
-              );
-            })}
-          {dots.map((d, k) => (
+    <StageCtx.Provider value={stageCtx}>
+      <div className="builder-body wb-body">
+        <div className="wb-tray" role="list" aria-label="부품함">
+          <b className="small">부품함</b>
+          {tray.map((it) => (
             <button
-              key={d.ids.join(",")}
-              className="wb-dot"
-              data-slot={d.ids.join(",")}
-              aria-label={`${d.ids.map(targetName).join("·")} 자리 ${k + 1}`}
-              style={{ left: d.x, top: d.y }}
-              onClick={() => held && drop(held, d.ids)}
-            />
-          ))}
-          {held && (
-            <div className="wb-heldtag small">
-              손에 든 것: <b>{heldName}</b> — 기체의 자리(점)에 대세요 ·{" "}
-              <button onClick={() => setHeld(null)}>내려놓기</button>
-            </div>
-          )}
-        </div>
-        <div className="row small muted">
-          <span>끌어서 돌리기 · 휠로 확대</span>
-          <button className={follow ? "on" : ""} aria-pressed={follow} onClick={() => setFollow((f) => !f)}>
-            🎯 작업 자리 따라 보기
-          </button>
-        </div>
-        <div className="wb-tools" role="toolbar" aria-label="공구함">
-          {TOOLS.map((t) => (
-            <button
-              key={t}
-              className={`wb-toolcard ${tool === t ? "on" : ""}`}
-              aria-label={TOOL_NAME[t]}
-              disabled={!!report}
-              onPointerDown={(e) => !task && grab({ kind: "tool", id: t }, e)}
-              onClick={() => {
-                setTool(t);
-                if (!task) setHeld({ kind: "tool", id: t });
-              }}
+              key={it.id}
+              role="listitem"
+              className={`wb-card ${held?.kind === "item" && held.id === it.id ? "on" : ""}`}
+              disabled={it.count <= 0 || !!report}
+              aria-label={`${it.name} ${it.count}개`}
+              onPointerDown={(e) => it.count > 0 && grab({ kind: "item", id: it.id }, e)}
+              onClick={() => it.count > 0 && setHeld({ kind: "item", id: it.id })}
             >
-              <ToolIcon tool={t} />
-              <span className="small">{TOOL_NAME[t]}</span>
+              <KitIcon icon={it.icon} />
+              <span className="small">{it.name}</span>
+              <span className="wb-count">×{it.count}</span>
             </button>
           ))}
         </div>
-      </div>
-      <div className="builder-report">
-        {msg && !report && <div className={`small ${msg.bad ? "warn" : "ok"}`}>{msg.text}</div>}
-        {report ? (
-          <>
-            <div className={`builder-status ${report.pass ? "ok" : "warn"}`}>
-              {mode === "eval" ? "📝 " : ""}정비 {report.score}점 — {report.pass ? "합격" : "불합격"}
-            </div>
-            <div className="small">걸린 시간 {report.minutes.toFixed(1)}분</div>
-            {saved && (
-              <div className={`small ${saved === "ok" ? "ok" : "muted"}`}>
-                {saved === "ok"
-                  ? "✓ 결과를 반 현황에 남겼습니다(교수님이 볼 수 있습니다)"
-                  : saved === "no"
-                    ? "로그인하면 결과가 반 현황에 남습니다"
-                    : "반 현황에 남기지 못했습니다(연결을 확인하세요)"}
-              </div>
-            )}
-            <table className="wb-score small">
-              <tbody>
-                {report.lines.map((l) => (
-                  <tr key={l.text}>
-                    <td>{l.text}</td>
-                    <td>{l.points}</td>
-                  </tr>
-                ))}
-                {!report.lines.length && (
-                  <tr>
-                    <td>실수 없음</td>
-                    <td>0</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            <ul className="builder-issues">
-              {report.remaining.map((t) => (
-                <li key={t} className="bad">
-                  ⛔ 놓침: {t}
-                </li>
-              ))}
-              {mistakes.map((m, i) => (
-                <li key={`m${i}`} className="warn">
-                  {m.kind === "wrong_tool"
-                    ? "🔧 공구: "
-                    : m.kind === "unneeded"
-                      ? "💸 불필요한 교체: "
-                      : m.kind === "order"
-                        ? "⏱ 순서: "
-                        : m.kind === "wrong_part"
-                          ? "🧩 부품: "
-                          : "📍 자리: "}
-                  {m.text}
-                </li>
-              ))}
-              {faults.map((f, i) => (
-                <li key={i} className="bad">
-                  ⛔{" "}
-                  {"where" in f ? `${f.where}: ` : "motor" in f && f.motor !== undefined ? `모터 ${f.motor + 1}: ` : ""}
-                  {FAULT_TEXT[f.kind]}
-                </li>
-              ))}
-              {[...new Set(notes)].map((n) => (
-                <li key={n} className="warn">
-                  ⚠️ {n}
-                </li>
-              ))}
-            </ul>
-            <div className="row">
-              {!injected && (
-                <button className="on" onClick={saveToBuild}>
-                  이 상태로 기체에 남기기(정비 기록부)
-                </button>
-              )}
-              <button onClick={() => start(mode)}>다시 하기</button>
-            </div>
-            {injected && (
-              <div className="muted small">
-                {mode === "eval" ? "평가" : "연습"}용 고장을 넣은 기체라 결과는 기체에 남기지 않습니다(실제 마모는
-                그대로).
-              </div>
-            )}
-          </>
-        ) : task ? (
-          <>
-            <div className="builder-status">{task.step.title}</div>
-            {hint && <div className="muted small">💡 {task.step.tip}</div>}
-            {task.kind === "bolt" ? (
-              <BoltTask key={task.step.id + "m"} step={task.step} tool={tool} done={taskDone} live={live} hint={hint} />
-            ) : (
-              <SolderTask
-                key={task.step.id + "m"}
-                step={task.step}
-                tool={tool}
-                done={taskDone}
-                live={solderLive}
-                results={solderResults}
-                hint={hint}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <div className="builder-status">공구를 기체의 자리에 대어 점검하세요</div>
-            {injected && mode === "practice" && (
-              <div className="small muted">이 기체는 아직 멀쩡해서 연습용 고장 2가지를 넣었습니다.</div>
-            )}
-            <ul className="mb-list small" aria-label="점검 자리">
-              {targets.map((t) => {
-                const s = seen[t];
-                const i = Number(/\d+$/.exec(t)?.[0] ?? -1);
-                const state =
-                  /^props/.test(t) && !props[i]
-                    ? " (뗌)"
-                    : /^motor/.test(t) && motors[i] !== "on"
-                      ? motors[i] === "off"
-                        ? " (뗌)"
-                        : " (선 뗌)"
-                      : t === "xt" && xtOn !== "on"
-                        ? " (뗌)"
-                        : "";
+        <div className="builder-view">
+          <div className="wb-stage" ref={stage}>
+            <Preview
+              visual={visual}
+              airframe={build.airframe}
+              api={api}
+              assembly={{
+                visible,
+                highlight: null,
+                done,
+                steps: allIds,
+                current,
+                live,
+                solder: solderLive,
+                solderResults: solderResults.current,
+                step: stepLive,
+                follow,
+              }}
+            />
+            {!held &&
+              !report &&
+              !task &&
+              tags.map((p) => {
+                const s = seen[p.id];
+                if (!s) return null;
                 return (
-                  <li key={t} className={s ? (hint ? (s.ok ? "ok" : "bad") : "") : "muted"}>
-                    <b>{targetName(t)}</b>
-                    {state}
-                    {hint && !s && <span> — {INSPECT_BY[inspectTool(t)] ?? TOOL_NAME[inspectTool(t)]} 점검</span>}
-                    {s && (
-                      <>
-                        {" — "}
-                        {s.text}
-                        {hint && s.advice && <span className="muted"> ({s.advice})</span>}
-                      </>
-                    )}
-                  </li>
+                  <span
+                    key={p.id}
+                    className={`mb-tag small ${hint ? (s.ok ? "ok" : "bad") : ""}`}
+                    // 모터 표시는 프롭 표시 아래에(같은 자리라 겹치지 않게)
+                    style={{ left: p.x, top: p.y + (/^motor/.test(p.id) ? 18 : 0) }}
+                    aria-hidden
+                  >
+                    {hint ? (s.ok ? "✓" : "✗") : "🔍"}
+                  </span>
                 );
               })}
-            </ul>
-            {hint && (
-              <div className="muted small">
-                남은 문제 {problemsOf(wear).length} · 순서: 프롭 떼기(프롭 렌치) → {fpv ? "모터선 떼기(인두) → " : ""}
-                모터 볼트 풀기(육각렌치) → 새 모터 → 토크로 조이기{fpv ? " → 납땜" : ""} → 프롭 달기
+            {dots.map((d, k) => (
+              <button
+                key={d.ids.join(",")}
+                className="wb-dot"
+                data-slot={d.ids.join(",")}
+                aria-label={`${d.ids.map(targetName).join("·")} 자리 ${k + 1}`}
+                style={{ left: d.x, top: d.y }}
+                onClick={() => held && drop(held, d.ids)}
+              />
+            ))}
+            {held && (
+              <div className="wb-heldtag small">
+                손에 든 것: <b>{heldName}</b> — 기체의 자리(점)에 대세요 ·{" "}
+                <button onClick={() => setHeld(null)}>내려놓기</button>
               </div>
             )}
-            <button className="on" onClick={finish}>
-              정비 마치고 채점
+          </div>
+          <div className="row small muted">
+            <span>끌어서 돌리기 · 휠로 확대</span>
+            <button className={follow ? "on" : ""} aria-pressed={follow} onClick={() => setFollow((f) => !f)}>
+              🎯 작업 자리 따라 보기
             </button>
-          </>
-        )}
-      </div>
-      {drag?.moved && held && (
-        <div className="wb-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden>
-          {held.kind === "tool" ? (
-            <ToolIcon tool={held.id} />
+          </div>
+          <div className="wb-tools" role="toolbar" aria-label="공구함">
+            {TOOLS.map((t) => (
+              <button
+                key={t}
+                className={`wb-toolcard ${tool === t ? "on" : ""}`}
+                aria-label={TOOL_NAME[t]}
+                disabled={!!report}
+                onPointerDown={(e) => !task && grab({ kind: "tool", id: t }, e)}
+                onClick={() => {
+                  setTool(t);
+                  if (!task) setHeld({ kind: "tool", id: t });
+                }}
+              >
+                <ToolIcon tool={t} />
+                <span className="small">{TOOL_NAME[t]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="builder-report">
+          {msg && !report && <div className={`small ${msg.bad ? "warn" : "ok"}`}>{msg.text}</div>}
+          {report ? (
+            <>
+              <div className={`builder-status ${report.pass ? "ok" : "warn"}`}>
+                {mode === "eval" ? "📝 " : ""}정비 {report.score}점 — {report.pass ? "합격" : "불합격"}
+              </div>
+              <div className="small">걸린 시간 {report.minutes.toFixed(1)}분</div>
+              {saved && (
+                <div className={`small ${saved === "ok" ? "ok" : "muted"}`}>
+                  {saved === "ok"
+                    ? "✓ 결과를 반 현황에 남겼습니다(교수님이 볼 수 있습니다)"
+                    : saved === "no"
+                      ? "로그인하면 결과가 반 현황에 남습니다"
+                      : "반 현황에 남기지 못했습니다(연결을 확인하세요)"}
+                </div>
+              )}
+              <table className="wb-score small">
+                <tbody>
+                  {report.lines.map((l) => (
+                    <tr key={l.text}>
+                      <td>{l.text}</td>
+                      <td>{l.points}</td>
+                    </tr>
+                  ))}
+                  {!report.lines.length && (
+                    <tr>
+                      <td>실수 없음</td>
+                      <td>0</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              <ul className="builder-issues">
+                {report.remaining.map((t) => (
+                  <li key={t} className="bad">
+                    ⛔ 놓침: {t}
+                  </li>
+                ))}
+                {mistakes.map((m, i) => (
+                  <li key={`m${i}`} className="warn">
+                    {m.kind === "wrong_tool"
+                      ? "🔧 공구: "
+                      : m.kind === "unneeded"
+                        ? "💸 불필요한 교체: "
+                        : m.kind === "order"
+                          ? "⏱ 순서: "
+                          : m.kind === "wrong_part"
+                            ? "🧩 부품: "
+                            : "📍 자리: "}
+                    {m.text}
+                  </li>
+                ))}
+                {faults.map((f, i) => (
+                  <li key={i} className="bad">
+                    ⛔{" "}
+                    {"where" in f
+                      ? `${f.where}: `
+                      : "motor" in f && f.motor !== undefined
+                        ? `모터 ${f.motor + 1}: `
+                        : ""}
+                    {FAULT_TEXT[f.kind]}
+                  </li>
+                ))}
+                {[...new Set(notes)].map((n) => (
+                  <li key={n} className="warn">
+                    ⚠️ {n}
+                  </li>
+                ))}
+              </ul>
+              <div className="row">
+                {!injected && (
+                  <button className="on" onClick={saveToBuild}>
+                    이 상태로 기체에 남기기(정비 기록부)
+                  </button>
+                )}
+                <button onClick={() => start(mode)}>다시 하기</button>
+              </div>
+              {injected && (
+                <div className="muted small">
+                  {mode === "eval" ? "평가" : "연습"}용 고장을 넣은 기체라 결과는 기체에 남기지 않습니다(실제 마모는
+                  그대로).
+                </div>
+              )}
+            </>
+          ) : task ? (
+            <>
+              <div className="builder-status">{task.step.title}</div>
+              {hint && <div className="muted small">💡 {task.step.tip}</div>}
+              {task.kind === "bolt" ? (
+                <BoltTask
+                  key={task.step.id + "m"}
+                  step={task.step}
+                  tool={tool}
+                  done={taskDone}
+                  live={live}
+                  hint={hint}
+                />
+              ) : (
+                <SolderTask
+                  key={task.step.id + "m"}
+                  step={task.step}
+                  tool={tool}
+                  done={taskDone}
+                  live={solderLive}
+                  results={solderResults}
+                  hint={hint}
+                />
+              )}
+            </>
           ) : (
-            <KitIcon icon={tray.find((x) => x.id === held.id)?.icon ?? "motor"} />
+            <>
+              <div className="builder-status">공구를 기체의 자리에 대어 점검하세요</div>
+              {injected && mode === "practice" && (
+                <div className="small muted">이 기체는 아직 멀쩡해서 연습용 고장 2가지를 넣었습니다.</div>
+              )}
+              <ul className="mb-list small" aria-label="점검 자리">
+                {targets.map((t) => {
+                  const s = seen[t];
+                  const i = Number(/\d+$/.exec(t)?.[0] ?? -1);
+                  const state =
+                    /^props/.test(t) && !props[i]
+                      ? " (뗌)"
+                      : /^motor/.test(t) && motors[i] !== "on"
+                        ? motors[i] === "off"
+                          ? " (뗌)"
+                          : " (선 뗌)"
+                        : t === "xt" && xtOn !== "on"
+                          ? " (뗌)"
+                          : "";
+                  return (
+                    <li key={t} className={s ? (hint ? (s.ok ? "ok" : "bad") : "") : "muted"}>
+                      <b>{targetName(t)}</b>
+                      {state}
+                      {hint && !s && <span> — {INSPECT_BY[inspectTool(t)] ?? TOOL_NAME[inspectTool(t)]} 점검</span>}
+                      {s && (
+                        <>
+                          {" — "}
+                          {s.text}
+                          {hint && s.advice && <span className="muted"> ({s.advice})</span>}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {hint && (
+                <div className="muted small">
+                  남은 문제 {problemsOf(wear).length} · 순서: 프롭 떼기(프롭 렌치) → {fpv ? "모터선 떼기(인두) → " : ""}
+                  모터 볼트 풀기(육각렌치) → 새 모터 → 토크로 조이기{fpv ? " → 납땜" : ""} → 프롭 달기
+                </div>
+              )}
+              <button className="on" onClick={finish}>
+                정비 마치고 채점
+              </button>
+            </>
           )}
         </div>
-      )}
-    </div>
+        {drag?.moved && held && (
+          <div className="wb-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden>
+            {held.kind === "tool" ? (
+              <ToolIcon tool={held.id} />
+            ) : (
+              <KitIcon icon={tray.find((x) => x.id === held.id)?.icon ?? "motor"} />
+            )}
+          </div>
+        )}
+      </div>
+    </StageCtx.Provider>
   );
 }
