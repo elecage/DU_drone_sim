@@ -1,9 +1,10 @@
-// 조립 작업대의 손으로 하는 작업(끌어서): 비행제어기 돌려 달기(3D에서), 접이식 암 잠그기, 호스 잇기.
+// 조립 작업대의 손으로 하는 작업(끌어서): 비행제어기 돌려 달기(3D에서), 접이식 암 잠그기, 호스 잇기(3D에서).
 // 배선(커넥터·포트·전원)은 WiringTasks.tsx. 버튼으로 고르는 대신 실제처럼 끌어서 맞춘다.
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { StepLive } from "../scene/builtdrone";
-import { AtSpot } from "./Stage";
+import { AtSpot, Hands, OnStage, useSpots } from "./Stage";
 import type { Fault } from "../build/assembly";
+import { judgePlumb, type HosePort } from "../build/wiring";
 
 export type Done = (r: { faults: Fault[]; notes: string[] }) => void;
 
@@ -19,47 +20,6 @@ export function useStepLive(step: MutableRefObject<StepLive | null>, v: StepLive
     },
     [step],
   );
-}
-
-/** 화면 좌표 → SVG 좌표 */
-function svgPoint(svg: SVGSVGElement | null, x: number, y: number) {
-  const m = svg?.getScreenCTM();
-  if (!svg || !m) return { x: 0, y: 0 };
-  const p = new DOMPoint(x, y).matrixTransform(m.inverse());
-  return { x: p.x, y: p.y };
-}
-
-/** 끄는 동안 포인터를 따라가고, 놓으면 onUp */
-function useDrag<T>(
-  svg: MutableRefObject<SVGSVGElement | null>,
-  onMove: (who: T, p: { x: number; y: number }) => void,
-  onUp: (who: T, p: { x: number; y: number }) => void,
-) {
-  const [who, setWho] = useState<T | null>(null);
-  const cb = useRef({ onMove, onUp });
-  cb.current = { onMove, onUp };
-  useEffect(() => {
-    if (who === null) return;
-    const move = (e: PointerEvent) => cb.current.onMove(who, svgPoint(svg.current, e.clientX, e.clientY));
-    const up = (e: PointerEvent) => {
-      cb.current.onUp(who, svgPoint(svg.current, e.clientX, e.clientY));
-      setWho(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-  }, [who, svg]);
-  return {
-    dragging: who,
-    start: (w: T) => (e: React.PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setWho(w);
-    },
-  };
 }
 
 /** 비행제어기 방향: 3D 화면에서 보드를 잡고 돌려(90° 단위로 맞물림) 화살표를 기체 앞으로 */
@@ -210,162 +170,127 @@ export function LockTask({ motor, done, hint = true }: { motor: number; done: Do
   );
 }
 
-type Port = "T" | "P1" | "P2" | "F1" | "F2" | "B";
-const PORT_AT: Record<Port, { x: number; y: number }> = {
-  T: { x: 60, y: 70 },
-  P1: { x: 100, y: 70 },
-  P2: { x: 160, y: 70 },
-  F1: { x: 190, y: 132 },
-  F2: { x: 240, y: 132 },
-  B: { x: 284, y: 132 },
+type HoseEnd = "tank" | "mid1" | "mid2" | "mani";
+const HOSE_NAME: Record<HoseEnd, string> = {
+  tank: "약통에서 온 호스 끝",
+  mid1: "짧은 호스 한쪽 끝",
+  mid2: "짧은 호스 다른 쪽 끝",
+  mani: "노즐 분배관에서 온 호스 끝",
 };
-const PORT_NAME: Record<Port, string> = {
-  T: "약통 출구",
-  P1: "펌프 왼쪽 구멍",
-  P2: "펌프 오른쪽 구멍",
-  F1: "유량계 왼쪽 구멍",
-  F2: "유량계 오른쪽 구멍",
-  B: "노즐 분배관",
+const HOSE_FROM: Record<HoseEnd, string> = { tank: "tankout", mid1: "end:mid2", mid2: "none", mani: "mani" };
+const HOSE_ENDS = Object.keys(HOSE_NAME) as HoseEnd[];
+const PORT_NAME: Record<string, string> = {
+  "hose:P1": "펌프 왼쪽 구멍",
+  "hose:P2": "펌프 오른쪽 구멍",
+  "hose:F1": "유량계 왼쪽 구멍",
+  "hose:F2": "유량계 오른쪽 구멍",
 };
 
+/** 호스 끝마다 붙는 클램프: 이음 위의 고리를 누르면 조이고, 다시 누르면 푼다 */
+function Clamps({ ends, tight, turn }: { ends: HoseEnd[]; tight: Set<HoseEnd>; turn: (e: HoseEnd) => void }) {
+  const spots = useSpots(ends.map((e) => `clamp:plumb/${e}`));
+  return (
+    <OnStage>
+      {ends.map((e) => {
+        const s = spots.get(`clamp:plumb/${e}`);
+        const on = tight.has(e);
+        return s ? (
+          <button
+            key={e}
+            className={`wb-clamp ${on ? "on" : ""}`}
+            data-clamp={e}
+            aria-pressed={on}
+            aria-label={`${HOSE_NAME[e]} 클램프 ${on ? "풀기" : "조이기"}`}
+            title={on ? "클램프 풀기" : "클램프 조이기"}
+            style={{ left: s.x, top: s.y }}
+            onClick={() => turn(e)}
+          >
+            {on ? "✓" : "🔩"}
+          </button>
+        ) : null;
+      })}
+    </OnStage>
+  );
+}
+
 /**
- * 방제기 호스 잇기: 구멍에서 구멍으로 호스를 끌어 잇는다(약통 → 펌프 → 유량계 → 노즐 분배관).
- * 펌프·유량계 몸체의 화살표가 흐름 방향(기체마다 다는 방향이 달라 화살표를 봐야 한다). 이음마다 클램프.
+ * 방제기 호스 잇기: 호스 끝을 잡아 펌프·유량계 꼭지에 밀어 넣고, 이음마다 클램프를 조인다(약통 → 펌프 → 유량계 → 노즐 분배관).
+ * 펌프·유량계 몸체의 화살표가 흐름 방향(기체마다 다는 방향이 달라 화살표를 봐야 한다).
  */
-export function PlumbTask({ done, hint = true }: { done: Done; hint?: boolean }) {
+export function PlumbTask({
+  done,
+  hint = true,
+  step,
+}: {
+  done: Done;
+  hint?: boolean;
+  step: MutableRefObject<StepLive | null>;
+}) {
   const [flip] = useState(() => ({ pump: Math.random() < 0.5, flow: Math.random() < 0.5 }));
-  const [links, setLinks] = useState<[Port, Port][]>([]);
-  const [clamp, setClamp] = useState<boolean[]>([]);
-  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
-  const svg = useRef<SVGSVGElement | null>(null);
-  const used = (p: Port) => links.some(([a, b]) => a === p || b === p);
-  const nearest = (q: { x: number; y: number }) =>
-    (Object.keys(PORT_AT) as Port[]).find((p) => Math.hypot(PORT_AT[p].x - q.x, PORT_AT[p].y - q.y) < 14) ?? null;
-  const { dragging, start } = useDrag<Port>(
-    svg,
-    (_, p) => setTip(p),
-    (from, p) => {
-      setTip(null);
-      const to = nearest(p);
-      if (!to || to === from || used(to) || used(from)) return;
-      setLinks((l) => [...l, [from, to]]);
-      setClamp((c) => [...c, false]);
-    },
-  );
-  const unlink = (p: Port) => {
-    const k = links.findIndex(([a, b]) => a === p || b === p);
-    if (k < 0) return;
-    setLinks((l) => l.filter((_, i) => i !== k));
-    setClamp((c) => c.filter((_, i) => i !== k));
-  };
-  const pumpIn: Port = flip.pump ? "P2" : "P1";
-  const pumpOut: Port = flip.pump ? "P1" : "P2";
-  const flowIn: Port = flip.flow ? "F2" : "F1";
-  const flowOut: Port = flip.flow ? "F1" : "F2";
-  const linked = (a: Port, b: Port) => links.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-  const complete = links.length === 3;
-  const check = () => {
-    const faults: Fault[] = [];
-    const notes: string[] = [];
-    if (!linked("T", pumpIn)) {
-      faults.push({ kind: "pump_reversed" });
-      if (!linked("T", pumpOut)) notes.push("약통 출구는 펌프 입구로 — 펌프를 거치지 않으면 약이 나오지 않습니다");
-    }
-    // 유량계: 펌프 쪽(어느 구멍이든)에서 들어와 노즐 분배관으로 나가면 바르다(펌프 방향과 따로 본다)
-    const fromPump = (p: Port) => linked("P1", p) || linked("P2", p);
-    if (!(fromPump(flowIn) && linked(flowOut, "B"))) {
-      if (fromPump(flowOut) && linked(flowIn, "B"))
-        notes.push("유량계를 거꾸로 이으면 유량을 잘못 잽니다(살포량 표시가 틀림)");
-      else notes.push("유량계를 거치지 않으면 살포량을 잴 수 없습니다");
-    }
-    if (clamp.some((c) => !c)) faults.push({ kind: "hose_leak" });
-    done({ faults, notes });
-  };
-  const arrow = (x: number, y: number, left: boolean) => (
-    <path
-      d={left ? `M${x + 12},${y} h-24 m6,-6 l-6,6 l6,6` : `M${x - 12},${y} h24 m-6,-6 l6,6 l-6,6`}
-      stroke="#ffd36b"
-      strokeWidth="3"
-      fill="none"
-    />
-  );
+  const [seat, setSeat] = useState<Partial<Record<HoseEnd, string>>>({});
+  const [tight, setTight] = useState<Set<HoseEnd>>(new Set());
+  useStepLive(step, { kind: "plumb", ...flip });
+  const on = HOSE_ENDS.filter((e) => seat[e]);
+  const port = (e: HoseEnd) => (seat[e]?.slice(5) ?? "T") as HosePort;
+  const loosen = (e: HoseEnd) =>
+    setTight((t) => {
+      const x = new Set(t);
+      x.delete(e);
+      return x;
+    });
   return (
     <div className="wb-task">
+      <Hands
+        step="plumb"
+        hint={hint}
+        ends={HOSE_ENDS.map((e) => ({
+          id: e,
+          shape: "hose",
+          pins: 1,
+          colors: ["#e8e2c8"],
+          from: HOSE_FROM[e],
+          seat: seat[e] ?? null,
+          tight: tight.has(e),
+        }))}
+        name={(e) => HOSE_NAME[e as HoseEnd]}
+        targets={Object.keys(PORT_NAME)}
+        targetName={(t) => PORT_NAME[t]}
+        fits={(e, t) => {
+          const by = HOSE_ENDS.find((x) => x !== e && seat[x] === t);
+          return by ? `${PORT_NAME[t]}에는 이미 ${HOSE_NAME[by]}이 끼워져 있습니다` : null;
+        }}
+        put={(e, t) => {
+          // 다시 뽑거나 옮긴 호스는 클램프도 풀린다
+          if (seat[e as HoseEnd] !== t) loosen(e as HoseEnd);
+          setSeat((s) => ({ ...s, [e]: t ?? undefined }));
+        }}
+      />
+      <Clamps ends={on} tight={tight} turn={(e) => (tight.has(e) ? loosen(e) : setTight((t) => new Set(t).add(e)))} />
       <div className="small muted">
-        구멍에서 구멍으로 끌어 호스를 잇고, 이음 가운데 ◯를 눌러 클램프를 조이세요
-        {hint ? " — 몸체의 화살표가 약이 흐르는 방향(화살표 꼬리 쪽이 입구)" : ""}
+        3D 화면에서 호스 끝을 잡아 펌프·유량계 구멍에 끼우고, 이음마다 🔩를 눌러 클램프를 조이세요
+        {hint ? " — 몸체의 노란 화살표가 약이 흐르는 방향(화살표 꼬리 쪽이 입구)" : ""}
       </div>
-      <svg ref={svg} viewBox="0 0 320 170" className="wb-drag" aria-label="호스 잇기">
-        <rect x="10" y="30" width="50" height="80" rx="12" fill="#e9eef2" stroke="#9aa5ad" />
-        <text x="35" y="24" fontSize="10" fill="#ddd" textAnchor="middle">
-          약통
-        </text>
-        <rect x="100" y="50" width="60" height="40" rx="5" fill="#2b2d31" stroke="#666" />
-        <text x="130" y="44" fontSize="10" fill="#ddd" textAnchor="middle">
-          펌프
-        </text>
-        {arrow(130, 70, flip.pump)}
-        <rect x="190" y="117" width="50" height="30" rx="5" fill="#3a78c2" stroke="#666" />
-        <text x="215" y="111" fontSize="10" fill="#ddd" textAnchor="middle">
-          유량계
-        </text>
-        {arrow(215, 132, flip.flow)}
-        <rect x="284" y="100" width="22" height="64" rx="4" fill="#d64541" />
-        <text x="295" y="94" fontSize="10" fill="#ddd" textAnchor="middle">
-          노즐
-        </text>
-        {links.map(([a, b], k) => {
-          const p = PORT_AT[a];
-          const q = PORT_AT[b];
-          const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 + 14 };
-          return (
-            <g key={`${a}${b}`}>
-              <path
-                d={`M${p.x},${p.y} Q${m.x},${m.y + 14} ${q.x},${q.y}`}
-                stroke="#e8e2c8"
-                strokeWidth="5"
-                fill="none"
-              />
-              <circle
-                cx={m.x}
-                cy={m.y + 7}
-                r="7"
-                fill={clamp[k] ? "#3fbf6f" : "#555"}
-                stroke="#ddd"
-                aria-label={`${PORT_NAME[a]}–${PORT_NAME[b]} 클램프`}
-                style={{ cursor: "pointer" }}
-                onClick={() => setClamp((c) => c.map((v, i) => (i === k ? !v : v)))}
-              />
-            </g>
-          );
-        })}
-        {dragging && tip && (
-          <path
-            d={`M${PORT_AT[dragging].x},${PORT_AT[dragging].y} L${tip.x},${tip.y}`}
-            stroke="#e8e2c8"
-            strokeWidth="5"
-            opacity="0.7"
-          />
-        )}
-        {(Object.keys(PORT_AT) as Port[]).map((p) => (
-          <circle
-            key={p}
-            cx={PORT_AT[p].x}
-            cy={PORT_AT[p].y}
-            r="7"
-            fill={used(p) ? "#e8e2c8" : "#9aa5ad"}
-            stroke="#ffd36b"
-            strokeWidth="1.5"
-            aria-label={PORT_NAME[p]}
-            style={{ cursor: "grab" }}
-            onPointerDown={used(p) ? undefined : start(p)}
-            onDoubleClick={() => unlink(p)}
-          />
-        ))}
-      </svg>
       <div className="row">
-        <span className="small muted">이은 호스 {links.length}/3 · 잘못 이었으면 구멍을 두 번 눌러 떼세요</span>
-        <button disabled={!complete} onClick={check}>
+        <span className="small muted">
+          끼운 호스 끝 {on.length}/4{hint ? ` · 조인 클램프 ${on.filter((e) => tight.has(e)).length}/4` : ""}
+        </span>
+        <button
+          className="on"
+          disabled={on.length < 4}
+          onClick={() =>
+            done(
+              judgePlumb(
+                flip,
+                [
+                  ["T", port("tank")],
+                  [port("mid1"), port("mid2")],
+                  [port("mani"), "B"],
+                ],
+                HOSE_ENDS.map((e) => tight.has(e)),
+              ),
+            )
+          }
+        >
           호스 잇기 끝내기
         </button>
       </div>

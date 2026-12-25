@@ -69,6 +69,24 @@ export async function still(l: Locator) {
   return last;
 }
 
+/** 조립 작업대: 3D 화면에서 선·호스 끝을 잡아 꽂을 자리까지 끌어다 놓는다(시점이 멎은 뒤에) */
+export async function plug(page: Page, wb: Locator, end: string, socket: string) {
+  const a = wb.locator(`[data-end="${end}"]`);
+  const b = wb.locator(`[data-socket="${socket}"]`);
+  const mid = async (l: Locator) => {
+    const r = (await still(l))!;
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+  await expect(a).toBeVisible();
+  const q = await mid(b);
+  const p = await mid(a);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move((p.x + q.x) / 2, (p.y + q.y) / 2, { steps: 3 });
+  await page.mouse.move(q.x, q.y, { steps: 3 });
+  await page.mouse.up();
+}
+
 export const said = (page: Page) => page.evaluate(() => window.__said);
 
 /** 시동 → 이륙 */

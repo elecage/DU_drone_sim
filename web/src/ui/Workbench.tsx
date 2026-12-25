@@ -1851,6 +1851,8 @@ export function Workbench({
                       done={done_}
                       buildId={build.id}
                       cells={visual?.battCells ?? 12}
+                      metering={tool === "multimeter"}
+                      step={stepLive}
                     />
                   )}
                   {step.kind === "polarity" && !cleaning && (
@@ -1900,7 +1902,9 @@ export function Workbench({
                   {step.kind === "lock" && (
                     <LockTask key={`${step.id}#${redo}`} motor={step.motor} done={done_} hint={hint} />
                   )}
-                  {step.kind === "plumb" && <PlumbTask key={`${step.id}#${redo}`} done={done_} hint={hint} />}
+                  {step.kind === "plumb" && (
+                    <PlumbTask key={`${step.id}#${redo}`} done={done_} hint={hint} step={stepLive} />
+                  )}
                   {step.kind === "nozzles" && (
                     <div className="wb-task small">
                       노즐을 부품함에서 끌어 모터 아래 자리에 놓으세요 ({nozz.size}/{rotors})

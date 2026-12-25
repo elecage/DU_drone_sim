@@ -1,7 +1,11 @@
 // 비행제어기 소켓·패드 표(그림 없이): 3D 모델(scene/connectors.ts)과 배선 작업(ui/WiringTasks.tsx)이 함께 쓴다.
 
-/** 플러그·소켓 모양: GH(1.25mm)·SH(1.0mm)·3핀 서보·벗긴 선 끝(패드)·바나나·콘덴서 다리·멀티미터 탐침 */
-export type Shape = "gh" | "sh" | "servo" | "wire" | "bullet" | "cap" | "probe";
+/**
+ * 플러그·소켓 모양: GH(1.25mm)·SH(1.0mm)·3핀 서보·벗긴 선 끝(패드)·바나나·콘덴서 다리·멀티미터 탐침,
+ * 방제기: 배터리 2극 커넥터(main)·모터 전원 2극(mpow)·비행제어기 전원 2핀(tap)·구리 연결 막대(bar)·호스 끝(hose)
+ */
+export type Shape =
+  "gh" | "sh" | "servo" | "wire" | "bullet" | "cap" | "probe" | "main" | "mpow" | "tap" | "bar" | "hose";
 
 /** Pixhawk 6C 윗면 소켓: [id, 이름, 핀 수, x(mm, 오른쪽), z(mm, 앞)] */
 export const PX6C: [string, string, number, number, number][] = [
@@ -37,6 +41,18 @@ export function socketInfo(id: string): { shape: Shape | "own"; pins: number; na
   if (id === "sock:vtx") return { shape: "sh", pins: 6, name: "HD 영상 송신기 소켓(6핀 SH)" };
   if (/^out:/.test(id)) return { shape: "servo", pins: 3, name: id };
   if (/^bullet/.test(id)) return { shape: "bullet", pins: 1, name: id };
+  const agri = AGRI_SPOTS.find(([re]) => re.test(id));
+  if (agri) return { shape: agri[1], pins: 1, name: agri[2] };
   if (/^(pad:|batt)/.test(id)) return { shape: "wire", pins: 1, name: id.replace("pad:", "") };
   return { shape: "own", pins: 0, name: id.replace("port:", "") };
 }
+
+/** 방제기 전원 판·배터리 커넥터·살포 계통의 꽂는 자리 */
+const AGRI_SPOTS: [RegExp, Shape, string][] = [
+  [/^in:/, "main", "배터리 입력"],
+  [/^mot:/, "mpow", "모터 전원 출력"],
+  [/^tap:/, "tap", "비행제어기 전원 출력"],
+  [/^link:/, "bar", "연결 기둥"],
+  [/^cell:/, "probe", "배터리 커넥터 구멍"],
+  [/^hose:/, "hose", "호스 꼭지"],
+];

@@ -1,24 +1,5 @@
 // 드론 만들기 › 배선만 연습·작업 그만두기. 무거운 조립 시험이 한 조각(shard)에 몰리지 않게 파일을 나눴다
-import { test, expect, open, still } from "./fixtures";
-import type { Locator, Page } from "@playwright/test";
-
-/** 3D 화면에서 선 끝을 잡아 소켓까지 끌어다 놓는다(시점이 멎은 뒤에) */
-async function plug(page: Page, wb: Locator, end: string, socket: string) {
-  const a = wb.locator(`[data-end="${end}"]`);
-  const b = wb.locator(`[data-socket="${socket}"]`);
-  const mid = async (l: Locator) => {
-    const r = (await still(l))!;
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  };
-  await expect(a).toBeVisible();
-  const q = await mid(b);
-  const p = await mid(a);
-  await page.mouse.move(p.x, p.y);
-  await page.mouse.down();
-  await page.mouse.move((p.x + q.x) / 2, (p.y + q.y) / 2, { steps: 3 });
-  await page.mouse.move(q.x, q.y, { steps: 3 });
-  await page.mouse.up();
-}
+import { test, expect, open, plug } from "./fixtures";
 
 test("배선만 연습(중형 Pixhawk): 전원 모듈 → POWER1, 3핀 서보 리드를 모터 번호대로, 수신기 RC IN, GPS1 — 엇갈린 출력은 모터 시험에서 드러난다", async ({
   page,
@@ -140,6 +121,61 @@ test("배선만 연습(FPV 4-in-1): 8핀 SH 케이블은 ESC 소켓에만, CRSF 
   await wire("RX", "R2");
   await wb.getByRole("button", { name: "배선 끝" }).click();
   await expect(wb.locator(".builder-head")).toContainText("실수 1");
+});
+
+test("배선만 연습(방제기): 멀티미터로 두 배터리를 재고 바꾼 뒤, 전원 판에 구리 막대·배터리·비행제어기 전원선을 꽂아 병렬로", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.setTimeout(360_000); // CI 러너는 로컬보다 2~3배 느리다
+  await open(page);
+  await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
+  const dlg = page.getByRole("dialog", { name: "드론 만들기" });
+  await dlg.getByRole("tab", { name: "방제(농업용) 대형" }).click();
+  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await dlg.getByLabel("기체 이름").fill("방제 배선");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
+  const wb = page.getByRole("dialog", { name: "조립 작업대" });
+  await wb.getByRole("button", { name: /배선만 연습/ }).click();
+  await wb.getByRole("listitem", { name: /^배터리 2개/ }).click();
+  await wb.locator('[data-slot*="xt"]').first().click();
+  await expect(wb.locator(".builder-status")).toContainText("배터리 두 개 배선");
+  // 탐침은 멀티미터를 들어야 나온다. 두 구멍에 대면 그 배터리 전압이 뜬다
+  await expect(wb.locator('[data-end="red"]')).toHaveCount(0);
+  await wb.getByRole("toolbar", { name: "공구함" }).getByRole("button", { name: "멀티미터" }).click();
+  const measure = async (b: "A" | "B") => {
+    await plug(page, wb, "red", `cell:${b}+`);
+    await plug(page, wb, "blk", `cell:${b}-`);
+    await expect(wb.getByText(new RegExp(`배터리 ${b} \\d+\\.\\dV`))).toBeVisible();
+  };
+  await measure("A");
+  await measure("B");
+  // 배터리를 바꾸면 다시 재야 한다
+  await wb.getByRole("button", { name: "🔋 배터리 B 바꾸기" }).click();
+  await expect(wb.getByText("배터리 B 아직 안 잼")).toBeVisible();
+  await measure("B");
+  // 구리 막대: 직렬 자리와 － 자리를 함께 물리면 합선이라 들어가지 않는다 → ＋ 끼리로 옮긴다
+  await plug(page, wb, "bar0", "link:pn");
+  await plug(page, wb, "bar1", "link:nn");
+  await expect(wb.getByText(/합선됩니다/)).toBeVisible();
+  await plug(page, wb, "bar0", "link:pp");
+  await plug(page, wb, "bar1", "link:nn");
+  const end = wb.getByRole("button", { name: "꽂은 대로 끝내기" });
+  // 배터리 커넥터는 모터 출력에는 맞지 않는다
+  await plug(page, wb, "main0", "mot:B7");
+  await expect(wb.getByText(/맞지 않습니다/)).toBeVisible();
+  await plug(page, wb, "main0", "in:A");
+  await plug(page, wb, "main1", "in:B");
+  await expect(end).toBeDisabled();
+  // 끌지 않고 키보드로도
+  await wb.getByRole("button", { name: "비행제어기 전원선 1", exact: true }).press("Enter");
+  await wb.getByRole("button", { name: /^계통 A의 비행제어기 전원/ }).press("Enter");
+  await end.click();
+  await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
+  // 배터리 A·B 중 A가 가득 차 있으므로(표준) 바꾼 B와 전압이 맞는다 → 실수 없음
+  await expect(wb.locator(".builder-head")).toContainText("실수 0");
 });
 
 test("작업 그만두기: 시작한 작업을 끝내지 않고 작업대로 — 꺼낸 부품(전원 모듈·PPM 인코더)은 부품함에 돌아간다", async ({
