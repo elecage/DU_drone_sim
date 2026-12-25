@@ -1537,7 +1537,9 @@ export class BuiltDroneModel {
     if (live?.kind === "orient") this.fcDeg = live.deg;
     if (this.fcNode) {
       const target = (this.fcDeg * Math.PI) / 180;
-      this.fcNode.rotation.y += (target - this.fcNode.rotation.y) * 0.25;
+      // 가까운 쪽으로 돈다(350° → 10°에서 거꾸로 한 바퀴 돌지 않게)
+      const d = target - this.fcNode.rotation.y;
+      this.fcNode.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * 0.25;
     }
     // 배터리 선 극성·콘덴서
     if (live?.kind === "polarity") this.polarity = { red: live.red, cap: live.cap };
