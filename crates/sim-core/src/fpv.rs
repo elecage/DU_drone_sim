@@ -763,8 +763,18 @@ mod tests {
             s.state.on_ground && s.controller.armed,
             "가운데 → 땅에 대기"
         );
+        // 안내대로 내리고 오래 머물러도 "끄려고 내린 것"으로 보지 않는다
         s.set_sticks(sticks(-1.0, 0.0));
-        s.step_n(100);
+        s.step_n(4000);
+        assert!(s.controller.armed, "내린 채 4초 → 시동 유지");
+        // 무게를 겨우 넘는 추력(뜨지 못함)에 두면 공회전으로 보고, 15초 뒤 저절로 꺼지는 안전 기능이 산다
+        let mut idle = s.clone();
+        idle.set_sticks(sticks(hover(&s) + 0.02, 0.0));
+        idle.step_n(15_000);
+        assert!(
+            idle.state.on_ground && !idle.controller.armed,
+            "뜨지 않으면 꺼짐"
+        );
         s.set_sticks(sticks(-0.25, 0.0));
         s.step_n(1000);
         assert!(!s.state.on_ground, "내렸다 올리면 이륙");

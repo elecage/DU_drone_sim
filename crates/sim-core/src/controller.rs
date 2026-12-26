@@ -5,7 +5,7 @@ use glam::{DQuat, DVec2, DVec3};
 
 use crate::airframe::{rpm_to_rad, AirframeConfig, MotorPos};
 use crate::input::{FlightMode, Sticks};
-use crate::physics::{BodyState, GRAVITY, MAX_MOTORS};
+use crate::physics::{BodyState, GRAVITY, LIFTOFF_MARGIN, MAX_MOTORS};
 
 /// 시동이 걸린 상태에서 스로틀이 이 값을 넘으면 이륙한다(가운데가 제자리인 스로틀).
 const TAKEOFF_THROTTLE: f64 = 0.15;
@@ -18,8 +18,6 @@ pub const DISARM_HOLD_S: f64 = 2.0;
 pub const IDLE_TIMEOUT_S: f64 = 15.0;
 /// 스틱을 끝까지 밀었다고 보는 값
 const STICK_END: f64 = 0.8;
-/// 스로틀을 "내렸다"고 보는 값: FPV 제자리(약 -0.36)보다 충분히 아래
-const THROTTLE_LOW: f64 = -0.7;
 
 /// 시동 조작(CSC)인지: 두 스틱 모두 아래, 좌우는 서로 반대(안쪽끼리 또는 바깥쪽끼리).
 /// 모드 1·2 모두 왼쪽 스틱 좌우 = 러더, 오른쪽 스틱 좌우 = 에일러론이라 기능 이름으로 같은 조건이 된다.
@@ -200,8 +198,11 @@ impl Controller {
         }
         self.was_centered = centered;
         // 이미 떠 있으면(공중에서 데모를 넘겨받음 등) 기다릴 까닭이 없다: 남겨 두면 내렸다 바로 다시 뜰 때 막힌다
-        if !s.on_ground || sticks.throttle <= THROTTLE_LOW {
+        if self.wait_low && (!s.on_ground || sticks.throttle < -STICK_END) {
             self.wait_low = false;
+            // 안내대로 내린 것이지 끄려고 내린 것이 아니다: "끝까지 내리고 2초" 정지를 여기서부터 세지 않는다
+            self.throttle_raised = false;
+            self.ground_low_s = 0.0;
         }
         if !csc {
             self.csc_s = 0.0;
@@ -425,7 +426,7 @@ impl Controller {
     }
 
     /// 땅에서 이륙하려는 스로틀인지. 가운데가 제자리인 스로틀은 [TAKEOFF_THROTTLE]을 넘을 때다.
-    /// 무선 조종기로 나는 FPV는 스로틀이 곧 추력(아래 끝 = 0)이라, 추력이 무게를 넘는 자리(약 1/3)에서 바로 뜬다.
+    /// 무선 조종기로 나는 FPV는 스로틀이 곧 추력(아래 끝 = 0)이라, 추력이 무게를 넘어 실제로 뜨는 자리(약 1/3)에서 바로 뜬다.
     /// 여기에도 0.15를 쓰면 무게의 약 2.5배가 될 때까지 땅에 붙어 있다가 튀어 오른다
     fn wants_takeoff(
         &self,
@@ -440,7 +441,9 @@ impl Controller {
             FlightMode::Gps => false,
         };
         if raw && !self.alt_assist && !self.centered_throttle {
-            !self.wait_low && raw_collective(a, n, sticks.throttle) > a.mass_kg * GRAVITY
+            !self.wait_low
+                && raw_collective(a, n, sticks.throttle)
+                    > a.mass_kg * GRAVITY * (1.0 + LIFTOFF_MARGIN)
         } else {
             sticks.throttle > TAKEOFF_THROTTLE
         }

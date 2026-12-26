@@ -52,7 +52,8 @@ test("FPV: 스로틀이 가운데인 채 시동을 걸면 뜨지 않고 내리�
   await expect(hud).toContainText("시동 켜짐");
   await expect(hud).not.toContainText("비행 중");
   await setAxes(page, [0, 0, -1, 0]);
-  await page.waitForTimeout(700); // 2초 넘게 내려 두면 시동이 꺼진다
+  await page.waitForTimeout(3000); // 안내대로 내린 것이라 오래 머물러도 시동이 꺼지지 않는다
+  await expect(hud).toContainText("시동 켜짐");
   await setAxes(page, [0, 0, -0.3, 0]);
   await expect(hud).toContainText("비행 중", { timeout: 15_000 });
 });
