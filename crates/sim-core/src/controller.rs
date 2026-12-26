@@ -18,6 +18,8 @@ pub const DISARM_HOLD_S: f64 = 2.0;
 pub const IDLE_TIMEOUT_S: f64 = 15.0;
 /// 스틱을 끝까지 밀었다고 보는 값
 const STICK_END: f64 = 0.8;
+/// 스로틀을 "내렸다"고 보는 값: FPV 제자리(약 -0.36)보다 충분히 아래
+const THROTTLE_LOW: f64 = -0.7;
 
 /// 시동 조작(CSC)인지: 두 스틱 모두 아래, 좌우는 서로 반대(안쪽끼리 또는 바깥쪽끼리).
 /// 모드 1·2 모두 왼쪽 스틱 좌우 = 러더, 오른쪽 스틱 좌우 = 에일러론이라 기능 이름으로 같은 조건이 된다.
@@ -66,6 +68,10 @@ pub struct Controller {
     /// 가운데로 돌아오는 스로틀(게임패드): 스로틀이 곧 추력인 모드라도 가운데 = 제자리 추력([centered_collective]).
     /// 손을 떼면 스틱이 가운데로 돌아가므로 실제 FPV 곡선(가운데 = 무게의 약 2배)이면 시동만 걸어도 솟구친다
     pub centered_throttle: bool,
+    /// 스로틀이 곧 추력인 모드에서, 스로틀을 아래로 내린 것을 볼 때까지 이륙하지 않는다([Controller::require_low_throttle])
+    wait_low: bool,
+    /// 직전 스텝에 가운데가 제자리인 스로틀(키보드 보조·게임패드)이었는지
+    was_centered: bool,
     /// 아크로로 난 시간(s): 조금씩 기우는 몫(트림·자이로 드리프트·프롭 와시)을 만들 때 쓴다
     acro_t: f64,
     heading_target_rad: f64,
@@ -146,6 +152,12 @@ impl Controller {
         self.throttle_raised = false;
     }
 
+    /// 사람이 기체를 넘겨받을 때(시동 명령, 데모 끝) 부른다. 무선 조종기 스로틀은 가운데나 위에 놓여 있을 수 있는데,
+    /// 스로틀이 곧 추력이면 그대로 튀어 오른다. 실제 FPV 비행제어기처럼 스로틀을 한 번 내려야 이륙한다
+    pub fn require_low_throttle(&mut self) {
+        self.wait_low = true;
+    }
+
     pub fn reset(&mut self, s: &BodyState) {
         *self = Self {
             heading_target_rad: s.heading_rad(),
@@ -181,6 +193,15 @@ impl Controller {
         // ── 시동·정지 (지상에서만) ──
         // 시동: 두 스틱 CSC 0.5초. 정지: (시동 뒤 스로틀을 한 번 올린 다음) 스로틀 끝까지 내리고 2초, 또는 CSC 다시, 또는 이륙 없이 15초.
         let csc = is_csc(sticks);
+        // 땅에서 키보드 → 무선 조종기로 바뀌면 스로틀 자리의 뜻이 바뀐다
+        let centered = self.alt_assist || self.centered_throttle;
+        if self.was_centered && !centered && s.on_ground {
+            self.wait_low = true;
+        }
+        self.was_centered = centered;
+        if sticks.throttle <= THROTTLE_LOW {
+            self.wait_low = false;
+        }
         if !csc {
             self.csc_s = 0.0;
             self.csc_latched = false;
@@ -418,7 +439,7 @@ impl Controller {
             FlightMode::Gps => false,
         };
         if raw && !self.alt_assist && !self.centered_throttle {
-            raw_collective(a, n, sticks.throttle) > a.mass_kg * GRAVITY
+            !self.wait_low && raw_collective(a, n, sticks.throttle) > a.mass_kg * GRAVITY
         } else {
             sticks.throttle > TAKEOFF_THROTTLE
         }

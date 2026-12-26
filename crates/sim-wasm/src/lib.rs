@@ -793,6 +793,7 @@ impl WasmSim {
         self.demo_paused = false;
         if self.demo.take().is_some() {
             self.sim.set_sticks(Sticks::default());
+            self.sim.controller.require_low_throttle();
         }
         self.restore_demo_mode();
     }
@@ -854,7 +855,11 @@ impl WasmSim {
 
     /// 시동 켜기·끄기(키보드 E·화면 버튼). 지상에서만, 데모 중에는 무시. 바뀌었으면 true
     pub fn arm(&mut self, on: bool) -> bool {
-        self.demo.is_none() && self.sim.arm(on)
+        let ok = self.demo.is_none() && self.sim.arm(on);
+        if ok && on {
+            self.sim.controller.require_low_throttle();
+        }
+        ok
     }
 
     pub fn set_gps_mode(&mut self, gps: bool) {
@@ -878,6 +883,7 @@ impl WasmSim {
                 if pilot.finished() {
                     self.demo = None;
                     self.sim.set_sticks(Sticks::default());
+                    self.sim.controller.require_low_throttle();
                     if let Some(m) = self.mode_before_demo.take() {
                         self.sim.mode = m;
                     }
@@ -1465,6 +1471,43 @@ mod tests {
         let summary: serde_json::Value =
             serde_json::from_str(&super::summarize_log(&data)).unwrap();
         assert_eq!(summary["samples"], 100);
+    }
+
+    /// FPV 데모가 착륙으로 끝난 뒤 무선 조종기 스로틀이 가운데 있어도 기체가 다시 뜨지 않는다. 화면 단추 시동도 같다
+    #[test]
+    fn fpv_demo_end_and_arm_button_wait_for_low_throttle() {
+        let json = include_str!("../../../web/public/airframes/fpv-220mm.json");
+        let rules = include_str!("../../../rules/ts-1jong.json");
+        let cur: serde_json::Value =
+            serde_json::from_str(include_str!("../../../rules/curriculum-fpv.json")).unwrap();
+        let ops = cur["weeks"][0]["demo"].to_string();
+        let mut s = super::WasmSim::new(json, 0.0, 0.0, 0.0).ok().unwrap();
+        s.set_gps_mode(false);
+        assert!(s.start_lesson_demo(rules, &ops, "").is_ok());
+        for _ in 0..600 {
+            if s.demo_active() {
+                s.step(500);
+            }
+        }
+        assert!(!s.demo_active(), "데모가 끝남");
+        assert!(s.sim.state.on_ground);
+        s.set_sticks(0.0, 0.0, 0.0, 0.0);
+        s.step(2000);
+        assert!(s.sim.state.on_ground, "데모 뒤 스로틀 가운데 → 땅에 대기");
+
+        s.reset(0.0, 0.0, 0.0);
+        assert!(s.arm(true));
+        s.set_sticks(0.0, 0.0, 0.0, 0.0);
+        s.step(2000);
+        assert!(
+            s.sim.state.on_ground,
+            "시동 단추, 스로틀 가운데 → 땅에 대기"
+        );
+        s.set_sticks(-1.0, 0.0, 0.0, 0.0);
+        s.step(100);
+        s.set_sticks(-0.25, 0.0, 0.0, 0.0);
+        s.step(1000);
+        assert!(!s.sim.state.on_ground, "내렸다 올리면 이륙");
     }
 
     #[test]

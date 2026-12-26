@@ -27,7 +27,7 @@ const RC_STORAGE = {
 };
 /** 키마다 스틱을 어디로 미는지. 키보드 "보통" 감도와 같은 빠르기가 되는 만큼만 민다 */
 const STICK = {
-  KeyW: { throttle: 0.48 },
+  KeyW: { throttle: 0.6 },
   KeyS: { throttle: -0.48 },
   KeyA: { yaw: -0.37 },
   KeyD: { yaw: 0.37 },

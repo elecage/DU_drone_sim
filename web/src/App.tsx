@@ -1755,10 +1755,22 @@ export default function App() {
           }
           const armed = s[STATE.armed] > 0.5;
           const onGround = s[STATE.onGround] > 0.5;
+          // 무선 조종기의 FPV는 스로틀을 한 번 내려야 이륙한다(sim-core controller require_low_throttle).
+          // 스로틀을 올려 둔 채 시동을 걸거나 데모를 넘겨받으면 그 방법을 알린다
+          const needLow =
+            armed &&
+            onGround &&
+            fpvModeRef.current &&
+            !kbAssistRef.current &&
+            !padCenteredRef.current &&
+            sticks.throttle > -0.7;
+          const lowText = "시동 켜짐 — 스로틀을 맨 아래로 내린 다음 천천히 올리면 이륙합니다";
+          if (lastArmed === null && needLow) toastRef.current(lowText, "warn");
           if (lastArmed !== null && armed !== lastArmed) {
             if (s[STATE.crashed] > 0.5) {
               // 추락 알림이 따로 나간다
-            } else if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
+            } else if (needLow) toastRef.current(lowText, "warn");
+            else if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
             else if (performance.now() - sim.lastResetAt < 1500) {
               // 처음 자리로 되돌리면 시동도 꺼진다(따로 알리지 않음)
             } else if (performance.now() - armCmdRef.current < 1500 || isCsc(sticks))

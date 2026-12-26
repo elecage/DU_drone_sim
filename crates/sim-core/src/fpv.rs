@@ -752,6 +752,33 @@ mod tests {
         }
     }
 
+    /// 무선 조종기 스로틀이 가운데(무게의 약 2배)에 있는 채 넘겨받으면, 한 번 내린 뒤에야 이륙한다
+    #[test]
+    fn radio_throttle_must_go_low_before_takeoff() {
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(3000);
+        assert!(
+            s.state.on_ground && s.controller.armed,
+            "가운데 → 땅에 대기"
+        );
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(100);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "내렸다 올리면 이륙");
+
+        // 땅에서 키보드(가운데 = 제자리) → 무선 조종기로 바뀌어도 튀어 오르지 않는다
+        let mut s = fpv_sim();
+        s.controller.alt_assist = true;
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(500);
+        s.controller.alt_assist = false;
+        s.step_n(1000);
+        assert!(s.state.on_ground, "키보드 → 조종기: 땅에 대기");
+    }
+
     /// 게임패드(가운데로 돌아오는 스로틀): 손을 떼어 스로틀이 가운데(0)면 제자리 추력이라 솟구치지 않는다
     #[test]
     fn gamepad_centered_throttle_hovers_at_center() {
