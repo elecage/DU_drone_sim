@@ -44,7 +44,16 @@ test("시설물 점검: 균열은 확대 사진에 눈금을 맞춰 폭을 측�
 }) => {
   void errors;
   test.setTimeout(330_000);
-  await page.addInitScript(() => history.replaceState(null, "", "?inspectSeed=28"));
+  await page.addInitScript(() => {
+    history.replaceState(null, "", "?inspectSeed=28");
+    // 데모가 찾아 보고 카드를 여는 순간 멈춘다(밖에서 누르면 느린 컴퓨터에서 데모가 먼저 답해 버린다)
+    const timer = window.setInterval(() => {
+      if (!document.querySelector('[role="dialog"][aria-label="결함 보고"]')) return;
+      const stop = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("데모 중지"));
+      window.clearInterval(timer);
+      stop?.click();
+    }, 50);
+  });
   await open(page);
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page
@@ -52,13 +61,13 @@ test("시설물 점검: 균열은 확대 사진에 눈금을 맞춰 폭을 측�
     .getByRole("button", { name: "시설물 점검 시작" })
     .click();
   await expect(page.getByLabel("점검 상태")).toContainText("찾음 0/6", { timeout: 20_000 });
-  // 데모가 1~5층 균열을 찾아 카드를 열면 바로 멈추고 학생이 이어서 답한다
+  // 데모가 균열을 찾아 카드를 열면(위에서 멈춤) 학생이 이어서 답한다
   await page.getByRole("button", { name: "▶ 점검 데모" }).click();
   const card = page.getByRole("dialog", { name: "결함 보고" });
   await expect(card).toBeVisible({ timeout: 240_000 });
-  await page.getByRole("button", { name: "■ 데모 중지" }).first().click();
-  if (await card.getByText("어떤 결함인가요?").count())
-    if (!(await card.getByLabel("균열 폭 측정").count())) await page.keyboard.press("Digit1");
+  await expect(page.getByRole("button", { name: "■ 데모 중지" })).toHaveCount(0);
+  await expect(card.getByLabel("균열 폭 측정")).toHaveCount(0);
+  await card.getByRole("radio", { name: /균열/ }).click();
   const tool = card.getByLabel("균열 폭 측정");
   await expect(tool).toBeVisible();
   // 답하기 전에는 실제 폭을 알려 주지 않는다
