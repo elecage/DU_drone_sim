@@ -1,4 +1,4 @@
-// 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 정찰 도로·건물·경로점·관심(신고) 지점.
+// 과정별 지도 바탕 그리기(미니맵·분석 공용): 방제 논·민감 구역, FPV 게이트, 수색 구역·나무·본 곳, 순찰 도로·건물·경로점·관심(신고) 지점.
 import type { CityData } from "../scenario/cityGen";
 import type { RealCity } from "../scenario/realMap";
 import type { SprayMap } from "../scene/sprayfield";
@@ -246,7 +246,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, v: MapView, t: Terrai
   ctx.globalAlpha = 1;
 }
 
-// ── 정찰 ──
+// ── 순찰 ──
 export function reconBounds(m: ReconMap, margin = 8): Bounds {
   return boundsOf(
     [
@@ -263,7 +263,7 @@ export function reconBounds(m: ReconMap, margin = 8): Bounds {
   );
 }
 
-/** 정찰 지도. found = 상황마다 발견했는지(발견한 것만 그림), showAll = 못 찾은 것도 그림(임무를 마친 뒤) */
+/** 순찰 지도. found = 상황마다 발견했는지(발견한 것만 그림), showAll = 못 찾은 것도 그림(임무를 마친 뒤) */
 export function drawRecon(
   ctx: CanvasRenderingContext2D,
   v: MapView,
@@ -320,7 +320,7 @@ export function drawRecon(
   });
   m.pois.forEach((p, i) => {
     const ok = found?.[i];
-    // 정찰은 상황이 어디서 일어날지 모르므로 찾은 것만(임무를 마치면 못 찾은 것도 주황으로)
+    // 순찰은 상황이 어디서 일어날지 모르므로 찾은 것만(임무를 마치면 못 찾은 것도 주황으로)
     if (!ok && !showAll) return;
     const [px, py] = v.px(p.pos[0], p.pos[1]);
     ctx.save();

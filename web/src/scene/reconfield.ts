@@ -1,4 +1,4 @@
-// 정찰 구역 장면: 건물(사무동 옥상 태양광), 도로·주차장, 차량(승용차·트럭·버스), 경로점(공중 고리·번호), 관심 지점(바닥 원), 조준점.
+// 순찰 구역 장면: 건물(사무동 옥상 태양광), 도로·주차장, 차량(승용차·트럭·버스), 경로점(공중 고리·번호), 관심 지점(바닥 원), 조준점.
 // 지도는 maps/recon-*.json. 식별 문제 정답은 이 장면에 그린 물체와 맞아야 한다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -434,7 +434,7 @@ export class ReconField {
         shadow(cr);
       }
     }
-    // 보행자(정찰 대상 아님): 걷는 사람·서 있는 사람
+    // 보행자(순찰 대상 아님): 걷는 사람·서 있는 사람
     this.walkers = [
       new Person(scene, "ped0", 3, lookOf(1), HEAT_LAYER),
       new Person(scene, "ped1", 2, lookOf(3), HEAT_LAYER),

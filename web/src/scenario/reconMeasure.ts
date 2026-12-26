@@ -1,4 +1,4 @@
-// 정찰 데모 측정 기록(콘솔 한 줄 "[recon-demo] {...}"): 데모 조종사가 착륙하면 App이 남기고, 측정용 수동 시험
+// 순찰 데모 측정 기록(콘솔 한 줄 "[recon-demo] {...}"): 데모 조종사가 착륙하면 App이 남기고, 측정용 수동 시험
 // (e2e/measure/recon.measure.ts)과 빠른 측정 도구(tools/recon-measure)가 같은 형식으로 읽는다.
 // 판정 값(일어남·합격)과 상황마다 결과·놓친 까닭은 여기서만 쓴다(데모 조종사는 받지 않는다: reconPilot.ts pilotView).
 import type { ReconMap } from "../scene/reconfield";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// OpenStreetMap 내보내기(.osm XML) → 정찰 지도 JSON(maps/recon-songdo.json) 변환기.
+// OpenStreetMap 내보내기(.osm XML) → 순찰 지도 JSON(maps/recon-songdo.json) 변환기.
 // 앱이 돌 때가 아니라 미리(오프라인) 한 번 돌려 결과 JSON을 저장소에 넣는다. 의존성 없음(Node 20+).
 //
 //   node tools/osm2recon.mjs <입력.osm> [출력.json]     (출력 기본값: maps/recon-songdo.json)

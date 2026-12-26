@@ -353,7 +353,7 @@ impl WasmSim {
         }
     }
 
-    /// 정찰·감시: 건물을 장애물로 두고 임무를 시작한다
+    /// 순찰·감시: 건물을 장애물로 두고 임무를 시작한다
     pub fn recon_setup(&mut self, map_json: &str) -> Result<(), JsError> {
         let map = sim_core::recon::ReconMap::from_json(map_json)?;
         self.obstacles = map.obstacles();
@@ -485,14 +485,14 @@ impl WasmSim {
         Ok(serde_json::to_string(&v)?)
     }
 
-    /// 정찰 야간: 열화상이 아니면 식별 거리가 반으로 준다
+    /// 순찰 야간: 열화상이 아니면 식별 거리가 반으로 준다
     pub fn recon_night(&mut self, on: bool) {
         if let Some(r) = self.sim.recon.as_mut() {
             r.night = on;
         }
     }
 
-    /// 선회 시작: 정찰이면 짐벌 조준점, 아니면 (x, y) 둘레. 시작했으면 true
+    /// 선회 시작: 순찰이면 짐벌 조준점, 아니면 (x, y) 둘레. 시작했으면 true
     pub fn orbit_start(&mut self, x: f64, y: f64) -> bool {
         let pos = self.sim.state.position;
         let h = self.sim.state.heading_rad();
@@ -517,7 +517,7 @@ impl WasmSim {
         }
     }
 
-    /// 정찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수, 선회 켜짐, 선회 반지름, 야간]
+    /// 순찰 상태: [켜짐, 다음 경로점, 경로점 수, 배터리 %, 발견한 상황 수, 상황 수(화면에는 안 보임), 조준점 x, y, 조준점 있음, 식별 거리, 다음 경로점 수평 거리(-1 = 없음), 높이 차, 허용 반지름, 허용 높이, 임무 시간(s), 오보 수, 선회 켜짐, 선회 반지름, 야간]
     pub fn recon_state(&self) -> Vec<f64> {
         match &self.sim.recon {
             None => vec![0.0; 19],
@@ -565,8 +565,8 @@ impl WasmSim {
         })
     }
 
-    /// 정찰 결과(JSON)
-    /// 정찰 기록(JSON). `visible`: 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모가 '보일 때만' 보고하게)
+    /// 순찰 결과(JSON)
+    /// 순찰 기록(JSON). `visible`: 지금 짐벌 카메라로 알아볼 수 있는 상황 번호(데모가 '보일 때만' 보고하게)
     pub fn recon_stats(&self) -> Result<String, JsError> {
         match &self.sim.recon {
             Some(r) => {
@@ -679,8 +679,8 @@ impl WasmSim {
         });
         let terrain = self.sim.terrain.take();
         let terrain_t = self.sim.terrain_time();
-        // 정찰: 출발점에서 임무를 처음부터(배터리 새로)
-        // 정찰 시가지의 건물(충돌 상자)도 그대로
+        // 순찰: 출발점에서 임무를 처음부터(배터리 새로)
+        // 순찰 시가지의 건물(충돌 상자)도 그대로
         let boxes = std::mem::take(&mut self.sim.boxes);
         let prisms = std::mem::take(&mut self.sim.prisms);
         // 시설물 점검: 구조물·고른 결함·찾은 기록은 그대로, 배터리만 새것으로

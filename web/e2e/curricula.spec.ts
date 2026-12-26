@@ -1,4 +1,4 @@
-// 모든 교육 과정에 회차별 과정·데모가 있다. 수색 데모는 실종자를 찾아 보고하고, 정찰 데모는 순찰하며 상황을 찾아 보고한다
+// 모든 교육 과정에 회차별 과정·데모가 있다. 수색 데모는 실종자를 찾아 보고하고, 순찰 데모는 순찰하며 상황을 찾아 보고한다
 import { test, expect, open, said, takeOff } from "./fixtures";
 
 const pick = async (page: import("@playwright/test").Page, from: RegExp, name: string) => {
@@ -52,15 +52,15 @@ test("수색 11회차: 이륙해 날다가 소방헬기가 들어오면 착륙(�
   await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("피양 완료"));
 });
 
-test("정찰·감시 과정: 11회차, 3회차 데모가 상황을 찾아 보고하고(보고 카드·숫자키), 단계별 연습은 발견을 확인한다", async ({
+test("순찰·감시 과정: 11회차, 3회차 데모가 상황을 찾아 보고하고(보고 카드·숫자키), 단계별 연습은 발견을 확인한다", async ({
   page,
   errors,
 }) => {
   void errors;
   test.setTimeout(340_000);
   await open(page);
-  await pick(page, /교육 과정: 1종 실기시험/, "정찰·감시");
-  const bar = page.getByLabel("정찰 상태");
+  await pick(page, /교육 과정: 1종 실기시험/, "순찰·감시");
+  const bar = page.getByLabel("순찰 상태");
   await expect(bar).toContainText("발견 0건", { timeout: 20_000 });
   await page.getByRole("button", { name: "📚 회차별 과정" }).click();
   await expect(page.locator(".cur-weeks button")).toHaveCount(11);

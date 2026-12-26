@@ -44,7 +44,7 @@ pub enum ObstacleKind {
     Gate = 5,
     /// 수색 구역의 나무
     Tree = 6,
-    /// 정찰 구역의 건물
+    /// 순찰 구역의 건물
     Building = 7,
     /// FPV 코스의 깃발 기둥(슬라럼)
     Flag = 8,

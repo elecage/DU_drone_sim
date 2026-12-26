@@ -475,7 +475,7 @@ export class SimScene {
     this.backToExam();
   }
 
-  // ── 정찰·감시(짐벌 보조 화면을 함께 쓴다) ──
+  // ── 순찰·감시(짐벌 보조 화면을 함께 쓴다) ──
   private reconField: ReconField | CityField | null = null;
   get recon() {
     return this.reconField;
@@ -741,7 +741,7 @@ export class SimScene {
     this.scene.activeCamera = main;
   }
 
-  // ── 현장 보기(정찰 결과: 못 찾은 상황이 어디서 어떻게 일어났는지) ──
+  // ── 현장 보기(순찰 결과: 못 찾은 상황이 어디서 어떻게 일어났는지) ──
   private spotCam: ArcRotateCamera | null = null;
   private spotMark: Mesh | null = null;
   /** 점 p(ENU)를 둘러보는 카메라로 바꾼다(끌어서 돌리기·휠로 거리). null이면 원래 시점으로 */

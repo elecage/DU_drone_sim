@@ -1,4 +1,4 @@
-// 송도 센트럴파크(실제 지형 바탕, OpenStreetMap) 정찰 지도: 순찰 시나리오 둘(서쪽·동쪽)의 임무 생성 검사(브라우저 없이)와
+// 송도 센트럴파크(실제 지형 바탕, OpenStreetMap) 순찰 지도: 순찰 시나리오 둘(서쪽·동쪽)의 임무 생성 검사(브라우저 없이)와
 // 지역 고르기 → 출처 표시 → 데모 비행이 잠시 문제없이 도는지(브라우저)
 import { test, expect, open } from "./fixtures";
 import { generateSongdo, songdoHotspots, songdoPlaceKind, SONGDO_AREAS, SONGDO_FILE } from "../src/scenario/songdoGen";
@@ -85,14 +85,14 @@ test("송도 서쪽·동쪽을 고르면 출처가 보이고, 데모 비행이 �
   });
   await open(page);
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
-  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "정찰·감시 시작" }).click();
-  const bar = page.getByLabel("정찰 상태");
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "순찰·감시 시작" }).click();
+  const bar = page.getByLabel("순찰 상태");
   await expect(bar).toContainText("순찰 경로점 1/8", { timeout: 60_000 });
   await expect(page.getByRole("button", { name: /송도 센트럴파크\(실제 지형 바탕\) · 송도 서쪽/ })).toBeVisible();
   await expect(page.getByLabel("지도 출처")).toContainText("지도 자료 © OpenStreetMap 기여자");
   // 지역 고르기 창(수색 지형·점검 현장과 같은 모양): 송도 동쪽(출처 그대로) → 격자 시가지(출처 표시 사라짐) → 다시 송도 서쪽
   const picker = page.getByRole("button", { name: /🏙 지역:/ });
-  const areas = page.getByRole("dialog", { name: "정찰 지역 고르기" });
+  const areas = page.getByRole("dialog", { name: "순찰 지역 고르기" });
   const choose = async (name: string) => {
     await picker.click();
     await areas.locator(".fpv-course", { hasText: name }).getByRole("button", { name: "이 지역으로" }).click();

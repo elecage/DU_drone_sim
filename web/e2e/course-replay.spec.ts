@@ -1,4 +1,4 @@
-// 과정 비행 기록·리플레이: 방제·FPV·정찰에서 기록하고 다시 보면 과정 장치 상태(약액·살포, 게이트)가 그때처럼 나오고,
+// 과정 비행 기록·리플레이: 방제·FPV·순찰에서 기록하고 다시 보면 과정 장치 상태(약액·살포, 게이트)가 그때처럼 나오고,
 // 채점표는 시험장 채점표가 아니라 그 과정의 기준(살포 결과·랩 기록·임무 결과)으로 나온다
 import { test, expect, open, takeOff } from "./fixtures";
 import type { Page } from "@playwright/test";
@@ -71,11 +71,11 @@ test("FPV: 기록하고 리플레이하면 FPV 상태(다음 게이트)가 나�
   await expect(page.getByRole("dialog", { name: "랩 기록" })).toBeVisible();
 });
 
-test("정찰: 리플레이 채점표는 정찰 기준(경로점·식별)이고 숨길 수 있다", async ({ page, errors }) => {
+test("순찰: 리플레이 채점표는 순찰 기준(경로점·식별)이고 숨길 수 있다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
-  await pick(page, "정찰·감시");
+  await pick(page, "순찰·감시");
   await page.getByRole("button", { name: "● 기록 시작" }).click();
   await takeOff(page);
   // 앞으로 조금 날아 지나온 길·배터리 그래프가 생기게
@@ -84,8 +84,8 @@ test("정찰: 리플레이 채점표는 정찰 기준(경로점·식별)이고 �
   await page.keyboard.up("ArrowUp");
   await page.getByRole("button", { name: "■ 기록 종료" }).click();
   const rec = page.getByRole("dialog", { name: "비행 기록 결과" });
-  // 기록 결과 창에도 시험장 채점(정지비행) 대신 정찰 기준 요약
-  await expect(rec).toContainText("정찰·감시 채점: 임무 미완 · 경로점");
+  // 기록 결과 창에도 시험장 채점(정지비행) 대신 순찰 기준 요약
+  await expect(rec).toContainText("순찰·감시 채점: 임무 미완 · 경로점");
   await expect(rec).not.toContainText("정지비행");
   await rec.getByRole("button", { name: "▶ 리플레이" }).click();
   const bar = page.getByRole("region", { name: "리플레이" });
@@ -101,7 +101,7 @@ test("정찰: 리플레이 채점표는 정찰 기준(경로점·식별)이고 �
   await expect(sheet).toBeVisible();
   // 리플레이에서도 비행 분석(지나온 길·배터리 그래프)을 연다
   await bar.getByRole("button", { name: "🔬 분석" }).click();
-  const ana = page.getByRole("dialog", { name: "정찰 분석" });
+  const ana = page.getByRole("dialog", { name: "순찰 분석" });
   await expect(ana).toBeVisible();
   await expect(ana.getByRole("figure", { name: "배터리 시간 그래프" })).toBeVisible();
   // 분석 창은 리플레이 막대를 덮으므로 창의 닫기로 닫는다

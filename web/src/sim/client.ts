@@ -13,7 +13,7 @@ export class SimClient {
   latestSearch: Float64Array | null = null;
   onSearchReport?: (result: number) => void;
   onSearchDrop?: (d: import("./protocol").SearchDrop | null) => void;
-  /** 정찰 상태(RECON 칸 순서), 정찰이 아니면 null */
+  /** 순찰 상태(RECON 칸 순서), 순찰이 아니면 null */
   latestRecon: Float64Array | null = null;
   /** result: 0 받음, 1 아직 관찰 못 함, 2 이미 답함 */
   onReconAnswer?: (poi: number, result: number) => void;
@@ -224,7 +224,7 @@ export class SimClient {
     this.send({ type: "searchTerrain" });
   }
   /** 발견 보고(onSearchReport로 결과) */
-  /** 정찰 발견 보고(짐벌 조준점) */
+  /** 순찰 발견 보고(짐벌 조준점) */
   /** 시설물 점검 켜기(지도 JSON, 결함 고르는 seed)·끄기 */
   inspectOn(mapJson: string, seed: number, start: [number, number]) {
     this.send({ type: "inspect", on: true, mapJson, seed, start });

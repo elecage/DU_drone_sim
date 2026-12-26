@@ -1,4 +1,4 @@
-// 과정 비행 분석(FPV·수색·정찰): 방제의 🔬 살포 분석처럼 연습장 전체 지도에 비행 경로(속도 색)·표시(게이트·실종자·
+// 과정 비행 분석(FPV·수색·순찰): 방제의 🔬 살포 분석처럼 연습장 전체 지도에 비행 경로(속도 색)·표시(게이트·실종자·
 // 보고·경로점)를 그리고, 시간에 따른 값(속도·본 면적·배터리)과 과정별 표를 함께 보여 준다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MapView, drawMark, drawTrail, fitCanvas, type Bounds, type TrailPt } from "../map2d/map2d";

@@ -1,4 +1,4 @@
-// 정찰 데모 조종사: 정해진 대본이 아니라 '지금 짐벌 카메라에 실제로 보이는 것'으로 판단해 난다.
+// 순찰 데모 조종사: 정해진 대본이 아니라 '지금 짐벌 카메라에 실제로 보이는 것'으로 판단해 난다.
 //  - 비행 전 브리핑(경로·예상 시간·배터리 계획) → 경찰서 옥상에서 이륙 → 순찰 경로점(교차로 상공)마다 간다.
 //  - 이동 중에는 "길 따라 훑기"(경로 수색): 짐벌을 앞 20m 길 가운데에 두고, 화면 먼 끝까지 식별 거리 안인 가장 낮은 줌.
 //  - 경로점 위에서는 높이를 경로점 높이 ±4m 안에서 유지하고(오르내림 줄이기) 네 갈래 길을 지금 기수에서 가까운 쪽부터 본다.
@@ -128,7 +128,7 @@ export interface ReconPilotInput {
   seg: string | null;
   segs: unknown;
   crashed: boolean;
-  /** 화면에 보이는 정찰 상태만(pilotView) */
+  /** 화면에 보이는 순찰 상태만(pilotView) */
   stats: PilotStats | null;
   /** 열려 있는 보고 카드(상황 번호) */
   card: number | null;
@@ -1456,7 +1456,7 @@ export class ReconPilot {
         if (r >= 12 && r <= 35) cands.push([jx, jy]);
       }
     }
-    // 격자 길이 없는 지도(예전 정찰 지도·실제 지형 바탕 지도): 둘레 25m 여덟 곳
+    // 격자 길이 없는 지도(예전 순찰 지도·실제 지형 바탕 지도): 둘레 25m 여덟 곳
     if (!city?.streets.length)
       for (let a = 0; a < 360; a += 45) cands.push([px + 25 * Math.sin(rad(a)), py + 25 * Math.cos(rad(a))]);
     let best: { p: XYZ; d: number } | null = null;

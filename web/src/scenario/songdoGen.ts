@@ -1,4 +1,4 @@
-// 송도 센트럴파크(실제 지형 바탕) 정찰 임무: OpenStreetMap에서 바꾼 지도(maps/recon-songdo.json, tools/osm2recon.mjs)의
+// 송도 센트럴파크(실제 지형 바탕) 순찰 임무: OpenStreetMap에서 바꾼 지도(maps/recon-songdo.json, tools/osm2recon.mjs)의
 // 실제 건물·차도·공원 위에, seed로 경찰이 출동해야 할 상황 3~5개를 실제 차도·보도·광장·공원 산책로·건물 앞에만 놓는다
 // (같은 seed면 같은 임무). 같은 지도에 순찰 시나리오가 둘("송도 서쪽"·"송도 동쪽")이고, 저마다 순찰 선(경유점·옆걸음)·
 // 경로점·둘레 띠 건물이 정해져 있다. 이착륙장은 둘 다 센트럴파크 UN광장.

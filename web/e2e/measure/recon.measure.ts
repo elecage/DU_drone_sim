@@ -1,4 +1,4 @@
-// 정찰 데모 측정(수동 실행용, CI 제외: 이름이 *.spec.ts가 아니다).
+// 순찰 데모 측정(수동 실행용, CI 제외: 이름이 *.spec.ts가 아니다).
 // 고정 seed로 데모를 끝까지 날리고, 데모 조종사가 착륙 뒤 콘솔에 남긴 한 줄 기록([recon-demo] …)을 받아
 // 찾음/일어남·합격·분·남은 배터리·오보·보류·최고 높이·틱 간격·상황마다 결과(자리 종류·놓친 까닭·처음 본 때 하던 일)를 찍는다.
 // 실행 예(따로 만든 로컬 설정, testMatch: /\.measure\.ts$/, 실시간이라 한 판에 약 15분):
@@ -14,8 +14,8 @@ import { test, expect, open } from "../fixtures";
 
 const WEEK_BUTTON: Record<string, string> = {
   "3": "짐벌로 상황 찾기",
-  "8": "평가: 정찰 임무 완수",
-  "11": "야간 열화상 정찰",
+  "8": "평가: 순찰 임무 완수",
+  "11": "야간 열화상 순찰",
 };
 const DEFAULT_RUNS =
   "3:downtown:11,3:residential:23,8:downtown:11,8:downtown:37,8:residential:23,8:residential:41,11:downtown:37";
@@ -25,7 +25,7 @@ const runs = (process.env.RECON_RUNS ?? DEFAULT_RUNS).split(",").map((r) => {
 });
 
 for (const { week, layout, seed, strategy } of runs) {
-  test(`정찰 데모 측정 ${week} ${layout} seed ${seed} 전략 ${strategy}`, async ({ page, errors }) => {
+  test(`순찰 데모 측정 ${week} ${layout} seed ${seed} 전략 ${strategy}`, async ({ page, errors }) => {
     void errors;
     test.setTimeout(35 * 60_000);
     await page.addInitScript(
@@ -47,9 +47,9 @@ for (const { week, layout, seed, strategy } of runs) {
     await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
     await page
       .getByRole("dialog", { name: "교육 과정 고르기" })
-      .getByRole("button", { name: "정찰·감시 시작" })
+      .getByRole("button", { name: "순찰·감시 시작" })
       .click();
-    await expect(page.getByLabel("정찰 상태")).toContainText("발견 0건", { timeout: 60_000 });
+    await expect(page.getByLabel("순찰 상태")).toContainText("발견 0건", { timeout: 60_000 });
     if (week === "free") {
       // 자유 연습: 고른 지역·고정 seed 임무 그대로 ▶ 데모 비행
       await page.getByRole("button", { name: "▶ 데모 비행" }).click();

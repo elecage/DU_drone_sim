@@ -124,8 +124,8 @@ export function missionEnd(s: MissionState): MissionEnd | null {
       if (!s.justShutDown || !s.flew) return null;
       if (!r.landedHome) return { outcome: "partial", reason: "출발 지점이 아닌 곳에 내렸습니다", detail };
       return r.pass
-        ? { outcome: "done", reason: "정찰 완료 — 귀환해 착륙했습니다", detail }
-        : { outcome: "partial", reason: "귀환했지만 정찰 기준에 못 미칩니다", detail };
+        ? { outcome: "done", reason: "순찰 완료 — 귀환해 착륙했습니다", detail }
+        : { outcome: "partial", reason: "귀환했지만 순찰 기준에 못 미칩니다", detail };
     }
     case "inspect": {
       const r = s.inspect;

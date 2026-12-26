@@ -47,7 +47,7 @@ pub struct Sim {
     pub fpv: Option<crate::fpv::FpvRun>,
     /// 수색·구조: 카메라 커버리지·대상 발견
     pub search: Option<crate::search::SearchRun>,
-    /// 정찰·감시: 경로점·관심 지점 관찰·배터리
+    /// 순찰·감시: 경로점·관심 지점 관찰·배터리
     pub recon: Option<crate::recon::ReconRun>,
     /// 시설물 점검(교량·고층건물): 결함 발견·이격 거리·GPS 음영
     pub inspect: Option<crate::inspect::InspectRun>,
@@ -454,7 +454,7 @@ impl Sim {
                     self.damage.wire_strike(&mut self.state, t_now);
                 }
             }
-            // 배터리: 시동이 걸려 있으면 추력만큼(정찰과 같은 모델), 꺼져 있으면 전자 장비만
+            // 배터리: 시동이 걸려 있으면 추력만큼(순찰과 같은 모델), 꺼져 있으면 전자 장비만
             if sp.cfg.battery_wh.is_some() {
                 let p = if self.controller.armed {
                     let kt = self.airframe.k_thrust();
@@ -529,7 +529,7 @@ impl Sim {
                     .battery_out(&mut self.state, self.tick as f64 * DT);
             }
         }
-        // 정찰: 추력으로 배터리 소모, 경로점·관심 지점 관찰
+        // 순찰: 추력으로 배터리 소모, 경로점·관심 지점 관찰
         if let (Some(run), true) = (self.recon.as_mut(), self.orbit.is_some()) {
             run.orbit_s += DT;
         }

@@ -206,7 +206,7 @@ pub fn aim_point_on(
     }
 }
 
-/// 점 `p`(지면)가 지금 카메라 화면 안에 `range` 거리 안으로 들어오는지(정찰·감시도 쓴다)
+/// 점 `p`(지면)가 지금 카메라 화면 안에 `range` 거리 안으로 들어오는지(순찰·감시도 쓴다)
 pub fn camera_sees(pos: DVec3, heading_rad: f64, cam: Camera, p: [f64; 2], range: f64) -> bool {
     camera_sees3(pos, heading_rad, cam, [p[0], p[1], 0.0], range)
 }
