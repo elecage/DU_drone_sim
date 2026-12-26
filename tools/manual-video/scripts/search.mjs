@@ -102,41 +102,45 @@ export default {
     await p.locator(".cur-actions button", { hasText: "데모 보기" }).click();
     await tidy(v, { map: true });
     const st = v.dlg("현장지휘소 보고");
-    // 사람을 찾아 조준하는 순간부터 보인다
-    await v.until(
-      async () => (await banner(v).textContent()).includes("조준선을 사람에게"),
-      400,
-    );
-    await v.fast(0.35); // 보고 창이 설명보다 먼저 닫히지 않게
+    // 데모가 사람을 조준하면 멈추고, 그 자리에서 직접 보고한다(사람이 계속 화면에 있다)
+    const says = (t) => async () =>
+      ((await banner(v).textContent()) ?? "").includes(t);
+    await v.until(says("조준선을 사람에게"), 400);
+    await v.fast(0.3); // 데모가 먼저 보고하기 전에 멈출 틈을 둔다
+    await v.until(says("조준선에 실종자를 맞춤"), 60);
+    await v.btn("■ 데모 중지").first().click();
+    await v.fast(1);
+    await v.wait(1);
+    if (!/찾음 0/.test(await bar.textContent()))
+      throw new Error("데모가 먼저 보고함");
     await v.roll();
     await v.point(
       pip,
       "사람이 보이면 다가가서 멈춥니다. 짐벌 화면의 노란 조준점을 사람에게 맞추고 F 키로 보고합니다.",
     );
-    await v.until(() => st.isVisible(), 200);
-    await v.fast(0.15); // 데모는 1.5초 만에 답한다
+    await v.key("KeyF", "F", 0.15, "발견 보고");
+    await v.until(() => st.isVisible(), 10);
     await v.point(
       st,
       "이어서 현장지휘소에 상태를 알립니다. 누워 있는지, 손을 흔드는지 짐벌 화면을 보고 고르세요.",
     );
+    await v.click(st.locator("button", { hasText: "앉아 있음" }));
+    await v.wait(1.5);
     await v.cut();
-    await v.fast(1);
     await menu(v);
-    const stop = v.btn("■ 데모 중지").first();
-    if (await stop.isVisible()) await stop.click();
-    await v.wait(1);
     await v.roll();
-    await v.say(
-      "구조 물품은 P 키로 떨어뜨립니다. 두 개뿐이니 낮은 높이에서 멈춘 다음, 사람 바로 위를 조금 비켜서 떨어뜨리세요.",
-      () => v.ring(v.btn(/📦 투하/)),
-    );
-    await v.ring(null);
     await v.say(
       "밤이나 안개 속에서는 열화상을 켭니다. 사람의 체온이 밝게 보여 훨씬 찾기 쉽습니다.",
       async () => {
         await v.click(v.btn("🌡 열화상"));
+        await v.click(v.btn("줌 4×"));
         await v.ring(pip);
       },
+    );
+    await v.ring(null);
+    await v.say(
+      "구조 물품은 P 키로 떨어뜨립니다. 두 개뿐이니 낮은 높이에서 멈춘 다음, 사람 바로 위를 조금 비켜서 떨어뜨리세요.",
+      () => v.ring(v.btn(/📦 투하/)),
     );
     await v.ring(null);
     await v.point(
