@@ -3,7 +3,7 @@
 // 비행제어기 방향·UART 배선(TX↔RX)·배터리 극성을 맞추고, 멀티미터로 단락을 검사한 뒤 프롭을 회전 방향에 맞게 단다.
 // 실수는 결함으로 남아(Fault) 시험 비행에서 드러난다.
 import { useOverlay, useWarnUnload } from "./useOverlay";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Preview, type PreviewApi } from "./BuildPreview";
 import { KitIcon, ToolIcon } from "./KitIcons";
 import { LockTask, OrientTask, PlumbTask, useStepLive, type Done } from "./DragTasks";
@@ -32,6 +32,38 @@ import {
   type Step,
   type Tool,
 } from "../build/assembly";
+
+/** 실수와 결함 목록(조립 중에 펼친 목록과 끝난 뒤 결과가 같이 쓴다). redo: 결함 옆에 다시 하는 단추를 둔다 */
+function MistakeItems({
+  mistakes,
+  faults,
+  plan,
+  redo,
+}: {
+  mistakes: Mistake[];
+  faults: Fault[];
+  plan: Plan;
+  redo?: (f: Fault) => ReactNode;
+}) {
+  return (
+    <>
+      {mistakes.map((m, i) => (
+        <li key={`m${i}`} className="warn">
+          {m.kind === "order" ? "⏱ 순서: " : m.kind === "wrong_part" ? "🧩 부품: " : "📍 자리: "}
+          {m.text}
+        </li>
+      ))}
+      {faults.map((f, i) => (
+        <li key={i} className="bad">
+          ⛔ {faultWhere(f, plan)}
+          {FAULT_TEXT[f.kind]}
+          {"why" in f && f.why ? ` (${f.why})` : ""}
+          {redo?.(f)}
+        </li>
+      ))}
+    </>
+  );
+}
 
 const ORDER: PartGroup[] = ["frame", "motors", "stack", "wiring", "electronics", "battery", "props"];
 
@@ -1093,6 +1125,8 @@ export function Workbench({
   const [faults, setFaults] = useState<Fault[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState<Mistake[]>([]);
+  /** 연습 모드: 조립 중에 지금까지의 실수 목록을 펼쳤는가 */
+  const [listOpen, setListOpen] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
@@ -1583,6 +1617,40 @@ export function Workbench({
     setDrag({ x: e.clientX, y: e.clientY, moved: false });
   };
 
+  // 연습 모드에서 조립 중에 보는 실수 목록(평가 모드는 끝난 뒤에만, 끝나면 결과 화면이 대신한다)
+  const cautions = [...new Set(notes)];
+  const wrongs = faults.length + mistakes.length;
+  const canList = hint && !finished && wrongs + cautions.length > 0;
+  const showList = canList && listOpen;
+  // 좁은 화면에서는 목록이 3D 화면 아래에 있다: 펼치면 그리로 옮겨 보인다
+  const listBox = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (showList) listBox.current?.scrollIntoView({ block: "nearest" });
+  }, [showList]);
+  const tally = `실수 ${wrongs}${cautions.length ? ` · 주의 ${cautions.length}` : ""}`;
+  /** 결함이 난 작업으로 돌아가는 단추. 다른 작업을 하는 중이면 그 작업부터 마쳐야 한다 */
+  const redoButton = (f: Fault) => {
+    const id = faultStep.current.get(f);
+    if (!id || !done.has(id)) return null;
+    const name = titleOf(id).split(" — ")[0];
+    return (
+      <>
+        {" "}
+        <button
+          className="small"
+          disabled={!!active}
+          aria-label={`이 작업 다시 하기: ${name}`}
+          onClick={() => {
+            setListOpen(false);
+            requestUndo(id);
+          }}
+        >
+          ↩ 이 작업 다시 하기
+        </button>
+      </>
+    );
+  };
+
   // 조립 도중에 닫으면 한 일이 모두 사라진다: 한 번 더 묻는다
   const [confirmClose, setConfirmClose] = useState(false);
   const askClose = () => {
@@ -1593,6 +1661,7 @@ export function Workbench({
   const root = useOverlay<HTMLDivElement>(() => {
     if (dropHand.current?.()) return;
     if (held) return setHeld(null);
+    if (showList) return setListOpen(false);
     askClose();
   });
   useWarnUnload(!!mode && !finished && done.size > 0);
@@ -1637,8 +1706,17 @@ export function Workbench({
           {mode && (
             <span className="muted small">
               {mode === "eval" ? "📝 평가 모드" : "📘 연습 모드"} · {steps.filter((x) => done.has(x.id)).length}/
-              {steps.length} 작업{hint ? ` · 실수 ${faults.length + mistakes.length}` : ""}
+              {steps.length} 작업{hint && !canList ? ` · ${tally}` : ""}
             </span>
+          )}
+          {canList && (
+            <button
+              className={`small${showList ? " on" : ""}`}
+              aria-expanded={showList}
+              onClick={() => setListOpen(!showList)}
+            >
+              {tally} {showList ? "▴ 목록 접기" : "▾ 목록 보기"}
+            </button>
           )}
           {confirmClose ? (
             <span className="row warn small" role="alert">
@@ -1772,6 +1850,26 @@ export function Workbench({
               </div>
             </div>
             <div className="builder-report">
+              {showList && (
+                <section className="wb-mistakes" ref={listBox} aria-label="지금까지 한 실수">
+                  <b className="small">지금까지 한 실수</b>
+                  <ul className="builder-issues">
+                    <MistakeItems mistakes={mistakes} faults={faults} plan={plan} redo={redoButton} />
+                    {cautions.map((n) => (
+                      <li key={n} className="warn">
+                        ⚠️ 주의: {n}
+                      </li>
+                    ))}
+                  </ul>
+                  {faults.length > 0 && (
+                    <div className="muted small">
+                      {active
+                        ? "지금 하는 작업을 끝내거나 그만두면 ⛔ 작업을 다시 할 수 있습니다."
+                        : "⛔는 다시 제대로 하면 목록에서 빠집니다."}
+                    </div>
+                  )}
+                </section>
+              )}
               {msg && <div className={`small ${msg.bad ? "warn" : "ok"}`}>{msg.text}</div>}
               {!finished && step ? (
                 <>
@@ -2029,20 +2127,8 @@ export function Workbench({
                     </table>
                   )}
                   <ul className="builder-issues">
-                    {mistakes.map((m, i) => (
-                      <li key={`m${i}`} className="warn">
-                        {m.kind === "order" ? "⏱ 순서: " : m.kind === "wrong_part" ? "🧩 부품: " : "📍 자리: "}
-                        {m.text}
-                      </li>
-                    ))}
-                    {faults.map((f, i) => (
-                      <li key={i} className="bad">
-                        ⛔ {faultWhere(f, plan)}
-                        {FAULT_TEXT[f.kind]}
-                        {"why" in f && f.why ? ` (${f.why})` : ""}
-                      </li>
-                    ))}
-                    {[...new Set(notes)].map((n) => (
+                    <MistakeItems mistakes={mistakes} faults={faults} plan={plan} />
+                    {cautions.map((n) => (
                       <li key={n} className="warn">
                         ⚠️ {n}
                       </li>
@@ -2059,6 +2145,7 @@ export function Workbench({
                         setFaults([]);
                         setNotes([]);
                         setMistakes([]);
+                        setListOpen(false);
                         setPicks({});
                         setNozz(new Set());
                         setLeft(Object.fromEntries(kit.items.map((it) => [it.id, it.count])));

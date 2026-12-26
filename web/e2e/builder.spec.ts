@@ -16,7 +16,7 @@ test("드론 만들기: 예시 조합은 날 수 있고, 맞지 않는 배터리
   await dlg.getByLabel("배터리").selectOption("batt-tattu-10000-6s-25c");
   await expect(status).toContainText("날 수 없습니다");
   await expect(dlg.locator(".builder-issues")).toContainText("변속기는 3~4S용");
-  // 예시 조합으로 되돌려 저장하고 수색·정찰·점검 기체로 정한다
+  // 예시 조합으로 되돌려 저장하고 수색·순찰·점검 기체로 정한다
   await dlg.getByRole("button", { name: "예시 조합으로" }).click();
   await expect(status).toContainText("날 수 있습니다");
   await dlg.getByLabel("기체 이름").fill("우리 반 X500");
@@ -75,12 +75,34 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   // 프레임을 끝내면 다시 부품을 고를 차례, 실수 = 순서 1 + 고정제 빠뜨림 1
   await expect(wb.locator(".builder-status")).toContainText("부품이나 공구를 끌어다");
   await expect(wb.locator(".builder-head")).toContainText("실수 2");
+  // 조립 중에도 무엇을 틀렸는지 펼쳐 본다
+  await wb.getByRole("button", { name: /실수 2.*목록 보기/ }).click();
+  const list = wb.getByRole("region", { name: "지금까지 한 실수" });
+  await expect(list.getByText(/⏱ 순서: 모터/)).toBeVisible();
+  await expect(list.getByText(/⛔.*고정제/)).toBeVisible();
   // ArduPilot 쿼드 X: 모터 1 = 앞 오른쪽, 반시계(↺)
   await place(/^모터 ↺/, "motor0");
   await expect(wb.locator(".builder-status")).toContainText("모터 1 장착 · 앞 오른쪽");
-  await wb.getByRole("button", { name: "닫기" }).click();
+  // 다른 작업을 하는 동안은 다시 할 수 없고, 그만두면 결함이 난 작업을 다시 연다 — 결함은 빠지고 순서 실수는 남는다
+  const again = list.getByRole("button", { name: /이 작업 다시 하기: 아래판/ });
+  await expect(again).toBeDisabled();
   // 조립하던 중에 닫으면 한 번 더 묻는다
-  await wb.getByRole("button", { name: "그래도 닫기" }).click();
+  await wb.getByRole("button", { name: "닫기" }).click();
+  await expect(wb.getByRole("button", { name: "그래도 닫기" })).toBeVisible();
+  await wb.getByRole("button", { name: "계속 조립" }).click();
+  await wb.getByRole("button", { name: "✕ 이 작업 그만두기" }).click();
+  await again.click();
+  await expect(list).toBeHidden();
+  await expect(wb.locator(".builder-status")).toContainText("아래판·암 조립");
+  await expect(wb.locator(".builder-head")).toContainText("실수 1");
+  // Esc는 펼친 목록부터 접는다
+  await wb.getByRole("button", { name: /실수 1.*목록 보기/ }).click();
+  await expect(list.getByText(/고정제/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(wb).toBeVisible();
+  // 끝낸 작업이 하나도 없으면 묻지 않고 닫힌다
+  await wb.getByRole("button", { name: "닫기" }).click();
   await expect(wb).toBeHidden();
   await expect(dlg).toBeVisible();
 });
