@@ -68,6 +68,8 @@ pub struct Controller {
     pub centered_throttle: bool,
     /// 스로틀이 곧 추력인 모드에서, 스로틀을 아래로 내린 것을 볼 때까지 이륙하지 않는다([Controller::require_low_throttle])
     wait_low: bool,
+    /// 이륙을 기다리며 스로틀을 내려 둔 시간(s)
+    wait_low_s: f64,
     /// 직전 스텝에 가운데가 제자리인 스로틀(키보드 보조·게임패드)이었는지
     was_centered: bool,
     /// 아크로로 난 시간(s): 조금씩 기우는 몫(트림·자이로 드리프트·프롭 와시)을 만들 때 쓴다
@@ -93,6 +95,10 @@ pub struct Controller {
     /// 시동 뒤 스로틀이 아래 끝을 한 번 벗어났는지(벗어난 뒤에야 "끝까지 내리고 2초" 정지를 센다)
     throttle_raised: bool,
 }
+
+/// 스로틀이 곧 추력인 조종에서 이 시간(s) 동안 내려 두어야 이륙을 허락한다: 시동 조작(두 스틱 모으기)을 놓을 때
+/// 가운데로 돌아가는 스로틀이 아래를 스쳐 지나가는 것과 구별한다
+const LOW_HOLD_S: f64 = 0.3;
 
 /// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N). 실제 FPV처럼 아래 끝 = 추력 0, 위 끝 = 최대이고
 /// 추력 ∝ (스로틀 위치)^1.5다(모터 회전수가 스로틀을 따라가고 추력은 회전수보다 가파르게 는다).
@@ -154,6 +160,7 @@ impl Controller {
     /// 스로틀이 곧 추력이면 그대로 튀어 오른다. 실제 FPV 비행제어기처럼 스로틀을 한 번 내려야 이륙한다
     pub fn require_low_throttle(&mut self) {
         self.wait_low = true;
+        self.wait_low_s = 0.0;
     }
 
     pub fn reset(&mut self, s: &BodyState) {
@@ -194,15 +201,28 @@ impl Controller {
         // 땅에서 키보드 → 무선 조종기로 바뀌면 스로틀 자리의 뜻이 바뀐다
         let centered = self.alt_assist || self.centered_throttle;
         if self.was_centered && !centered && s.on_ground {
-            self.wait_low = true;
+            self.require_low_throttle();
         }
         self.was_centered = centered;
+        let raw = self.raw_throttle(mode, a);
+        // "내렸다"의 기준: 끝까지 내려가지 않는 조종기(보정 전 어댑터)도 있어, 곧 추력이면 무게의 절반에 못 미치는 자리로 본다
+        let low = if raw {
+            raw_collective(a, n, sticks.throttle) < 0.5 * a.mass_kg * GRAVITY
+        } else {
+            sticks.throttle < -STICK_END
+        };
         // 이미 떠 있으면(공중에서 데모를 넘겨받음 등) 기다릴 까닭이 없다: 남겨 두면 내렸다 바로 다시 뜰 때 막힌다
-        if self.wait_low && (!s.on_ground || sticks.throttle < -STICK_END) {
+        // 고도를 제어기가 맞추는 기체는 스로틀이 가운데여도 뜨지 않으므로 기다리지 않는다(끄는 조작도 그대로)
+        if !raw || !s.on_ground {
             self.wait_low = false;
-            // 안내대로 내린 것이지 끄려고 내린 것이 아니다: "끝까지 내리고 2초" 정지를 여기서부터 세지 않는다
-            self.throttle_raised = false;
-            self.ground_low_s = 0.0;
+        }
+        if self.wait_low {
+            self.wait_low_s = if low && !csc {
+                self.wait_low_s + dt
+            } else {
+                0.0
+            };
+            self.wait_low = self.wait_low_s < LOW_HOLD_S;
         }
         if !csc {
             self.csc_s = 0.0;
@@ -221,17 +241,23 @@ impl Controller {
                 if self.csc_s >= CSC_HOLD_S {
                     self.set_armed(!self.armed);
                     self.csc_latched = true;
+                    self.require_low_throttle();
                 }
             }
             let takeoff = self.armed && !csc && self.wants_takeoff(sticks, mode, a, n);
             if !takeoff {
                 if self.armed && !self.csc_latched {
                     self.armed_ground_s += dt;
-                    if sticks.throttle >= -STICK_END {
+                    if self.wait_low {
+                        // 안내대로 내리는 것은 끄려고 내리는 것이 아니다: 정지 시간을 세지 않는다
+                        self.throttle_raised = false;
+                    } else if !low {
                         self.throttle_raised = true;
-                        self.ground_low_s = 0.0;
-                    } else if self.throttle_raised {
+                    }
+                    if self.throttle_raised && sticks.throttle < -STICK_END {
                         self.ground_low_s += dt;
+                    } else {
+                        self.ground_low_s = 0.0;
                     }
                     if self.ground_low_s >= DISARM_HOLD_S || self.armed_ground_s >= IDLE_TIMEOUT_S {
                         self.set_armed(false);
@@ -425,6 +451,16 @@ impl Controller {
         out
     }
 
+    /// 스로틀이 곧 추력(아래 끝 = 0)인 조종인지: 무선 조종기로 나는 FPV
+    fn raw_throttle(&self, mode: FlightMode, a: &AirframeConfig) -> bool {
+        let raw = match mode {
+            FlightMode::Acro => true,
+            FlightMode::Atti => a.limits.angle_raw_throttle,
+            FlightMode::Gps => false,
+        };
+        raw && !self.alt_assist && !self.centered_throttle
+    }
+
     /// 땅에서 이륙하려는 스로틀인지. 가운데가 제자리인 스로틀은 [TAKEOFF_THROTTLE]을 넘을 때다.
     /// 무선 조종기로 나는 FPV는 스로틀이 곧 추력(아래 끝 = 0)이라, 추력이 무게를 넘어 실제로 뜨는 자리(약 1/3)에서 바로 뜬다.
     /// 여기에도 0.15를 쓰면 무게의 약 2.5배가 될 때까지 땅에 붙어 있다가 튀어 오른다
@@ -435,12 +471,7 @@ impl Controller {
         a: &AirframeConfig,
         n: usize,
     ) -> bool {
-        let raw = match mode {
-            FlightMode::Acro => true,
-            FlightMode::Atti => a.limits.angle_raw_throttle,
-            FlightMode::Gps => false,
-        };
-        if raw && !self.alt_assist && !self.centered_throttle {
+        if self.raw_throttle(mode, a) {
             !self.wait_low
                 && raw_collective(a, n, sticks.throttle)
                     > a.mass_kg * GRAVITY * (1.0 + LIFTOFF_MARGIN)

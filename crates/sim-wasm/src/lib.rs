@@ -1504,10 +1504,20 @@ mod tests {
             "시동 단추, 스로틀 가운데 → 땅에 대기"
         );
         s.set_sticks(-1.0, 0.0, 0.0, 0.0);
-        s.step(100);
+        s.step(400);
         s.set_sticks(-0.25, 0.0, 0.0, 0.0);
         s.step(1000);
         assert!(!s.sim.state.on_ground, "내렸다 올리면 이륙");
+
+        // 1종 기체(고도를 제어기가 맞춤)는 그대로: 시동 단추 뒤 스로틀을 2초 내리면 한 번에 꺼진다
+        let json = include_str!("../../../web/public/airframes/generic-1jong.json");
+        let mut s = super::WasmSim::new(json, 0.0, 0.0, 0.0).ok().unwrap();
+        assert!(s.arm(true));
+        s.set_sticks(0.0, 0.0, 0.0, 0.0);
+        s.step(1000);
+        s.set_sticks(-1.0, 0.0, 0.0, 0.0);
+        s.step(2200);
+        assert!(!s.sim.controller.armed, "스로틀 2초 내림 → 정지");
     }
 
     #[test]

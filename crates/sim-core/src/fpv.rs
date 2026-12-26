@@ -796,6 +796,41 @@ mod tests {
         s.step_n(1500);
         assert!(!s.state.on_ground, "공중에서 넘겨받은 뒤 닿았다 다시 이륙");
 
+        // 보정 전 어댑터처럼 -0.78까지만 내려가는 조종기도 이륙한다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.78, 0.0));
+        s.step_n(500);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "-0.78까지만 내려도 이륙");
+
+        // 두 스틱을 모아 시동을 걸고 놓았을 때 스로틀이 가운데로 돌아가도(0.2초) 뜨지 않는다
+        let mut s = fpv_sim();
+        s.arm(false);
+        let mut st = crate::input::Sticks {
+            throttle: -1.0,
+            yaw: 1.0,
+            pitch: -1.0,
+            roll: -1.0,
+        };
+        s.set_sticks(st);
+        s.step_n(800);
+        assert!(s.controller.armed, "두 스틱 모으기 → 시동");
+        for _ in 0..200 {
+            st.throttle += 0.005;
+            st.yaw -= 0.005;
+            st.pitch += 0.005;
+            st.roll += 0.005;
+            s.set_sticks(st);
+            s.step();
+        }
+        s.step_n(1000);
+        assert!(
+            s.state.on_ground && s.controller.armed,
+            "모으기를 놓아도 땅에 대기"
+        );
+
         // 땅에서 키보드(가운데 = 제자리) → 무선 조종기로 바뀌어도 튀어 오르지 않는다
         let mut s = fpv_sim();
         s.controller.alt_assist = true;

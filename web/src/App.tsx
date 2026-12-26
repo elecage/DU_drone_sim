@@ -1761,10 +1761,10 @@ export default function App() {
           // 무선 조종기의 FPV는 스로틀을 한 번 내려야 이륙한다(sim-core controller require_low_throttle).
           // 스로틀을 올려 둔 채 시동을 걸거나 데모를 넘겨받으면 그 방법을 알린다
           const radioFpv = armed && onGround && fpvModeRef.current && !kbAssistRef.current && !padCenteredRef.current;
-          const needLow = radioFpv && sticks.throttle > -0.8;
           const lowText = "시동 켜짐 — 스로틀을 맨 아래로 내린 다음 천천히 올리면 이륙합니다";
           // 추력이 무게를 넘게 올렸는데도 땅에 있으면 스로틀을 내리기를 기다리는 중이다(키보드에서 조종기로 바뀐 때 등)
           const th = radioFpv ? fpvThrust(sticks.throttle, false) : undefined;
+          const needLow = !!th && th.pct >= th.hoverPct * 0.5; // sim-core controller.rs의 "내렸다" 기준과 같게
           lowHeld = th && th.pct > th.hoverPct * 1.15 ? lowHeld + dt : 0;
           const stuck = lowHeld > 0.7 && now - lowWarnedAt > 5000;
           if ((lastArmed === null && needLow) || stuck) {
