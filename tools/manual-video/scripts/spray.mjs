@@ -45,7 +45,7 @@ export default {
       async () => {
         await v.key("KeyE", "E", 0.15, "시동");
         await v.wait(0.8);
-        await v.key("KeyW", "W", 2.6, "상승");
+        await v.key("KeyW", "W", v.rc ? 2.1 : 2.6, "상승");
       },
     );
     await v.say(

@@ -199,7 +199,8 @@ impl Controller {
             self.wait_low = true;
         }
         self.was_centered = centered;
-        if sticks.throttle <= THROTTLE_LOW {
+        // 이미 떠 있으면(공중에서 데모를 넘겨받음 등) 기다릴 까닭이 없다: 남겨 두면 내렸다 바로 다시 뜰 때 막힌다
+        if !s.on_ground || sticks.throttle <= THROTTLE_LOW {
             self.wait_low = false;
         }
         if !csc {

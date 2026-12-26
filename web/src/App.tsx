@@ -1568,6 +1568,9 @@ export default function App() {
     let lastMode = "";
     // 와류 고리 상태: 이어진 시간(s), 마지막으로 알린 시각
     let vrsHeld = 0;
+    // 무선 조종기 FPV: 스로틀을 올렸는데 땅에 머문 시간(s), 마지막으로 알린 때
+    let lowHeld = 0;
+    let lowWarnedAt = -1e9;
     let vrsWarnedAt = -Infinity;
     // 모드 알림은 0.6초 넘게 이어질 때만(GPS로 바꾸는 순간 한두 프레임 자세모드로 보이는 것을 알리지 않게)
     let seenMode = "";
@@ -1757,20 +1760,24 @@ export default function App() {
           const onGround = s[STATE.onGround] > 0.5;
           // 무선 조종기의 FPV는 스로틀을 한 번 내려야 이륙한다(sim-core controller require_low_throttle).
           // 스로틀을 올려 둔 채 시동을 걸거나 데모를 넘겨받으면 그 방법을 알린다
-          const needLow =
-            armed &&
-            onGround &&
-            fpvModeRef.current &&
-            !kbAssistRef.current &&
-            !padCenteredRef.current &&
-            sticks.throttle > -0.7;
+          const radioFpv = armed && onGround && fpvModeRef.current && !kbAssistRef.current && !padCenteredRef.current;
+          const needLow = radioFpv && sticks.throttle > -0.7;
           const lowText = "시동 켜짐 — 스로틀을 맨 아래로 내린 다음 천천히 올리면 이륙합니다";
-          if (lastArmed === null && needLow) toastRef.current(lowText, "warn");
+          // 추력이 무게를 넘게 올렸는데도 땅에 있으면 스로틀을 내리기를 기다리는 중이다(키보드에서 조종기로 바뀐 때 등)
+          const th = radioFpv ? fpvThrust(sticks.throttle, false) : undefined;
+          lowHeld = th && th.pct > th.hoverPct * 1.1 ? lowHeld + dt : 0;
+          const stuck = lowHeld > 0.7 && now - lowWarnedAt > 5000;
+          if ((lastArmed === null && needLow) || stuck) {
+            lowWarnedAt = now;
+            toastRef.current(lowText, "warn");
+          }
           if (lastArmed !== null && armed !== lastArmed) {
             if (s[STATE.crashed] > 0.5) {
               // 추락 알림이 따로 나간다
-            } else if (needLow) toastRef.current(lowText, "warn");
-            else if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
+            } else if (needLow) {
+              lowWarnedAt = now;
+              toastRef.current(lowText, "warn");
+            } else if (armed) toastRef.current("시동 켜짐 — 스로틀을 올리면 이륙합니다", "ok");
             else if (performance.now() - sim.lastResetAt < 1500) {
               // 처음 자리로 되돌리면 시동도 꺼진다(따로 알리지 않음)
             } else if (performance.now() - armCmdRef.current < 1500 || isCsc(sticks))

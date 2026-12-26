@@ -769,6 +769,23 @@ mod tests {
         s.step_n(1000);
         assert!(!s.state.on_ground, "내렸다 올리면 이륙");
 
+        // 공중에서 넘겨받으면(데모 멈추기) 기다림이 남지 않는다: 살짝 닿았다가 바로 다시 뜬다
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.45, 0.0));
+        // 하강 속도 0.6m/s를 지키며 살짝 내려앉는다(스로틀은 -0.7까지 내리지 않는다)
+        let h = hover(&s);
+        while !s.state.on_ground {
+            s.set_sticks(sticks(
+                h + ((-0.6 - s.state.velocity.z) * 0.2).clamp(-0.15, 0.15),
+                0.0,
+            ));
+            s.step();
+        }
+        assert!(!s.state.crashed && s.controller.armed);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(!s.state.on_ground, "공중에서 넘겨받은 뒤 닿았다 다시 이륙");
+
         // 땅에서 키보드(가운데 = 제자리) → 무선 조종기로 바뀌어도 튀어 오르지 않는다
         let mut s = fpv_sim();
         s.controller.alt_assist = true;
