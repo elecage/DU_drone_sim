@@ -117,7 +117,7 @@ test("드론 만들기: 이름만 바꾸면 조립 기록이 남고, 부품을 �
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("첫 이름");
   await dlg.getByRole("button", { name: "저장", exact: true }).click();
   await dlg.getByRole("button", { name: "닫기" }).click();
@@ -131,7 +131,7 @@ test("드론 만들기: 이름만 바꾸면 조립 기록이 남고, 부품을 �
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   await dlg
     .locator(".builder-saved li")
-    .getByRole("button", { name: /불러오기|고치기/ })
+    .getByRole("button", { name: /불러오기|수정하기/ })
     .click();
   await dlg.getByLabel("기체 이름").fill("새 이름");
   await dlg.getByRole("button", { name: "다시 저장" }).click();
@@ -166,7 +166,7 @@ test("브라우저 저장 공간이 가득 차도 화면이 멈추지 않는다"
   await page.keyboard.press("KeyM");
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByRole("button", { name: "저장", exact: true }).click();
   await expect(dlg.getByRole("alert")).toBeVisible();
 });
@@ -186,7 +186,7 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
   const openBuilder = () => page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   await openBuilder();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByRole("button", { name: "저장", exact: true }).click();
   // 조립을 마친 기체로 만들어 설정 창을 연다
   await page.evaluate(() => {
@@ -208,7 +208,7 @@ test("저장 공간이 가득 차면 기체 바꾸기·설정 창에서도 저�
         w.__toastAbove = z(t) > Math.max(...[...document.querySelectorAll(".builder")].map(z));
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await dlg.getByRole("button", { name: "이 기체로 날기" }).click();
+  await dlg.getByRole("button", { name: "이 기체로 비행하기" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __toastAbove?: boolean }).__toastAbove), {
       timeout: 15_000,

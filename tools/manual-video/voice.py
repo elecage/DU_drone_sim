@@ -29,6 +29,7 @@ def spoken(t):
     """화면 글을 읽는 말로: 숫자는 한자어 수, 영문 글자는 소리로, 가운뎃점은 쉼으로"""
     t = re.sub(r"(\d+)\.(\d+)", lambda m: sino(int(m[1])) + "점" + "".join(DIGIT[int(c)] for c in m[2]) , t)
     t = re.sub(r"(\d+)", lambda m: sino(int(m[1])), t)
+    t = t.replace("재선충병", "재선충 병")  # 붙여 쓰면 "재선 충병"으로 끊어 읽는다
     t = t.replace("E 키", "알파벳 E 키")  # "이 키"로만 읽으면 가리키는 말로 들린다
     t = re.sub(r"[A-Z]+", lambda m: LETTERS.get(m[0], m[0]), t)
     return re.sub(r"\s{2,}", " ", t.replace("·", ", "))

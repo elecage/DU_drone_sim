@@ -7,7 +7,7 @@ test("앱이 뜨고 이륙할 수 있다", async ({ page, errors }) => {
   await takeOff(page);
 });
 
-test("추락하면 시동이 막히고, 리셋하면 다시 날 수 있다", async ({ page, errors }) => {
+test("추락하면 시동이 막히고, 리셋하면 다시 비행할 수 있다", async ({ page, errors }) => {
   void errors;
   await open(page);
   await takeOff(page);

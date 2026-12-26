@@ -67,7 +67,7 @@ export function FpvCourses({
         <button onClick={() => remove(c.id)}>지우기</button>
       </>
     ) : (
-      <button onClick={() => onEdit(copyOf(c))} title="이 코스를 복사해 내 코스로 고칩니다">
+      <button onClick={() => onEdit(copyOf(c))} title="이 코스를 복사해 내 코스로 수정합니다">
         ✏ 복사해서 편집
       </button>
     ),
@@ -84,7 +84,7 @@ export function FpvCourses({
         {
           name: "내 코스",
           note: "(이 브라우저에 저장)",
-          empty: "아직 없습니다. 새로 만들거나 기본 코스를 복사해 고치세요.",
+          empty: "아직 없습니다. 새로 만들거나 기본 코스를 복사해 수정하세요.",
         },
       ]}
       items={[...BUILTIN_COURSES.map((c) => choice(c, false)), ...custom.map((c) => choice(c, true))]}

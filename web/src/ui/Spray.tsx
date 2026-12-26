@@ -58,7 +58,7 @@ export function sprayWarnings(
   if (extra.overZone)
     out.push({
       key: "overfly",
-      text: `${extra.overZone} 위를 날고 있습니다 — 민감 시설 위 비행은 위반입니다. 바로 벗어나세요`,
+      text: `${extra.overZone} 위를 비행 중입니다 — 민감 시설 위 비행은 위반입니다. 바로 벗어나세요`,
       say: `${extra.overZone} 위입니다. 벗어나세요.`,
     });
   if (on && sp[SPRAY.liquidL] <= 0.01)
@@ -125,7 +125,7 @@ export function sprayWarnings(
     else if (pilotDist > pr[1])
       out.push({
         key: "far",
-        text: `조종자와 ${pilotDist.toFixed(0)} m — ${pr[1]} m 안에서 날립니다`,
+        text: `조종자와 ${pilotDist.toFixed(0)} m — ${pr[1]} m 안에서 비행합니다`,
         say: "너무 멀리 갔습니다. 가까이 오세요.",
       });
   }
@@ -261,7 +261,8 @@ export function SprayPanel({
         </div>
       )}
       <div className="muted small">
-        같은 유량이면 계획보다 빨리 날면 적게, 느리게 날면 많이 뿌려집니다. 줄 간격은 살포폭({swath} m)에 맞춥니다.
+        같은 유량이면 계획보다 빨리 비행하면 적게, 느리게 비행하면 많이 뿌려집니다. 줄 간격은 살포폭({swath} m)에
+        맞춥니다.
         {OPS.plan_height_m !== undefined && ` 살포폭은 ${site().crop} 위 ${OPS.plan_height_m} m에서의 값입니다.`}
       </div>
       <div className="row">
@@ -287,7 +288,7 @@ export function SprayPanel({
         유량(느려지면 적게, 멈추면 끔)
       </label>
       <div className="muted small">
-        요즘 방제 드론 대부분에 있는 기능입니다. 끄면 유량이 일정해, 계획보다 느리게 날면 진하게 뿌려집니다.
+        요즘 방제 드론 대부분에 있는 기능입니다. 끄면 유량이 일정해, 계획보다 느리게 비행하면 진하게 뿌려집니다.
       </div>
       <button disabled={!canFill || liquid <= 0} onClick={onEmpty}>
         탱크 비우기

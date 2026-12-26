@@ -547,7 +547,7 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
                     push(
                         Level::Warn,
                         "pdb_pad_a",
-                        format!("PDB 패드 하나는 {pad}A까지인데 변속기는 {a}A용입니다 — 세게 날면 패드가 뜨거워집니다"),
+                        format!("PDB 패드 하나는 {pad}A까지인데 변속기는 {a}A용입니다 — 급하게 비행하면 패드가 뜨거워집니다"),
                     );
                 }
             }
@@ -761,7 +761,7 @@ pub fn assess(cat: &Catalog, spec: &BuildSpec, template: &AirframeConfig) -> Ass
         push(
             Level::Info,
             "no_gps",
-            "GPS가 없습니다 — 자세모드로만 날 수 있고 자동 귀환(RTH)이 안 됩니다".into(),
+            "GPS가 없습니다 — 자세모드로만 비행할 수 있고 자동 귀환(RTH)이 안 됩니다".into(),
         );
     } else if !fw.is_empty()
         && !fw.contains("ArduPilot")

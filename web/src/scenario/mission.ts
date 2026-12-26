@@ -108,7 +108,7 @@ export function missionEnd(s: MissionState): MissionEnd | null {
       if (r.belowReserve)
         return {
           outcome: "partial",
-          reason: `배터리 귀환 기준(${Math.round(r.reserve)}%) 아래로 날았습니다 — 기준 전에 돌아와야 합니다`,
+          reason: `배터리 귀환 기준(${Math.round(r.reserve)}%) 아래로 비행했습니다 — 기준 전에 돌아와야 합니다`,
           detail,
         };
       return r.found >= r.total && r.total > 0
@@ -134,7 +134,11 @@ export function missionEnd(s: MissionState): MissionEnd | null {
       if (!s.justShutDown || !s.flew) return null;
       if (!r.landedHome) return { outcome: "partial", reason: "출발 지점이 아닌 곳에 내렸습니다", detail };
       if (r.belowReserve)
-        return { outcome: "partial", reason: "배터리 귀환 기준 아래로 날았습니다 — 기준 전에 돌아와야 합니다", detail };
+        return {
+          outcome: "partial",
+          reason: "배터리 귀환 기준 아래로 비행했습니다 — 기준 전에 돌아와야 합니다",
+          detail,
+        };
       const ok = r.found >= r.total && r.total > 0 && r.correct >= r.questions * 0.8 && r.tooCloseS < 1;
       return ok
         ? { outcome: "done", reason: "점검 완료 — 결함을 모두 찾아 보고하고 귀환했습니다", detail }

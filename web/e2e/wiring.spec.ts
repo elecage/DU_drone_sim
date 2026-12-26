@@ -10,7 +10,7 @@ test("배선만 연습(중형 Pixhawk): 전원 모듈 → POWER1, 3핀 서보 �
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("배선 실습기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
@@ -90,7 +90,7 @@ test("배선만 연습(FPV 4-in-1): 8핀 SH 케이블은 ESC 소켓에만, CRSF 
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: /FPV/ }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("FPV 배선");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
@@ -123,7 +123,7 @@ test("배선만 연습(FPV 4-in-1): 8핀 SH 케이블은 ESC 소켓에만, CRSF 
   await expect(wb.locator(".builder-head")).toContainText("실수 1");
 });
 
-test("배선만 연습(방제기): 멀티미터로 두 배터리를 재고 바꾼 뒤, 전원 판에 구리 막대·배터리·비행제어기 전원선을 꽂아 병렬로", async ({
+test("배선만 연습(방제기): 멀티미터로 두 배터리를 측정하고 바꾼 뒤, 전원 판에 구리 막대·배터리·비행제어기 전원선을 꽂아 병렬로", async ({
   page,
   errors,
 }) => {
@@ -133,7 +133,7 @@ test("배선만 연습(방제기): 멀티미터로 두 배터리를 재고 바�
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: "방제(농업용) 대형" }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("방제 배선");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
@@ -187,7 +187,7 @@ test("작업 그만두기: 시작한 작업을 끝내지 않고 작업대로 —
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("그만두기 실습");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();

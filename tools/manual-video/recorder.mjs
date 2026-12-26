@@ -13,6 +13,30 @@ export const W = 1440;
 export const H = 741; // 아래 자막 띠(92px)를 더해 1920×1080이 된다
 const DPR = 4 / 3;
 
+/** 조종기 편: 앱의 조종기 창에서 스위치·다이얼을 배정해 둔 상태(축 번호는 pad.js와 같다) */
+const ax = (index) => ({ kind: "axis", index, invert: false });
+const RC_STORAGE = {
+  "du-drone-sim.gamepad-aux.skydroid": JSON.stringify({
+    mode: ax(4),
+    gimbal: ax(5),
+    zoom: ax(6),
+    thermal: ax(7),
+    spray: ax(8),
+    report: { kind: "button", index: 0 },
+  }),
+};
+/** 키마다 스틱을 어디로 미는지. 키보드 "보통" 감도와 같은 빠르기가 되는 만큼만 민다 */
+const STICK = {
+  KeyW: { throttle: 0.6 },
+  KeyS: { throttle: -0.48 },
+  KeyA: { yaw: -0.37 },
+  KeyD: { yaw: 0.37 },
+  ArrowUp: { pitch: 0.27 },
+  ArrowDown: { pitch: -0.27 },
+  ArrowLeft: { roll: -0.27 },
+  ArrowRight: { roll: 0.27 },
+};
+
 /** 읽는 데 걸리는 시간(초): 만들어 둔 음성이 있으면 그 길이, 없으면 글자 수로 어림 */
 function readTime(text, voices) {
   if (Object.keys(voices).length && !voices[text])
@@ -25,7 +49,14 @@ function readTime(text, voices) {
 
 export async function record(
   script,
-  { out, slow = 6, url = "http://localhost:4180/", dry = false, voices = {} },
+  {
+    out,
+    slow = 6,
+    url = "http://localhost:4180/",
+    dry = false,
+    voices = {},
+    rc = false,
+  },
 ) {
   const SLOW = dry ? 1 : slow;
   fs.rmSync(out, { recursive: true, force: true });
@@ -46,13 +77,17 @@ export async function record(
   page.setDefaultTimeout(60_000);
   await page.addInitScript(src("clock.js"));
   await page.addInitScript(src("overlay.js"));
-  await page.addInitScript((ls) => {
-    window.__defect = "none";
-    if (sessionStorage.getItem("mv")) return;
-    sessionStorage.setItem("mv", "1");
-    sessionStorage.setItem("du-drone-sim.splash", "1");
-    for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, v);
-  }, script.storage ?? {});
+  if (rc) await page.addInitScript(src("pad.js"));
+  await page.addInitScript(
+    (ls) => {
+      window.__defect = "none";
+      if (sessionStorage.getItem("mv")) return;
+      sessionStorage.setItem("mv", "1");
+      sessionStorage.setItem("du-drone-sim.splash", "1");
+      for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, v);
+    },
+    { ...script.storage, ...(rc ? RC_STORAGE : {}) },
+  );
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const cdp = await ctx.newCDPSession(page);
@@ -98,6 +133,9 @@ export async function record(
   const api = {
     page,
     dry,
+    rc,
+    /** 키보드 편과 조종기 편에서 다르게 하는 말 */
+    tx: (keyboard, controller) => (rc ? controller : keyboard),
     /** 여기부터 영상에 넣는다 */
     async roll() {
       if (on !== null) return;
@@ -204,16 +242,101 @@ export async function record(
       await api.say(text);
       await api.ring(null);
     },
-    /** 키를 s초 누른다(화면에 키 이름을 보인다). 시간은 시뮬레이터 시간 */
+    /** 키를 s초 누른다(화면에 키 이름을 보인다). 시간은 시뮬레이터 시간. 조종기 편에서는 같은 일을 스틱·스위치로 한다 */
     async key(code, label, s = 0.12, note = "") {
-      const list = Array.isArray(code) ? code : [code];
-      const names = Array.isArray(label) ? label : [label];
-      await page.evaluate(([a, b]) => window.__mv.keys(a, b), [names, note]);
-      for (const c of list) await page.keyboard.down(c);
+      if (rc) return api.stick(code, s, note);
+      await page.evaluate(([a, b]) => window.__mv.keys(a, b), [[label], note]);
+      await page.keyboard.down(code);
       await api.wait(s);
-      for (const c of list) await page.keyboard.up(c);
+      await page.keyboard.up(code);
       await api.wait(0.35);
       await page.evaluate(() => window.__mv.keys());
+    },
+    /** 앞으로 미는 스틱을 놓지 않고 다른 조작을 할 때: 누르기·떼기 */
+    async forward(on, note = "") {
+      if (rc) {
+        await api.pad("to", { pitch: on ? STICK.ArrowUp.pitch : 0 });
+        await api.pad("show", on ? "오른쪽 스틱" : null, note);
+      } else {
+        await page.keyboard[on ? "down" : "up"]("ArrowUp");
+        await page.evaluate(
+          ([k, t]) => window.__mv.keys(k, t),
+          on ? [["↑"], note] : [[], ""],
+        );
+      }
+    },
+    pad: (f, ...a) => page.evaluate(([f, a]) => window.__pad[f](...a), [f, a]),
+    async stick(code, s, note) {
+      const aux = async (name, k, v) => {
+        await api.pad("show", name, note);
+        await api.wait(0.4);
+        await api.pad("aux", k, v);
+      };
+      const get = (k) => api.pad("get", k);
+      if (code === "KeyE") {
+        // 시동: 두 스틱을 아래 안쪽으로 0.5초
+        await api.pad("show", "두 스틱", note);
+        await api.pad("to", { throttle: -1, yaw: 1, pitch: -1, roll: -1 });
+        await api.wait(1);
+        // 화면이 느리면 0.5초를 늦게 알아본다: 시동이 걸릴 때까지 유지한다
+        await api.until(
+          () => page.getByText("시동 켜짐").first().isVisible(),
+          60,
+        );
+        await api.pad("to", {
+          throttle: script.id === "fpv" ? -1 : 0,
+          yaw: 0,
+          pitch: 0,
+          roll: 0,
+        });
+        await api.wait(0.4);
+      } else if (code === "KeyG") {
+        await aux("비행 모드 스위치", "mode", -(await get("mode")));
+        await api.wait(0.6);
+      } else if (code === "KeyZ") {
+        const z = await get("zoom");
+        await aux("줌 스위치", "zoom", z >= 1 ? -1 : z + 1);
+        await api.wait(0.6);
+      } else if (code === "KeyI" || code === "KeyK") {
+        const g = await get("gimbal");
+        const step = code === "KeyK" ? 0.06 : -0.06;
+        await api.pad("show", "짐벌 다이얼", note);
+        for (let i = 1; i <= 8; i++) {
+          await api.pad("aux", "gimbal", g + step * i);
+          await api.wait(s / 8);
+        }
+        await api.wait(0.3);
+      } else if (code === "KeyF" && script.id === "spray") {
+        await aux("살포 스위치", "spray", -(await get("spray")));
+        await api.wait(0.4);
+      } else if (code === "KeyF") {
+        await api.pad("show", "발견 보고 버튼", note);
+        await api.pad("press", true);
+        await api.wait(0.3);
+        await api.pad("press", false);
+      } else {
+        const d = STICK[code];
+        if (!d) throw new Error("조종기로 할 수 없는 조작: " + code);
+        const left = "throttle" in d || "yaw" in d;
+        await api.pad("show", left ? "왼쪽 스틱" : "오른쪽 스틱", note);
+        await api.pad("to", d);
+        await api.wait(s);
+        await api.pad(
+          "to",
+          Object.fromEntries(Object.keys(d).map((k) => [k, 0])),
+        );
+        await api.wait(0.35);
+      }
+      await api.pad("show", null);
+    },
+    /** 열화상을 켠다: 키보드 편은 화면 단추, 조종기 편은 스위치 */
+    async thermal() {
+      if (!rc) return api.click(api.btn("🌡 열화상"));
+      await api.pad("show", "열화상 스위치", "켜기");
+      await api.wait(0.4);
+      await api.pad("aux", "thermal", 1);
+      await api.wait(0.8);
+      await api.pad("show", null);
     },
     cursor: (v) => page.evaluate((v) => window.__mv.cursor(v), v),
     btn: (name, exact = false) => page.getByRole("button", { name, exact }),
@@ -249,6 +372,8 @@ export async function record(
     await page.goto(url);
     await api.dlg("교육 과정 고르기").waitFor();
     await sleepReal(3);
+    // FPV는 스로틀이 곧 추력이라 맨 아래에서 시작한다
+    if (rc && script.id === "fpv") await api.pad("put", { throttle: -1 });
     await script.run(api);
   } catch (e) {
     fail = e;
@@ -263,9 +388,9 @@ export async function record(
     path.join(out, "timeline.json"),
     JSON.stringify(
       {
-        id: script.id,
+        id: script.id + (rc ? "-rc" : ""),
         title: script.title,
-        subtitle: script.subtitle,
+        subtitle: script.subtitle + (rc ? " · 조종기 편" : ""),
         total: done,
         cues,
         frames: [...frames],

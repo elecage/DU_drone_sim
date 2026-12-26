@@ -726,6 +726,209 @@ mod tests {
         assert!(!s.state.crashed);
     }
 
+    /// 무선 조종기: 추력이 무게를 넘는 자리(약 1/3)에서 바로, 튀지 않고 뜬다. 그보다 아래에서는 땅에 있다
+    #[test]
+    fn radio_throttle_lifts_off_just_above_hover_without_jumping() {
+        for mode in [
+            crate::input::FlightMode::Atti,
+            crate::input::FlightMode::Acro,
+        ] {
+            let mut s = fpv_sim();
+            s.mode = mode;
+            let hover = crate::controller::raw_throttle_for(
+                &s.airframe,
+                4,
+                s.airframe.mass_kg * crate::physics::GRAVITY,
+            );
+            assert!((-0.45..-0.25).contains(&hover), "제자리 {hover:.2}");
+            s.set_sticks(sticks(hover - 0.03, 0.0));
+            s.step_n(2000);
+            assert!(s.state.on_ground, "{mode:?}: 제자리 아래 → 땅");
+            s.set_sticks(sticks(hover + 0.05, 0.0));
+            s.step_n(1000);
+            let vz = s.state.velocity.z;
+            assert!(!s.state.on_ground, "{mode:?}: 제자리 조금 위 → 이륙");
+            assert!((0.2..3.0).contains(&vz), "{mode:?}: 완만히 상승 {vz:.1}m/s");
+        }
+    }
+
+    /// 무선 조종기 스로틀이 가운데(무게의 약 2배)에 있는 채 넘겨받으면, 한 번 내린 뒤에야 이륙한다
+    #[test]
+    fn radio_throttle_must_go_low_before_takeoff() {
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(3000);
+        assert!(
+            s.state.on_ground && s.controller.armed,
+            "가운데 → 땅에 대기"
+        );
+        // 안내대로 내리고 오래 머물러도 "끄려고 내린 것"으로 보지 않는다
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(4000);
+        assert!(s.controller.armed, "내린 채 4초 → 시동 유지");
+        // 무게를 겨우 넘는 추력(뜨지 못함)에 두면 공회전으로 보고, 15초 뒤 저절로 꺼지는 안전 기능이 산다
+        let mut idle = s.clone();
+        idle.set_sticks(sticks(hover(&s) + 0.02, 0.0));
+        idle.step_n(15_000);
+        assert!(
+            idle.state.on_ground && !idle.controller.armed,
+            "뜨지 않으면 꺼짐"
+        );
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "내렸다 올리면 이륙");
+
+        // 공중에서 넘겨받으면(데모 멈추기) 기다림이 남지 않는다: 살짝 닿았다가 바로 다시 뜬다
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.45, 0.0));
+        // 하강 속도 0.6m/s를 지키며 살짝 내려앉는다(스로틀은 -0.7까지 내리지 않는다)
+        let h = hover(&s);
+        while !s.state.on_ground {
+            s.set_sticks(sticks(
+                h + ((-0.6 - s.state.velocity.z) * 0.2).clamp(-0.15, 0.15),
+                0.0,
+            ));
+            s.step();
+        }
+        assert!(!s.state.crashed && s.controller.armed);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(!s.state.on_ground, "공중에서 넘겨받은 뒤 닿았다 다시 이륙");
+
+        // 안내를 늦게 읽고 14.5초에 내렸다가 천천히 올려도 이륙 중에 꺼지지 않는다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(14_500);
+        assert!(s.controller.waiting_low_throttle());
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(400);
+        assert!(!s.controller.waiting_low_throttle());
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(!s.state.on_ground && s.controller.armed, "늦게 내려도 이륙");
+
+        // 보정 전 어댑터처럼 -0.78까지만 내려가는 조종기도 이륙한다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.78, 0.0));
+        s.step_n(500);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "-0.78까지만 내려도 이륙");
+
+        // 추력 대 무게가 16배인 기체(제자리 약 -0.69)도 마찬가지다
+        let mut s = fpv_sim();
+        s.airframe.mass_kg =
+            s.airframe.rotors.max_thrust_n * 4.0 / (16.0 * crate::physics::GRAVITY);
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.78, 0.0));
+        s.step_n(500);
+        s.set_sticks(sticks(-0.6, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "가벼운 기체도 -0.78까지만 내려도 이륙");
+
+        // 뜰 만큼 올렸는데 결함으로 땅에 붙어 있으면(상태를 고정) 15초 뒤 꺼진다
+        let mut s = fpv_sim();
+        let body = s.state.clone();
+        for _ in 0..17_100 {
+            s.controller.update(
+                &body,
+                sticks(-0.25, 0.0),
+                crate::input::FlightMode::Acro,
+                None,
+                &s.airframe,
+                &s.layout,
+                0.001,
+            );
+        }
+        assert!(!s.controller.armed, "못 뜨면 17초 뒤 꺼짐");
+
+        // 이륙 자리에서 스틱이 떨려도 꺼진다
+        let mut s = fpv_sim();
+        let edge = crate::controller::raw_throttle_for(
+            &s.airframe,
+            s.layout.len(),
+            s.airframe.mass_kg * crate::physics::GRAVITY * 1.12,
+        );
+        for i in 0..18_000 {
+            s.set_sticks(sticks(edge + if i % 20 < 10 { 0.003 } else { -0.003 }, 0.0));
+            s.step();
+        }
+        assert!(s.state.on_ground && !s.controller.armed, "떨려도 꺼짐");
+
+        // 시동 뒤 내린 채 14.9초를 있다가 올려도 이륙한다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(15_200);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(
+            !s.state.on_ground && s.controller.armed,
+            "14.9초에 올려도 이륙"
+        );
+
+        // 착륙해 스로틀을 내린 채 키보드를 잠깐 건드려도 2초 내림으로 꺼진다
+        s.set_sticks(sticks(-0.45, 0.0));
+        let h = hover(&s);
+        while !s.state.on_ground {
+            s.set_sticks(sticks(
+                h + ((-0.6 - s.state.velocity.z) * 0.2).clamp(-0.15, 0.15),
+                0.0,
+            ));
+            s.step();
+        }
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(500);
+        s.controller.alt_assist = true;
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(100);
+        s.controller.alt_assist = false;
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(2_500);
+        assert!(
+            !s.controller.armed,
+            "키보드를 건드린 뒤에도 2초 내림 → 꺼짐"
+        );
+
+        // 두 스틱을 모아 시동을 걸고 놓았을 때 스로틀이 가운데로 돌아가도(0.2초) 뜨지 않는다
+        let mut s = fpv_sim();
+        s.arm(false);
+        let mut st = crate::input::Sticks {
+            throttle: -1.0,
+            yaw: 1.0,
+            pitch: -1.0,
+            roll: -1.0,
+        };
+        s.set_sticks(st);
+        s.step_n(800);
+        assert!(s.controller.armed, "두 스틱 모으기 → 시동");
+        for _ in 0..200 {
+            st.throttle += 0.005;
+            st.yaw -= 0.005;
+            st.pitch += 0.005;
+            st.roll += 0.005;
+            s.set_sticks(st);
+            s.step();
+        }
+        s.step_n(1000);
+        assert!(
+            s.state.on_ground && s.controller.armed,
+            "모으기를 놓아도 땅에 대기"
+        );
+
+        // 땅에서 키보드(가운데 = 제자리) → 무선 조종기로 바뀌어도 튀어 오르지 않는다
+        let mut s = fpv_sim();
+        s.controller.alt_assist = true;
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(500);
+        s.controller.alt_assist = false;
+        s.step_n(1000);
+        assert!(s.state.on_ground, "키보드 → 조종기: 땅에 대기");
+    }
+
     /// 게임패드(가운데로 돌아오는 스로틀): 손을 떼어 스로틀이 가운데(0)면 제자리 추력이라 솟구치지 않는다
     #[test]
     fn gamepad_centered_throttle_hovers_at_center() {

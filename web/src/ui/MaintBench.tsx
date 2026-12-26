@@ -470,7 +470,7 @@ export function MaintBench({
               delete n.battery;
               return n;
             });
-            return say(hint ? "충전했지만 셀 차이가 금방 다시 벌어집니다 — 다시 재 보세요" : "밸런스 충전했습니다");
+            return say(hint ? "충전했지만 셀 차이가 금방 다시 벌어집니다 — 다시 측정해 보세요" : "밸런스 충전했습니다");
           }
           setWear((w) => ({ ...w, cellDiff: 5 }));
           setSeen((s) => {
@@ -479,10 +479,10 @@ export function MaintBench({
             return n;
           });
           act("배터리: 밸런스 충전");
-          return say("밸런스 충전으로 셀 전압을 맞췄습니다 — 다시 재 보세요");
+          return say("밸런스 충전으로 셀 전압을 맞췄습니다 — 다시 측정해 보세요");
         }
         mistake("wrong_tool", `배터리에 ${TOOL_NAME[tl]}`);
-        return say(hint ? "✗ 배터리는 셀 체커로 재고 밸런스 충전기로 맞춥니다" : "✗ 맞지 않는 공구입니다", true);
+        return say(hint ? "✗ 배터리는 셀 체커로 측정하고 밸런스 충전기로 맞춥니다" : "✗ 맞지 않는 공구입니다", true);
       }
       if (t === "xt") {
         if (xtOn === "on" && tl === "hand") {

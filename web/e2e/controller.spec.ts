@@ -34,6 +34,30 @@ test("기본 조종기는 Skydroid T12/H12이고, 스로틀을 올리면 이륙�
   await expect(page.locator(".panel.hud")).toContainText("비행 중", { timeout: 10_000 });
 });
 
+test("FPV: 스로틀이 가운데인 채 시동을 걸면 뜨지 않고 내리라고 알리며, 내렸다 약 1/3을 넘기면 이륙한다", async ({
+  page,
+  errors,
+}) => {
+  void errors;
+  test.slow();
+  await open(page);
+  await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
+  await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "FPV 비행 시작" }).click();
+  await expect(page.getByRole("button", { name: /🏁 코스: 입문/ })).toBeVisible({ timeout: 20_000 });
+  const hud = page.locator(".panel.hud");
+  await expect(hud).toContainText("Skydroid T12/H12");
+  await page.keyboard.press("KeyE");
+  await expect(page.locator(".toasts")).toContainText("스로틀을 맨 아래로 내린 다음", { timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  await expect(hud).toContainText("시동 켜짐");
+  await expect(hud).not.toContainText("비행 중");
+  await setAxes(page, [0, 0, -1, 0]);
+  await page.waitForTimeout(3000); // 안내대로 내린 것이라 오래 머물러도 시동이 꺼지지 않는다
+  await expect(hud).toContainText("시동 켜짐");
+  await setAxes(page, [0, 0, -0.3, 0]);
+  await expect(hud).toContainText("비행 중", { timeout: 15_000 });
+});
+
 test("보정 마법사로 다른 축 배치를 맞출 수 있다", async ({ page, errors }) => {
   // 뒤에서 3D 장면이 계속 그려져 GPU 없는 CI에서는 페이지가 초당 2~3프레임이다(프레임 하나에 0.3~0.4초, 그동안 페이지가
   // 다른 일을 못 함). 클릭 한 번에 프레임 10개쯤(약 4초)이 들어 클릭 8번이 시간의 절반을 쓰고, CI에서 36~55초 걸려 기본

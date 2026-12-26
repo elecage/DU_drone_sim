@@ -166,7 +166,7 @@ export function checks(rotors: number): Check[] {
   list.push({
     id: "battery",
     title: "배터리 셀 전압·내부 저항 측정",
-    how: "셀 체커로 셀마다 전압을, 배터리 측정기로 내부 저항을 잽니다. 부풂(배부름)도 봅니다",
+    how: "셀 체커로 셀마다 전압을, 배터리 측정기로 내부 저항을 측정합니다. 부풂(배부름)도 봅니다",
     finding: (w) => {
       const ir = (w.battIr - 1) * 100;
       const bad = w.cellDiff > 100 || w.battIr > 1.35;

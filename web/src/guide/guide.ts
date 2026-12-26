@@ -416,7 +416,7 @@ export function stepText(s: GuideStep, mode: StickMode, keyboard: boolean, last:
     case "hold":
       return {
         what: `${name ?? "그 자리"}${tz > 0.3 ? " 상공" : ""}에서 ${s.holdS}초 정지하세요. 위치·고도·기수를 유지합니다.`,
-        how: "스틱을 가운데(중립) 가까이에 두고, 밀리면 반대쪽으로 살짝 고칩니다.",
+        how: "스틱을 가운데(중립) 가까이에 두고, 밀리면 반대쪽으로 살짝 수정합니다.",
       };
     case "yaw": {
       const p = s.seg.path as { Yaw: { from_deg: number; to_deg: number } };
@@ -523,9 +523,13 @@ export function correction(
   if (L.onGround || s.kind === "arm" || s.kind === "ground") return null;
   // 비행 모드: 앞선 모드 전환 단계대로(공중에서 바꾸라고 하지 않는다 — 모드 전환은 지상에서)
   if (!s.needGps && L.gpsActive)
-    return { key: "atti", text: "이 구간은 자세모드로 납니다. 내려앉으면 G 키로 자세모드(ATTI)로 바꾸세요.", how: "" };
+    return {
+      key: "atti",
+      text: "이 구간은 자세모드로 비행합니다. 내려앉으면 G 키로 자세모드(ATTI)로 바꾸세요.",
+      how: "",
+    };
   if (s.needGps && !L.gpsActive)
-    return { key: "gps", text: "이 구간은 GPS 모드로 납니다. 내려앉으면 G 키로 GPS 모드로 되돌리세요.", how: "" };
+    return { key: "gps", text: "이 구간은 GPS 모드로 비행합니다. 내려앉으면 G 키로 GPS 모드로 되돌리세요.", how: "" };
   const B = TOL.altitude_band_m;
   const lim = s.kind === "hold" || s.kind === "stick" ? TOL.position_radius_m : TOL.path_lateral_m;
   // 높이와 자리가 함께 벗어났으면 허용 범위에 견주어 더 많이 벗어난 쪽부터

@@ -1132,11 +1132,11 @@ function AgriPowerTask({
       </div>
       <div className="small">
         📟 배터리 A {show(read[0])} · 배터리 B {show(read[1])}
-        {hint && diff > 0.3 ? ` — 차이 ${diff.toFixed(1)}V: 한쪽이 덜 충전되었습니다. 바꾸고 다시 재세요` : ""}
+        {hint && diff > 0.3 ? ` — 차이 ${diff.toFixed(1)}V: 한쪽이 덜 충전되었습니다. 바꾸고 다시 측정하세요` : ""}
       </div>
       {!metering && (
         <div className="small muted">
-          전압은 공구함의 멀티미터를 들고 두 탐침을 배터리 커넥터의 ＋·－ 구멍에 대어 잽니다
+          전압은 공구함의 멀티미터를 들고 두 탐침을 배터리 커넥터의 ＋·－ 구멍에 대어 측정합니다
         </div>
       )}
       {hint && (
@@ -1155,7 +1155,7 @@ function AgriPowerTask({
         disabled={!!circuit.missing}
         onClick={() => {
           const r = judgeAgriPower(plan, { ...circuit, volts });
-          if (!checked) r.notes.push("배터리를 잇기 전에 두 배터리 전압을 재서 맞는지 확인합니다");
+          if (!checked) r.notes.push("배터리를 잇기 전에 두 배터리 전압을 측정해 맞는지 확인합니다");
           done(r);
         }}
       >

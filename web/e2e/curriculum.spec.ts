@@ -7,7 +7,7 @@ test("회차별 과정이 15회차로 보인다", async ({ page, errors }) => {
   await expect(page.locator(".cur-weeks > li")).toHaveCount(15);
 });
 
-test("측풍 데모는 GPS 모드로 바꿔 날고 브리핑을 읽는다", async ({ page, errors }) => {
+test("측풍 데모는 GPS 모드로 바꿔 비행하고 브리핑을 읽는다", async ({ page, errors }) => {
   void errors;
   await open(page);
   await page.getByText("📚 회차별 과정").click();

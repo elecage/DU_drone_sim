@@ -37,7 +37,7 @@ test("FPV: 난이도별 코스·코스 데모·편집기·회차별 과정", asy
   await page.mouse.click(bb.x + bb.width * 0.3, bb.y + bb.height * 0.3);
   await expect(ed).toContainText("게이트 4개");
   await expect(ed).toContainText("3번 게이트");
-  await ed.getByRole("button", { name: "💾 저장하고 날기" }).click();
+  await ed.getByRole("button", { name: "💾 저장하고 비행하기" }).click();
   await expect(ed).toHaveCount(0);
   await expect(page.getByRole("button", { name: /🏁 코스: 내 코스/ })).toBeVisible();
   // 내 코스는 다시 열어도 목록에 있다

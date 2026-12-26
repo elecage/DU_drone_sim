@@ -8,7 +8,7 @@ pub const GRAVITY: f64 = 9.80665;
 pub const AIR_DENSITY: f64 = 1.225;
 pub const MAX_MOTORS: usize = 8;
 /// 이륙에 필요한 여유 추력(중량 대비)
-const LIFTOFF_MARGIN: f64 = 0.12;
+pub const LIFTOFF_MARGIN: f64 = 0.12;
 
 /// 강체 상태. 위치·속도는 월드(ENU), 각속도는 기체 좌표계(x 오른쪽, y 전방, z 위).
 #[derive(Debug, Clone, Copy, PartialEq)]

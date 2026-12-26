@@ -1,7 +1,7 @@
 // 방제 8회차(결과 평가)는 약액 0L로 시작하지만(채우기는 학생 몫), 데모는 약액을 채우고 실제로 뿌리며 난다
 import { test, expect, open } from "./fixtures";
 
-test("방제 8회차 데모: 빈 탱크 회차여도 약액을 채우고 살포하며 난다", async ({ page, errors }) => {
+test("방제 8회차 데모: 빈 탱크 회차여도 약액을 채우고 살포하며 비행한다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);

@@ -210,7 +210,7 @@ export function RotateNotice() {
         📱
       </div>
       <strong>휴대폰을 가로로 돌려 주세요</strong>
-      <div>두 엄지로 스틱을 잡고 날립니다. 돌아가지 않으면 휴대폰의 화면 회전 잠금을 풀어 주세요.</div>
+      <div>두 엄지로 스틱을 잡고 조종합니다. 돌아가지 않으면 휴대폰의 화면 회전 잠금을 풀어 주세요.</div>
       {canFullscreen() && <button onClick={() => void goFullscreen()}>전체 화면 가로보기로</button>}
     </div>
   );

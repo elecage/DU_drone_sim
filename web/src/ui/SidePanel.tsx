@@ -389,7 +389,7 @@ function FlightList({
                         setConfirming(null);
                         setFinalizing(finalizing === f.id ? null : f.id);
                       }}
-                      title={f.final_score ? "확정한 점수 고치기·취소" : "모의 평가 점수 확정"}
+                      title={f.final_score ? "확정한 점수 수정·취소" : "모의 평가 점수 확정"}
                       aria-label={`${fmtTime(f.started_at)} 점수 확정`}
                     >
                       ✎

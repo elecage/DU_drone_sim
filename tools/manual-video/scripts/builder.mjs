@@ -13,7 +13,7 @@ export default {
     const d = v.dlg("드론 만들기");
     const ok = d.locator(".builder-status");
     await v.cut();
-    await ok.filter({ hasText: "날 수 있습니다" }).waitFor();
+    await ok.filter({ hasText: "비행할 수 있습니다" }).waitFor();
     await d.getByLabel("기체 이름").fill("실습기");
     await v.roll();
     await v.say(
@@ -21,14 +21,14 @@ export default {
     );
     await v.point(
       ok,
-      "부품이 서로 맞는지, 이 조합으로 날 수 있는지는 여기에 바로 나옵니다.",
+      "부품이 서로 맞는지, 이 조합으로 비행할 수 있는지는 여기에 바로 나옵니다.",
     );
     await v.say("다 골랐으면 바로 조립하기를 누릅니다.", () =>
       v.click(d.getByRole("button", { name: "🔧 바로 조립하기" })),
     );
     const wb = v.dlg("조립 작업대");
     await v.say(
-      "처음이라면 연습 모드로 시작하세요. 안내와 알맞은 범위를 보면서 조립합니다.",
+      "처음이라면 연습 모드로 시작하세요. 안내와 적정 범위를 보면서 조립합니다.",
       () => v.click(wb.getByRole("button", { name: /연습 모드/ })),
     );
     const tray = wb.getByRole("list", { name: "부품함" });
@@ -73,7 +73,7 @@ export default {
       },
     );
     await v.say(
-      "이번에는 모터입니다. 도는 방향이 두 가지이니 너트 색을 보고, 화면에 표시된 자리에 놓습니다.",
+      "이번에는 모터입니다. 회전 방향이 두 가지이니 너트 색을 보고, 화면에 표시된 자리에 놓습니다.",
       () => v.drag(part(/^모터 ↺/), slot("motor0")),
     );
     await v.say(
@@ -110,7 +110,7 @@ export default {
     const list = wb.getByRole("region", { name: "지금까지 한 실수" });
     await v.point(
       list,
-      "조립 결함은 이 작업 다시 하기를 눌러 고칠 수 있습니다. 제대로 다시 하면 목록에서 빠집니다.",
+      "조립 결함은 이 작업 다시 하기를 눌러 수정할 수 있습니다. 제대로 다시 하면 목록에서 빠집니다.",
     );
     await v.say("다시 하기를 누르면 그 작업의 처음으로 돌아갑니다.", () =>
       v.click(list.getByRole("button", { name: /이 작업 다시 하기/ }).first()),
@@ -126,7 +126,7 @@ export default {
     await v.wait(1);
     await v.roll();
     await v.say(
-      "배선만 따로 연습할 수도 있습니다. 배선만 연습을 누르면 몸체 조립과 납땜이 끝난 기체가 나옵니다.",
+      "배선만 따로 연습할 수도 있습니다. 배선만 연습을 누르면 기체 조립과 납땜이 끝난 기체가 나옵니다.",
       () => v.click(wb.getByRole("button", { name: /배선만 연습/ })),
     );
     await v.say("전원 모듈을 기체에 놓습니다.", () =>
