@@ -204,30 +204,46 @@ export default {
     await v.cut();
     await wb.getByRole("button", { name: /기체에 남기기/ }).click();
     await v.wait(1);
-    await v.roll();
     const setup = v.dlg("비행제어기 설정");
     const motor = (n) =>
       setup.locator(".row", { hasText: `모터 ${n}(MAIN ${n})` });
+    const openSetup = d.getByRole("button", { name: "⚙ 설정·시험" }).first();
+    const spin = (n) => motor(n).getByRole("button", { name: "돌려 보기" });
+    const flip = (n) => motor(n).getByRole("button", { name: "방향 뒤집기" });
+    const right = async (n) =>
+      /↻ 시계 방향으로 돎 \(맞는 방향 ↻|↺ 반시계 방향으로 돎 \(맞는 방향 ↺/.test(
+        await motor(n).textContent(),
+      );
+    // 모터가 거꾸로 달리는지는 기체마다 다르다: 고치는 모습을 보이려고 1번은 늘 거꾸로 둔다
+    await openSetup.click();
+    await setup.getByRole("tab", { name: "모터 시험" }).click();
+    await spin(1).click();
+    if (await right(1)) await flip(1).click();
+    if (await right(1)) throw new Error("모터 1번을 거꾸로 두지 못함");
+    await setup.getByRole("button", { name: /설정 저장/ }).click();
+    if (await setup.isVisible())
+      await setup.getByRole("button", { name: "닫기" }).click();
+    await setup.waitFor({ state: "hidden" });
+    await v.roll();
     await v.say(
       "마지막으로 설정과 시험을 엽니다. 센서와 조종기를 맞추고 모터를 확인하는 곳입니다.",
-      () => v.click(d.getByRole("button", { name: "⚙ 설정·시험" }).first()),
+      () => v.click(openSetup),
     );
     await v.say(
       "모터 시험에서 모터를 하나씩 돌려 순서와 방향이 맞는지 봅니다. 실제로 할 때는 프로펠러를 반드시 빼고 하세요.",
       async () => {
         await v.click(setup.getByRole("tab", { name: "모터 시험" }));
-        await v.click(motor(1).getByRole("button", { name: "돌려 보기" }));
+        await v.click(spin(1));
         await v.wait(1.5);
       },
     );
     await v.say(
-      "맞는 방향과 반대로 돌면 방향 뒤집기를 누르고, 다시 돌려서 확인합니다.",
+      "지금처럼 맞는 방향과 반대로 돌면 방향 뒤집기를 누르고, 다시 돌려서 확인합니다.",
       async () => {
-        if (/시계 방향으로 돎 \(맞는 방향/.test(await motor(1).textContent())) {
-          await v.click(motor(1).getByRole("button", { name: "방향 뒤집기" }));
-          await v.wait(0.6);
-          await v.click(motor(1).getByRole("button", { name: "돌려 보기" }));
-        }
+        await v.click(flip(1));
+        await v.wait(0.6);
+        await v.click(spin(1));
+        if (!(await right(1))) throw new Error("모터 1번 방향이 고쳐지지 않음");
       },
     );
     await v.say(
