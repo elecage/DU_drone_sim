@@ -81,11 +81,8 @@ export async function record(
         .send("Page.screencastFrameAck", { sessionId: e.sessionId })
         .catch(() => {});
       const t = e.metadata.timestamp;
-      if (on === null || t < on) {
-        // 끊었다 이을 때 첫 장면으로 쓸 마지막 화면
-        frames.idle = e.data;
-        return;
-      }
+      frames.idle = e.data; // 끊었다 이을 때 첫 장면으로 쓸 마지막 화면
+      if (on === null || t < on) return;
       const f = `f/${String(n++).padStart(6, "0")}.jpg`;
       fs.writeFileSync(path.join(out, f), Buffer.from(e.data, "base64"));
       frames.push([done + (t - on) / SLOW, f]);

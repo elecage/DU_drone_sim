@@ -25,7 +25,7 @@ export default {
     );
     const ins = v.dlg("비행 전 기체 점검");
     await v.say(
-      "문제가 없으면 이상 무를 누르고 구호를 외칩니다. 이상이 보이면 수리를 누르세요.",
+      "문제가 없으면 이상 무를 누르고 구호를 외칩니다. 이상이 보이면 불량을 누르고, 고친 다음 수리를 누르세요.",
       async () => {
         for (let i = 0; i < 3; i++) {
           await v.click(ins.getByRole("button", { name: "✓ 이상 무" }));
