@@ -107,6 +107,7 @@ export default {
         (await st.isVisible()) || /찾음 [1-9]/.test(await bar.textContent()),
       400,
     );
+    await v.fast(0.35); // 보고 창이 설명보다 먼저 닫히지 않게
     await v.roll();
     await v.point(
       pip,
@@ -118,6 +119,7 @@ export default {
         "이어서 현장지휘소에 상태를 알립니다. 누워 있는지, 손을 흔드는지 짐벌 화면을 보고 고르세요.",
       );
     await v.cut();
+    await v.fast(1);
     await menu(v);
     const stop = v.btn("■ 데모 중지").first();
     if (await stop.isVisible()) await stop.click();

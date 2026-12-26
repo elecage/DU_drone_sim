@@ -80,7 +80,8 @@ export default {
     );
     await v.cut();
     await v.until(() => card.isVisible(), 500);
-    await v.fast(1);
+    // 데모가 설명보다 먼저 답을 끝내지 않게 데모만 천천히 돌린다
+    await v.fast(0.35);
     await v.roll();
     await v.point(
       pip,
@@ -91,6 +92,7 @@ export default {
       "보고 카드에서 결함의 종류와 균열 폭 등급, 몇 층인지를 차례로 답합니다.",
     );
     await v.cut();
+    await v.fast(1);
     await v.until(async () => !(await card.isVisible()), 120).catch(() => {});
     await menu(v);
     const stop = v.btn("■ 데모 중지").first();
