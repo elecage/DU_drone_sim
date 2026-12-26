@@ -6,10 +6,19 @@
   // 스위치·다이얼 축 번호(앱의 조종기 창에서 배정한 것과 같게)
   const AUX = { mode: 4, gimbal: 5, zoom: 6, thermal: 7, spray: 8 };
   const aux = { mode: 1, gimbal: 0, zoom: -1, thermal: -1, spray: -1 };
+  // 앱이 무시하는 스틱 가운데 폭
+  const DZ = 0.03;
   let button = false;
   let hover = null;
   const axes = () => {
-    const a = [st.roll, -st.pitch, st.throttle, st.yaw];
+    // 자세를 놓아도 기체는 조금씩 흐른다(앱의 수평 오차). 떠 있는 동안 오른쪽 스틱을 그만큼 흐름과 반대로 둔다
+    const trim = (v, t) => (hover === null || v ? v : t);
+    const a = [
+      trim(st.roll, DZ + 0.007),
+      -trim(st.pitch, -DZ - 0.006),
+      st.throttle,
+      st.yaw,
+    ];
     for (const k in AUX) a[AUX[k]] = aux[k];
     return a;
   };
