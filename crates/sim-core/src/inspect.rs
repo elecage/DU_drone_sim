@@ -567,10 +567,11 @@ impl InspectRun {
         k as i32
     }
 
-    /// 새 사진(거리, 정면에서 벗어난 각, 줌)이 나은가: 정면 촬영을 잃지 않으면서 픽셀이 더 작거나, 새로 정면이 됐다
+    /// 새 사진(거리, 정면에서 벗어난 각, 줌)이 나은가: 정면 촬영을 잃지 않으면서 균열 폭이 더 많은 픽셀로 찍혔거나, 새로 정면이 됐다
     fn better_shot(new: (f64, f64, f64), old: (f64, f64, f64)) -> bool {
         let frontal = |s: (f64, f64, f64)| s.1 <= GOOD_OBLIQUE_DEG;
-        let px = |s: (f64, f64, f64)| s.0 / s.2.max(1.0);
+        // 폭 방향 픽셀 크기: 비스듬할수록 균열이 좁게 찍힌다(web/src/scenario/crackPhoto.ts crackPx와 같게)
+        let px = |s: (f64, f64, f64)| s.0 / s.2.max(1.0) / s.1.min(80.0).to_radians().cos();
         match (frontal(new), frontal(old)) {
             (true, false) => true,
             (false, true) => false,
@@ -942,6 +943,11 @@ mod tests {
             "정면으로 다시 찍으면 바꾼다"
         );
         assert!(!b((4.0, 5.0, 1.0), (4.0, 5.0, 1.0)));
+        assert!(
+            !b((2.9, 50.0, 1.0), (3.0, 20.0, 1.0)),
+            "조금 가까워도 더 비스듬하면 좁게 찍힌다"
+        );
+        assert!(b((2.0, 25.0, 1.0), (3.0, 20.0, 1.0)));
     }
 
     /// 균열은 종류를 답한 뒤 폭 등급을 답하기 전까지, 더 나은 사진으로만 바꿀 수 있다
