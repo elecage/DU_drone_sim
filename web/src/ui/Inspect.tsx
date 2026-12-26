@@ -1,6 +1,7 @@
 // 시설물 점검 화면 조각: 점검 상태 줄(찾음·오보·이격 거리·GPS 음영·배터리), 결함 보고 카드(종류·폭 등급·부재), 점검 결과.
 import { isPhone } from "./phone/usePhone";
 import { useEffect, useMemo, useRef } from "react";
+import { CrackMeasure } from "./CrackMeasure";
 import { ChoiceDialog } from "./ChoiceDialog";
 import type { InspectStats } from "../sim/protocol";
 import { inspectPass } from "../replay/courseScore";
@@ -96,17 +97,22 @@ export function InspectBar({
 }
 
 /**
- * 결함 보고 카드: 문항에 차례로 답한다(숫자키 1~5). 균열은 카드에 측정 폭(균열 게이지)을 보여 준다.
+ * 결함 보고 카드: 문항에 차례로 답한다(숫자키 1~5). 균열은 확대한 사진에 눈금을 맞춰 폭을 측정한다.
  * 뒷 문항은 앞 문항에 답해야 보인다
  */
 export function InspectCard({
   s,
   k,
+  measured,
+  onMeasure,
   onAnswer,
   onClose,
 }: {
   s: InspectStats;
   k: number;
+  /** 학생이 눈금으로 측정한 균열 폭(mm). 아직이면 없음 */
+  measured?: number;
+  onMeasure: (mm: number) => void;
   onAnswer: (q: number, choice: number) => void;
   onClose: () => void;
 }) {
@@ -143,13 +149,15 @@ export function InspectCard({
       <div className="muted small">
         보고 거리 {d.dist_m?.toFixed(1) ?? "—"}m · 정면에서 {d.oblique_deg?.toFixed(0) ?? "—"}°
         {d.oblique_deg !== null && d.oblique_deg <= 15 ? " ✓ 정면 촬영" : " (15° 안이 좋습니다)"}
-        {d.kind === "crack" && ` · 균열 게이지 측정 폭 ${d.width_mm.toFixed(2)}mm`}
       </div>
       <ol className="recon-qs" ref={list}>
         {qs.map((qq, i) =>
           i > (q < 0 ? qs.length : q) ? null : (
             <li key={qq.text}>
               <div>{qq.text}</div>
+              {d.kind === "crack" && i === 1 && (
+                <CrackMeasure d={d} seed={k} value={measured} onChange={onMeasure} done={d.answers[1] != null} />
+              )}
               <div className="row wrap" role="radiogroup" aria-label={qq.text}>
                 {qq.options.map((o, c) => (
                   <label key={o} className="choice">
@@ -181,6 +189,7 @@ export function InspectResult({
   s,
   reveal,
   passed,
+  measured,
   onSpot,
   onNew,
   onClose,
@@ -190,6 +199,8 @@ export function InspectResult({
   reveal: boolean;
   /** 임무 판정(완수인지). 없으면 같은 기준으로 여기서 판정 */
   passed?: boolean;
+  /** 결함 id마다 학생이 측정한 균열 폭(mm) */
+  measured?: Record<string, number>;
   /** 결함 자리를 3D 화면에서 보기(점검을 마친 뒤) */
   onSpot?: (k: number) => void;
   onNew?: () => void;
@@ -253,7 +264,10 @@ export function InspectResult({
                   · 결함 {k + 1}: {d.found ? "발견" : "못 찾음"}{" "}
                   <span className="muted small">
                     ({DEFECT_NAME[d.kind] ?? d.kind}
-                    {d.kind === "crack" ? ` ${d.width_mm.toFixed(2)}mm` : ""})
+                    {d.kind === "crack" && (reveal || d.answers[1] != null)
+                      ? ` ${d.width_mm.toFixed(2)}mm${measured?.[d.id] !== undefined ? ` · 내 측정 ${measured[d.id].toFixed(2)}mm` : ""}`
+                      : ""}
+                    )
                   </span>
                   {reveal && (
                     <div className="muted small">

@@ -2366,6 +2366,23 @@ tr.comment-row td {
 .recon-card .row > button:last-child {
   margin-left: auto;
 }
+.crack-measure {
+  margin: 4px 0;
+}
+.crack-measure canvas {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.crack-measure .row input {
+  flex: 1;
+  min-width: 0;
+}
+.crack-measure .row > button:last-child {
+  margin-left: 0;
+}
 .recon-qs {
   margin: 0;
   padding-left: 18px;
