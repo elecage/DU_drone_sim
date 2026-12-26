@@ -102,9 +102,9 @@ export default {
     await p.locator(".cur-actions button", { hasText: "데모 보기" }).click();
     await tidy(v, { map: true });
     const st = v.dlg("현장지휘소 보고");
+    // 사람을 찾아 조준하는 순간부터 보인다
     await v.until(
-      async () =>
-        (await st.isVisible()) || /찾음 [1-9]/.test(await bar.textContent()),
+      async () => (await banner(v).textContent()).includes("조준선을 사람에게"),
       400,
     );
     await v.fast(0.35); // 보고 창이 설명보다 먼저 닫히지 않게
@@ -113,11 +113,12 @@ export default {
       pip,
       "사람이 보이면 다가가서 멈춥니다. 짐벌 화면의 노란 조준점을 사람에게 맞추고 F 키로 보고합니다.",
     );
-    if (await st.isVisible())
-      await v.point(
-        st,
-        "이어서 현장지휘소에 상태를 알립니다. 누워 있는지, 손을 흔드는지 짐벌 화면을 보고 고르세요.",
-      );
+    await v.until(() => st.isVisible(), 200);
+    await v.fast(0.15); // 데모는 1.5초 만에 답한다
+    await v.point(
+      st,
+      "이어서 현장지휘소에 상태를 알립니다. 누워 있는지, 손을 흔드는지 짐벌 화면을 보고 고르세요.",
+    );
     await v.cut();
     await v.fast(1);
     await menu(v);

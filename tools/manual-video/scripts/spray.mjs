@@ -46,12 +46,21 @@ export default {
       },
     );
     await v.say(
-      "논 쪽으로 앞으로 가면서 F 키로 살포를 켭니다. 멈추거나 돌 때는 다시 눌러 끕니다.",
+      "앞으로 가서 논 안으로 들어간 다음 F 키로 살포를 켭니다. 멈추거나 돌 때는 다시 눌러 끕니다.",
       async () => {
-        await v.key("ArrowUp", "↑", 1.2, "전진");
+        // 논은 이착륙장에서 8m 앞부터다. 멈추지 않고 지나며 켜고 끈다
+        const show = (t) => p.evaluate((t) => window.__mv.keys(["↑"], t), t);
+        await p.keyboard.down("ArrowUp");
+        await show("논 안까지 전진");
+        await v.wait(5);
         await v.key("KeyF", "F", 0.15, "살포 켜기");
-        await v.key("ArrowUp", "↑", 5, "일정한 속도로");
+        await show("일정한 속도로");
+        await v.wait(1.5);
+        if (/밖에서 뿌리고/.test(await hud.textContent()))
+          throw new Error("논 밖에서 살포를 켬");
+        await v.wait(3.5);
         await v.key("KeyF", "F", 0.15, "살포 끄기");
+        await p.keyboard.up("ArrowUp");
       },
     );
     await v.point(
