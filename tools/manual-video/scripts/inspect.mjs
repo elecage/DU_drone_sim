@@ -9,6 +9,10 @@ export default {
     const bar = p.getByLabel("점검 상태", { exact: true });
     const pip = p.getByLabel("짐벌 카메라 화면");
     const card = v.dlg("결함 보고");
+    // 데모가 처음 찾는 결함이 0.7mm 균열인 배치로 고정한다(폭 측정을 보여 준다)
+    await p.evaluate(() =>
+      history.replaceState(null, "", location.pathname + "?inspectSeed=28"),
+    );
     await v.pick("시설물 점검");
     await v.roll();
     await v.say(
@@ -85,9 +89,19 @@ export default {
       () => v.wait(9),
     );
     await v.cut();
+    // 보고 카드가 열리는 순간 데모를 멈춘다: 밖에서 누르면 데모가 먼저 답해 버린다. 답은 아래에서 직접 한다
+    await p.evaluate(() => {
+      const t = setInterval(() => {
+        if (!document.querySelector('[role="dialog"][aria-label="결함 보고"]'))
+          return;
+        clearInterval(t);
+        [...document.querySelectorAll("button")]
+          .find((b) => b.textContent.includes("데모 중지"))
+          ?.click();
+      }, 50);
+    });
     await v.until(() => card.isVisible(), 500);
-    // 데모가 설명보다 먼저 답을 끝내지 않게 데모만 천천히 돌린다
-    await v.fast(0.08);
+    await v.fast(1);
     await v.roll();
     await v.point(
       pip,
@@ -96,19 +110,46 @@ export default {
         "결함이 보이면 스틱을 놓아 멈추고, 짐벌 다이얼로 조준점을 맞춘 뒤 발견 보고 버튼을 누릅니다. 다이얼과 버튼은 조종기 창에서 배정합니다.",
       ),
     );
-    if (!(await card.isVisible())) throw new Error("보고 카드가 먼저 닫힘");
-    await v.fast(0.3);
-    await v.point(
-      card,
-      "보고 카드에서 결함의 종류와 몇 층인지를 답합니다. 균열이면 확대 사진에 노란 눈금을 맞춰 폭을 측정하고 등급을 고릅니다.",
+    const pick = (name) => v.click(card.getByRole("radio", { name }));
+    await v.ring(card);
+    await v.say(
+      "보고 카드에서 결함의 종류를 답합니다. 균열을 고르면 확대 사진이 나옵니다.",
+      async () => {
+        await v.wait(1);
+        await pick(/균열/);
+      },
     );
+    await v.say(
+      "노란 눈금을 균열 양쪽 가장자리에 맞추면 폭이 계산됩니다. 그 값에 맞는 등급을 고르세요.",
+      async () => {
+        const ruler = card.getByLabel("눈금 폭(픽셀)");
+        const b = await v.at(ruler);
+        await v.moveTo(b.x + b.width * 0.22, b.y + b.height / 2);
+        for (let g = 7.6; g > 1.5; g -= 0.4) {
+          // fill()은 느린 녹화 시계에서 시간 안에 끝나지 않는다
+          await ruler.evaluate((el, x) => {
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(el, x);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          }, g.toFixed(1));
+          await v.wait(0.18);
+        }
+      },
+    );
+    await v.say(
+      "등급을 답하면 실제 폭과 비교해 줍니다. 마지막으로 몇 층인지 답하면 보고가 끝납니다.",
+      async () => {
+        await pick(/D\(0\.5/);
+        await v.wait(3);
+        await pick(/6~10층/);
+      },
+    );
+    await v.ring(null);
     await v.cut();
-    await v.fast(1);
     await v.until(async () => !(await card.isVisible()), 120).catch(() => {});
     await menu(v);
-    const stop = v.btn("■ 데모 중지").first();
-    if (await stop.isVisible()) await stop.click();
-    await v.wait(1);
     await v.roll();
     await v.say(
       "점검 결과를 열면 찾은 결함과 놓친 결함, 촬영 거리와 각도가 표로 나옵니다.",
