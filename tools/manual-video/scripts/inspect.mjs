@@ -71,7 +71,7 @@ export default {
         (await banner(v).isVisible()),
       200,
     );
-    await v.wait(12);
+    await v.wait(24); // 첫 줄에 붙어 기수를 벽으로 돌릴 때까지
     await v.fast(3);
     await v.roll();
     await v.say(
@@ -81,15 +81,17 @@ export default {
     await v.cut();
     await v.until(() => card.isVisible(), 500);
     // 데모가 설명보다 먼저 답을 끝내지 않게 데모만 천천히 돌린다
-    await v.fast(0.35);
+    await v.fast(0.15);
     await v.roll();
     await v.point(
       pip,
       "결함이 보이면 멈춰서 조준점을 맞추고 F 키를 누릅니다. 기체가 흔들리는 중에 누르면 오보가 되기 쉽습니다.",
     );
+    if (!(await card.isVisible())) throw new Error("보고 카드가 먼저 닫힘");
+    await v.fast(0.3);
     await v.point(
       card,
-      "보고 카드에서 결함의 종류와 균열 폭 등급, 몇 층인지를 차례로 답합니다.",
+      "보고 카드에서 결함의 종류와 몇 층인지를 답합니다. 균열이면 폭 등급도 고릅니다.",
     );
     await v.cut();
     await v.fast(1);
