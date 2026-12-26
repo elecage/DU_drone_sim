@@ -32,6 +32,9 @@ export function CrackMeasure({
   const strip = 4;
   const set = (v: number) => onChange(Math.min(max, Math.max(0.1, Math.round(v * 10) / 10)) * mm);
 
+  // 균열 가운데(사진 픽셀): 결함마다 픽셀 격자에 걸치는 자리가 조금씩 다르다
+  const center = cols / 2 + ((seed * 0.37 + 0.13) % 1) * 0.8 - 0.4;
+
   useEffect(() => {
     const c = ref.current;
     const g = c?.getContext("2d");
@@ -41,7 +44,6 @@ export function CrackMeasure({
     const mid = (rows - 1) / 2;
     let s = seed * 9301 + 49297;
     const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-    const center = cols / 2 + rnd() * 0.8 - 0.4;
     const paint = (x: number, y: number, h: number, dark: number, noise: number) => {
       const v = Math.round((172 + noise) * (1 - dark) + 34 * dark);
       g.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
@@ -68,12 +70,12 @@ export function CrackMeasure({
         g.fillRect(e < 0 ? x - 40 - pad : x + 5, (mid + 0.5) * cell - 2 - pad, 35 + pad, 4 + 2 * pad);
       }
     }
-  }, [cols, gap, px, rows, seed]);
+  }, [center, cols, gap, px, rows, seed]);
 
   const drag = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (done || !(e.buttons & 1)) return;
     const b = e.currentTarget.getBoundingClientRect();
-    set(Math.abs((e.clientX - b.left) / b.width - 0.5) * 2 * cols);
+    set(Math.abs(((e.clientX - b.left) / b.width) * cols - center) * 2);
   };
   return (
     <div className="crack-measure" role="group" aria-label="균열 폭 측정">

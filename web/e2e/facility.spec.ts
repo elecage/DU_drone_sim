@@ -85,7 +85,13 @@ test("시설물 점검: 균열은 확대 사진에 눈금을 맞춰 폭을 측�
   await page.mouse.move(box.x + box.width * 0.625, box.y + 30);
   await page.mouse.up();
   await expect(tool).toContainText(/1[12]\.\d픽셀/);
-  await page.screenshot({ path: process.env.SHOT ?? "test-results/crack.png" });
+  // 줌을 올려 다시 보고하면 새 사진으로 바뀌고 앞 사진의 측정값은 지워진다
+  await expect(tool).toContainText("줌 1배");
+  await page.keyboard.press("KeyZ");
+  await page.keyboard.press("KeyF");
+  await expect(tool).toContainText("줌 2배");
+  await expect(tool.locator("strong")).toHaveCount(0);
+  await slider.fill("3");
   await card.getByRole("radio", { name: /D\(0\.5/ }).click();
   await expect(tool).toContainText(/실제 폭 0\.70mm · 차이 \d\.\d{2}mm/);
   await expect(slider).toHaveCount(0);
