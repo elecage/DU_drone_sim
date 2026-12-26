@@ -757,7 +757,7 @@ mod tests {
         r.step(home + DVec3::new(0.0, 0.0, 5.0), true, false, 900.0, 60.0);
         let low = r.battery_pct();
         assert!(low < 90.0);
-        assert!(!r.swap_battery(), "날고 있으면 바꿀 수 없다");
+        assert!(!r.swap_battery(), "비행 중이면 바꿀 수 없다");
         r.step(home, false, false, 0.0, 0.1);
         assert!(r.swap_battery());
         assert!((r.battery_pct() - 100.0).abs() < 1e-9);

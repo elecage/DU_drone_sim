@@ -96,10 +96,10 @@ export function DroneBuilder({
     : !result.can_assemble
       ? { cls: "bad", text: "⛔ 조립할 수 없습니다" }
       : !result.can_fly
-        ? { cls: "bad", text: "🔥 조립은 되지만 날 수 없습니다" }
+        ? { cls: "bad", text: "🔥 조립은 되지만 비행할 수 없습니다" }
         : result.issues.some((i) => i.level === "warn")
-          ? { cls: "warn", text: "⚠️ 날 수 있지만 문제가 있습니다" }
-          : { cls: "ok", text: "✓ 날 수 있습니다" };
+          ? { cls: "warn", text: "⚠️ 비행할 수 있지만 문제가 있습니다" }
+          : { cls: "ok", text: "✓ 비행할 수 있습니다" };
   const p = result?.perf;
   // 부품을 바꾼 채 다시 저장하면 조립·정비 기록이 지워진다: 한 번 더 묻는다
   const old = editingId ? saved.find((x) => x.id === editingId) : undefined;
@@ -343,7 +343,7 @@ export function DroneBuilder({
                 <li key={b.id}>
                   <strong>{b.name}</strong> <span className="muted">({CLASS_NAME[b.class]})</span>
                   {active[b.class] === b.id && <span className="ok"> · 사용 중</span>}
-                  <div className="muted">{b.canFly ? b.summary : "날 수 없는 조합"}</div>
+                  <div className="muted">{b.canFly ? b.summary : "비행할 수 없는 조합"}</div>
                   {b.wear && (
                     <div className="muted">
                       ✈ 누적 비행 {b.wear.flightMin.toFixed(0)}분 · {b.wear.flights}회
@@ -366,18 +366,18 @@ export function DroneBuilder({
                         setEditingId(b.id);
                       }}
                     >
-                      고치기
+                      수정하기
                     </button>
                     <button
                       className="on"
                       disabled={!b.canFly}
-                      title={b.class === "agri" ? "방제 과정에서 이 기체로 납니다(살포 장치가 있어야 함)" : ""}
+                      title={b.class === "agri" ? "방제 과정에서 이 기체로 비행합니다(살포 장치가 있어야 함)" : ""}
                       onClick={() => {
                         onFly(b);
                         setActive(activeBuilds());
                       }}
                     >
-                      이 기체로 날기
+                      이 기체로 비행하기
                     </button>
                     <button onClick={() => setBench(b)} title="실제 순서대로 공구를 골라 조립합니다">
                       🔧 조립하기
@@ -392,7 +392,7 @@ export function DroneBuilder({
                     <button
                       disabled={!b.assembly}
                       onClick={() => setMaint(b)}
-                      title="날고 난 뒤: 점검·측정·교체·정비 기록"
+                      title="비행을 마친 뒤: 점검·측정·교체·정비 기록"
                     >
                       🧰 정비
                     </button>

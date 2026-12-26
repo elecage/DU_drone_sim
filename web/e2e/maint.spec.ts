@@ -7,7 +7,7 @@ test("정비: 날며 닳은 기체를 점검해 이 빠진 프롭을 찾아 교�
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   let dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("정비 실습기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "닫기" }).click();
@@ -68,7 +68,7 @@ test("정비 평가: 숨겨 둔 고장을 찾지 않고 끝내면 놓친 고장�
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("정비 평가기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "닫기" }).click();

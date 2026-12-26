@@ -58,7 +58,9 @@ export function FpvOsd({
         )}
         <span>{acro ? "ACRO" : "ANGLE"}</span>
         {assist && (
-          <span title="키보드로 날 때만: 손을 떼면 높이를 유지합니다(조종기는 실제처럼 스로틀 = 추력)">ALT 보조</span>
+          <span title="키보드로 비행할 때만: 손을 떼면 높이를 유지합니다(조종기는 실제처럼 스로틀 = 추력)">
+            ALT 보조
+          </span>
         )}
         {thrust && (
           <span title={`제자리 비행 추력 약 ${Math.round(thrust.hoverPct)}%`}>THR {Math.round(thrust.pct)}%</span>
@@ -153,7 +155,7 @@ export function FpvCameraPanel({
         />
       </label>
       <div className="muted small">
-        빨리 날수록 기체가 많이 숙여지므로 카메라를 위로 더 듭니다(처음 20~30°). 0°면 정지비행 때 앞이 수평으로
+        빨리 비행할수록 기체가 많이 숙여지므로 카메라를 위로 더 듭니다(처음 20~30°). 0°면 정지비행 때 앞이 수평으로
         보입니다.
       </div>
       <label>

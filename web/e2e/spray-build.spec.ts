@@ -11,7 +11,7 @@ test("방제기 조립: 약통 → 펌프 → 호스(펌프 방향·클램프) �
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: "방제(농업용) 대형" }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("방제 실습기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();
@@ -111,7 +111,7 @@ test("만든 방제기로 방제 연습장: 약통·무게가 그 기체 것으�
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   let dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: "방제(농업용) 대형" }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("우리 방제기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "닫기" }).click();
@@ -123,8 +123,8 @@ test("만든 방제기로 방제 연습장: 약통·무게가 그 기체 것으�
   });
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await dlg.getByRole("button", { name: "이 기체로 날기" }).first().click();
-  await expect(page.locator(".toasts")).toContainText("방제 과정에서 이 기체로 납니다");
+  await dlg.getByRole("button", { name: "이 기체로 비행하기" }).first().click();
+  await expect(page.locator(".toasts")).toContainText("방제 과정에서 이 기체로 비행합니다");
   await dlg.getByRole("button", { name: "닫기" }).click();
   await page.getByRole("button", { name: /교육 과정: 1종 실기시험/ }).click();
   await page.getByRole("dialog", { name: "교육 과정 고르기" }).getByRole("button", { name: "방제 실무 시작" }).click();

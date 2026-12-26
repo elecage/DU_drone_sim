@@ -1,4 +1,4 @@
-// node record.mjs <대본 이름> <저장 폴더> [--dry] [--slow=6] [--voices=voices.json]
+// node record.mjs <대본 이름> <저장 폴더> [--rc 조종기 편] [--dry] [--slow=6] [--voices=voices.json]
 import fs from "node:fs";
 import path from "node:path";
 import { record } from "./recorder.mjs";
@@ -14,8 +14,9 @@ const voices = opt.voices
   : {};
 const t = Date.now();
 const r = await record(script, {
-  out: path.join(dir, id),
+  out: path.join(dir, id + (opt.rc ? "-rc" : "")),
   dry: !!opt.dry,
+  rc: !!opt.rc,
   slow: Number(opt.slow ?? 6),
   voices,
 });

@@ -85,7 +85,7 @@ export function damageLine(e: DamageEvent): string {
 /** 추락 원인 문장 끝에 붙일 조언 */
 export function crashAdvice(cause: string): string {
   if (cause.startsWith("전선"))
-    return "전선은 가늘어 잘 안 보입니다. 전봇대를 보고 전선이 어디로 지나는지 먼저 확인하고, 전선 아래·옆 5m 안으로는 날지 마세요.";
+    return "전선은 가늘어 잘 안 보입니다. 전봇대를 보고 전선이 어디로 지나는지 먼저 확인하고, 전선 아래·옆 5m 안으로는 비행하지 마세요.";
   if (cause.startsWith("배터리"))
     return "배터리가 귀환 기준(30%) 아래로 내려가면 작업을 멈추고 바로 이착륙장으로 돌아와 배터리를 바꾸세요.";
   if (cause.includes("변속기가 타서") || cause.includes("모터가 타서"))
@@ -95,7 +95,7 @@ export function crashAdvice(cause: string): string {
   if (cause.startsWith("사람")) return "조종자·감독관 쪽으로는 절대 비행하지 않습니다. 시험에서는 즉시 실격입니다.";
   if (cause.includes("전복")) return "착륙 직전에는 수평 이동을 멈추고 기체를 수평으로 맞춘 뒤 천천히 내리세요.";
   if (cause.includes("프로펠러"))
-    return "콘·막대와 프로펠러 반경(약 0.4 m)만큼 거리를 두고, 낮게 날 때는 기울기를 작게 하세요.";
+    return "콘·막대와 프로펠러 반경(약 0.4 m)만큼 거리를 두고, 낮게 비행할 때는 기울기를 작게 하세요.";
   if (cause.includes("지면"))
     return "고도를 낮출 때는 스로틀을 조금씩 내리고, 지면 가까이에서는 1 m/s 이하로 내리세요.";
   return "장애물 주변에서는 속도를 줄이고 거리를 충분히 두세요.";

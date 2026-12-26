@@ -726,6 +726,32 @@ mod tests {
         assert!(!s.state.crashed);
     }
 
+    /// 무선 조종기: 추력이 무게를 넘는 자리(약 1/3)에서 바로, 튀지 않고 뜬다. 그보다 아래에서는 땅에 있다
+    #[test]
+    fn radio_throttle_lifts_off_just_above_hover_without_jumping() {
+        for mode in [
+            crate::input::FlightMode::Atti,
+            crate::input::FlightMode::Acro,
+        ] {
+            let mut s = fpv_sim();
+            s.mode = mode;
+            let hover = crate::controller::raw_throttle_for(
+                &s.airframe,
+                4,
+                s.airframe.mass_kg * crate::physics::GRAVITY,
+            );
+            assert!((-0.45..-0.25).contains(&hover), "제자리 {hover:.2}");
+            s.set_sticks(sticks(hover - 0.03, 0.0));
+            s.step_n(2000);
+            assert!(s.state.on_ground, "{mode:?}: 제자리 아래 → 땅");
+            s.set_sticks(sticks(hover + 0.05, 0.0));
+            s.step_n(1000);
+            let vz = s.state.velocity.z;
+            assert!(!s.state.on_ground, "{mode:?}: 제자리 조금 위 → 이륙");
+            assert!((0.2..3.0).contains(&vz), "{mode:?}: 완만히 상승 {vz:.1}m/s");
+        }
+    }
+
     /// 게임패드(가운데로 돌아오는 스로틀): 손을 떼어 스로틀이 가운데(0)면 제자리 추력이라 솟구치지 않는다
     #[test]
     fn gamepad_centered_throttle_hovers_at_center() {

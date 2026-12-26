@@ -526,7 +526,7 @@ export function FpvEditor({
           )}
           <div className="row">
             <button className="on" disabled={errors.length > 0} onClick={() => save(true)}>
-              💾 저장하고 날기
+              💾 저장하고 비행하기
             </button>
             <button disabled={errors.length > 0} onClick={() => save(false)}>
               저장

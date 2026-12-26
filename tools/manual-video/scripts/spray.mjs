@@ -11,7 +11,7 @@ export default {
     await v.pick("방제 실무");
     await v.roll();
     await v.say(
-      "방제 실무 연습장입니다. 0.3헥타르 논에 약제를 고르게 뿌리는 연습을 합니다.",
+      "방제 실무 연습장입니다. 0.3헥타르 논에 약제를 고르게 살포하는 연습을 합니다.",
     );
     await v.point(
       set,
@@ -38,7 +38,10 @@ export default {
     await v.wait(1);
     await v.roll();
     await v.say(
-      "시동을 걸고 작물 위 2에서 3미터까지 올라갑니다. 너무 높으면 약이 바람에 날립니다.",
+      v.tx(
+        "시동을 걸고 작물 위 2에서 3미터까지 올라갑니다. 너무 높으면 약이 바람에 날립니다.",
+        "두 스틱을 아래 안쪽으로 모아 시동을 걸고, 왼쪽 스틱을 올려 작물 위 2에서 3미터까지 올라갑니다. 너무 높으면 약이 바람에 날립니다.",
+      ),
       async () => {
         await v.key("KeyE", "E", 0.15, "시동");
         await v.wait(0.8);
@@ -46,15 +49,16 @@ export default {
       },
     );
     await v.say(
-      "앞으로 가서 논 안으로 들어간 다음 F 키로 살포를 켭니다. 멈추거나 돌 때는 다시 눌러 끕니다.",
+      v.tx(
+        "앞으로 가서 논 안으로 들어간 다음 F 키로 살포를 켭니다. 멈추거나 돌 때는 다시 눌러 끕니다.",
+        "오른쪽 스틱을 앞으로 밀어 논 안으로 들어간 다음 살포 스위치를 켭니다. 멈추거나 돌 때는 스위치를 끕니다. 스위치는 조종기 창에서 배정합니다.",
+      ),
       async () => {
         // 논은 이착륙장에서 8m 앞부터다. 멈추지 않고 지나며 켜고 끈다
-        const show = (t) => p.evaluate((t) => window.__mv.keys(["↑"], t), t);
-        await p.keyboard.down("ArrowUp");
-        await show("논 안까지 전진");
+        await v.forward(true, "논 안까지 전진");
         await v.wait(5);
         await v.key("KeyF", "F", 0.15, "살포 켜기");
-        await show("일정한 속도로");
+        await v.forward(true, "일정한 속도로");
         await v.wait(1.5);
         if (/밖에서 뿌리고/.test(await hud.textContent()))
           throw new Error("논 밖에서 살포를 켬");
@@ -63,12 +67,12 @@ export default {
           throw new Error(`작물 위 높이가 기준 밖: ${h}m`);
         await v.wait(3.5);
         await v.key("KeyF", "F", 0.15, "살포 끄기");
-        await p.keyboard.up("ArrowUp");
+        await v.forward(false);
       },
     );
     await v.point(
       p.getByLabel("연습장 미니맵"),
-      "뿌린 자리는 색으로 남습니다. 초록이 알맞게 뿌린 곳, 파랑은 모자란 곳, 노랑과 빨강은 많이 뿌린 곳입니다.",
+      "살포한 자리는 색으로 남습니다. 초록은 적정, 파랑은 부족, 노랑과 빨강은 과다 살포한 곳입니다.",
     );
     await v.cut();
     await menu(v);
@@ -87,7 +91,10 @@ export default {
     await v.until(async () => (await hud.textContent()).includes("살포 중"));
     await v.roll();
     await v.say(
-      "한 줄을 뿌리면 살포를 끄고, 살포폭인 5미터만큼 옆으로 옮겨 되돌아옵니다.",
+      v.tx(
+        "한 줄을 살포하면 살포를 끄고, 살포폭인 5미터만큼 옆으로 옮겨 되돌아옵니다.",
+        "한 줄을 살포하면 살포 스위치를 끄고, 오른쪽 스틱을 옆으로 밀어 살포폭인 5미터만큼 옮긴 뒤 되돌아옵니다.",
+      ),
       () => v.ring(banner(v)),
     );
     await v.ring(null);
@@ -98,7 +105,7 @@ export default {
     await v.fast(6);
     await v.roll();
     await v.say(
-      "위에서 보기로 바꾸면 줄 간격이 잘 보입니다. 간격이 넓으면 빈 줄이 생기고, 좁으면 겹쳐서 많이 뿌려집니다.",
+      "위에서 보기로 바꾸면 줄 간격이 잘 보입니다. 간격이 넓으면 누락된 줄이 생기고, 좁으면 겹쳐서 과다 살포됩니다.",
       () => v.wait(12),
     );
     await v.cut();
@@ -116,12 +123,12 @@ export default {
     if (await stop.isVisible()) await stop.click();
     await v.wait(1);
     await v.roll();
-    await v.say("다 뿌렸으면 살포 결과를 엽니다.", () =>
+    await v.say("살포를 마치면 살포 결과를 엽니다.", () =>
       v.click(v.btn("📊 살포 결과")),
     );
     await v.point(
       v.dlg("살포 결과"),
-      "알맞게 뿌린 면적과 빠뜨린 면적, 논 밖으로 날아간 양을 보고 다음 비행에서 고칠 점을 찾습니다.",
+      "적정하게 살포한 면적과 누락된 면적, 논 밖으로 날아간 양을 보고 다음 비행에서 개선할 점을 찾습니다.",
     );
     await v.cut();
     await v

@@ -657,7 +657,7 @@ export class SearchPilot {
       text += ` 보류 ${open.length}명: ${open.map((h) => `${HOLD_TEXT[h.reason]}(다시 본 횟수 ${h.retries})`).join(", ")}.`;
     if (late) text += ` 보류했다가 다시 봐서 찾은 사람 ${late}명.`;
     if ((st?.missed_seen ?? 0) > 0)
-      text += ` 화면에 잠깐 잡혔지만 보고하지 못한 사람 ${st?.missed_seen}명 — 다음에는 더 천천히 날거나 줄 간격을 좁힙니다.`;
+      text += ` 화면에 잠깐 잡혔지만 보고하지 못한 사람 ${st?.missed_seen}명 — 다음에는 더 천천히 비행하거나 줄 간격을 좁힙니다.`;
     else if (open.some((h) => h.reason === "가림")) text += " 다음에는 가린 곳을 다른 방향에서 비스듬히 다시 봅니다.";
     return text;
   }

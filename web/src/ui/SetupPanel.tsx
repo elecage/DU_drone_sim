@@ -228,7 +228,7 @@ export function SetupPanel({
             <div className={gpsF ? "bad small" : "ok small"}>
               {gpsF
                 ? `GPS: ${"why" in gpsF && gpsF.why ? gpsF.why : FAULT_TEXT[gpsF.kind]}`
-                : "✓ GPS 위성을 잡고 나침반도 보입니다(GPS가 없는 기체는 자세모드로만 납니다)"}
+                : "✓ GPS 위성을 잡고 나침반도 보입니다(GPS가 없는 기체는 자세모드로만 비행합니다)"}
             </div>
           </div>
         )}
@@ -314,7 +314,7 @@ export function SetupPanel({
             ))}
             <div className="row">
               <button className="on" disabled={busy} onClick={() => void measure()}>
-                {busy ? "재는 중…" : "📈 롤 스텝 응답 재기"}
+                {busy ? "측정 중…" : "📈 롤 스텝 응답 측정"}
               </button>
               <button onClick={() => setGains({ angle_p: base.angle_p, rate_p: base.rate_p, rate_i: base.rate_i })}>
                 기본값
@@ -337,7 +337,7 @@ export function SetupPanel({
         <button className="on" onClick={() => onSave({ ...build, airframe: airframeNow() })}>
           설정 저장(기체에 쓰기)
         </button>
-        <span className="muted small">저장하면 그 기체로 날 때 이 설정·결함이 그대로 적용됩니다</span>
+        <span className="muted small">저장하면 그 기체로 비행할 때 이 설정·결함이 그대로 적용됩니다</span>
       </div>
     </div>
   );

@@ -353,7 +353,7 @@ export function InspectionPanel({
           )}
           <div className="row" hidden={auto}>
             {cur === "bad" && (
-              <button className="on repair" onClick={onRepair} title="부품을 고치거나 바꾸고 이상 무로 바꿉니다">
+              <button className="on repair" onClick={onRepair} title="부품을 수리하거나 교체하고 이상 무로 바꿉니다">
                 🔧 수리
               </button>
             )}

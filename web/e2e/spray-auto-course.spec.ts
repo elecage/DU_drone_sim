@@ -10,7 +10,7 @@ async function toCourse(page: Page) {
   await page.getByRole("dialog", { name: "방제 설정" }).getByRole("button", { name: "닫기" }).click();
 }
 
-test("방제 심화(9~15회차): 자동 경로 데모가 살포하며 난다", async ({ page, errors }) => {
+test("방제 심화(9~15회차): 자동 경로 데모가 살포하며 비행한다", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);

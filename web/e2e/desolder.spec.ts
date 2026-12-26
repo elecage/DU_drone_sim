@@ -11,7 +11,7 @@ test("작업 돌아가기 + 납 제거: 끝낸 납땜을 되돌리면 위에 얹
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: /FPV/ }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("납 제거 실습");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();

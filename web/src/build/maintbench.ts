@@ -124,7 +124,8 @@ export function scoreMaint(o: {
   const lines: { text: string; points: number }[] = [];
   const crit = o.remaining.filter((p) => p.crit);
   const minor = o.remaining.length - crit.length;
-  if (crit.length) lines.push({ text: `놓친 위험 고장 ${crit.length}곳(그대로 날면 사고)`, points: -25 * crit.length });
+  if (crit.length)
+    lines.push({ text: `놓친 위험 고장 ${crit.length}곳(그대로 비행하면 사고)`, points: -25 * crit.length });
   if (minor) lines.push({ text: `놓친 고장 ${minor}곳`, points: -12 * minor });
   if (o.missing.length)
     lines.push({ text: `다시 달지 않은 부품: ${o.missing.join(", ")}`, points: -25 * o.missing.length });

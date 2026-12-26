@@ -646,8 +646,8 @@ export function judgePlumb(
   const fromPump = (p: HosePort) => linked("P1", p) || linked("P2", p);
   if (!(fromPump(flowIn) && linked(flowOut, "B"))) {
     if (fromPump(flowOut) && linked(flowIn, "B"))
-      notes.push("유량계를 거꾸로 이으면 유량을 잘못 잽니다(살포량 표시가 틀림)");
-    else notes.push("유량계를 거치지 않으면 살포량을 잴 수 없습니다");
+      notes.push("유량계를 거꾸로 이으면 유량을 잘못 측정합니다(살포량 표시가 틀림)");
+    else notes.push("유량계를 거치지 않으면 살포량을 측정할 수 없습니다");
   }
   if (clamps.some((c) => !c)) faults.push({ kind: "hose_leak" });
   return { faults, notes };

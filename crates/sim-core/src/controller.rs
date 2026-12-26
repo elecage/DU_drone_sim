@@ -7,7 +7,7 @@ use crate::airframe::{rpm_to_rad, AirframeConfig, MotorPos};
 use crate::input::{FlightMode, Sticks};
 use crate::physics::{BodyState, GRAVITY, MAX_MOTORS};
 
-/// 시동이 걸린 상태에서 스로틀이 이 값을 넘으면 이륙한다.
+/// 시동이 걸린 상태에서 스로틀이 이 값을 넘으면 이륙한다(가운데가 제자리인 스로틀).
 const TAKEOFF_THROTTLE: f64 = 0.15;
 /// 시동 조작(CSC: 두 스틱을 아래 안쪽 또는 아래 바깥쪽으로)을 이 시간 유지하면 시동이 걸리거나 꺼진다.
 pub const CSC_HOLD_S: f64 = 0.5;
@@ -200,7 +200,7 @@ impl Controller {
                     self.csc_latched = true;
                 }
             }
-            let takeoff = self.armed && !csc && sticks.throttle > TAKEOFF_THROTTLE;
+            let takeoff = self.armed && !csc && self.wants_takeoff(sticks, mode, a, n);
             if !takeoff {
                 if self.armed && !self.csc_latched {
                     self.armed_ground_s += dt;
@@ -400,6 +400,28 @@ impl Controller {
             *w = (t / kt).sqrt();
         }
         out
+    }
+
+    /// 땅에서 이륙하려는 스로틀인지. 가운데가 제자리인 스로틀은 [TAKEOFF_THROTTLE]을 넘을 때다.
+    /// 무선 조종기로 나는 FPV는 스로틀이 곧 추력(아래 끝 = 0)이라, 추력이 무게를 넘는 자리(약 1/3)에서 바로 뜬다.
+    /// 여기에도 0.15를 쓰면 무게의 약 2.5배가 될 때까지 땅에 붙어 있다가 튀어 오른다
+    fn wants_takeoff(
+        &self,
+        sticks: Sticks,
+        mode: FlightMode,
+        a: &AirframeConfig,
+        n: usize,
+    ) -> bool {
+        let raw = match mode {
+            FlightMode::Acro => true,
+            FlightMode::Atti => a.limits.angle_raw_throttle,
+            FlightMode::Gps => false,
+        };
+        if raw && !self.alt_assist && !self.centered_throttle {
+            raw_collective(a, n, sticks.throttle) > a.mass_kg * GRAVITY
+        } else {
+            sticks.throttle > TAKEOFF_THROTTLE
+        }
     }
 
     /// GPS 모드: 스틱 = 수평 속도 명령(가속 한계 적용), 중립이면 그 자리 위치 유지

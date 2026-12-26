@@ -1,6 +1,6 @@
 import { test, expect, open, still } from "./fixtures";
 
-test("드론 만들기: 예시 조합은 날 수 있고, 맞지 않는 배터리는 잡아내며, 저장해 수색 과정 기체로 쓴다", async ({
+test("드론 만들기: 예시 조합은 비행할 수 있고, 맞지 않는 배터리는 잡아내며, 저장해 수색 과정 기체로 쓴다", async ({
   page,
   errors,
 }) => {
@@ -10,19 +10,19 @@ test("드론 만들기: 예시 조합은 날 수 있고, 맞지 않는 배터리
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   const status = dlg.locator(".builder-status");
-  await expect(status).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(status).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await expect(dlg).toContainText("제자리 비행 시간");
   // 4S 전용 모터·변속기에 6S 배터리: 탄다
   await dlg.getByLabel("배터리").selectOption("batt-tattu-10000-6s-25c");
-  await expect(status).toContainText("날 수 없습니다");
+  await expect(status).toContainText("비행할 수 없습니다");
   await expect(dlg.locator(".builder-issues")).toContainText("변속기는 3~4S용");
   // 예시 조합으로 되돌려 저장하고 수색·순찰·점검 기체로 정한다
   await dlg.getByRole("button", { name: "예시 조합으로" }).click();
-  await expect(status).toContainText("날 수 있습니다");
+  await expect(status).toContainText("비행할 수 있습니다");
   await dlg.getByLabel("기체 이름").fill("우리 반 X500");
   await dlg.getByRole("button", { name: "저장" }).click();
   await expect(dlg.locator(".builder-saved")).toContainText("우리 반 X500");
-  await dlg.getByRole("button", { name: "이 기체로 날기" }).click();
+  await dlg.getByRole("button", { name: "이 기체로 비행하기" }).click();
   await expect(dlg.locator(".builder-saved")).toContainText("사용 중");
   await dlg.getByRole("button", { name: "닫기" }).click();
   await expect(dlg).toBeHidden();
@@ -39,7 +39,7 @@ test("조립 작업대: 부품을 끌어다 자리에 놓고 조립한다(순서
   await open(page);
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("실습기");
   // 저장하지 않아도 '바로 조립하기'로 저장과 함께 작업대가 열린다
   await dlg.getByRole("button", { name: "🔧 바로 조립하기" }).click();
@@ -117,14 +117,14 @@ test("변속기 구성: 개별 변속기는 분배 보드(PDB)가 있어야 하�
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: /FPV/ }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   // 4-in-1 → 개별 변속기 4개: PDB가 없으면 조립할 수 없다
   await dlg.getByLabel("변속기(ESC)").selectOption("esc-tmotor-f45a-single");
   await expect(dlg.locator(".builder-status")).toContainText("조립할 수 없습니다");
   await expect(dlg.locator(".builder-issues")).toContainText("분배 보드(PDB)가 없습니다");
   await dlg.getByLabel("분배 보드(PDB)").selectOption("pdb-matek-fchub-6s");
   // 날 수는 있지만 45A 변속기가 PDB 패드(30A)보다 커서 경고
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있");
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있");
   await expect(dlg.locator(".builder-issues")).toContainText("PDB 패드 하나는 30A");
   await dlg.getByLabel("기체 이름").fill("개별변속기");
   await dlg.getByRole("button", { name: "저장" }).click();
@@ -156,7 +156,7 @@ test("조립 평가 모드: 안내·작업 목록 없이, 이 기체에 맞지 �
   await page.getByRole("button", { name: "🛠 드론 만들기" }).click();
   const dlg = page.getByRole("dialog", { name: "드론 만들기" });
   await dlg.getByRole("tab", { name: /FPV/ }).click();
-  await expect(dlg.locator(".builder-status")).toContainText("날 수 있습니다", { timeout: 30_000 });
+  await expect(dlg.locator(".builder-status")).toContainText("비행할 수 있습니다", { timeout: 30_000 });
   await dlg.getByLabel("기체 이름").fill("평가기");
   await dlg.getByRole("button", { name: "저장" }).click();
   await dlg.getByRole("button", { name: "🔧 조립하기" }).click();

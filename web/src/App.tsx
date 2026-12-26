@@ -4601,7 +4601,10 @@ export default function App() {
           } catch {
             /* 저장 공간이 없으면 이번 판만 */
           }
-          toastRef.current(`👻 고스트 저장 — 이 코스 최고 랩 ${last[0].toFixed(2)}초. 다음 랩부터 함께 납니다`, "ok");
+          toastRef.current(
+            `👻 고스트 저장 — 이 코스 최고 랩 ${last[0].toFixed(2)}초. 다음 랩부터 함께 비행합니다`,
+            "ok",
+          );
         }
       }
       rec.laps = laps;
@@ -4916,7 +4919,7 @@ export default function App() {
     }
     const h = hudRef.current;
     if (!h || h.onGround) {
-      toastRef.current("선회는 날고 있을 때만 할 수 있습니다", "warn");
+      toastRef.current("선회는 비행 중일 때만 할 수 있습니다", "warn");
       return;
     }
     if (!h.gps.signal || h.gps.fix <= 0) {
@@ -5090,7 +5093,7 @@ export default function App() {
       "ok",
     );
     speak(
-      `순찰 임무입니다. 정해진 경로를 돌며 카메라로 시가지를 살피세요. 교통사고나 범죄처럼 경찰이 필요한 상황은 어디서 언제 일어날지 모릅니다. 찾으면 화면 가운데 조준점을 맞추고 F 키로 보고하세요. 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하고, 건물보다 높이 나세요.`,
+      `순찰 임무입니다. 정해진 경로를 돌며 카메라로 시가지를 살피세요. 교통사고나 범죄처럼 경찰이 필요한 상황은 어디서 언제 일어날지 모릅니다. 찾으면 화면 가운데 조준점을 맞추고 F 키로 보고하세요. 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하고, 건물보다 높이 비행하세요.`,
       { mode: "interrupt" },
     );
     return true;
@@ -6249,7 +6252,7 @@ export default function App() {
         <button
           disabled={!!exam || !!rp || demo}
           onClick={() => setBuilderOpen(true)}
-          title="시중 부품을 골라 드론을 조립하고, 만든 기체로 FPV·수색·순찰·점검 과정을 날아 봅니다"
+          title="시중 부품을 골라 드론을 조립하고, 만든 기체로 FPV·수색·순찰·점검 과정에서 비행해 봅니다"
         >
           🛠 드론 만들기
         </button>
@@ -6761,7 +6764,7 @@ export default function App() {
                 <button
                   className={demo || briefing ? "on" : ""}
                   onClick={() => fpvCourseDemo(1)}
-                  title="자동 조종으로 이 코스를 레이싱 선(멈추지 않는 매끄러운 길)으로 한 바퀴 날아 보여 줍니다"
+                  title="자동 조종으로 이 코스를 레이싱 선(멈추지 않는 매끄러운 길)으로 한 바퀴 비행해 보여 줍니다"
                 >
                   {demo || briefing ? "■ 데모 멈추기" : "▶ 코스 데모"}
                 </button>
@@ -6773,7 +6776,7 @@ export default function App() {
                     e.preventDefault();
                     clearGhost();
                   }}
-                  title="고스트: 이 코스 내 최고 랩을 반투명 기체로 함께 날립니다(랩을 마치면 더 빠를 때 저장). 오른쪽 클릭 = 지우기"
+                  title="고스트: 이 코스 내 최고 랩을 반투명 기체로 함께 보여 줍니다(랩을 마치면 더 빠를 때 저장). 오른쪽 클릭 = 지우기"
                 >
                   👻 고스트
                 </button>
@@ -6811,7 +6814,7 @@ export default function App() {
                   className={sprayOn ? "on" : ""}
                   disabled={!sprayHud}
                   onClick={toggleSpraySwitch}
-                  title="살포 스위치(F 키). 켜 두어도 날고 있을 때만 뿌려집니다"
+                  title="살포 스위치(F 키). 켜 두어도 비행 중일 때만 뿌려집니다"
                 >
                   💧 {sprayOn ? "살포 끄기" : "살포 켜기"}
                 </button>
@@ -8143,7 +8146,7 @@ export default function App() {
               toastRef.current(
                 `「${b.name}」을 ${CLASS_NAME[b.class]} 기체로 정했습니다 — ${
                   b.class === "fpv5" ? "FPV" : b.class === "agri" ? "방제" : "수색·순찰·시설물 점검"
-                } 과정에서 이 기체로 납니다`,
+                } 과정에서 이 기체로 비행합니다`,
                 "ok",
               );
           }}

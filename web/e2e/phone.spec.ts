@@ -79,7 +79,7 @@ test("화면 문구는 키보드 대신 단추 이름으로 말한다", async ({
   await expect(page.locator(".gimbal-label")).toContainText("줌 2×");
 });
 
-test("세로로 들면 가로로 돌리라고 안내하고, 돌리면 이어서 난다", async ({ page, errors }) => {
+test("세로로 들면 가로로 돌리라고 안내하고, 돌리면 이어서 비행한다", async ({ page, errors }) => {
   void errors;
   await openPhone(page);
   await page.setViewportSize({ width: 390, height: 844 });
