@@ -100,7 +100,7 @@ button.on {
   line-height: 1.35;
   pointer-events: none;
 }
-/* 수색·정찰·점검 상태줄이 있으면 그 아래 */
+/* 수색·순찰·점검 상태줄이 있으면 그 아래 */
 body:has(.search-bar) .flow-panel {
   top: 160px;
 }
@@ -1946,7 +1946,7 @@ tr.comment-row td {
   color: #fff;
   text-shadow: 0 0 3px #000;
 }
-/* 수색·정찰 상태 줄: 비행 화면 가운데를 가리지 않게 왼쪽 위(로그인 버튼 아래) */
+/* 수색·순찰 상태 줄: 비행 화면 가운데를 가리지 않게 왼쪽 위(로그인 버튼 아래) */
 .search-bar {
   position: absolute;
   top: 104px;
@@ -2344,7 +2344,7 @@ tr.comment-row td {
 .app:has(.search-bar) .coach {
   top: 158px;
 }
-/* 정찰 상황 보고 카드: 왼쪽(상태 줄 아래)에 붙어, 비행 화면 가운데·짐벌 화면을 가리지 않음 */
+/* 순찰 상황 보고 카드: 왼쪽(상태 줄 아래)에 붙어, 비행 화면 가운데·짐벌 화면을 가리지 않음 */
 .recon-card {
   top: 150px;
   left: 12px;
@@ -2449,7 +2449,7 @@ tr.comment-row td {
   justify-content: flex-start;
 }
 
-/* 정찰 결과: 현장 둘러보기 중 안내 줄(가운데 위) */
+/* 순찰 결과: 현장 둘러보기 중 안내 줄(가운데 위) */
 .spot-bar {
   bottom: 84px;
   left: 50%;
@@ -2826,6 +2826,14 @@ button.mini {
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
+}
+.wb-mistakes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
 }
 .builder-saved {
   margin: 0;

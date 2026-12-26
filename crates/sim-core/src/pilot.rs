@@ -1533,7 +1533,7 @@ mod tests {
             .any(|e| e.what == crate::damage::ObstacleKind::Wire));
     }
 
-    /// 정찰: 경찰서 옥상(20m) 이착륙장에서 시동·이륙 → 옆 건물 위로 갔다가 → 옥상에 내려앉아 시동을 끈다
+    /// 순찰: 경찰서 옥상(20m) 이착륙장에서 시동·이륙 → 옆 건물 위로 갔다가 → 옥상에 내려앉아 시동을 끈다
     #[test]
     fn rooftop_pad_demo_takes_off_flies_and_lands_on_the_roof() {
         use crate::course::{lesson_course, DemoOp};

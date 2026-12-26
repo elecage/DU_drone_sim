@@ -163,11 +163,11 @@ export type ToWorker =
   | { type: "inspectSwapBattery" }
   | { type: "inspectStats" }
   | { type: "searchGrid" }
-  /** 정찰·감시 켜기(건물 = 장애물)·끄기 */
+  /** 순찰·감시 켜기(건물 = 장애물)·끄기 */
   | { type: "recon"; on: boolean; mapJson?: string; start: [number, number] }
   | { type: "reconCamera"; pitch: number; zoom: number; thermal: boolean }
   | { type: "reconNight"; on: boolean }
-  /** 선회(오빗): 정찰이면 짐벌 조준점 둘레(없으면 x, y) */
+  /** 선회(오빗): 순찰이면 짐벌 조준점 둘레(없으면 x, y) */
   | { type: "orbit"; on: boolean; x: number; y: number }
   | { type: "reconAnswer"; poi: number; q: number; choice: number }
   | { type: "reconStats" }
@@ -240,7 +240,7 @@ export type FromWorker =
   | { type: "searchReport"; result: number }
   /** 구조 물품 투하 결과(남은 물품이 없으면 null) */
   | { type: "searchDrop"; drop: SearchDrop | null }
-  /** 정찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
+  /** 순찰 발견 보고: 상황 번호, -1 오보, -2 조준점 없음, -3 멀거나 가려 알아볼 수 없음 */
   | { type: "reconReport"; result: number }
   | { type: "buildAssessed"; id: number; json: string }
   | { type: "inspectReport"; result: number }
@@ -398,7 +398,7 @@ export interface CourseSegment {
   call?: string;
   /** 수업 데모에서 회차가 붙인 설명 */
   note?: string;
-  /** 수색·정찰 데모: 짐벌 [아래로 숙인 각, 줌, 열화상 1/0] */
+  /** 수색·순찰 데모: 짐벌 [아래로 숙인 각, 줌, 열화상 1/0] */
   camera?: [number, number, number] | null;
   /** 수색 데모: 구간을 시작할 때 발견 보고 */
   report?: boolean;

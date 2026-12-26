@@ -1,5 +1,5 @@
-// 빠른 정찰 데모 측정: 화면 없이 wasm 시뮬레이터와 데모 조종사(web/src/scenario/reconPilot.ts)를 시뮬레이터 시간으로 끝까지 날린다.
-// App.tsx startReconPilot과 같은 순서로 잇는다: 자동 비행 구간이 바뀌면 그 구간의 카메라·발견 보고, 0.4초마다 정찰 상태,
+// 빠른 순찰 데모 측정: 화면 없이 wasm 시뮬레이터와 데모 조종사(web/src/scenario/reconPilot.ts)를 시뮬레이터 시간으로 끝까지 날린다.
+// App.tsx startReconPilot과 같은 순서로 잇는다: 자동 비행 구간이 바뀌면 그 구간의 카메라·발견 보고, 0.4초마다 순찰 상태,
 // 판단 틱(기본 0.8초 = 헤드리스 브라우저에서 잰 간격), 보고 카드는 답을 다 하면 1.5초 뒤 닫힘. 실시간 브라우저 측정
 // (web/e2e/measure/recon.measure.ts)보다 수십 배 빠르고 결정적이다(같은 설정이면 같은 결과).
 // 먼저 wasm을 빌드한다(npm --prefix web run wasm). 사용(저장소 맨 위에서):

@@ -96,7 +96,7 @@ export interface StepCheck {
   /** FPV: 배터리 남은 양(%) 이상, 최고 랩이 첫 랩보다 이만큼(s) 이상 빠르게 */
   fpv_battery_min?: number;
   fpv_improve_s?: number;
-  // ── 수색·정찰(짐벌 카메라) ──
+  // ── 수색·순찰(짐벌 카메라) ──
   /** 짐벌을 아래로 숙인 각(도) 이상, 줌 배율 이상, 열화상 켜짐 */
   pitch_min?: number;
   zoom_min?: number;
@@ -113,7 +113,7 @@ export interface StepCheck {
   pattern?: "parallel" | "square" | "sector";
   pattern_min?: number;
   drop_ok_min?: number;
-  /** 정찰: 지난 경로점 수, 발견 보고한 상황 수(observed_min), 맞힌 문항 수, 남은 배터리(%) 이상, 임무 완수 */
+  /** 순찰: 지난 경로점 수, 발견 보고한 상황 수(observed_min), 맞힌 문항 수, 남은 배터리(%) 이상, 임무 완수 */
   /** 시설물 점검: 발견한 결함 수, 맞힌 문항 수, 정면(15° 안) 보고 수 이상, 구조물 1.5m 안 시간(s) 이하,
    *  GPS 음영(교량 아래) 비행 시간(s) 이상, 가장 가까운 구조물까지 거리(m) 이하, 짐벌 각(도) 이하(음수 = 위로) */
   insp_found_min?: number;
@@ -128,7 +128,7 @@ export interface StepCheck {
   wp_min?: number;
   observed_min?: number;
   correct_min?: number;
-  /** 정찰: 선회(오빗)로 난 시간(s), 움직이는 대상을 찾은 뒤 화면에 담아 쫓은 시간(s), 열화상을 켬 */
+  /** 순찰: 선회(오빗)로 난 시간(s), 움직이는 대상을 찾은 뒤 화면에 담아 쫓은 시간(s), 열화상을 켬 */
   orbit_min?: number;
   track_min?: number;
   thermal_on?: boolean;
@@ -199,7 +199,7 @@ export interface AutoLive {
   swaps?: number;
 }
 
-/** 수색·정찰 단계 확인에 쓰는 상태(짐벌·수색 기록·정찰 기록) */
+/** 수색·순찰 단계 확인에 쓰는 상태(짐벌·수색 기록·순찰 기록) */
 export interface CameraLive {
   pitch: number;
   zoom: number;
@@ -286,9 +286,9 @@ export interface Week {
     inspect_site?: import("../scenario/inspectSites").InspectSiteId;
     /** 수색: 이륙해 이 시간(s)을 날면 소방헬기가 비행 공역에 들어온다 → 즉시 착륙(피양) */
     heli_after_s?: number;
-    /** 수색·정찰: 밤, 날씨 */
+    /** 수색·순찰: 밤, 날씨 */
     night?: boolean;
-    /** 정찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
+    /** 순찰: 이 회차에 꼭 나오는 상황(pursuit 도주 차량 등) */
     must?: string[];
     weather?: "clear" | "fog" | "rain";
   };
@@ -394,7 +394,7 @@ export const sprayCurriculum = sprayData as unknown as Course;
 export const forestCurriculum = forestData as unknown as Course;
 /** FPV 비행 과정(rules/curriculum-fpv.json) */
 export const fpvCurriculum = fpvData as unknown as Course;
-/** 수색·구조 과정, 정찰·감시 과정 */
+/** 수색·구조 과정, 순찰·감시 과정 */
 export const searchCurriculum = searchData as unknown as Course;
 export const reconCurriculum = reconData as unknown as Course;
 /** 교육 과정(시나리오)마다 회차별 과정. 새 과정을 더하면 여기에도 과정을 더해야 한다(빠지면 타입 오류) */
@@ -432,7 +432,7 @@ export interface LiveState {
   spray?: SprayLive;
   /** FPV 과정이면 시점·모드·게이트·랩 */
   fpv?: FpvLive;
-  /** 수색·정찰이면 짐벌 카메라, 수색 기록, 정찰 기록 */
+  /** 수색·순찰이면 짐벌 카메라, 수색 기록, 순찰 기록 */
   camera?: CameraLive;
   search?: SearchLive;
   recon?: ReconLive;
@@ -710,7 +710,7 @@ export function evaluate(c: StepCheck, s: LiveState, origin: [number, number]): 
       label: `배터리 ${c.battery_min}% 이상 (지금 ${Math.floor(rc?.battery ?? 0)}%)`,
       ok: (rc?.battery ?? 0) >= c.battery_min,
     });
-  if (c.mission_pass) out.push({ label: "정찰 임무 완수", ok: !!rc?.pass });
+  if (c.mission_pass) out.push({ label: "순찰 임무 완수", ok: !!rc?.pass });
   if (c.fpv_laps_min !== undefined)
     out.push({
       label: `${c.fpv_laps_min}랩 완주 (지금 ${fp?.laps ?? 0}랩)`,

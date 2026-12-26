@@ -107,10 +107,10 @@ test("처음 열면 교육 과정을 고른다: 준비 중 과정은 고를 수 
   await page.goto("/");
   const picker = page.getByRole("dialog", { name: "교육 과정 고르기" });
   await expect(picker).toContainText("무엇을 연습할까요?");
-  for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "정찰·감시"])
+  for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "순찰·감시"])
     await expect(picker.getByRole("group", { name: new RegExp(name) })).toBeVisible();
   // 모든 과정을 고를 수 있다(준비 중인 과정은 버튼이 잠긴다)
-  for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "정찰·감시"])
+  for (const name of ["1종 실기시험", "방제 실무", "FPV 비행", "수색·구조", "순찰·감시"])
     await expect(picker.getByRole("button", { name: `${name} 시작` })).toBeEnabled();
   await picker.getByRole("button", { name: "방제 실무 시작" }).click();
   await expect(picker).toHaveCount(0);

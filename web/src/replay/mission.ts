@@ -1,5 +1,5 @@
 // 과정 임무 기록(리플레이용): 비행 로그(sim-core record.rs, 서버 채점용)는 그대로 두고, 과정 장치의 상태
-// (spray_state·fpv_state·search_state·recon_state 그대로 + 수색·정찰은 짐벌 [기울기, 줌, 열화상])를 0.2초마다
+// (spray_state·fpv_state·search_state·recon_state 그대로 + 수색·순찰은 짐벌 [기울기, 줌, 열화상])를 0.2초마다
 // 따로 기록한다. 저장할 때는 비행 로그 옆에 별도 파일로 올리고, 리플레이할 때 같은 sim 시각 t로 맞춰
 // 실제 비행 때와 같은 화면(상태 정보·분무·다음 게이트·조준점·짐벌 화면)을 다시 그린다.
 import type { ScenarioId } from "../scenario/scenarios";
@@ -24,13 +24,13 @@ export interface MissionContext {
   searchTerrainSeed?: number;
   /** 방제: 연습장(평지 논·산림·다랑이). 없으면 과정의 기본 연습장 */
   spraySite?: SpraySiteId;
-  /** 정찰: 무작위 임무 seed(없거나 0이면 기본 지도) */
+  /** 순찰: 무작위 임무 seed(없거나 0이면 기본 지도) */
   reconSeed?: number;
-  /** 시가지(경찰 상황) 정찰 임무 */
+  /** 시가지(경찰 상황) 순찰 임무 */
   reconCity?: boolean;
-  /** 정찰 지역: 실제 지형 바탕 송도 센트럴파크 순찰 시나리오(서쪽·동쪽, 예전 "songdo" = 서쪽). 없으면 격자 시가지 */
+  /** 순찰 지역: 실제 지형 바탕 송도 센트럴파크 순찰 시나리오(서쪽·동쪽, 예전 "songdo" = 서쪽). 없으면 격자 시가지 */
   reconArea?: "songdo-west" | "songdo-east" | "songdo";
-  /** 정찰: 시가지를 만든 조건(유형·섞기, 꼭 나올 상황, seed 0일 때 쓴 도시). 없는 예전 기록은 지금 설정으로 만든다 */
+  /** 순찰: 시가지를 만든 조건(유형·섞기, 꼭 나올 상황, seed 0일 때 쓴 도시). 없는 예전 기록은 지금 설정으로 만든다 */
   reconPlace?: { area: string; must: string[]; citySeed: number };
   /** 시설물 점검: 현장(교량·고층건물)과 결함을 고른 seed */
   inspectSite?: import("../scenario/inspectSites").InspectSiteId;
@@ -38,7 +38,7 @@ export interface MissionContext {
   searchEnv?: SearchEnvState;
   /** 방제·산림: 기록을 끝낼 때의 살포량 지도(칸마다 L) */
   sprayGrid?: { info: SprayGridInfo; grid: number[]; targetLpha: number };
-  /** 기록을 끝낼 때의 과정 결과(리플레이 채점표: 정찰은 경로점·식별, 수색은 발견, FPV는 랩, 방제는 살포 결과) */
+  /** 기록을 끝낼 때의 과정 결과(리플레이 채점표: 순찰은 경로점·식별, 수색은 발견, FPV는 랩, 방제는 살포 결과) */
   final?: CourseFinal;
   /** 방제: 그때 회차의 살포 기준(있으면 채점표가 그 기준으로 판단) */
   sprayGoal?: SprayGoal | null;

@@ -1,4 +1,4 @@
-// 수색·정찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
+// 수색·순찰 데모 동작 만들기(수업 데모 형식, crates/sim-core/src/course.rs DemoOp).
 // 회차 데모의 표시({op: "search_demo"}·{op: "recon_demo"})를 지금 지도·실종자 자리로 풀어 쓴다.
 import { abLines, autoOps, planFields, type PlanLine } from "../spray/plan";
 import { patternPoints } from "../search/pattern";
@@ -150,7 +150,7 @@ export function searchDemoOps(map: SearchMap, targets: XY[], o: SearchDemoOption
 export interface ReconDemoOptions {
   /** 관심 지점을 짐벌·줌으로 관찰할지 */
   observe: boolean;
-  /** 열화상으로(야간 정찰) */
+  /** 열화상으로(야간 순찰) */
   thermal?: boolean;
   /** 선회 감시: 처음 찾은 상황 둘레를 반지름 25m로 한 바퀴 돌며 카메라로 중심을 본다 */
   orbit?: boolean;
@@ -158,7 +158,7 @@ export interface ReconDemoOptions {
   chase?: boolean;
 }
 
-/** 정찰 데모: 이륙 → 순찰 경로점 순서대로 → (관찰) 가까운 상황마다 바로 위로 가서 짐벌을 내리고 줌을 맞춰 조준점 보고
+/** 순찰 데모: 이륙 → 순찰 경로점 순서대로 → (관찰) 가까운 상황마다 바로 위로 가서 짐벌을 내리고 줌을 맞춰 조준점 보고
  * → 늦게 일어나는 상황은 순찰을 마친 뒤 가 본다 → 귀환·착륙(데모는 상황 자리를 알고 난다) */
 export function reconDemoOps(map: ReconMap, o: ReconDemoOptions): Op[] {
   // 선회·추적·귀환은 시가지를 가로질러 날므로 가장 높은 건물 + 10m(경로점 높이는 그 교차로 둘레만 본 것)
@@ -331,7 +331,7 @@ export function expandDemo(
         top: ctx.search.top,
         ground: ctx.search.ground,
       });
-    // 정찰 이착륙장(경찰서 옥상): {start|land, at: "recon_pad"}, {takeoff, above_pad: m}
+    // 순찰 이착륙장(경찰서 옥상): {start|land, at: "recon_pad"}, {takeoff, above_pad: m}
     if (ctx.recon && (op.at === "recon_pad" || op.above_pad !== undefined)) {
       const [x, y] = ctx.recon.start;
       const floor = floorAt(ctx.recon.buildings, x, y, ctx.recon.footprints);

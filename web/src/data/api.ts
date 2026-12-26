@@ -60,7 +60,7 @@ export interface FlightRow {
         /** 과정 비행이면 과정 id와 임무 장치 기록 파일(리플레이용) */
         scenario?: string;
         mission_path?: string;
-        /** 과정 비행의 그 과정 기준 채점 요약(정찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포) */
+        /** 과정 비행의 그 과정 기준 채점 요약(순찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포) */
         course?: CourseSummary | null;
       })
     | null;
@@ -247,7 +247,7 @@ export interface RecordedFlight {
   checklist: ChecklistResult;
   /** 기록 중에 일어난 충돌·파손 사건 */
   damage: DamageEvent[];
-  /** 과정 비행(방제·산림·FPV·수색·정찰)이면 임무 장치 기록(리플레이용) */
+  /** 과정 비행(방제·산림·FPV·수색·순찰)이면 임무 장치 기록(리플레이용) */
   mission?: import("../replay/mission").MissionLog;
 }
 

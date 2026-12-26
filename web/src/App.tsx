@@ -351,17 +351,17 @@ function hudFrom(s: Float64Array): Hud {
 const sprayCropTop = () => Math.max(...site().map.fields.map((f) => f.crop_height_m));
 /** 조종자와 기체의 수평 거리(m) */
 const pilotDist = (x: number, y: number) => Math.hypot(x - site().map.pilot[0], y - site().map.pilot[1]);
-// 정찰 구역
-/** 정찰 기본 지도(무작위 임무를 끄면 이 지도, 켜면 이 지도의 운용 값으로 새 배치를 만든다) */
+// 순찰 구역
+/** 순찰 기본 지도(무작위 임무를 끄면 이 지도, 켜면 이 지도의 운용 값으로 새 배치를 만든다) */
 const RECON_BASE = reconMapJson as unknown as ReconMap;
 /** 무작위를 끄면 쓰는 고정 시가지 */
 const RECON_FIXED_CITY = 7;
 /** 고정 시가지 seed: 데모 측정용 수동 시험(e2e/measure)이 localStorage로 바꿔 같은 시가지를 되풀이해 난다 */
 const reconFixedCity = () => Number(localStorage.getItem("du-drone-sim.recon.fixed-seed")) || RECON_FIXED_CITY;
-/** 정찰 무작위 임무 켬/끔("0"이면 끔) */
+/** 순찰 무작위 임무 켬/끔("0"이면 끔) */
 const RECON_RANDOM_KEY = "du-drone-sim.recon.random";
 const RECON_DISTRICT_KEY = "du-drone-sim.recon.district";
-/** 정찰 지역: 격자 시가지 유형, 섞기, 실제 지형 바탕 송도 센트럴파크 */
+/** 순찰 지역: 격자 시가지 유형, 섞기, 실제 지형 바탕 송도 센트럴파크 */
 type ReconArea = District | "mix" | SongdoReconArea;
 /** 송도 순찰 시나리오(같은 지도, 서쪽·동쪽 따로 배터리 하나씩) */
 type SongdoReconArea = "songdo-west" | "songdo-east";
@@ -378,7 +378,7 @@ const CROP_SITE_ABOUT: Record<string, string> = {
   terrace: "층마다 높이가 다른 계단식 논과 전선 — 논둑을 넘을 때 높이를 맞추고 전선을 피해 뿌립니다",
   upland: "밭작물(콩) — 10a당 살포량이 벼의 두 배라 유량을 다시 맞춥니다",
 };
-/** 정찰 지역 고르기 창: 꼬리표·설명 */
+/** 순찰 지역 고르기 창: 꼬리표·설명 */
 const RECON_AREA_ICON: Record<ReconArea, string> = {
   downtown: "🏙",
   residential: "🏘",
@@ -424,7 +424,7 @@ const ZOOMS = [1, 2, 4];
 // FPV 기체(코스는 난이도별 기본 코스·내 코스 중에서 고른다: fpv/courses.ts)
 const FPV_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/fpv-220mm.json`;
 const MAIN_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/generic-1jong.json`;
-/** 수색·정찰: 짐벌 카메라를 단 400mm급 쿼드 */
+/** 수색·순찰: 짐벌 카메라를 단 400mm급 쿼드 */
 const QUAD_AIRFRAME_URL = `${import.meta.env.BASE_URL}airframes/quad-400mm.json`;
 
 const MANEUVER_NAME: Record<string, string> = Object.fromEntries(rules.maneuvers.map((m) => [m.id, m.name]));
@@ -761,7 +761,7 @@ export default function App() {
   );
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
-  // ── 정찰·감시 ──
+  // ── 순찰·감시 ──
   const reconMode = scenario === "recon";
   // 시설물 점검: 현장(교량·건물), 결함 고르는 seed, 결과·보고 카드
   const inspectMode = scenario === "inspect";
@@ -782,7 +782,7 @@ export default function App() {
   const [inspectResult, setInspectResult] = useState(false);
   const inspectDefectsKey = useRef("");
   const reconModeRef = useRef(false);
-  /** recon_state()(0.1초마다), 정찰이 아니면 null */
+  /** recon_state()(0.1초마다), 순찰이 아니면 null */
   const [reconHud, setReconHud] = useState<number[] | null>(null);
   const [reconStats, setReconStats] = useState<ReconStats | null>(null);
   const reconStatsRef = useRef<ReconStats | null>(null);
@@ -800,29 +800,29 @@ export default function App() {
   };
   /** 숫자키로 보냈지만 아직 결과가 안 온 문항(상황:문항) */
   const pendingAnswers = useRef(new Set<string>());
-  /** 지금 정찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
+  /** 지금 순찰 임무 지도(무작위면 seed로 만든 배치)와 그 seed(0 = 기본 지도) */
   const [reconMap, setReconMap] = useState<ReconMap>(RECON_BASE);
   const reconMapRef = useRef<ReconMap>(RECON_BASE);
   reconMapRef.current = reconMap;
   const reconSeedRef = useRef(0);
-  /** 시가지(경찰 상황) 임무인지(아니면 예전 정찰 지도 — 예전 기록 재생용) */
+  /** 시가지(경찰 상황) 임무인지(아니면 예전 순찰 지도 — 예전 기록 재생용) */
   const reconCityRef = useRef(true);
   const [reconRandom, setReconRandomState] = useState(() => localStorage.getItem(RECON_RANDOM_KEY) !== "0");
   const reconRandomRef = useRef(reconRandom);
-  /** 정찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
+  /** 순찰 시가지 유형(도심·주거·공단·구도심), "mix" = 새 임무마다 섞어서 */
   const [reconDistrict, setReconDistrictState] = useState<ReconArea>(() => {
     return reconAreaFrom(localStorage.getItem(RECON_DISTRICT_KEY)) ?? "downtown";
   });
   const reconDistrictRef = useRef(reconDistrict);
   reconDistrictRef.current = reconDistrict;
-  /** 교육 과정 회차가 정한 정찰 임무인지: 회차는 늘 격자 시가지로(송도를 골라 두었어도 도심 번화가) */
+  /** 교육 과정 회차가 정한 순찰 임무인지: 회차는 늘 격자 시가지로(송도를 골라 두었어도 도심 번화가) */
   const reconWeekRef = useRef(false);
-  /** 지금 올린 정찰 지역(기록·재생용: 송도면 "songdo-west"·"songdo-east") */
+  /** 지금 올린 순찰 지역(기록·재생용: 송도면 "songdo-west"·"songdo-east") */
   const reconAreaRef = useRef<ReconArea | null>(null);
   const [reconPanel, setReconPanel] = useState<"result" | null>(null);
   /** 상황 보고 카드: 조준해 발견한 상황 번호(열려 있으면) */
   const [reconCard, setReconCard] = useState<number | null>(null);
-  // 정찰 결과에서 고른 상황 현장을 3D로 둘러보는 중(상황 번호)
+  // 순찰 결과에서 고른 상황 현장을 3D로 둘러보는 중(상황 번호)
   const [spotPoi, setSpotPoi] = useState<number | null>(null);
   /** 현장 보기 중: 조종 키(시동·이동)를 받지 않는다 — 임무가 끝나 비행이 채점되지 않으므로 */
   const spotRef = useRef(false);
@@ -866,7 +866,7 @@ export default function App() {
   searchMapRef.current = searchMap;
   const searchTerrainRef = useRef<{ info: TerrainInfo; heights: Float32Array } | null>(null);
   const [searchMapsOpen, setSearchMapsOpen] = useState(false);
-  /** 정찰 지역·방제 연습장 고르기 창 */
+  /** 순찰 지역·방제 연습장 고르기 창 */
   const [reconAreasOpen, setReconAreasOpen] = useState(false);
   const [spraySitesOpen, setSpraySitesOpen] = useState(false);
   /** 수색 환경(밤·안개·비·탐조등) */
@@ -936,10 +936,10 @@ export default function App() {
     sceneRef.current?.setGimbalShown(!gimbalHidden);
   }, [gimbalHidden]);
   const [thermal, setThermalState] = useState(false);
-  /** 정찰 야간: 어두운 시가지(열화상이 아니면 식별 거리 절반) */
+  /** 순찰 야간: 어두운 시가지(열화상이 아니면 식별 거리 절반) */
   const [reconNight, setReconNightState] = useState(false);
   const reconNightRef = useRef(false);
-  /** 회차 연습: 꼭 나올 정찰 상황(자유 연습은 없음) */
+  /** 회차 연습: 꼭 나올 순찰 상황(자유 연습은 없음) */
   const reconMustRef = useRef<string[]>([]);
   /** 지금 시가지를 만든 조건(기록·재생용) */
   const reconPlaceRef = useRef<MissionLog["reconPlace"]>(undefined);
@@ -1111,7 +1111,7 @@ export default function App() {
    * 상황 데모를 끝낸다(데모를 멈추거나 다른 연습·과정으로 갈 때): 남은 장면 타이머가 새 연습에 손대지 않게 하고,
    * 데모가 끊어 둔 GPS 신호를 되돌리고, 자동 비행 기록도 지운다(꺼지는 데모를 "귀환 끝"으로 보지 않게)
    */
-  // ── 정찰 데모 조종사: 대본이 아니라 짐벌 카메라에 실제로 보이는 것으로 판단해 날고 보고한다 ──
+  // ── 순찰 데모 조종사: 대본이 아니라 짐벌 카메라에 실제로 보이는 것으로 판단해 날고 보고한다 ──
   const reconPilotRef = useRef<{ pilot: ReconPilot; timer: number } | null>(null);
   const [pilotCaption, setPilotCaption] = useState<string | null>(null);
   // 수색 데모 조종사도 같은 방식(보이는 실종자만 보고)
@@ -1146,7 +1146,7 @@ export default function App() {
     setAutoState(null);
   };
   const onAutoPausedRef = useRef<() => void>(() => {});
-  /** FPV·수색·정찰 비행 분석 창 */
+  /** FPV·수색·순찰 비행 분석 창 */
   const [courseAnalysis, setCourseAnalysis] = useState(false);
   /** 리플레이에서 연 분석 창(기록 끝에 저장한 결과로) */
   const [rpAnalysis, setRpAnalysis] = useState(false);
@@ -1199,7 +1199,7 @@ export default function App() {
     };
     sim.onDemo = (on, segments, refPath) => {
       demoRef.current = on;
-      // 정찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
+      // 순찰 데모 조종사가 날던 자동 비행이 꺼짐(리셋·추락 리셋 등): 조종사도 멈춘다
       if (
         !on &&
         (reconPilotRef.current?.pilot.flying ||
@@ -1288,7 +1288,7 @@ export default function App() {
       else if (result === 2) toastRef.current("이미 답한 문항입니다 — 한 번 고른 답은 바꿀 수 없습니다", "warn");
       else toastRef.current("아직 발견 보고하지 않은 상황입니다 — 짐벌 조준점을 맞추고 F", "warn");
     };
-    // 정찰 발견 보고(짐벌 조준점): 찾으면 그 상황의 보고 카드를 연다
+    // 순찰 발견 보고(짐벌 조준점): 찾으면 그 상황의 보고 카드를 연다
     sim.onInspectStats = (st) => {
       setInspectStats(st);
       const f = scene.inspectSite;
@@ -1675,7 +1675,7 @@ export default function App() {
         const sp = live.session ? fromLog("spray", "sprayauto", "forest") : sim.latestSpray;
         const ssrRow = live.session ? fromLog("search") : null;
         const rsrRow = live.session ? fromLog("recon") : null;
-        // 수색·정찰·점검 기록 끝의 세 칸은 짐벌 [기울기, 줌, 열화상]
+        // 수색·순찰·점검 기록 끝의 세 칸은 짐벌 [기울기, 줌, 열화상]
         const gimbalRow = ssrRow ?? rsrRow ?? (live.session ? fromLog("inspect") : null);
         if (gimbalRow) {
           const n = gimbalRow.length;
@@ -1686,7 +1686,7 @@ export default function App() {
             scene.setThermal(th);
           }
         }
-        // 기록: 과정 비행이면 장치 상태를 0.2초마다(수색·정찰은 짐벌도)
+        // 기록: 과정 비행이면 장치 상태를 0.2초마다(수색·순찰은 짐벌도)
         const rec = missionRecRef.current;
         if (rec && recordingRef.current && !live.session) {
           const g = gimbalRef.current;
@@ -1842,7 +1842,7 @@ export default function App() {
             }
             const last = tr[tr.length - 1];
             if (!last || Math.hypot(x - last.x, y - last.y) > 0.05 || on !== !!last.on) {
-              // 시간 그래프용 값: 수색은 본 면적(%), 정찰은 배터리(%)
+              // 시간 그래프용 값: 수색은 본 면적(%), 순찰은 배터리(%)
               const sv = sim.latestSearch?.[SEARCH.coverage];
               const rv = sim.latestRecon?.[RECON.battery];
               const v = sv !== undefined ? sv * 100 : rv;
@@ -2014,7 +2014,7 @@ export default function App() {
   }, [exam, display, phone, phoneMap]);
   const hudRef = useRef(hud);
   hudRef.current = hud;
-  /** 정찰 데모 조종사로 데모를 시작한다(옥상 이착륙장에서 이륙 → 순찰 → 보이면 보고·답 → 귀환) */
+  /** 순찰 데모 조종사로 데모를 시작한다(옥상 이착륙장에서 이륙 → 순찰 → 보이면 보고·답 → 귀환) */
   const startReconPilot = (title: string, o: ReconPilotOptions) => {
     const sim = simRef.current;
     if (!sim) return;
@@ -2329,14 +2329,14 @@ export default function App() {
     speak(sprayWarn.say, { mode: "interrupt" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprayWarn?.key, hud?.t]);
-  // 정찰: 결과를 1초마다, 배터리 경고(귀환 기준 +10%, 기준), 출발점에 착륙하면 결과
+  // 순찰: 결과를 1초마다, 배터리 경고(귀환 기준 +10%, 기준), 출발점에 착륙하면 결과
   useEffect(() => {
     if (!reconMode) return;
     const id = setInterval(() => simRef.current?.reconStats(), 1000);
     return () => clearInterval(id);
   }, [reconMode]);
   const reconBattery = Math.floor(reconHud?.[RECON.battery] ?? 100);
-  // 늦게 일어나는 정찰 상황: 일어나는 순간 112 신고가 들어온다(실제 경찰 드론처럼). 위치는 출발점에서 본 대략의 방향·거리만
+  // 늦게 일어나는 순찰 상황: 일어나는 순간 112 신고가 들어온다(실제 경찰 드론처럼). 위치는 출발점에서 본 대략의 방향·거리만
   const reconLateSaid = useRef<{ map: string; ids: Set<string>; lastT: number }>({
     map: "",
     ids: new Set(),
@@ -2376,7 +2376,7 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconMode, rp, Math.floor(reconElapsed)]);
-  // FPV 시점(수색·정찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
+  // FPV 시점(수색·순찰·FPV): 다른 창을 피한 가장 큰 16:9 자리에 조종기 화면을 둔다(1종 시험은 전체 화면)
   // 스마트폰은 화면이 작아 액자 없이 전체 화면으로
   const framedFpv =
     !phone && view === "fpv" && (fpvMode || searchMode || reconMode || inspectMode) && !rp && spotPoi === null;
@@ -2436,7 +2436,7 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprayBattery, hud?.onGround]);
-  // 수색: 배터리 경고(귀환 기준 +10%, 기준) — 정찰과 같은 방식
+  // 수색: 배터리 경고(귀환 기준 +10%, 기준) — 순찰과 같은 방식
   const searchBattery = Math.floor(searchHud?.[SEARCH.battery] ?? 100);
   const searchReserve = searchHud?.[SEARCH.reservePct] ?? 25;
   const searchBattWarned = useRef(0);
@@ -2572,7 +2572,7 @@ export default function App() {
     m.armed = hud.armed;
     // 데모가 띄운 비행은 학생 임무가 아니다: 데모를 멈춰 기체가 떨어지거나 내려앉아도 임무 종료로 치지 않고,
     // 땅에 내려 시동이 꺼진 뒤부터 다시 센다
-    // 데모 조종사(수색·정찰·점검)가 나는 동안도 데모: 점검 데모는 배터리를 바꾸러 출발점에 내리기도 한다
+    // 데모 조종사(수색·순찰·점검)가 나는 동안도 데모: 점검 데모는 배터리를 바꾸러 출발점에 내리기도 한다
     const pilotOn = !!(reconPilotRef.current || searchPilotRef.current || inspectPilotRef.current);
     if (demo || pilotOn) m.byDemo = true;
     if (m.byDemo) {
@@ -2955,7 +2955,7 @@ export default function App() {
     const seg = demoSegList[demoSegIdx];
     // 방제 자동 비행(학생·상황 데모)은 시험 구호를 외치지 않는다(자동 비행 안내만)
     if (autoRef.current) return;
-    // 수색·정찰 데모 조종사는 자기 해설(판단·할 일)을 따로 말한다: 짧게 나눈 구간 이름("탐색 3/8" 조각마다)을 되풀이해 읽지 않게
+    // 수색·순찰 데모 조종사는 자기 해설(판단·할 일)을 따로 말한다: 짧게 나눈 구간 이름("탐색 3/8" 조각마다)을 되풀이해 읽지 않게
     if (reconPilotRef.current || searchPilotRef.current || inspectPilotRef.current) return;
     // 시험 구호("정지", "기수 좌측" …)를 외치고, 정지비행이면 이어서 초를 센다(아래 효과)
     // 1종 실기시험이 아닌 과정의 데모는 시험 기동 이름("이륙비행" 등)을 외치지 않는다
@@ -2972,7 +2972,7 @@ export default function App() {
     if (text) speak(text, first ? { mode: "queue", keep: true } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoSegIdx]);
-  // 수색·정찰 데모: 구간에 적힌 대로 짐벌·줌·열화상을 맞추고, 보고 구간이면 발견 보고
+  // 수색·순찰 데모: 구간에 적힌 대로 짐벌·줌·열화상을 맞추고, 보고 구간이면 발견 보고
   useEffect(() => {
     if (demoSegIdx < 0 || !demoSegList) return;
     const seg = demoSegList[demoSegIdx];
@@ -2984,7 +2984,7 @@ export default function App() {
       const [pitch, zoom, th] = seg.camera;
       const g = gimbalRef.current;
       if (g.pitch !== pitch || g.zoom !== zoom) setGimbal({ pitch, zoom });
-      // 열화상도 구간대로(정찰 야간 데모는 열화상으로 봐야 식별 거리가 줄지 않는다)
+      // 열화상도 구간대로(순찰 야간 데모는 열화상으로 봐야 식별 거리가 줄지 않는다)
       if ((searchModeRef.current || reconModeRef.current) && thermalRef.current !== th > 0.5) {
         setThermal(th > 0.5);
         sceneRef.current?.setThermal(th > 0.5);
@@ -2993,7 +2993,7 @@ export default function App() {
     if (seg.report && searchModeRef.current) simRef.current?.searchReport();
     if (seg.report && inspectModeRef.current) simRef.current?.inspectReport();
     if (seg.drop && searchModeRef.current) simRef.current?.searchDrop();
-    // 정찰(선회·추적 데모): 카메라에 실제로 보일 때만 보고한다(보이지 않는데 '발견'하지 않게)
+    // 순찰(선회·추적 데모): 카메라에 실제로 보일 때만 보고한다(보이지 않는데 '발견'하지 않게)
     // (데모 조종사는 보일 때만 보고 구간을 보낸다)
     if (seg.report && reconModeRef.current) {
       if (reconPilotRef.current || reconStatsRef.current?.visible?.length) simRef.current?.reconReport();
@@ -3586,7 +3586,7 @@ export default function App() {
       loadInspect(weekInspectSite(w.setup.inspect_site, inspectSiteRef.current), inspectSeedOr());
       setGimbal({ pitch: 0, zoom: 1 });
     }
-    // 수색·정찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 정찰은 임무를 처음부터
+    // 수색·순찰 과정: 짐벌을 처음(45°·1×·열화상 끔)으로. 수색은 새 실종자 자리, 순찰은 임무를 처음부터
     if (searchModeRef.current || reconModeRef.current) {
       setGimbal({ pitch: 45, zoom: 1 });
       setThermal(false);
@@ -3692,7 +3692,7 @@ export default function App() {
     if (demo) simRef.current?.demo(false);
     simRef.current?.orbit(false);
     applySetup(w, { demo: true });
-    // 정찰: 회차가 꼭 필요로 하는 상황(도주 차량 등)이 지금 시가지에 없으면 새로 만든다
+    // 순찰: 회차가 꼭 필요로 하는 상황(도주 차량 등)이 지금 시가지에 없으면 새로 만든다
     if (reconModeRef.current && w.setup.must?.length) {
       const has = reconMapRef.current.pois.map((p) => p.id);
       if (!w.setup.must.every((id) => has.includes(id))) newReconMission({ quiet: true });
@@ -3765,7 +3765,7 @@ export default function App() {
           setDemoTitle(title);
           return;
         }
-        // 정찰 순찰 데모(선회·추적 제외)는 데모 조종사가 '보이는 것'으로 판단해 난다
+        // 순찰 데모(선회·추적 제외)는 데모 조종사가 '보이는 것'으로 판단해 난다
         const rop = (
           w.demo as { op?: string; orbit?: boolean; chase?: boolean; observe?: boolean; thermal?: boolean }[]
         ).find((op) => op.op === "recon_demo");
@@ -3836,7 +3836,7 @@ export default function App() {
           });
           return;
         }
-        // 수색·정찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
+        // 수색·순찰 데모 표시는 지금 지도·실종자 자리로 풀어 쓴다
         const wantReports = (w.demo as { op?: string; reports?: number }[]).reduce(
           (n, op) => (op.op === "search_demo" ? Math.max(n, op.reports ?? 0) : n),
           0,
@@ -4129,7 +4129,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     // 방제는 살포 지도가 남으므로 길도 남긴다(순간이동 구간은 끊어 그림), 다른 과정은 처음부터
     if (!sprayModeRef.current) trailRef.current.length = 0;
-    // 정찰은 리셋하면 임무를 처음부터(배터리 새로): 경고·지난 결과도 처음부터
+    // 순찰은 리셋하면 임무를 처음부터(배터리 새로): 경고·지난 결과도 처음부터
     if (reconModeRef.current) {
       batteryWarned.current = 0;
       setReconStats(null);
@@ -5055,7 +5055,7 @@ export default function App() {
     }
   };
 
-  /** 정찰·감시로: 정찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
+  /** 순찰·감시로: 순찰 구역으로 옮기고 짐벌 카메라 보조 화면을 켠다. 기록 중에 취소하면 false */
   const enterRecon = (): boolean => {
     if (!finishRecordingFirst(true)) return false;
     // 자유 연습: 꼭 나올 상황 없음(회차를 고르면 회차 준비가 다시 정한다), 고른 지역(송도 포함) 그대로
@@ -5086,11 +5086,11 @@ export default function App() {
     batteryWarned.current = 0;
     setView("chase");
     toastRef.current(
-      `정찰 임무 — 순찰 경로점 ${reconMapRef.current.waypoints.length}개를 돌며 경찰이 필요한 상황을 찾아 짐벌 조준점에 맞추고 보고(F 키) 후 귀환`,
+      `순찰 임무 — 경로점 ${reconMapRef.current.waypoints.length}개를 돌며 경찰이 필요한 상황을 찾아 짐벌 조준점에 맞추고 보고(F 키) 후 귀환`,
       "ok",
     );
     speak(
-      `정찰 임무입니다. 순찰 경로를 돌며 카메라로 시가지를 살피세요. 교통사고나 범죄처럼 경찰이 필요한 상황은 어디서 언제 일어날지 모릅니다. 찾으면 화면 가운데 조준점을 맞추고 F 키로 보고하세요. 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하고, 건물보다 높이 나세요.`,
+      `순찰 임무입니다. 정해진 경로를 돌며 카메라로 시가지를 살피세요. 교통사고나 범죄처럼 경찰이 필요한 상황은 어디서 언제 일어날지 모릅니다. 찾으면 화면 가운데 조준점을 맞추고 F 키로 보고하세요. 배터리 ${reconMapRef.current.reserve_pct}퍼센트 전에 돌아와 착륙하고, 건물보다 높이 나세요.`,
       { mode: "interrupt" },
     );
     return true;
@@ -5102,7 +5102,7 @@ export default function App() {
     const q = poiQuestions(p)[0];
     return p.questions?.length && q ? q.options[q.answer] : p.name;
   };
-  /** 정찰 결과: 상황 현장을 둘러보는 카메라로(null이면 원래 시점) */
+  /** 순찰 결과: 상황 현장을 둘러보는 카메라로(null이면 원래 시점) */
   const showReconSpot = (poi: number | null) => {
     setSpotPoi(poi);
     spotRef.current = poi !== null;
@@ -5127,7 +5127,7 @@ export default function App() {
     keyboardRef.current?.pause(true);
     sceneRef.current?.showSpot(d.pos, d.normal);
   };
-  /** 정찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다. area = 기록 재생 등에서 지역을 정해 줄 때 */
+  /** 순찰 임무 지도를 정해(seed 0 = 기본 지도) 시뮬레이터·화면에 올린다. area = 기록 재생 등에서 지역을 정해 줄 때 */
   const loadReconMission = (seed: number, city = true, area?: ReconArea, citySeed = seed || reconFixedCity()) => {
     showReconSpot(null);
     // 데모 조종사는 지금 지도를 들고 난다: 새 지도로 바뀌면 멈춘다
@@ -5167,7 +5167,7 @@ export default function App() {
     if (spotRef.current) showReconSpot(null); // 현장 보기 중이면 끝내고 조종 키를 되살린다
     setReconCard(null);
   };
-  /** 새 정찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
+  /** 새 순찰 임무: 무작위면 시가지·상황(자리·종류·일어나는 시각)·순찰 경로가 바뀐다 */
   const newReconMission = (opts: { quiet?: boolean; keepMust?: boolean } = {}) => {
     // 회차 연습이 아니면(자유 연습에서 새 임무) 꼭 나올 상황을 정하지 않는다
     if (!lessonRef.current && !demoRef.current && !opts.keepMust) reconMustRef.current = [];
@@ -5177,7 +5177,7 @@ export default function App() {
     sceneRef.current?.overlay?.clearTrails();
     if (!opts.quiet)
       toastRef.current(
-        reconRandomRef.current ? "새 정찰 임무 — 시가지·상황·순찰 경로가 바뀌었습니다" : "새 정찰 임무(기본 시가지)",
+        reconRandomRef.current ? "새 순찰 임무 — 시가지·상황·경로가 바뀌었습니다" : "새 순찰 임무(기본 시가지)",
         "info",
       );
   };
@@ -5505,7 +5505,7 @@ export default function App() {
       loadSpraySite(wantSite);
       await wait(1200);
     }
-    // 정찰: 그때의 임무 배치(무작위 전 기록은 기본 지도, 시가지 전 기록은 예전 정찰 지도)
+    // 순찰: 그때의 임무 배치(무작위 전 기록은 기본 지도, 시가지 전 기록은 예전 순찰 지도)
     if (
       m.scenario === "recon" &&
       ((m.reconSeed ?? 0) !== reconSeedRef.current ||
@@ -5727,7 +5727,7 @@ export default function App() {
     return { x: st[STATE.x], y: st[STATE.y], heading: st[STATE.headingDeg], trail: trailRef.current };
   };
   const recordedCourse = missionSummary(recorded?.mission);
-  /** 리플레이의 분석 창: 방제는 살포 분석, FPV·수색·정찰은 비행 분석(기록 끝의 결과와 지나온 길) */
+  /** 리플레이의 분석 창: 방제는 살포 분석, FPV·수색·순찰은 비행 분석(기록 끝의 결과와 지나온 길) */
   const renderReplayAnalysis = (m: MissionLog) => {
     if (isSprayScenario(m.scenario)) {
       const g = m.sprayGrid;
@@ -5761,7 +5761,7 @@ export default function App() {
     if (f.inspect) return <InspectResult s={f.inspect} reveal onClose={close} />;
     return null;
   };
-  /** FPV·수색·정찰 비행 분석(지도·시간 그래프·과정별 표) */
+  /** FPV·수색·순찰 비행 분석(지도·시간 그래프·과정별 표) */
   /** 분석 창에 쓸 결과: 비행 중이면 지금 장치 결과, 리플레이면 기록 끝에 저장한 결과 */
   interface AnalysisSource {
     trail: TrailPt[];
@@ -5769,7 +5769,7 @@ export default function App() {
     search: SearchStats | null;
     seen: { grid: Uint8Array; info: GridInfo } | null;
     recon: ReconStats | null;
-    /** 정찰: 못 찾은 상황까지 보여도 되는지(임무를 마쳤거나 리플레이) */
+    /** 순찰: 못 찾은 상황까지 보여도 되는지(임무를 마쳤거나 리플레이) */
     reveal?: boolean;
     close: () => void;
   }
@@ -5946,7 +5946,7 @@ export default function App() {
     const reveal = !!src.reveal;
     return (
       <CourseAnalysis
-        title="정찰 분석"
+        title="순찰 분석"
         subtitle="순찰 경로점·발견한 상황과 비행 선, 배터리 변화를 함께 봅니다"
         bounds={reconBounds(reconMapRef.current)}
         drawBase={(ctx, v) => drawRecon(ctx, v, reconMapRef.current, -1, rs?.pois.map(isFound), reveal)}
@@ -6249,7 +6249,7 @@ export default function App() {
         <button
           disabled={!!exam || !!rp || demo}
           onClick={() => setBuilderOpen(true)}
-          title="시중 부품을 골라 드론을 조립하고, 만든 기체로 FPV·수색·정찰·점검 과정을 날아 봅니다"
+          title="시중 부품을 골라 드론을 조립하고, 만든 기체로 FPV·수색·순찰·점검 과정을 날아 봅니다"
         >
           🛠 드론 만들기
         </button>
@@ -6570,7 +6570,7 @@ export default function App() {
                   data-stay
                   className={reconNight ? "on" : ""}
                   onClick={() => setReconNight(!reconNight)}
-                  title="야간 정찰: 어두워 일반 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
+                  title="야간 순찰: 어두워 일반 카메라는 식별 거리가 절반으로 줄고, 열화상은 사람·엔진 열이 보입니다"
                 >
                   🌙 야간
                 </button>
@@ -6621,7 +6621,7 @@ export default function App() {
                     }
                     // 지금 임무 그대로(밤이면 열화상으로) 옥상에서 이륙해 순찰하고, 보이는 상황만 보고한다
                     resetMission();
-                    startReconPilot("정찰 데모 비행 · 지금 임무", {
+                    startReconPilot("순찰 데모 비행 · 지금 임무", {
                       observe: true,
                       thermal: reconNightRef.current,
                       night: reconNightRef.current,
@@ -6646,12 +6646,12 @@ export default function App() {
                   value={reconAreaName(reconDistrict)}
                   open={reconAreasOpen}
                   onClick={() => setReconAreasOpen((v) => !v)}
-                  title="정찰 지역 고르기: 격자 시가지(도심·주거·공업·구도심, 섞기)와 송도 센트럴파크(실제 지형 바탕) 서쪽·동쪽. 무작위 임무도 여기서 고릅니다"
+                  title="순찰 지역 고르기: 격자 시가지(도심·주거·공업·구도심, 섞기)와 송도 센트럴파크(실제 지형 바탕) 서쪽·동쪽. 무작위 임무도 여기서 고릅니다"
                 />
                 <button
                   className={showCurriculum ? "on" : "attn"}
                   onClick={() => setShowCurriculum(true)}
-                  title="정찰·감시 과정: 회차별 설명·데모·단계별 연습"
+                  title="순찰·감시 과정: 회차별 설명·데모·단계별 연습"
                 >
                   📚 회차별 과정
                 </button>
@@ -7412,12 +7412,12 @@ export default function App() {
       {reconAreasOpen && reconMode && !rp && (
         <ChoiceDialog
           icon="🏙"
-          title="정찰 지역"
+          title="순찰 지역"
           noun="지역"
           hint="지역을 바꾸면 새 임무가 시작됩니다"
           random={{
             on: reconRandom,
-            label: "무작위 임무 — 새 임무마다 정찰 구역의 배치(건물·차량·순찰 경로)와 상황·문제가 바뀝니다",
+            label: "무작위 임무 — 새 임무마다 순찰 구역의 배치(건물·차량·경로)와 상황·문제가 바뀝니다",
             note: "끄면 기본 지도(평가처럼 같은 조건으로 비교할 때).",
             onChange: (on) => {
               safeSet(RECON_RANDOM_KEY, on ? "1" : "0");
@@ -7618,7 +7618,7 @@ export default function App() {
             {MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver] &&
               ` · ${MANEUVER_NAME[demoSegList[hud.demoSegment]?.maneuver]}`}
           </div>
-          {/* 정찰 데모 조종사: 지금 판단(보임·조준·답함)을 위에, 지금 동작을 아래에 */}
+          {/* 순찰 데모 조종사: 지금 판단(보임·조준·답함)을 위에, 지금 동작을 아래에 */}
           {pilotCaption && (
             <strong className="db-line" title={pilotCaption}>
               {pilotCaption}
@@ -7825,7 +7825,7 @@ export default function App() {
           <DisplayPanel value={display} onChange={setDisplay} replay onClose={() => setOpenPanel(null)} />
         </div>
       )}
-      {/* 과정 비행 채점표: 그 과정의 기준(정찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포 결과)으로 */}
+      {/* 과정 비행 채점표: 그 과정의 기준(순찰 경로점·식별, 수색 발견, FPV 랩, 방제 살포 결과)으로 */}
       {rp && rp.mission?.final && showExam && !rpAnalysis && renderCourseScore(rp.mission)}
       {rp && rp.mission && rpAnalysis && renderReplayAnalysis(rp.mission)}
       {/* 실기시험 채점표: 시험 코스 비행 리플레이에만 */}
@@ -8142,7 +8142,7 @@ export default function App() {
             } else
               toastRef.current(
                 `「${b.name}」을 ${CLASS_NAME[b.class]} 기체로 정했습니다 — ${
-                  b.class === "fpv5" ? "FPV" : b.class === "agri" ? "방제" : "수색·정찰·시설물 점검"
+                  b.class === "fpv5" ? "FPV" : b.class === "agri" ? "방제" : "수색·순찰·시설물 점검"
                 } 과정에서 이 기체로 납니다`,
                 "ok",
               );

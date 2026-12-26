@@ -1,4 +1,4 @@
-// 정찰·감시 화면 조각: 순찰 상태 줄(경로점·발견·오보·배터리), 상황 보고 카드(조준해 발견한 상황의 문항, 숫자키로 답),
+// 순찰·감시 화면 조각: 순찰 상태 줄(경로점·발견·오보·배터리), 상황 보고 카드(조준해 발견한 상황의 문항, 숫자키로 답),
 // 임무 결과(임무가 끝나야 못 찾은 상황을 알려 줌).
 import { isPhone, uiText } from "./phone/usePhone";
 import { useEffect, useRef, useState } from "react";
@@ -39,12 +39,12 @@ export function ReconBar({ rs, reserve }: { rs: number[]; reserve: number }) {
   if (hidden)
     return (
       <div className="search-bar recon-bar folded">
-        <ShowBtn label="정찰 상태" onClick={() => setHidden(false)} />
+        <ShowBtn label="순찰 상태" onClick={() => setHidden(false)} />
       </div>
     );
   const falseN = rs[RECON.falseReports] ?? 0;
   return (
-    <div className="search-bar recon-bar" aria-label="정찰 상태">
+    <div className="search-bar recon-bar" aria-label="순찰 상태">
       <span>{done ? "순찰 끝 → 귀환" : `순찰 경로점 ${rs[RECON.nextWp] + 1}/${rs[RECON.wps]}`}</span>
       {!done && rs[RECON.wpDist] >= 0 && <WpGap rs={rs} />}
       <span>발견 {rs[RECON.observed]}건</span>

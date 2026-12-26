@@ -1,4 +1,4 @@
-// 400mm급 수색·정찰용 쿼드콥터 모양(airframe.style === "quad"): 가운데 몸체 덮개, 둥근 팔 4개, 모터·2엽 프로펠러,
+// 400mm급 수색·순찰용 쿼드콥터 모양(airframe.style === "quad"): 가운데 몸체 덮개, 둥근 팔 4개, 모터·2엽 프로펠러,
 // 착륙 다리, 위쪽 배터리·GPS 기둥, 아래 앞쪽 짐벌 카메라. DroneModel·FpvDroneModel과 같은 쓰임새로 scene.ts가 바꿔 끼운다.
 import type { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";

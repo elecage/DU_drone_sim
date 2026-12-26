@@ -1,5 +1,5 @@
 // 드론 만들기(에디터): 시중 부품을 칸마다 골라 조합하면 조립·비행 가능 여부와 성능을 바로 따지고(sim-core build.rs),
-// 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·정찰·점검)에서 그 기체로 날 수 있다.
+// 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·순찰·점검)에서 그 기체로 날 수 있다.
 import { useOverlay } from "./useOverlay";
 import { SAVE_FAILED } from "../store";
 import { useEffect, useMemo, useRef, useState } from "react";

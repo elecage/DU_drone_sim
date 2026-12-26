@@ -1,4 +1,4 @@
-// 과정 비행 분석(FPV·수색·정찰): 날고 나서 🔬 비행 분석을 열면 전체 지도·시간 그래프·과정별 표가 나온다
+// 과정 비행 분석(FPV·수색·순찰): 날고 나서 🔬 비행 분석을 열면 전체 지도·시간 그래프·과정별 표가 나온다
 import { test, expect, open, takeOff } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -33,16 +33,16 @@ test("수색 분석: 본 면적·실종자 표와 시간 그래프", async ({ pa
   await expect(ana).toHaveCount(0);
 });
 
-test("정찰 분석: 경로점·발견한 상황·배터리 그래프(귀환 기준선)", async ({ page, errors }) => {
+test("순찰 분석: 경로점·발견한 상황·배터리 그래프(귀환 기준선)", async ({ page, errors }) => {
   void errors;
   test.slow();
   await open(page);
-  await pick(page, "정찰·감시");
+  await pick(page, "순찰·감시");
   await expect(page.locator(".panel.hud")).toContainText("시동 꺼짐", { timeout: 20_000 });
   await takeOff(page);
   await page.waitForTimeout(2000);
   await page.getByRole("button", { name: "🔬 비행 분석" }).click();
-  const ana = page.getByRole("dialog", { name: "정찰 분석" });
+  const ana = page.getByRole("dialog", { name: "순찰 분석" });
   await expect(ana).toContainText("경로점");
   await expect(ana).toContainText("발견한 상황");
   await expect(ana.getByRole("figure", { name: "배터리 시간 그래프" })).toContainText("귀환 기준");

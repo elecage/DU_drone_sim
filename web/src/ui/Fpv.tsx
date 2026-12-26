@@ -70,7 +70,7 @@ export function FpvOsd({
   );
 }
 
-/** 수색·정찰 기체의 조종기 화면 OSD: 비행 모드·위성·배터리·높이·홈 거리·속도·기수 */
+/** 수색·순찰 기체의 조종기 화면 OSD: 비행 모드·위성·배터리·높이·홈 거리·속도·기수 */
 export function CamOsd({
   frame,
   gpsMode,

@@ -100,7 +100,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "recon",
     icon: "🛰",
-    name: "정찰·감시",
+    name: "순찰·감시",
     summary:
       "빽빽한 시가지를 순찰하며 어디서 일어날지 모르는 상황(사고·도주 차량 등)을 찾아 보고하고, 배터리가 남아 있을 때 귀환합니다(11회차).",
     features: [
@@ -109,7 +109,7 @@ export const SCENARIOS: Scenario[] = [
       "다니는 차·보행자·신호등, 선회 감시(오빗), 야간 열화상",
       "추력으로 계산한 배터리·귀환 기준, 임무 완수 판정",
     ],
-    field: "정찰 시가지(도로·건물·교차로)",
+    field: "순찰 시가지(도로·건물·교차로)",
     status: "ready",
   },
   {
