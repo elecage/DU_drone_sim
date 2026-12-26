@@ -87,7 +87,7 @@ export default {
     await v.cut();
     await v.until(() => card.isVisible(), 500);
     // 데모가 설명보다 먼저 답을 끝내지 않게 데모만 천천히 돌린다
-    await v.fast(0.15);
+    await v.fast(0.08);
     await v.roll();
     await v.point(
       pip,

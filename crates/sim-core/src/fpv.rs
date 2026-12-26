@@ -832,7 +832,7 @@ mod tests {
         // 뜰 만큼 올렸는데 결함으로 땅에 붙어 있으면(상태를 고정) 15초 뒤 꺼진다
         let mut s = fpv_sim();
         let body = s.state.clone();
-        for _ in 0..15_100 {
+        for _ in 0..17_100 {
             s.controller.update(
                 &body,
                 sticks(-0.25, 0.0),
@@ -843,7 +843,55 @@ mod tests {
                 0.001,
             );
         }
-        assert!(!s.controller.armed, "못 뜨면 15초 뒤 꺼짐");
+        assert!(!s.controller.armed, "못 뜨면 17초 뒤 꺼짐");
+
+        // 이륙 자리에서 스틱이 떨려도 꺼진다
+        let mut s = fpv_sim();
+        let edge = crate::controller::raw_throttle_for(
+            &s.airframe,
+            s.layout.len(),
+            s.airframe.mass_kg * crate::physics::GRAVITY * 1.12,
+        );
+        for i in 0..18_000 {
+            s.set_sticks(sticks(edge + if i % 20 < 10 { 0.003 } else { -0.003 }, 0.0));
+            s.step();
+        }
+        assert!(s.state.on_ground && !s.controller.armed, "떨려도 꺼짐");
+
+        // 시동 뒤 내린 채 14.9초를 있다가 올려도 이륙한다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(15_200);
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(
+            !s.state.on_ground && s.controller.armed,
+            "14.9초에 올려도 이륙"
+        );
+
+        // 착륙해 스로틀을 내린 채 키보드를 잠깐 건드려도 2초 내림으로 꺼진다
+        s.set_sticks(sticks(-0.45, 0.0));
+        let h = hover(&s);
+        while !s.state.on_ground {
+            s.set_sticks(sticks(
+                h + ((-0.6 - s.state.velocity.z) * 0.2).clamp(-0.15, 0.15),
+                0.0,
+            ));
+            s.step();
+        }
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(500);
+        s.controller.alt_assist = true;
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(100);
+        s.controller.alt_assist = false;
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(2_500);
+        assert!(
+            !s.controller.armed,
+            "키보드를 건드린 뒤에도 2초 내림 → 꺼짐"
+        );
 
         // 두 스틱을 모아 시동을 걸고 놓았을 때 스로틀이 가운데로 돌아가도(0.2초) 뜨지 않는다
         let mut s = fpv_sim();

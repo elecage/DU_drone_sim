@@ -92,8 +92,6 @@ pub struct Controller {
     csc_latched: bool,
     /// 시동 후 지상에 머문 시간
     armed_ground_s: f64,
-    /// 뜰 만큼 추력을 올렸는데도 땅에 붙어 있는 시간(스로틀이 곧 추력인 조종)
-    stuck_s: f64,
     /// 시동 뒤 스로틀이 아래 끝을 한 번 벗어났는지(벗어난 뒤에야 "끝까지 내리고 2초" 정지를 센다)
     throttle_raised: bool,
 }
@@ -101,6 +99,8 @@ pub struct Controller {
 /// 스로틀이 곧 추력인 조종에서 이 시간(s) 동안 내려 두어야 이륙을 허락한다: 시동 조작(두 스틱 모으기)을 놓을 때
 /// 가운데로 돌아가는 스로틀이 아래를 스쳐 지나가는 것과 구별한다
 const LOW_HOLD_S: f64 = 0.3;
+/// 스로틀을 올린 뒤 모터가 돌아 기체가 뜰 때까지 기다려 주는 시간(s)
+const LIFTOFF_GRACE_S: f64 = 2.0;
 
 /// 스로틀이 곧 추력인 모드(아크로, FPV 앵글)의 전체 추력(N). 실제 FPV처럼 아래 끝 = 추력 0, 위 끝 = 최대이고
 /// 추력 ∝ (스로틀 위치)^1.5다(모터 회전수가 스로틀을 따라가고 추력은 회전수보다 가파르게 는다).
@@ -156,7 +156,6 @@ impl Controller {
         self.ground_low_s = 0.0;
         self.armed_ground_s = 0.0;
         self.throttle_raised = false;
-        self.stuck_s = 0.0;
     }
 
     /// 스로틀을 한 번 내리기를 기다리느라 이륙을 막고 있는지(화면 안내용)
@@ -169,6 +168,8 @@ impl Controller {
     pub fn require_low_throttle(&mut self) {
         self.wait_low = true;
         self.wait_low_s = 0.0;
+        // 안내대로 내리는 것은 끄려고 내리는 것이 아니다: "끝까지 내리고 2초" 정지로 세지 않는다
+        self.throttle_raised = false;
     }
 
     pub fn reset(&mut self, s: &BodyState) {
@@ -206,12 +207,7 @@ impl Controller {
         // ── 시동·정지 (지상에서만) ──
         // 시동: 두 스틱 CSC 0.5초. 정지: (시동 뒤 스로틀을 한 번 올린 다음) 스로틀 끝까지 내리고 2초, 또는 CSC 다시, 또는 이륙 없이 15초.
         let csc = is_csc(sticks);
-        // 땅에서 키보드 → 무선 조종기로 바뀌면 스로틀 자리의 뜻이 바뀐다
         let centered = self.alt_assist || self.centered_throttle;
-        if self.was_centered && !centered && s.on_ground {
-            self.require_low_throttle();
-        }
-        self.was_centered = centered;
         let raw = self.raw_throttle(mode, a);
         // "내렸다"의 기준: 끝까지 내려가지 않는 조종기(보정 전 어댑터)도 있어, 곧 추력이면 무게의 3/4에 못 미치는 자리로 본다
         let low = if raw {
@@ -219,6 +215,13 @@ impl Controller {
         } else {
             sticks.throttle < -STICK_END
         };
+        // 땅에서 키보드 → 무선 조종기로 바뀌면 스로틀 자리의 뜻이 바뀐다. 이미 내려 둔 스로틀이면(착륙 뒤 끄는 중) 끄는 조작을 잇는다
+        if self.was_centered && !centered && s.on_ground {
+            self.wait_low = true;
+            self.wait_low_s = 0.0;
+            self.throttle_raised &= low;
+        }
+        self.was_centered = centered;
         // 이미 떠 있으면(공중에서 데모를 넘겨받음 등) 기다릴 까닭이 없다: 남겨 두면 내렸다 바로 다시 뜰 때 막힌다
         // 고도를 제어기가 맞추는 기체는 스로틀이 가운데여도 뜨지 않으므로 기다리지 않는다(끄는 조작도 그대로)
         if !raw || !s.on_ground {
@@ -258,13 +261,9 @@ impl Controller {
             }
             let takeoff = self.armed && !csc && self.wants_takeoff(sticks, mode, a, n);
             if !takeoff {
-                self.stuck_s = 0.0;
                 if self.armed && !self.csc_latched {
                     self.armed_ground_s += dt;
-                    if self.wait_low {
-                        // 안내대로 내리는 것은 끄려고 내리는 것이 아니다: 정지 시간을 세지 않는다
-                        self.throttle_raised = false;
-                    } else if !low {
+                    if !low && !self.wait_low {
                         self.throttle_raised = true;
                     }
                     if self.throttle_raised && sticks.throttle < -STICK_END {
@@ -284,16 +283,16 @@ impl Controller {
             }
         }
         self.ground_low_s = 0.0;
-        self.armed_ground_s = 0.0;
         if raw && s.on_ground {
             // 뜰 만큼 올렸는데도 땅에 붙어 있으면(모터 하나가 안 도는 조립 결함 등) 계속 돌리지 않고 꺼지게 한다
-            self.stuck_s += dt;
-            if self.stuck_s >= IDLE_TIMEOUT_S {
+            // 이륙 자리에서 스틱이 떨려도 이어서 세고, 막 올린 스로틀에는 모터가 돌아 뜰 틈을 준다
+            self.armed_ground_s += dt;
+            if self.armed_ground_s >= IDLE_TIMEOUT_S + LIFTOFF_GRACE_S {
                 self.set_armed(false);
                 return Output::default();
             }
         } else {
-            self.stuck_s = 0.0;
+            self.armed_ground_s = 0.0;
         }
         self.throttle_raised = true;
 
