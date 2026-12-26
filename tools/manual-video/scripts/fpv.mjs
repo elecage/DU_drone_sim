@@ -45,7 +45,8 @@ export default {
         await v.key("ArrowDown", "↓", 0.6, "감속");
       },
     );
-    if (!(await osd.textContent()).includes("랩 1")) throw new Error("출발 게이트를 지나지 못함");
+    if (!(await osd.textContent()).includes("랩 1"))
+      throw new Error("출발 게이트를 지나지 못함");
     await v.say(
       "다음 게이트는 초록색으로 보입니다. A와 D로 기수를 돌려 게이트를 화면 가운데에 두세요.",
       async () => {
