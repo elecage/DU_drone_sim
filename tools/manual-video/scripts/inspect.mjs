@@ -1,0 +1,120 @@
+import { banner, demo, menu, outro, tidy } from "./common.mjs";
+
+export default {
+  id: "inspect",
+  title: "시설물 점검",
+  subtitle: "카메라 화면으로 건물과 교량의 결함 찾기",
+  async run(v) {
+    const p = v.page;
+    const bar = p.getByLabel("점검 상태", { exact: true });
+    const pip = p.getByLabel("짐벌 카메라 화면");
+    const card = v.dlg("결함 보고");
+    await v.pick("시설물 점검");
+    await v.roll();
+    await v.say(
+      "시설물 점검 과정입니다. 건물 외벽과 교량에 가까이 다가가 균열이나 부식 같은 결함을 찾습니다.",
+    );
+    await v.say(
+      "현장 버튼에서 교량 세 곳과 건물 세 곳 가운데 하나를 고릅니다.",
+      async () => {
+        await v.click(v.btn(/🏗 현장/));
+        await v.wait(1.5);
+      },
+    );
+    await v.cut();
+    await v
+      .dlg("점검 현장 고르기")
+      .getByRole("button", { name: "닫기" })
+      .click();
+    await v.roll();
+    await v.say(
+      "결함은 카메라 화면으로 찾습니다. FPV를 눌러 조종기 화면으로 바꾸세요.",
+      () => v.click(v.btn("FPV", true)),
+    );
+    await v.cut();
+    await tidy(v, { map: true });
+    await v.wait(2);
+    await v.roll();
+    await v.point(
+      p.locator(".fpv-bezel"),
+      "가운데 화면은 앞쪽 카메라입니다. 벽과의 거리와 방향을 봅니다.",
+    );
+    await v.point(
+      pip,
+      "옆은 결함을 찍는 짐벌 카메라입니다. 점검용 짐벌은 위쪽도 볼 수 있어 교량 아래에서 올려다볼 때 씁니다.",
+    );
+    await v.say(
+      "시동을 걸고 6미터쯤 올라간 뒤, 위쪽 화살표를 살짝 눌러 벽 쪽으로 천천히 다가갑니다.",
+      async () => {
+        await v.key("KeyE", "E", 0.15, "시동");
+        await v.wait(0.8);
+        await v.key("KeyW", "W", 3.5, "상승");
+        await v.key("ArrowUp", "↑", 1.6, "천천히 전진");
+      },
+    );
+    await v.point(
+      bar,
+      "왼쪽 위에 구조물까지의 거리가 나옵니다. 1.5미터보다 가까워지면 바로 물러나야 합니다. 알맞은 거리는 1.5에서 3미터입니다.",
+    );
+    await v.cut();
+    await menu(v);
+    await v.roll();
+    await v.say(
+      "데모로 점검하는 순서를 보겠습니다. 정면 촬영과 결함 발견 보고 회차를 고릅니다.",
+      () => demo(v, "정면 촬영과 결함 발견"),
+    );
+    await v.cut();
+    await tidy(v);
+    await v.until(
+      async () =>
+        /구조물까지/.test(await bar.textContent()) &&
+        (await banner(v).isVisible()),
+      200,
+    );
+    await v.wait(12);
+    await v.fast(3);
+    await v.roll();
+    await v.say(
+      "기수를 벽과 직각으로 맞추고, 한 줄씩 위아래로 훑습니다. 비스듬히 찍으면 균열의 폭을 잴 수 없습니다.",
+      () => v.wait(9),
+    );
+    await v.cut();
+    await v.until(() => card.isVisible(), 500);
+    await v.fast(1);
+    await v.roll();
+    await v.point(
+      pip,
+      "결함이 보이면 멈춰서 조준점을 맞추고 F 키를 누릅니다. 기체가 흔들리는 중에 누르면 오보가 되기 쉽습니다.",
+    );
+    await v.point(
+      card,
+      "보고 카드에서 결함의 종류와 균열 폭 등급, 몇 층인지를 차례로 답합니다.",
+    );
+    await v.cut();
+    await v.until(async () => !(await card.isVisible()), 120).catch(() => {});
+    await menu(v);
+    const stop = v.btn("■ 데모 중지").first();
+    if (await stop.isVisible()) await stop.click();
+    await v.wait(1);
+    await v.roll();
+    await v.say(
+      "점검 결과를 열면 찾은 결함과 놓친 결함, 촬영 거리와 각도가 표로 나옵니다.",
+      () => v.click(v.btn("📋 점검 결과")),
+    );
+    await v.wait(1.5);
+    await v.cut();
+    await v
+      .dlg("점검 결과")
+      .getByRole("button", { name: /닫기/ })
+      .first()
+      .click();
+    await v.roll();
+    await v.say(
+      "교량 아래에서는 GPS가 끊겨 기체가 바람에 밀립니다. 들어가기 전에 높이와 방향을 맞추고 천천히 들어가세요.",
+    );
+    await outro(
+      v,
+      "회차별 과정은 8회차입니다. 거리 지키기부터 교량 전체 점검까지 이어집니다.",
+    );
+  },
+};
