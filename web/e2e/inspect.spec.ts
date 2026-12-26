@@ -29,7 +29,7 @@ test("기준 경로·허용 범위는 툴바 버튼과 R·T 키로 켜고 끈다
 
 test("기체 점검: 부위마다 구호를 외치고 결과가 점검표에 표시된다", async ({ page, errors }) => {
   void errors;
-  test.slow(); // 근접 보기 강조를 소프트웨어 WebGL로 그리면 느리다
+  test.setTimeout(360_000); // 근접 보기 강조를 소프트웨어 WebGL로 그리면 느리다
   await open(page);
   // 음성을 켜야 구호를 읽어 준다
   const voice = page.getByRole("button", { name: /음성 끔/ });
@@ -183,7 +183,7 @@ test("데모 전 자동 점검은 데모 중지·Esc로 멈춘다", async ({ pag
 
 test("모의 평가는 비행 전 기체 점검부터 하고(구호는 직접), 결과가 채점에 남는다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  test.setTimeout(360_000); // CI 러너가 느린 날에는 3분을 넘긴다
   await open(page);
   const voice = page.getByRole("button", { name: /음성 끔/ });
   if (await voice.count()) await voice.click();
@@ -219,7 +219,7 @@ const plant = (page: import("@playwright/test").Page, kind: string) =>
 
 test("모의 평가: 기체에 심어 둔 이상을 불량으로 찾으면 '이상 발견'으로 채점된다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  test.setTimeout(360_000); // CI 러너가 느린 날에는 3분을 넘긴다
   await plant(page, "prop-tip-2");
   await open(page);
   await page.getByRole("button", { name: "📝 모의 평가" }).click();
@@ -257,7 +257,7 @@ test("모의 평가: 기체에 심어 둔 이상을 불량으로 찾으면 '이�
 
 test("모의 평가: 심어 둔 이상을 이상 무로 넘기면 '이상 놓침'으로 채점된다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  test.setTimeout(360_000); // CI 러너가 느린 날에는 3분을 넘긴다
   await plant(page, "tank-cap");
   await open(page);
   await page.getByRole("button", { name: "📝 모의 평가" }).click();
@@ -330,7 +330,7 @@ test("회차별 데모는 1회차만 기체 점검부터 보여 준다", async (
 
 test("불량으로 표시한 부위는 🔧 수리로 이상 무로 바꾸고, 점검표에 수리한 것이 남는다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  test.setTimeout(360_000); // CI 러너가 느린 날에는 3분을 넘긴다
   await open(page);
   const voice = page.getByRole("button", { name: /음성 끔/ });
   if (await voice.count()) await voice.click();
@@ -376,7 +376,7 @@ test("위쪽 메뉴는 숨기기 버튼·M 키로 접고 펼친다(새로고침�
 
 test("1회차 연습은 기체 점검부터: 놓친 이상은 바로 알려 주고, 수리해야 다음 단계로 간다", async ({ page, errors }) => {
   void errors;
-  test.slow();
+  test.setTimeout(360_000); // CI 러너가 느린 날에는 3분을 넘긴다
   await plant(page, "gps-tilt");
   await open(page);
   // 앞서 표시해 둔 점검표는 연습을 시작하면 새로 쓴다
