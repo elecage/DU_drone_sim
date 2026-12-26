@@ -78,18 +78,8 @@ export default {
         (await banner(v).isVisible()),
       200,
     );
-    await v.wait(24); // 첫 줄에 붙어 기수를 벽으로 돌릴 때까지
-    await v.fast(3);
-    await v.roll();
-    await v.say(
-      v.tx(
-        "기수를 벽과 직각으로 맞추고, 한 줄씩 위아래로 촬영합니다. 비스듬히 찍으면 균열의 폭을 측정할 수 없습니다.",
-        "왼쪽 스틱을 좌우로 밀어 기수를 벽과 직각으로 맞추고, 위아래로 밀어 한 줄씩 촬영합니다. 비스듬히 찍으면 균열의 폭을 측정할 수 없습니다.",
-      ),
-      () => v.wait(9),
-    );
-    await v.cut();
-    // 보고 카드가 열리는 순간 데모를 멈춘다: 밖에서 누르면 데모가 먼저 답해 버린다. 답은 아래에서 직접 한다
+    // 보고 카드가 열리는 순간 데모를 멈춘다: 밖에서 누르면 데모가 먼저 답해 버린다. 답은 아래에서 직접 한다.
+    // 설명하는 동안 찾을 수도 있어 설명보다 먼저 걸어 둔다
     await p.evaluate(() => {
       const t = setInterval(() => {
         if (!document.querySelector('[role="dialog"][aria-label="결함 보고"]'))
@@ -100,6 +90,17 @@ export default {
           ?.click();
       }, 50);
     });
+    await v.wait(24); // 첫 줄에 붙어 기수를 벽으로 돌릴 때까지
+    await v.fast(2);
+    await v.roll();
+    await v.say(
+      v.tx(
+        "기수를 벽과 직각으로 맞추고, 한 줄씩 위아래로 촬영합니다. 비스듬히 찍으면 균열의 폭을 측정할 수 없습니다.",
+        "왼쪽 스틱을 좌우로 밀어 기수를 벽과 직각으로 맞추고, 위아래로 밀어 한 줄씩 촬영합니다. 비스듬히 찍으면 균열의 폭을 측정할 수 없습니다.",
+      ),
+      () => v.wait(9),
+    );
+    await v.cut();
     await v.until(() => card.isVisible(), 500);
     await v.fast(1);
     await v.roll();
