@@ -42,7 +42,7 @@ export default {
       async () => {
         await v.key("KeyE", "E", 0.15, "시동");
         await v.wait(0.8);
-        await v.key("KeyW", "W", 1.9, "상승");
+        await v.key("KeyW", "W", 2.6, "상승");
       },
     );
     await v.say(
@@ -58,6 +58,9 @@ export default {
         await v.wait(1.5);
         if (/밖에서 뿌리고/.test(await hud.textContent()))
           throw new Error("논 밖에서 살포를 켬");
+        const h = Number(/작물 위 ([\d.]+)/.exec(await hud.textContent())?.[1]);
+        if (!(h >= 2 && h <= 3))
+          throw new Error(`작물 위 높이가 기준 밖: ${h}m`);
         await v.wait(3.5);
         await v.key("KeyF", "F", 0.15, "살포 끄기");
         await p.keyboard.up("ArrowUp");
