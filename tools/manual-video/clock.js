@@ -22,21 +22,36 @@
   };
   const st = g.setTimeout.bind(g);
   const ct = g.clearTimeout.bind(g);
-  g.setTimeout = (f, ms, ...a) => st(f, (ms || 0) * K, ...a);
+  // 기다리는 타이머: 느린 시계로 언제 울릴지 적어 두고, 배속이 바뀌면 다시 맞춘다
   const live = new Map();
   let next = 1e9;
-  g.setInterval = (f, ms, ...a) => {
+  const arm = (id, t) => {
+    t.h = st(
+      () => {
+        if (t.every === null) live.delete(id);
+        else {
+          t.due = now() + t.every;
+          arm(id, t);
+        }
+        t.f(...t.a);
+      },
+      Math.max(0, t.due - now()) * K,
+    );
+  };
+  const add = (f, ms, a, repeat) => {
     const id = next++;
-    const run = () => {
-      live.set(id, st(run, (ms || 0) * K));
-      f(...a);
-    };
-    live.set(id, st(run, (ms || 0) * K));
+    const d = Number(ms) || 0;
+    const t = { f, a, due: now() + d, every: repeat ? d : null };
+    live.set(id, t);
+    arm(id, t);
     return id;
   };
+  g.setTimeout = (f, ms, ...a) => add(f, ms, a, false);
+  g.setInterval = (f, ms, ...a) => add(f, ms, a, true);
   const clear = (id) => {
-    if (live.has(id)) {
-      ct(live.get(id));
+    const t = live.get(id);
+    if (t) {
+      ct(t.h);
       live.delete(id);
     } else ct(id);
   };
@@ -50,6 +65,10 @@
     v0 = now();
     r0 = realNow();
     K = k;
+    for (const [id, t] of live) {
+      ct(t.h);
+      arm(id, t);
+    }
   };
   const ch = new BroadcastChannel("manual-video-clock");
   ch.onmessage = (e) => set(e.data);

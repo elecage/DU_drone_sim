@@ -27,8 +27,9 @@
     <svg class="cur" viewBox="0 0 24 24"><path d="M3 1l17 12-7.4 1.2L17 22l-3.6 1.6-4-8L3 20z" fill="#fff" stroke="#111" stroke-width="1.4"/></svg>`;
     document.body.append(r);
     const q = (s) => r.querySelector(s);
+    // 앱이 집을 때 mouse 이벤트를 막으므로 pointer 이벤트로 듣는다
     addEventListener(
-      "mousemove",
+      "pointermove",
       (e) =>
         (q(".cur").style.transform =
           `translate(${e.clientX}px,${e.clientY}px)`),
@@ -40,9 +41,9 @@
         top: e.clientY + "px",
         opacity: on ? 1 : 0,
       });
-    addEventListener("mousedown", (e) => dot(e, true), true);
+    addEventListener("pointerdown", (e) => dot(e, true), true);
     addEventListener(
-      "mouseup",
+      "pointerup",
       () => setTimeout(() => (q(".dot").style.opacity = 0), 180),
       true,
     );

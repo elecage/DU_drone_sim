@@ -15,6 +15,8 @@ const DPR = 4 / 3;
 
 /** 읽는 데 걸리는 시간(초): 만들어 둔 음성이 있으면 그 길이, 없으면 글자 수로 어림 */
 function readTime(text, voices) {
+  if (Object.keys(voices).length && !voices[text])
+    throw new Error(`음성이 없는 문장(voice.py를 다시 돌리세요): ${text}`);
   return (
     voices[text]?.seconds ??
     Math.max(2, text.replace(/\s/g, "").length * 0.155 + 0.6)
@@ -68,7 +70,7 @@ export async function record(
   const cues = [];
   let speed = 1;
   const setClock = async (n) => {
-    const k = on === null ? 1 : Math.max(1, SLOW / n);
+    const k = Math.max(1, (on === null ? 1 : SLOW) / n);
     await page.evaluate((k) => window.__setSlow(k), k);
     await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 / k });
   };

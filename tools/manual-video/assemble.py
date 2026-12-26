@@ -116,6 +116,8 @@ def main():
         f"[3:v]fps={FPS},setsar=1,format=yuv420p,fade=in:d=0.4[o];[i][body][o]concat=n=3:v=1[v]"
     )
     maps = ["-map", "[v]"]
+    if voices and (miss := [c["text"] for c in t["cues"] if c["text"] not in voices]):
+        raise SystemExit("음성이 없는 문장(voice.py를 다시 돌리세요):\n" + "\n".join(miss))
     said = [(c, voices[c["text"]]) for c in t["cues"] if c["text"] in voices]
     if said:
         for _, v in said:
