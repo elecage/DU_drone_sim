@@ -805,6 +805,33 @@ mod tests {
         s.step_n(1000);
         assert!(!s.state.on_ground, "-0.78까지만 내려도 이륙");
 
+        // 추력 대 무게가 16배인 기체(제자리 약 -0.69)도 마찬가지다
+        let mut s = fpv_sim();
+        s.airframe.mass_kg =
+            s.airframe.rotors.max_thrust_n * 4.0 / (16.0 * crate::physics::GRAVITY);
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(-0.78, 0.0));
+        s.step_n(500);
+        s.set_sticks(sticks(-0.6, 0.0));
+        s.step_n(1000);
+        assert!(!s.state.on_ground, "가벼운 기체도 -0.78까지만 내려도 이륙");
+
+        // 뜰 만큼 올렸는데 결함으로 땅에 붙어 있으면(상태를 고정) 15초 뒤 꺼진다
+        let mut s = fpv_sim();
+        let body = s.state.clone();
+        for _ in 0..15_100 {
+            s.controller.update(
+                &body,
+                sticks(-0.25, 0.0),
+                crate::input::FlightMode::Acro,
+                None,
+                &s.airframe,
+                &s.layout,
+                0.001,
+            );
+        }
+        assert!(!s.controller.armed, "못 뜨면 15초 뒤 꺼짐");
+
         // 두 스틱을 모아 시동을 걸고 놓았을 때 스로틀이 가운데로 돌아가도(0.2초) 뜨지 않는다
         let mut s = fpv_sim();
         s.arm(false);

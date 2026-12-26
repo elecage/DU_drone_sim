@@ -205,9 +205,9 @@ impl Controller {
         }
         self.was_centered = centered;
         let raw = self.raw_throttle(mode, a);
-        // "내렸다"의 기준: 끝까지 내려가지 않는 조종기(보정 전 어댑터)도 있어, 곧 추력이면 무게의 절반에 못 미치는 자리로 본다
+        // "내렸다"의 기준: 끝까지 내려가지 않는 조종기(보정 전 어댑터)도 있어, 곧 추력이면 무게의 3/4에 못 미치는 자리로 본다
         let low = if raw {
-            raw_collective(a, n, sticks.throttle) < 0.5 * a.mass_kg * GRAVITY
+            raw_collective(a, n, sticks.throttle) < 0.75 * a.mass_kg * GRAVITY
         } else {
             sticks.throttle < -STICK_END
         };
@@ -271,7 +271,16 @@ impl Controller {
             }
         }
         self.ground_low_s = 0.0;
-        self.armed_ground_s = 0.0;
+        if raw && s.on_ground {
+            // 뜰 만큼 올렸는데도 땅에 붙어 있으면(모터 하나가 안 도는 조립 결함 등) 계속 돌리지 않고 꺼지게 한다
+            self.armed_ground_s += dt;
+            if self.armed_ground_s >= IDLE_TIMEOUT_S {
+                self.set_armed(false);
+                return Output::default();
+            }
+        } else {
+            self.armed_ground_s = 0.0;
+        }
         self.throttle_raised = true;
 
         // ── 기수: 러더 = 요 각속도 명령, 중립이면 방위 유지 ──

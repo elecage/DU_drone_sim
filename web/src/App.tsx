@@ -1764,7 +1764,7 @@ export default function App() {
           const lowText = "시동 켜짐 — 스로틀을 맨 아래로 내린 다음 천천히 올리면 이륙합니다";
           // 추력이 무게를 넘게 올렸는데도 땅에 있으면 스로틀을 내리기를 기다리는 중이다(키보드에서 조종기로 바뀐 때 등)
           const th = radioFpv ? fpvThrust(sticks.throttle, false) : undefined;
-          const needLow = !!th && th.pct >= th.hoverPct * 0.5; // sim-core controller.rs의 "내렸다" 기준과 같게
+          const needLow = !!th && th.pct >= th.hoverPct * 0.75; // sim-core controller.rs의 "내렸다" 기준과 같게
           lowHeld = th && th.pct > th.hoverPct * 1.15 ? lowHeld + dt : 0;
           const stuck = lowHeld > 0.7 && now - lowWarnedAt > 5000;
           if ((lastArmed === null && needLow) || stuck) {
