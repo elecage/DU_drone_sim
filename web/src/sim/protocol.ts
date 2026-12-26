@@ -507,6 +507,8 @@ export interface InspectStats {
     found_t: number | null;
     dist_m: number | null;
     oblique_deg: number | null;
+    /** 보고할 때 줌 배율(예전 기록에는 없다) */
+    zoom?: number | null;
     answers: (number | null)[];
     correct_n: number;
     questions_n: number;

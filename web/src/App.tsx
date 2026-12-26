@@ -780,6 +780,8 @@ export default function App() {
   inspectStatsRef.current = inspectStats;
   const [inspectCard, setInspectCard] = useState<number | null>(null);
   const [inspectResult, setInspectResult] = useState(false);
+  /** 결함 id마다 학생이 사진에서 측정한 균열 폭(mm) */
+  const [crackMeasured, setCrackMeasured] = useState<Record<string, number>>({});
   const inspectDefectsKey = useRef("");
   const reconModeRef = useRef(false);
   /** recon_state()(0.1초마다), 순찰이 아니면 null */
@@ -1306,8 +1308,14 @@ export default function App() {
       f.setAim(st.aim);
     };
     sim.onInspectReport = (r) => {
+      const before = inspectStatsRef.current?.defects[r];
       sim.inspectStats();
-      if (r >= 0) {
+      if (r >= 0 && before?.found && before.kind === "crack" && before.answers[1] == null) {
+        // 폭 등급을 답하기 전에 다시 보고: 새로 찍은 사진으로 바뀐다
+        toastRef.current("새로 찍은 사진으로 바꿨습니다 — 균열 폭을 다시 측정하세요", "ok");
+        speak("새 사진으로 바꿨습니다.", { mode: "interrupt" });
+        setInspectCard(r);
+      } else if (r >= 0) {
         toastRef.current("결함 발견! 보고 카드에 종류·폭 등급·부재를 답하세요(숫자키)", "ok");
         speak("결함 발견. 보고 카드에 답하세요.", { mode: "interrupt" });
         setInspectCard(r);
@@ -5244,6 +5252,7 @@ export default function App() {
     sceneRef.current?.setGimbal(gimbalRef.current.pitch, gimbalRef.current.zoom);
     setInspectStats(null);
     setInspectCard(null);
+    setCrackMeasured({});
     setInspectResult(false);
     batteryWarned.current = 0;
     window.setTimeout(() => simRef.current?.inspectStats(), 300);
@@ -5293,6 +5302,7 @@ export default function App() {
     setScenario("exam1");
     setInspectStats(null);
     setInspectCard(null);
+    setCrackMeasured({});
     setInspectResult(false);
     setOpenPanel(null);
     setView("pilot");
@@ -7273,6 +7283,11 @@ export default function App() {
         <InspectCard
           s={inspectStats}
           k={inspectCard}
+          measured={crackMeasured[inspectStats.defects[inspectCard]?.id ?? ""]}
+          onMeasure={(mm) => {
+            const id = inspectStats.defects[inspectCard]?.id;
+            if (id) setCrackMeasured((m) => ({ ...m, [id]: mm }));
+          }}
           onAnswer={(q, c) => simRef.current?.inspectAnswer(inspectCard, q, c)}
           onClose={() => setInspectCard(null)}
         />
@@ -7328,6 +7343,7 @@ export default function App() {
           s={inspectStats}
           reveal={!!mission || inspectStats.landed_home}
           passed={mission ? mission.outcome === "done" : undefined}
+          measured={crackMeasured}
           onSpot={(k) => {
             setInspectResult(false);
             showInspectSpot(k);

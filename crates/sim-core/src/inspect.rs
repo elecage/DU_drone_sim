@@ -271,6 +271,8 @@ pub struct DefectResult {
     /// 보고할 때 결함까지 거리(m), 정면에서 벗어난 각(도)
     pub dist_m: Option<f64>,
     pub oblique_deg: Option<f64>,
+    /// 보고할 때 줌 배율(균열 폭을 측정하는 사진의 픽셀 크기)
+    pub zoom: Option<f64>,
     pub answers: Vec<Option<usize>>,
     pub correct_n: usize,
     pub questions_n: usize,
@@ -324,7 +326,7 @@ pub fn questions(map: &InspectMap, d: &Defect) -> Vec<InspectQuestion> {
     }];
     if d.kind == "crack" {
         qs.push(InspectQuestion {
-            text: "균열 폭 등급은? (측정 폭을 보고)".into(),
+            text: "균열 폭 등급은? (사진에서 측정한 폭으로)".into(),
             options: CRACK_GRADES.iter().map(|s| s.to_string()).collect(),
             answer: crack_grade(d.width_mm),
         });
@@ -348,7 +350,7 @@ pub struct InspectRun {
     /// 이번 점검에 고른 결함
     pub defects: Vec<Defect>,
     pub found: Vec<Option<f64>>,
-    pub report_at: Vec<Option<(f64, f64)>>,
+    pub report_at: Vec<Option<(f64, f64, f64)>>,
     pub answers: Vec<Vec<Option<usize>>>,
     pub false_reports: u32,
     pub false_moving: u32,
@@ -545,9 +547,17 @@ impl InspectRun {
         if !self.recognizable(pos, heading_rad, d) {
             return REPORT_TOO_FAR;
         }
+        // 폭 등급을 답하기 전의 균열은 다시 보고하면 새로 찍은 사진으로 바꾼다(더 가까이·줌을 올려 폭을 다시 측정)
+        let retake = d.kind == "crack" && self.answers[k][1].is_none();
+        if self.found[k].is_none() || retake {
+            self.report_at[k] = Some((
+                (DVec3::from(d.pos) - pos).length(),
+                Self::oblique(pos, d),
+                self.camera.zoom,
+            ));
+        }
         if self.found[k].is_none() {
             self.found[k] = Some(self.elapsed);
-            self.report_at[k] = Some(((DVec3::from(d.pos) - pos).length(), Self::oblique(pos, d)));
         }
         k as i32
     }
@@ -622,6 +632,7 @@ impl InspectRun {
                     found_t: self.found[k],
                     dist_m: self.report_at[k].map(|r| r.0),
                     oblique_deg: self.report_at[k].map(|r| r.1),
+                    zoom: self.report_at[k].map(|r| r.2),
                     answers: self.answers[k].clone(),
                     correct_n,
                     questions_n: qs.len(),
@@ -899,6 +910,36 @@ mod tests {
         assert_eq!(crack_grade(0.2), 1);
         assert_eq!(crack_grade(0.35), 2);
         assert_eq!(crack_grade(1.2), 4);
+    }
+
+    /// 균열은 폭 등급을 답하기 전까지 다시 보고해 사진을 바꿀 수 있고, 답한 뒤에는 바뀌지 않는다
+    #[test]
+    fn crack_photo_can_be_retaken_until_graded() {
+        let mut r = InspectRun::new(bridge(), 0);
+        r.defects[0] = Defect {
+            id: "c".into(),
+            kind: "crack".into(),
+            pos: [0.0, 0.0, 5.0],
+            normal: [0.0, -1.0, 0.0],
+            width_mm: 0.7,
+            member: r.map.members[0].clone(),
+        };
+        r.answers[0] = vec![None; 3];
+        r.map.structures = vec![[0.0, 1.0, 10.0, 2.0, 0.0, 10.0]];
+        r.map.cables.clear();
+        r.camera.pitch_deg = 0.0;
+        r.camera.zoom = 1.0;
+        let at = |y: f64| DVec3::new(0.0, y, 5.0);
+        assert_eq!(r.report(at(-6.0), 0.0, 0.0, true), 0);
+        r.elapsed = 9.0;
+        r.camera.zoom = 4.0;
+        assert_eq!(r.report(at(-2.0), 0.0, 0.0, true), 0);
+        let s = r.stats().defects[0].clone();
+        assert_eq!((s.found_t, s.zoom), (Some(0.0), Some(4.0)));
+        assert!((s.dist_m.unwrap() - 2.0).abs() < 1e-9);
+        assert!(r.answer(0, 1, 3));
+        r.report(at(-3.0), 0.0, 0.0, true);
+        assert!((r.stats().defects[0].dist_m.unwrap() - 2.0).abs() < 1e-9);
     }
 
     /// 데모 조종사의 점검 계획(scan): 출발점 → (돌아가는 길) → 줄 → … → 나가는 길 → 출발점이 구조물과 1.6m 넘게 떨어진다.
