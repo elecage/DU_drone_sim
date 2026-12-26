@@ -75,9 +75,11 @@ export const STATE = {
   massKg: 73,
   /** 로터 하강풍의 유도 속도(m/s): 추력을 늦게 따라가며 VRS 판정의 기준이 된다. 리플레이에는 없다(0) */
   wakeV: 74,
+  /** 무선 조종기 FPV: 스로틀을 한 번 내리기를 기다리느라 이륙을 막고 있으면 1 */
+  waitLow: 75,
 } as const;
 export const MAX_MOTORS = 8;
-export const STATE_LEN = 75;
+export const STATE_LEN = 76;
 
 export type DamageKind = "hard_landing" | "prop_strike" | "collision" | "tip_over" | "crash";
 export type ObstacleKind =

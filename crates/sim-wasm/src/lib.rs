@@ -14,7 +14,7 @@ use sim_core::{AirframeConfig, FlightMode, Sim, Sticks, DT};
 use wasm_bindgen::prelude::*;
 
 /// `state()`가 돌려주는 배열의 칸 수. 순서는 web/src/sim/protocol.ts의 `STATE` 와 맞춘다.
-pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS + 2 + 3 + 1 + 1 + MAX_MOTORS + 2;
+pub const STATE_LEN: usize = 21 + MAX_MOTORS + 21 + MAX_MOTORS + 2 + 3 + 1 + 1 + MAX_MOTORS + 3;
 
 /// 기준 경로 점 간격(s): 표시·비교 공통
 pub const PATH_DT: f64 = 0.1;
@@ -1051,6 +1051,12 @@ impl WasmSim {
         v.extend(s.motor_thrust.iter().copied());
         // 지금 기체 무게(kg, 방제기는 남은 약제까지), VRS 판정에 쓰는 하강풍 유도 속도(m/s)
         v.extend([self.sim.airframe.mass_kg, s.wake_v]);
+        // 스로틀을 한 번 내리기를 기다리느라 이륙을 막고 있는지(무선 조종기 FPV)
+        v.push(if self.sim.controller.waiting_low_throttle() {
+            1.0
+        } else {
+            0.0
+        });
         v
     }
 

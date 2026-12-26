@@ -92,6 +92,8 @@ pub struct Controller {
     csc_latched: bool,
     /// 시동 후 지상에 머문 시간
     armed_ground_s: f64,
+    /// 뜰 만큼 추력을 올렸는데도 땅에 붙어 있는 시간(스로틀이 곧 추력인 조종)
+    stuck_s: f64,
     /// 시동 뒤 스로틀이 아래 끝을 한 번 벗어났는지(벗어난 뒤에야 "끝까지 내리고 2초" 정지를 센다)
     throttle_raised: bool,
 }
@@ -154,6 +156,12 @@ impl Controller {
         self.ground_low_s = 0.0;
         self.armed_ground_s = 0.0;
         self.throttle_raised = false;
+        self.stuck_s = 0.0;
+    }
+
+    /// 스로틀을 한 번 내리기를 기다리느라 이륙을 막고 있는지(화면 안내용)
+    pub fn waiting_low_throttle(&self) -> bool {
+        self.armed && self.wait_low
     }
 
     /// 사람이 기체를 넘겨받을 때(시동 명령, 데모 끝) 부른다. 무선 조종기 스로틀은 가운데나 위에 놓여 있을 수 있는데,
@@ -222,7 +230,11 @@ impl Controller {
             } else {
                 0.0
             };
-            self.wait_low = self.wait_low_s < LOW_HOLD_S;
+            if self.wait_low_s >= LOW_HOLD_S {
+                self.wait_low = false;
+                // 안내를 읽고 내리는 데 쓴 시간은 빼고, 이제부터 15초를 센다
+                self.armed_ground_s = 0.0;
+            }
         }
         if !csc {
             self.csc_s = 0.0;
@@ -246,6 +258,7 @@ impl Controller {
             }
             let takeoff = self.armed && !csc && self.wants_takeoff(sticks, mode, a, n);
             if !takeoff {
+                self.stuck_s = 0.0;
                 if self.armed && !self.csc_latched {
                     self.armed_ground_s += dt;
                     if self.wait_low {
@@ -271,15 +284,16 @@ impl Controller {
             }
         }
         self.ground_low_s = 0.0;
+        self.armed_ground_s = 0.0;
         if raw && s.on_ground {
             // 뜰 만큼 올렸는데도 땅에 붙어 있으면(모터 하나가 안 도는 조립 결함 등) 계속 돌리지 않고 꺼지게 한다
-            self.armed_ground_s += dt;
-            if self.armed_ground_s >= IDLE_TIMEOUT_S {
+            self.stuck_s += dt;
+            if self.stuck_s >= IDLE_TIMEOUT_S {
                 self.set_armed(false);
                 return Output::default();
             }
         } else {
-            self.armed_ground_s = 0.0;
+            self.stuck_s = 0.0;
         }
         self.throttle_raised = true;
 

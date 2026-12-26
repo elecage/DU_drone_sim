@@ -934,6 +934,8 @@ export function setSpeechRewrite(f: (t: string) => string) {
 
 export function speechText(t: string): string {
   const s = sayEmergency(speechSymbols(rewrite(t)))
+    // 붙여 쓰면 "재선 충병"으로 끊어 읽는다
+    .replace(/재선충병/g, "재선충 병")
     // 횟수("오보 3번까지", "2번 이상")는 고유어 수로: "세 번까지"
     .replace(
       /(?<!\d)(10|[1-9])\s?번(?=\s?(까지|이상|이하|넘게|넘으면|안에|이내|만에|더|씩))/g,

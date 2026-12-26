@@ -796,6 +796,19 @@ mod tests {
         s.step_n(1500);
         assert!(!s.state.on_ground, "공중에서 넘겨받은 뒤 닿았다 다시 이륙");
 
+        // 안내를 늦게 읽고 14.5초에 내렸다가 천천히 올려도 이륙 중에 꺼지지 않는다
+        let mut s = fpv_sim();
+        s.controller.require_low_throttle();
+        s.set_sticks(sticks(0.0, 0.0));
+        s.step_n(14_500);
+        assert!(s.controller.waiting_low_throttle());
+        s.set_sticks(sticks(-1.0, 0.0));
+        s.step_n(400);
+        assert!(!s.controller.waiting_low_throttle());
+        s.set_sticks(sticks(-0.25, 0.0));
+        s.step_n(1500);
+        assert!(!s.state.on_ground && s.controller.armed, "늦게 내려도 이륙");
+
         // 보정 전 어댑터처럼 -0.78까지만 내려가는 조종기도 이륙한다
         let mut s = fpv_sim();
         s.controller.require_low_throttle();
