@@ -158,6 +158,8 @@ body:has(.coach, .crash):has(.gimbal-frame) .flow-panel {
 }
 .side:not(.open) {
   width: auto;
+  flex-direction: row;
+  gap: 6px;
 }
 /* 열면 왼쪽 아래 상태 창을 숨기므로 화면 아래까지 쓴다(로그인·가입 칸이 잘리거나 겹치지 않게) */
 .side.open {
@@ -1738,6 +1740,75 @@ tr.comment-row td {
 }
 .scenario-picker h3 {
   margin: 0 0 4px;
+}
+.scenario-picker .to-videos {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* 사용법 영상 고르기 */
+.builder-head .video-link {
+  display: inline-block;
+  margin-right: 8px;
+}
+.panel.videos {
+  position: relative;
+  width: min(560px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: #151b20;
+}
+.videos > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.videos h3 {
+  margin: 0 0 4px;
+}
+.videos ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.videos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1e262c;
+  border: 1px solid #3a4248;
+}
+.videos li.now {
+  border-color: #6fa8ff;
+}
+.videos .name {
+  flex: 1;
+  font-weight: 600;
+}
+.videos .sc-badge {
+  margin-left: 8px;
+}
+.video-link {
+  color: inherit;
+  background: #2b3238;
+  border: 1px solid #4a535b;
+  padding: 6px 10px;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.video-link:hover {
+  border-color: #8fb8ff;
 }
 .scenario-grid {
   display: grid;

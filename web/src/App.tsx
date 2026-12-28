@@ -60,6 +60,7 @@ import { paperSites, readPapers } from "./spray/papers";
 import { loadSprayCheck, resetSprayCheckDone, SprayChecklist, type SprayCheckState } from "./ui/SprayChecklist";
 import { SprayJudge } from "./ui/SprayJudge";
 import { ScenarioPicker } from "./ui/ScenarioPicker";
+import { VideosDialog } from "./ui/Videos";
 import type { FpvCourse } from "./scene/fpvfield";
 import { CamOsd, FpvCameraPanel, FpvOsd, FpvResult } from "./ui/Fpv";
 import { TouchSticks, secondFingerTaps } from "./input/touch";
@@ -759,6 +760,7 @@ export default function App() {
   const [splash, setSplash] = useState<"start" | "info" | null>(() =>
     sessionStorage.getItem(SPLASH_KEY) === "1" ? null : "start",
   );
+  const [videosOpen, setVideosOpen] = useState(false);
   const [picker, setPicker] = useState<"first" | "open" | null>(() => (loadScenario() ? null : "first"));
   const switchScenarioRef = useRef<(id: ScenarioId) => void>(() => {});
   // ── 순찰·감시 ──
@@ -6335,6 +6337,14 @@ export default function App() {
           first={picker === "first"}
           onPick={switchScenario}
           onClose={() => setPicker(null)}
+          onVideos={() => setVideosOpen(true)}
+        />
+      )}
+      {videosOpen && (
+        <VideosDialog
+          current={picker === "first" ? null : scenario}
+          phone={phone}
+          onClose={() => setVideosOpen(false)}
         />
       )}
       {toasts.length > 0 && (
@@ -6445,6 +6455,9 @@ export default function App() {
           <>
             <button disabled={!!exam || demo} onClick={() => setBuilderOpen(true)}>
               🛠 드론 만들기
+            </button>
+            <button disabled={!!exam} onClick={() => setVideosOpen(true)}>
+              🎬 사용법 영상
             </button>
             <button onClick={() => setSideOpen(true)}>👤 로그인 · 기록</button>
             <button onClick={() => setSplash("info")}>ⓘ 프로그램 정보</button>
@@ -7829,6 +7842,7 @@ export default function App() {
         onReplay={course && !exam ? replaySaved : undefined}
         open={sideOpen}
         onOpenChange={setSideOpen}
+        onVideos={exam ? undefined : () => setVideosOpen(true)}
       />
       {rp && course && (
         <ReplayBar
