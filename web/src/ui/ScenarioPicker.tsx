@@ -7,12 +7,15 @@ export function ScenarioPicker({
   first,
   onPick,
   onClose,
+  onVideos,
 }: {
   current: ScenarioId;
   /** 처음 열었을 때(닫기 대신 "현재 과정으로 시작") */
   first: boolean;
   onPick: (id: ScenarioId) => void;
   onClose: () => void;
+  /** 사용법 영상 창 열기 */
+  onVideos: () => void;
 }) {
   const root = useOverlay<HTMLDivElement>(first ? undefined : onClose);
   return (
@@ -32,6 +35,9 @@ export function ScenarioPicker({
               같은 기체·조종기로 여러 임무를 연습합니다. 왼쪽 위 과정 이름을 누르면 언제든 바꿀 수 있습니다.
             </div>
           </div>
+          <button className="to-videos" onClick={onVideos}>
+            🎬 사용법 영상
+          </button>
           {!first && (
             <button className="x" aria-label="닫기" title="닫기 (Esc)" onClick={onClose}>
               ✕

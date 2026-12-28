@@ -1,5 +1,7 @@
 // 드론 만들기(에디터): 시중 부품을 칸마다 골라 조합하면 조립·비행 가능 여부와 성능을 바로 따지고(sim-core build.rs),
 // 고른 부품 치수로 지은 3D 기체를 돌려 보며, 저장해 과정(FPV·수색·순찰·점검)에서 그 기체로 날 수 있다.
+import { VideoLink } from "./Videos";
+import { BUILD_VIDEO, videoUrl } from "../guide/videos";
 import { useOverlay } from "./useOverlay";
 import { SAVE_FAILED } from "../store";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -163,6 +165,9 @@ export function DroneBuilder({
             </button>
           ))}
         </div>
+        <VideoLink href={videoUrl(BUILD_VIDEO)} label="드론 조립 사용법 영상">
+          🎬 사용법 영상
+        </VideoLink>
         <button onClick={onClose}>닫기</button>
       </div>
       <div className="builder-body">

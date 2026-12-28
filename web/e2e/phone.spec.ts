@@ -205,3 +205,21 @@ test("조립 작업대: 낮은 화면에서도 기체 자리가 보이고, 부�
   await expect(wb.locator(".wb-empty")).toHaveCount(0);
   await expect(card).toBeDisabled();
 });
+
+test("서랍에서 사용법 영상을 열면 화면 안에 다 들어온다", async ({ page, errors }) => {
+  void errors;
+  await openPhone(page, "fpv");
+  await page.getByRole("button", { name: "메뉴 열기" }).tap();
+  await page
+    .locator(".controls")
+    .getByRole("button", { name: /사용법 영상/ })
+    .tap();
+  const w = page.getByRole("dialog", { name: "사용법 영상" });
+  await expect(w.locator("li").first()).toContainText("FPV 비행");
+  await expect(w).toContainText("조종기 편을 보세요");
+  const box = (await w.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(390);
+  await w.getByRole("button", { name: "닫기" }).tap();
+  await expect(w).toHaveCount(0);
+});

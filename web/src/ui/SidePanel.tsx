@@ -122,11 +122,14 @@ export function SidePanel({
   onReplay,
   open,
   onOpenChange,
+  onVideos,
 }: {
   account: ReturnType<typeof useAccount>;
   /** 열림 상태는 App이 가진다(열리면 왼쪽 아래 상태 창을 숨기고, Esc로 닫는다) */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 사용법 영상 창 열기(모의 평가 중에는 없음) */
+  onVideos?: () => void;
   /** 기록을 저장할 때마다 올라가 목록을 새로 읽게 한다 */
   flightsVersion: number;
   /** 저장된 기록 리플레이(시뮬레이터 준비 후에만) */
@@ -149,6 +152,16 @@ export function SidePanel({
                 ? "⚠ 로그인 · 기록 ▸"
                 : "로그인 · 기록 ▸"}
       </button>
+      {!open && (
+        <button
+          className="side-videos"
+          disabled={!onVideos}
+          onClick={onVideos}
+          title="과정별 사용법 영상(유튜브)을 봅니다"
+        >
+          🎬 사용법 영상
+        </button>
+      )}
       {open && (
         <>
           <div className="group tabs">
